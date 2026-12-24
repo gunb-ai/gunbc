@@ -1,48 +1,34 @@
 module gunbc.url_file_acquisition
 
-import std.types { NonEmptyStr, Bool, FilePath, String }
-import gunbc.output_policy { OutcomeIsData }
-import extdeps.shell
-import std.filesystem { path_parent_directory }
-import extdeps.filesystem.filesystem_io { listed_entry_presence, FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused }
-import extdeps.http.client
-import extdeps.tools.sha256sum { sha256sum_verify_via_shell, Sha256Matches, Sha256Mismatch, Sha256VerifyInfraFailure }
-import gunbc.artifact_acquisition {
-  AcquisitionKey, ContentDigestSha256, UpstreamRevision, AcquisitionSource, AcquisitionSubject, AcquisitionHandler,
-  SourceUrl, SourceArgv,
-  AcquisitionObservation, AcquisitionAbsent, AcquisitionVerified, AcquisitionDigestMismatch, AcquisitionProbeFailed,
-  AcquisitionAttempt, AttemptTerminal, AttemptFailedKey, AttemptUnreachable, AttemptRejected,
-  AcquisitionFetched, AcquisitionRefused, PublishFailed, VerifyMechanismFailed,
-}
 
-type UrlFileEntry = UrlFileEntryAbsent | UrlFileEntryListed | UrlFileEntryUnreadable { reason: NonEmptyStr }
+type UrlFileEntry = UrlFileEntryAbsent | UrlFileEntryListed | UrlFileEntryUnreadable { reason: std.types.NonEmptyStr }
 
 fn url_file_entry(path: String) -> UrlFileEntry {
   url_file_entry_from(path: path, first_cause: Absent)
 }
 
-fn url_file_refusal(first_cause: NonEmptyStr?, own: String) -> UrlFileEntry {
+fn url_file_refusal(first_cause: std.types.NonEmptyStr?, own: String) -> UrlFileEntry {
   match first_cause {
-    Absent => UrlFileEntryUnreadable { reason: own as NonEmptyStr }
+    Absent => UrlFileEntryUnreadable { reason: own as std.types.NonEmptyStr }
     Present { value: c } => UrlFileEntryUnreadable { reason: c }
   }
 }
 
-fn url_file_entry_from(path: String, first_cause: NonEmptyStr?) -> UrlFileEntry {
-  let parent = path_parent_directory(path: path)
-  match listed_entry_presence(directory: parent, name: url_file_final_segment(path: path)) {
-    FilesystemEntryAbsent(_) => UrlFileEntryAbsent
-    FilesystemEntryListed { directory: _, name: _ } => match first_cause {
+fn url_file_entry_from(path: String, first_cause: std.types.NonEmptyStr?) -> UrlFileEntry {
+  let parent = std.filesystem.path_parent_directory(path: path)
+  match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: parent, name: url_file_final_segment(path: path)) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => UrlFileEntryAbsent
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => match first_cause {
       Absent => UrlFileEntryListed
       Present { value: c } => UrlFileEntryUnreadable { reason: c }
     }
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => url_file_refusal(first_cause: first_cause, own: c)
-    FilesystemEntryPresenceIndeterminate { cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => url_file_refusal(first_cause: first_cause, own: c)
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } =>
       if parent == "/" || parent == "." || parent == path {
         url_file_refusal(first_cause: first_cause, own: c)
       } else {
         match first_cause {
-          Absent => url_file_entry_from(path: parent, first_cause: Present { value: c as NonEmptyStr })
+          Absent => url_file_entry_from(path: parent, first_cause: Present { value: c as std.types.NonEmptyStr })
           Present { value: f } => url_file_entry_from(path: parent, first_cause: Present { value: f })
         }
       }
@@ -53,97 +39,97 @@ fn url_file_final_segment(path: String) -> String {
   fold(split(s: path, delimiter: "/"), init: "", f: fn(_, seg) { seg })
 }
 
-fn observe_url_file(path: NonEmptyStr, expected_hash: NonEmptyStr) -> AcquisitionObservation {
+fn observe_url_file(path: std.types.NonEmptyStr, expected_hash: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionObservation {
   match url_file_entry(path: path as String) {
-    UrlFileEntryAbsent => AcquisitionAbsent
-    UrlFileEntryUnreadable { reason: r } => AcquisitionProbeFailed { reason: r }
+    UrlFileEntryAbsent => gunbc.artifact_acquisition.AcquisitionAbsent
+    UrlFileEntryUnreadable { reason: r } => gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: r }
     UrlFileEntryListed => {
-      let regular = shell.Test.IsFile(path: path as FilePath, expect: OutcomeIsData)
+      let regular = extdeps.shell.shell.Test.IsFile(path: path as std.types.FilePath, expect: gunbc.output_policy.OutcomeIsData)
       if regular.is_file == false {
-        AcquisitionProbeFailed { reason: join([path as String, " exists but is not a regular file; it is not replaced -- remove it to acquire the artifact"], "") as NonEmptyStr }
+        gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: join([path as String, " exists but is not a regular file; it is not replaced -- remove it to acquire the artifact"], "") as std.types.NonEmptyStr }
       } else {
-        match sha256sum_verify_via_shell(path: path, expected_digest: expected_hash) {
-          Sha256Matches => AcquisitionVerified
-          Sha256Mismatch => AcquisitionDigestMismatch
-          Sha256VerifyInfraFailure { reason: r } => AcquisitionProbeFailed { reason: r }
+        match extdeps.tools.sha256sum.sha256sum_verify_via_shell(path: path, expected_digest: expected_hash) {
+          extdeps.tools.sha256sum.Sha256Matches => gunbc.artifact_acquisition.AcquisitionVerified
+          extdeps.tools.sha256sum.Sha256Mismatch => gunbc.artifact_acquisition.AcquisitionDigestMismatch
+          extdeps.tools.sha256sum.Sha256VerifyInfraFailure { reason: r } => gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: r }
         }
       }
     }
   }
 }
 
-data url_file_revision_key_refusal: NonEmptyStr = "the single-file URL acquisition verifies a SHA-256 content digest; a revision-keyed subject cannot be verified by it"
+data url_file_revision_key_refusal: std.types.NonEmptyStr = "the single-file URL acquisition verifies a SHA-256 content digest; a revision-keyed subject cannot be verified by it"
 
-fn observe_url_file_subject(subject: AcquisitionSubject) -> AcquisitionObservation {
+fn observe_url_file_subject(subject: gunbc.artifact_acquisition.AcquisitionSubject) -> gunbc.artifact_acquisition.AcquisitionObservation {
   match subject.key {
-    UpstreamRevision { revision: _ } => AcquisitionProbeFailed { reason: url_file_revision_key_refusal }
-    ContentDigestSha256 { hex: h } => observe_url_file(path: subject.install_path, expected_hash: h)
+    gunbc.artifact_acquisition.UpstreamRevision { revision: _ } => gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: url_file_revision_key_refusal }
+    gunbc.artifact_acquisition.ContentDigestSha256 { hex: h } => observe_url_file(path: subject.install_path, expected_hash: h)
   }
 }
 
-fn ensure_url_file_parent(subject: AcquisitionSubject) -> Bool {
-  let made = shell.Mkdir.Parents(path: subject.parent_directory as FilePath)
+fn ensure_url_file_parent(subject: gunbc.artifact_acquisition.AcquisitionSubject) -> Bool {
+  let made = extdeps.shell.shell.Mkdir.Parents(path: subject.parent_directory as std.types.FilePath)
   made.success
 }
 
-fn url_file_staging_path(subject: AcquisitionSubject) -> NonEmptyStr {
+fn url_file_staging_path(subject: gunbc.artifact_acquisition.AcquisitionSubject) -> std.types.NonEmptyStr {
   match subject.staging_path {
     Present { value: p } => p
     Absent => subject.install_path
   }
 }
 
-fn attempt_url_file_source(subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
+fn attempt_url_file_source(subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
   let part_path = url_file_staging_path(subject: subject)
   match subject.key {
-    UpstreamRevision { revision: _ } => AttemptRejected { detail: url_file_revision_key_refusal }
-    ContentDigestSha256 { hex: digest } => match origin.locator {
-      SourceArgv { argv: _ } =>
-        AttemptRejected { detail: "this mirror was built with a command-line locator, which the single-file URL transport cannot fetch; it downloads a URL" as NonEmptyStr }
-      SourceUrl { url: u } => attempt_url_file_download(subject: subject, origin: origin, url: u, part_path: part_path, digest: digest)
+    gunbc.artifact_acquisition.UpstreamRevision { revision: _ } => gunbc.artifact_acquisition.AttemptRejected { detail: url_file_revision_key_refusal }
+    gunbc.artifact_acquisition.ContentDigestSha256 { hex: digest } => match origin.locator {
+      gunbc.artifact_acquisition.SourceArgv { argv: _ } =>
+        gunbc.artifact_acquisition.AttemptRejected { detail: "this mirror was built with a command-line locator, which the single-file URL transport cannot fetch; it downloads a URL" as std.types.NonEmptyStr }
+      gunbc.artifact_acquisition.SourceUrl { url: u } => attempt_url_file_download(subject: subject, origin: origin, url: u, part_path: part_path, digest: digest)
     }
   }
 }
 
-fn attempt_url_file_download(subject: AcquisitionSubject, origin: AcquisitionSource, url: NonEmptyStr, part_path: NonEmptyStr, digest: NonEmptyStr) -> AcquisitionAttempt {
-  let downloaded = http.Client.DownloadToFile(url: url, destination: part_path)
+fn attempt_url_file_download(subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource, url: std.types.NonEmptyStr, part_path: std.types.NonEmptyStr, digest: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionAttempt {
+  let downloaded = extdeps.http.client.http.Client.DownloadToFile(url: url, destination: part_path)
   if downloaded.success == false {
-    AttemptUnreachable
+    gunbc.artifact_acquisition.AttemptUnreachable
   } else {
-    match sha256sum_verify_via_shell(path: part_path, expected_digest: digest) {
-      Sha256Matches => url_file_publish(subject: subject, origin: origin, part_path: part_path)
-      Sha256Mismatch => url_file_discard_mismatch(part_path: part_path)
-      Sha256VerifyInfraFailure { reason: r } => url_file_discard_infra_failure(part_path: part_path, subject: subject, origin: origin, reason: r)
+    match extdeps.tools.sha256sum.sha256sum_verify_via_shell(path: part_path, expected_digest: digest) {
+      extdeps.tools.sha256sum.Sha256Matches => url_file_publish(subject: subject, origin: origin, part_path: part_path)
+      extdeps.tools.sha256sum.Sha256Mismatch => url_file_discard_mismatch(part_path: part_path)
+      extdeps.tools.sha256sum.Sha256VerifyInfraFailure { reason: r } => url_file_discard_infra_failure(part_path: part_path, subject: subject, origin: origin, reason: r)
     }
   }
 }
 
-fn url_file_publish(subject: AcquisitionSubject, origin: AcquisitionSource, part_path: NonEmptyStr) -> AcquisitionAttempt {
-  let moved = shell.Move.File(source: part_path as FilePath, destination: subject.install_path as FilePath)
+fn url_file_publish(subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource, part_path: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionAttempt {
+  let moved = extdeps.shell.shell.Move.File(source: part_path as std.types.FilePath, destination: subject.install_path as std.types.FilePath)
   if moved.success {
-    AttemptTerminal { outcome: AcquisitionFetched {
+    gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionFetched {
       identity: subject.identity, install_path: subject.install_path, source: origin,
     } }
   } else {
-    AttemptTerminal { outcome: AcquisitionRefused { cause: PublishFailed {
+    gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.PublishFailed {
       identity: subject.identity, source: origin.identity, install_path: subject.install_path,
     } } }
   }
 }
 
-fn url_file_discard_mismatch(part_path: NonEmptyStr) -> AcquisitionAttempt {
-  let cleaned = shell.Remove.RecursiveForce(path: part_path as FilePath)
-  AttemptFailedKey
+fn url_file_discard_mismatch(part_path: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionAttempt {
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: part_path as std.types.FilePath)
+  gunbc.artifact_acquisition.AttemptFailedKey
 }
 
-fn url_file_discard_infra_failure(part_path: NonEmptyStr, subject: AcquisitionSubject, origin: AcquisitionSource, reason: NonEmptyStr) -> AcquisitionAttempt {
-  let cleaned = shell.Remove.RecursiveForce(path: part_path as FilePath)
-  AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed {
+fn url_file_discard_infra_failure(part_path: std.types.NonEmptyStr, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource, reason: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionAttempt {
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: part_path as std.types.FilePath)
+  gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed {
     identity: subject.identity, source: origin.identity, reason: reason,
   } } }
 }
 
-data url_file_acquisition_handler: AcquisitionHandler = AcquisitionHandler {
+data url_file_acquisition_handler: gunbc.artifact_acquisition.AcquisitionHandler = gunbc.artifact_acquisition.AcquisitionHandler {
   observe: observe_url_file_subject,
   ensure_parent: ensure_url_file_parent,
   attempt: attempt_url_file_source,

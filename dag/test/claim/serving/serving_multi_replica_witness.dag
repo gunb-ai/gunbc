@@ -1,58 +1,38 @@
 module test.claim.serving.serving_multi_replica_witness
 
-import std.types { Bool }
-import std.measure { byte_size, token_count }
-import gunbc.serving.serving_layout {
-  srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingReplicaConfig,
-}
-import gunbc.serving.serving_host_memory {
-  ServingMemoryUnread, srv4_strata_parked_budget, srv4_host_free_disk,
-}
-import gunbc.serving.serving_capacity_anchor {
-  serving_replica_grants, serving_replica_grant_for, GrantAdmits, GrantUnmodeled, GrantRefused,
-}
-import gunbc.serving.strata_parked_tier {
-  strata_replica_verdicts, strata_replica_verdict_for, RungAdmissible, RungRefused,
-  srv4_strata_restore_guard,
+
+data fx_parked_budget: gunbc.serving.serving_host_memory.ServingMemoryReading = gunbc.serving.serving_host_memory.ServingMemoryAssumed {
+  bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 128)),
+  reason: "fixture: a declared slot-file budget, supplied so the claim is about the per-replica verdict fold" as std.types.NonEmptyStr,
 }
 
-fn two_batch1_replicas_on_one_host() -> ServingLayoutResult {
-  match srv4_layout {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: u, evidence: e } =>
-      ServingLayoutConfigured {
-        replicas: concat(rs, [ServingReplicaConfig {
-          group: "strata-disk-b" as NonEmptyStr,
-          devices: ["2"] as List<NonEmptyStr>,
-          memory_max: byte_size(count: 1),
-          swap_max: ServingMemoryUnread { reason: "the second engine's swap tier is not read in this fixture" as NonEmptyStr },
-          retention_budget: byte_size(count: 0),
-          admitted_conversations: 4,
-          active_slots: 1,
-          max_context: token_count(count: 0),
-        }]),
-        unallocated_ram: u,
-        evidence: e,
-      }
-    ServingLayoutRefused { refusal: _ } => srv4_layout
-  }
+data fx_host_free_disk: gunbc.serving.serving_host_memory.ServingMemoryReading = gunbc.serving.serving_host_memory.ServingMemoryRead {
+  bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 186)),
+  provenance: "fixture: free space above the budget" as std.types.NonEmptyStr,
 }
 
-test fn witness_two_batch1_replicas_on_one_host_each_get_a_grant_and_a_parked_verdict() -> Bool {
-  let layout = two_batch1_replicas_on_one_host()
-  let grants = serving_replica_grants(layout, "srv4")
-  let verdicts = strata_replica_verdicts(layout, srv4_strata_parked_budget, srv4_host_free_disk, srv4_strata_restore_guard)
+data fx_restore_guard: gunbc.serving.strata_parked_tier.StrataRestoreGuard = gunbc.serving.strata_parked_tier.StrataRestoreGuard {
+  model_immutable: SafetyEstablished { evidence: "fixture: a release directory" as std.types.NonEmptyStr },
+  engine_build_matches: SafetyEstablished { evidence: "fixture: the engine runs the release the slot was saved under" as std.types.NonEmptyStr },
+  cites: "fixture" as std.types.NonEmptyStr,
+}
+
+test fn witness_each_per_card_replica_on_one_host_gets_a_grant_and_a_parked_verdict() -> Bool {
+  let layout = gunbc.serving.serving_layout.srv4_layout
+  let grants = gunbc.serving.serving_capacity_anchor.serving_replica_grants(layout, "srv4")
+  let verdicts = gunbc.serving.strata_parked_tier.strata_replica_verdicts(layout, fx_parked_budget, fx_host_free_disk, fx_restore_guard)
   let two_grants = count(grants) == 2
-  let every_grant_admits = all(grants, g => match g.grant { GrantAdmits { conversations: _ } => true GrantUnmodeled { obligation: _ } => false GrantRefused { reason: _ } => false })
+  let every_grant_admits = all(grants, g => match g.grant { gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: _ } => true gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: _ } => false gunbc.serving.serving_capacity_anchor.GrantRefused { reason: _ } => false })
   let two_verdicts = count(verdicts) == 2
-  let every_verdict_admits = all(verdicts, v => match v.admissibility { RungAdmissible { admission_standings: _ } => true RungRefused { why: _, reason: _, cites: _ } => false })
-  let second_replica_admits_by_group = match serving_replica_grant_for(layout: layout, deployment: "srv4", group: "strata-disk-b" as NonEmptyStr) {
-    GrantAdmits { conversations: _ } => true GrantUnmodeled { obligation: _ } => false GrantRefused { reason: _ } => false
+  let every_verdict_admits = all(verdicts, v => match v.admissibility { gunbc.serving.strata_parked_tier.RungAdmissible { admission_standings: _ } => true gunbc.serving.strata_parked_tier.RungRefused { why: _, reason: _, cites: _ } => false })
+  let second_replica_admits_by_group = match gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: "srv4", group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv4_strata_names, bus: gunbc.serving.serving_layout.srv4_card_1.bus)) {
+    gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: _ } => true gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: _ } => false gunbc.serving.serving_capacity_anchor.GrantRefused { reason: _ } => false
   }
-  let absent_group_grant_refuses = match serving_replica_grant_for(layout: layout, deployment: "srv4", group: "group-the-layout-does-not-carry" as NonEmptyStr) {
-    GrantRefused { reason: _ } => true GrantUnmodeled { obligation: _ } => false GrantAdmits { conversations: _ } => false
+  let absent_group_grant_refuses = match gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: "srv4", group: "group-the-layout-does-not-carry" as std.types.NonEmptyStr) {
+    gunbc.serving.serving_capacity_anchor.GrantRefused { reason: _ } => true gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: _ } => false gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: _ } => false
   }
-  let absent_group_verdict_refuses = match strata_replica_verdict_for(l: layout, budget: srv4_strata_parked_budget, free: srv4_host_free_disk, guard: srv4_strata_restore_guard, group: "group-the-layout-does-not-carry" as NonEmptyStr) {
-    RungRefused { why: _, reason: _, cites: _ } => true RungAdmissible { admission_standings: _ } => false
+  let absent_group_verdict_refuses = match gunbc.serving.strata_parked_tier.strata_replica_verdict_for(l: layout, budget: fx_parked_budget, free: fx_host_free_disk, guard: fx_restore_guard, group: "group-the-layout-does-not-carry" as std.types.NonEmptyStr) {
+    gunbc.serving.strata_parked_tier.RungRefused { why: _, reason: _, cites: _ } => true gunbc.serving.strata_parked_tier.RungAdmissible { admission_standings: _ } => false
   }
   two_grants && every_grant_admits && two_verdicts && every_verdict_admits && second_replica_admits_by_group && absent_group_grant_refuses && absent_group_verdict_refuses
 }

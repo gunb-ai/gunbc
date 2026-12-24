@@ -1,168 +1,124 @@
 module test.claim.roadmap.roadmap_launch_canary_witness
 
-import std.types { String, Bool, List }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, RoadmapNodeIdentity, RoadmapNode, RoadmapEdge,
-  ManualAcceptance,
-  SectionElement, Group, SectionGroup,
-}
-import gunbc.roadmap.roadmap_status {
-  TicketLine, DerivableLine,
-}
-import gunbc.roadmap.roadmap_execution_contract {
-  WorkItemExecutionContract, ExecutionContractUnspecified,
-  ContractCloses, contract_closure,
-}
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_spawner { spawn_frontier, next_spawnable, node_unmet_parent_ids, node_closes_dependency, doc_all_nodes, doc_all_edges }
-import gunbc.roadmap.roadmap_presentation {
-  WorkLifecycle, OpenLifecycle, ReviewLifecycle, DoneLifecycle, work_lifecycle, omitted_node_lifecycle,
-  WorkScheduling, SchedulingReady, SchedulingNotReady, work_scheduling }
-import gunbc.roadmap.roadmap_readiness { ReadinessGap, GapDependencies, GapContract }
-import gunbc.roadmap.roadmap_validation_oracle { OraclePinScope, OraclePinnable, OracleNotPinnable, validation_oracle_scopes }
-import gunbc.roadmap.roadmap_dispatch_environment {
-  DispatchEnvironmentAdmission, EnvironmentAdmitted, EnvironmentRefused,
-  dispatch_environment_admission_decision,
-}
-import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchAdmission, LaunchAdmitted, LaunchRefused, LaunchNotReady, launch_graph_of_document, launch_admission,
-}
-import gunbc.roadmap.roadmap_spawn_mode { Operator }
-import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_standing_clear }
-import gunbc.roadmap.roadmap_launch_canary {
-  roadmap_launch_canary_parent_id, roadmap_launch_canary_child_id,
-  roadmap_launch_canary_parent_identity, roadmap_launch_canary_child_identity,
-  roadmap_launch_canary_parent_node_id, roadmap_launch_canary_child_node_id,
-  roadmap_launch_canary_edge, roadmap_launch_canary_execution_contract,
-  roadmap_launch_canary_ticket, roadmap_launch_canary_oracle_entry, roadmap_launch_canary_oracle_function,
-  roadmap_launch_canary_parent_lineage,
-}
-import test.manual.roadmap_launch_canary_oracle {
-  roadmap_launch_canary_nonce,
-  roadmap_launch_canary_expected_sentinel,
-  roadmap_launch_canary_sentinel_completed,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn canary_node(
-  identity: RoadmapNodeIdentity,
-  id: RoadmapNodeId,
-  execution: WorkItemExecutionContract,
-) -> RoadmapNode {
-  RoadmapNode {
+  identity: gunbc.planning.piece.MintedIdentity,
+  id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  execution: gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract,
+) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
     identity: identity,
     node: id,
-    line: TicketLine { ticket: roadmap_launch_canary_ticket() },
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_ticket() },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: ManualAcceptance },
+    dispatch: Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance },
     execution: execution,
     owner: "",
-    parent: roadmap_launch_canary_parent_lineage(),
+    parent: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_lineage(),
   }
 }
 
-fn canary_parent() -> RoadmapNode {
+fn canary_parent() -> gunbc.roadmap.roadmap_model.RoadmapNode {
   canary_node(
-    identity: roadmap_launch_canary_parent_identity,
-    id: roadmap_launch_canary_parent_node_id(),
-    execution: roadmap_launch_canary_execution_contract(),
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_identity,
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_node_id(),
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
   )
 }
 
-fn canary_child() -> RoadmapNode {
+fn canary_child() -> gunbc.roadmap.roadmap_model.RoadmapNode {
   canary_node(
-    identity: roadmap_launch_canary_child_identity,
-    id: roadmap_launch_canary_child_node_id(),
-    execution: roadmap_launch_canary_execution_contract(),
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_identity,
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
   )
 }
 
-fn canary_doc(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapDocument {
-  RoadmapDocument {
+fn canary_doc(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  gunbc.roadmap.roadmap_document.RoadmapDocument {
     preamble: [],
     lead_lanes: [],
-    sections: [RoadmapSection {
+    sections: [gunbc.roadmap.roadmap_document.RoadmapSection {
       title: "Roadmap launch canary (synthetic)",
-      elements: [Group { group: SectionGroup { label: "canary", nodes: nodes, edges: edges } }],
+      elements: [gunbc.roadmap.roadmap_model.Group { group: gunbc.roadmap.roadmap_model.SectionGroup { label: "canary", nodes: nodes, edges: edges } }],
     }],
   }
 }
 
-fn canary_graph() -> RoadmapDocument {
-  canary_doc(nodes: [canary_parent(), canary_child()], edges: [roadmap_launch_canary_edge()])
+fn canary_graph() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  canary_doc(nodes: [canary_parent(), canary_child()], edges: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_edge()])
 }
 
-fn canary_graph_without_edge() -> RoadmapDocument {
+fn canary_graph_without_edge() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
   canary_doc(nodes: [canary_parent(), canary_child()], edges: [])
 }
 
 fn scheduling_of(
-  doc: RoadmapDocument,
-  id: RoadmapNodeId,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-) -> WorkScheduling? {
-  let nodes = doc_all_nodes(doc: doc)
-  let edges = doc_all_edges(doc: doc)
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
+  id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  accepted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+) -> gunbc.roadmap.roadmap_presentation.WorkScheduling? {
+  let nodes = gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc)
+  let edges = gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc)
   match nodes |> filter(n => n.node == id) |> first {
     Present { value: n } =>
-      Present { value: work_scheduling(rn: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: []) }
+      Present { value: gunbc.roadmap.roadmap_presentation.work_scheduling(rn: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: []) }
     Absent => Absent
   }
 }
 
 fn blockers_of(
-  doc: RoadmapDocument,
-  id: RoadmapNodeId,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-) -> List<String> {
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
+  id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  accepted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+) -> std.types.List<String> {
   match scheduling_of(doc: doc, id: id, accepted: accepted, withheld: withheld) {
     Present { value: s } =>
       match s {
-        SchedulingNotReady { missing } => flat_map(missing, g => dependency_blockers_of(g: g))
-        SchedulingReady => []
+        gunbc.roadmap.roadmap_presentation.SchedulingNotReady { missing } => flat_map(missing, g => dependency_blockers_of(g: g))
+        gunbc.roadmap.roadmap_presentation.SchedulingReady => []
       }
     Absent => []
   }
 }
 
-fn dependency_blockers_of(g: ReadinessGap) -> List<String> {
+fn dependency_blockers_of(g: gunbc.roadmap.roadmap_readiness.ReadinessGap) -> std.types.List<String> {
   match g {
-    GapDependencies { blockers } => blockers
+    gunbc.roadmap.roadmap_readiness.GapDependencies { blockers } => blockers
     _ => []
   }
 }
 
 fn is_ready(
-  doc: RoadmapDocument,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  id: RoadmapNodeId,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
+  accepted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
 ) -> Bool {
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: accepted, withheld: withheld, receipt_mismatched: [])
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [], accepted: accepted, withheld: withheld, receipt_mismatched: [])
   any(frontier.ready, n => n.node == id)
     && any(
-      next_spawnable(doc: doc, merged: [], accepted: accepted, withheld: withheld, receipt_mismatched: []),
+      gunbc.roadmap.roadmap_spawner.next_spawnable(doc: doc, merged: [], accepted: accepted, withheld: withheld, receipt_mismatched: []),
       n => n.node == id,
     )
     && (match scheduling_of(doc: doc, id: id, accepted: accepted, withheld: withheld) {
       Present { value: s } => match s {
-        SchedulingReady => true
-        SchedulingNotReady { missing: _ } => false
+        gunbc.roadmap.roadmap_presentation.SchedulingReady => true
+        gunbc.roadmap.roadmap_presentation.SchedulingNotReady { missing: _ } => false
       }
       Absent => false
     })
 }
 
-fn blocked_exactly_by(doc: RoadmapDocument, id: RoadmapNodeId, blocker: String) -> Bool {
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+fn blocked_exactly_by(doc: gunbc.roadmap.roadmap_document.RoadmapDocument, id: gunbc.roadmap.roadmap_model.RoadmapNodeId, blocker: String) -> Bool {
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   let blockers = blockers_of(doc: doc, id: id, accepted: [], withheld: [])
-  let unmet = node_unmet_parent_ids(
-    nodes: doc_all_nodes(doc: doc), edges: doc_all_edges(doc: doc), accepted: [], withheld: [], receipt_mismatched: [], id: id,
+  let unmet = gunbc.roadmap.roadmap_spawner.node_unmet_parent_ids(
+    nodes: gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc), edges: gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc), accepted: [], withheld: [], receipt_mismatched: [], id: id,
   )
   any(frontier.upcoming, n => n.node == id)
     && !any(frontier.ready, n => n.node == id)
@@ -174,24 +130,24 @@ fn blocked_exactly_by(doc: RoadmapDocument, id: RoadmapNodeId, blocker: String) 
 
 test fn witness_canary_parent_ready() -> Bool {
   is_ready(
-    doc: canary_graph(), accepted: [], withheld: [], id: roadmap_launch_canary_parent_node_id(),
+    doc: canary_graph(), accepted: [], withheld: [], id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_node_id(),
   )
 }
 
 test fn witness_canary_child_blocked_by_exact_parent() -> Bool {
   blocked_exactly_by(
     doc: canary_graph(),
-    id: roadmap_launch_canary_child_node_id(),
-    blocker: roadmap_launch_canary_parent_id as String,
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+    blocker: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_id as String,
   )
 }
 
 test fn witness_canary_child_ready_after_parent_accepted() -> Bool {
   let doc = canary_graph()
-  let parent = roadmap_launch_canary_parent_node_id()
-  let child = roadmap_launch_canary_child_node_id()
-  let while_open = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
-  let after_acceptance = spawn_frontier(doc: doc, merged: [], accepted: [parent], withheld: [], receipt_mismatched: [])
+  let parent = gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_node_id()
+  let child = gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id()
+  let while_open = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  let after_acceptance = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [], accepted: [parent], withheld: [], receipt_mismatched: [])
   any(while_open.upcoming, n => n.node == child)
     && any(while_open.ready, n => n.node == parent)
     && any(after_acceptance.ready, n => n.node == child)
@@ -199,90 +155,90 @@ test fn witness_canary_child_ready_after_parent_accepted() -> Bool {
     && !any(after_acceptance.upcoming, n => n.node == parent)
 }
 
-fn canary_parent_derivable() -> RoadmapNode {
-  RoadmapNode {
-    identity: roadmap_launch_canary_parent_identity,
-    node: roadmap_launch_canary_parent_node_id(),
-    line: DerivableLine { prs: [1], title: "Roadmap launch canary: flip one sentinel", description: "" },
+fn canary_parent_derivable() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_identity,
+    node: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_node_id(),
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [1], title: "Roadmap launch canary: flip one sentinel", description: "" },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: ManualAcceptance },
-    execution: roadmap_launch_canary_execution_contract(),
+    dispatch: Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance },
+    execution: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract(),
     owner: "",
-    parent: roadmap_launch_canary_parent_lineage(),
+    parent: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_lineage(),
   }
 }
 
-fn lifecycle_is_review(l: WorkLifecycle) -> Bool {
+fn lifecycle_is_review(l: gunbc.roadmap.roadmap_presentation.WorkLifecycle) -> Bool {
   match l {
-    ReviewLifecycle => true
-    OpenLifecycle => false
-    DoneLifecycle => false
+    gunbc.roadmap.roadmap_presentation.ReviewLifecycle => true
+    gunbc.roadmap.roadmap_presentation.OpenLifecycle => false
+    gunbc.roadmap.roadmap_presentation.DoneLifecycle => false
   }
 }
 
-fn lifecycle_is_open(l: WorkLifecycle) -> Bool {
+fn lifecycle_is_open(l: gunbc.roadmap.roadmap_presentation.WorkLifecycle) -> Bool {
   match l {
-    OpenLifecycle => true
-    ReviewLifecycle => false
-    DoneLifecycle => false
+    gunbc.roadmap.roadmap_presentation.OpenLifecycle => true
+    gunbc.roadmap.roadmap_presentation.ReviewLifecycle => false
+    gunbc.roadmap.roadmap_presentation.DoneLifecycle => false
   }
 }
 
-fn lifecycle_is_done(l: WorkLifecycle) -> Bool {
+fn lifecycle_is_done(l: gunbc.roadmap.roadmap_presentation.WorkLifecycle) -> Bool {
   match l {
-    DoneLifecycle => true
-    OpenLifecycle => false
-    ReviewLifecycle => false
+    gunbc.roadmap.roadmap_presentation.DoneLifecycle => true
+    gunbc.roadmap.roadmap_presentation.OpenLifecycle => false
+    gunbc.roadmap.roadmap_presentation.ReviewLifecycle => false
   }
 }
 
-fn canary_log_holds_none_retired() -> List<RoadmapNodeId> { [] }
+fn canary_log_holds_none_retired() -> std.types.List<gunbc.planning.piece.MintedIdentity> { [] }
 
-fn child_blocked_under(parent: RoadmapNode) -> Bool {
+fn child_blocked_under(parent: gunbc.roadmap.roadmap_model.RoadmapNode) -> Bool {
   blocked_exactly_by(
-    doc: canary_doc(nodes: [parent, canary_child()], edges: [roadmap_launch_canary_edge()]),
-    id: roadmap_launch_canary_child_node_id(),
-    blocker: roadmap_launch_canary_parent_id as String,
+    doc: canary_doc(nodes: [parent, canary_child()], edges: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_edge()]),
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+    blocker: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_id as String,
   )
 }
 
 test fn witness_canary_merged_unaccepted_parent_keeps_child_blocked() -> Bool {
   let parent = canary_parent_derivable()
-  lifecycle_is_review(l: work_lifecycle(rn: parent, merged: [1]))
-    && !node_closes_dependency(retired: canary_log_holds_none_retired(), n: parent)
+  lifecycle_is_review(l: gunbc.roadmap.roadmap_presentation.work_lifecycle(rn: parent, merged: [1]))
+    && !gunbc.roadmap.roadmap_spawner.node_closes_dependency(retired: canary_log_holds_none_retired(), n: parent)
     && child_blocked_under(parent: parent)
 }
 
 test fn control_unmerged_parent_is_open_not_review() -> Bool {
   let parent = canary_parent_derivable()
-  lifecycle_is_open(l: work_lifecycle(rn: parent, merged: []))
-    && !lifecycle_is_review(l: work_lifecycle(rn: parent, merged: []))
-    && !node_closes_dependency(retired: canary_log_holds_none_retired(), n: parent)
+  lifecycle_is_open(l: gunbc.roadmap.roadmap_presentation.work_lifecycle(rn: parent, merged: []))
+    && !lifecycle_is_review(l: gunbc.roadmap.roadmap_presentation.work_lifecycle(rn: parent, merged: []))
+    && !gunbc.roadmap.roadmap_spawner.node_closes_dependency(retired: canary_log_holds_none_retired(), n: parent)
     && child_blocked_under(parent: parent)
 }
 
 test fn witness_canary_three_lifecycle_states_are_distinct() -> Bool {
   let open = canary_parent_derivable()
-  lifecycle_is_open(l: work_lifecycle(rn: open, merged: []))
-    && lifecycle_is_review(l: work_lifecycle(rn: open, merged: [1]))
-    && lifecycle_is_done(l: omitted_node_lifecycle(rn: open, merged: [1], accepted: true))
-    && !lifecycle_is_done(l: work_lifecycle(rn: open, merged: [1]))
-    && !node_closes_dependency(retired: canary_log_holds_none_retired(), n: open)
+  lifecycle_is_open(l: gunbc.roadmap.roadmap_presentation.work_lifecycle(rn: open, merged: []))
+    && lifecycle_is_review(l: gunbc.roadmap.roadmap_presentation.work_lifecycle(rn: open, merged: [1]))
+    && lifecycle_is_done(l: gunbc.roadmap.roadmap_presentation.omitted_node_lifecycle(rn: open, merged: [1], accepted: true))
+    && !lifecycle_is_done(l: gunbc.roadmap.roadmap_presentation.work_lifecycle(rn: open, merged: [1]))
+    && !gunbc.roadmap.roadmap_spawner.node_closes_dependency(retired: canary_log_holds_none_retired(), n: open)
     && child_blocked_under(parent: open)
     && is_ready(
       doc: canary_graph(),
-      accepted: [roadmap_launch_canary_parent_node_id()],
+      accepted: [gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_node_id()],
       withheld: [],
-      id: roadmap_launch_canary_child_node_id(),
+      id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
     )
     && !is_ready(
-      doc: canary_graph(), accepted: [], withheld: [], id: roadmap_launch_canary_child_node_id(),
+      doc: canary_graph(), accepted: [], withheld: [], id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
     )
 }
 
 test fn witness_spawner_and_page_scheduler_answer_from_the_same_population() -> Bool {
-  let parent = roadmap_launch_canary_parent_node_id()
-  let child = roadmap_launch_canary_child_node_id()
+  let parent = gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_node_id()
+  let child = gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id()
   let doc = canary_graph()
   !is_ready(doc: doc, accepted: [], withheld: [], id: child)
     && count(blockers_of(doc: doc, id: child, accepted: [], withheld: [])) == 1
@@ -294,19 +250,19 @@ test fn witness_spawner_and_page_scheduler_answer_from_the_same_population() -> 
 
 test fn witness_canary_a_retired_parent_closes_the_dependency_and_an_unretired_one_does_not() -> Bool {
   let parent = canary_parent_derivable()
-  node_closes_dependency(retired: [parent.node], n: parent)
-    && !node_closes_dependency(retired: canary_log_holds_none_retired(), n: parent)
+  gunbc.roadmap.roadmap_spawner.node_closes_dependency(retired: [gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: parent)], n: parent)
+    && !gunbc.roadmap.roadmap_spawner.node_closes_dependency(retired: canary_log_holds_none_retired(), n: parent)
 }
 
 test fn falsifier_deleting_edge_changes_child_decision() -> Bool {
   let doc = canary_graph_without_edge()
-  !blocked_exactly_by(doc: doc, id: roadmap_launch_canary_child_node_id(), blocker: roadmap_launch_canary_parent_id as String)
+  !blocked_exactly_by(doc: doc, id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(), blocker: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_id as String)
     && is_ready(
-      doc: doc, accepted: [], withheld: [], id: roadmap_launch_canary_child_node_id(),
+      doc: doc, accepted: [], withheld: [], id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
     )
     && count(
       blockers_of(
-        doc: doc, id: roadmap_launch_canary_child_node_id(), accepted: [], withheld: [],
+        doc: doc, id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(), accepted: [], withheld: [],
       )
     ) == 0
 }
@@ -314,45 +270,45 @@ test fn falsifier_deleting_edge_changes_child_decision() -> Bool {
 test fn falsifier_wrong_blocker_identity_refused() -> Bool {
   !blocked_exactly_by(
     doc: canary_graph(),
-    id: roadmap_launch_canary_child_node_id(),
-    blocker: join([roadmap_launch_canary_parent_id as String, "-other"], ""),
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+    blocker: join([gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_parent_id as String, "-other"], ""),
   )
     && !blocked_exactly_by(
       doc: canary_graph(),
-      id: roadmap_launch_canary_child_node_id(),
-      blocker: roadmap_launch_canary_child_id as String,
+      id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+      blocker: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_id as String,
     )
 }
 
 test fn witness_oracle_red_on_pending_sentinel() -> Bool {
-  !roadmap_launch_canary_sentinel_completed(value: join(["pending:", roadmap_launch_canary_nonce as String], ""))
+  !test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: join(["pending:", test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_nonce as String], ""))
 }
 
 test fn witness_oracle_green_on_exact_authorized_mutation() -> Bool {
-  roadmap_launch_canary_sentinel_completed(value: join(["completed:", roadmap_launch_canary_nonce as String], ""))
-    && roadmap_launch_canary_sentinel_completed(value: roadmap_launch_canary_expected_sentinel())
+  test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: join(["completed:", test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_nonce as String], ""))
+    && test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_expected_sentinel())
 }
 
 test fn falsifier_oracle_red_on_wrong_or_missing_nonce() -> Bool {
-  !roadmap_launch_canary_sentinel_completed(value: "completed:")
-    && !roadmap_launch_canary_sentinel_completed(value: "completed")
-    && !roadmap_launch_canary_sentinel_completed(value: "completed:WRONGNONCE")
-    && !roadmap_launch_canary_sentinel_completed(value: join(["completed:", roadmap_launch_canary_nonce as String, "x"], ""))
-    && !roadmap_launch_canary_sentinel_completed(value: join(["Completed:", roadmap_launch_canary_nonce as String], ""))
-    && !roadmap_launch_canary_sentinel_completed(value: "")
+  !test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: "completed:")
+    && !test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: "completed")
+    && !test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: "completed:WRONGNONCE")
+    && !test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: join(["completed:", test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_nonce as String, "x"], ""))
+    && !test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: join(["Completed:", test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_nonce as String], ""))
+    && !test.manual.roadmap_launch_canary_oracle.roadmap_launch_canary_sentinel_completed(value: "")
 }
 
 test fn witness_canary_contract_closes_with_pinnable_oracle() -> Bool {
-  let contract = roadmap_launch_canary_execution_contract()
-  let scopes = validation_oracle_scopes(contract: contract)
-  match contract_closure(contract: contract) {
-    ContractCloses { validations: _ } =>
+  let contract = gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract()
+  let scopes = gunbc.roadmap.roadmap_validation_oracle.validation_oracle_scopes(contract: contract)
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: contract) {
+    gunbc.roadmap.roadmap_execution_contract.ContractCloses { validations: _ } =>
       count(scopes) == 1
         && all(scopes, s => match s {
-          OraclePinnable { oracle } =>
-            oracle.entry as String == roadmap_launch_canary_oracle_entry as String
-              && oracle.function as String == roadmap_launch_canary_oracle_function as String
-          OracleNotPinnable { validation_label: _, reason: _ } => false
+          gunbc.roadmap.roadmap_validation_oracle.OraclePinnable { oracle } =>
+            oracle.entry as String == gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_oracle_entry as String
+              && oracle.function as String == gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_oracle_function as String
+          gunbc.roadmap.roadmap_validation_oracle.OracleNotPinnable { validation_label: _, reason: _ } => false
         })
     _ => false
   }
@@ -360,47 +316,47 @@ test fn witness_canary_contract_closes_with_pinnable_oracle() -> Bool {
 
 test fn finding_unspecified_contract_is_on_the_frontier_but_not_ready() -> Bool {
   let unbound = canary_node(
-    identity: roadmap_launch_canary_child_identity,
-    id: roadmap_launch_canary_child_node_id(),
-    execution: ExecutionContractUnspecified,
+    identity: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_identity,
+    id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
   )
   let doc = canary_doc(nodes: [unbound], edges: [])
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
-  let environment = dispatch_environment_admission_decision(
-    contract: ExecutionContractUnspecified,
+  let frontier = gunbc.roadmap.roadmap_spawner.spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  let environment = gunbc.roadmap.roadmap_dispatch_environment.dispatch_environment_admission_decision(
+    contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     receipts: [],
     validation_summary: "",
   )
-  let admission = launch_admission(
-    cause: Operator,
-    standing: launch_fixture_standing_clear(mode: ManualReady),
-    graph: launch_graph_of_document(doc: doc, accepted: [], withheld: [], receipt_mismatched: []),
+  let admission = gunbc.roadmap.roadmap_launch_admission.launch_admission(
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing_clear(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady),
+    graph: gunbc.roadmap.roadmap_launch_admission.launch_graph_of_document(doc: doc, accepted: [], withheld: [], receipt_mismatched: []),
     merged: [],
-    node_id: roadmap_launch_canary_child_node_id() as String,
+    node_id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id() as String,
     reserved: 0,
   )
-  any(frontier.ready, n => n.node == roadmap_launch_canary_child_node_id())
+  any(frontier.ready, n => n.node == gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id())
     && !is_ready(
-      doc: doc, accepted: [], withheld: [], id: roadmap_launch_canary_child_node_id(),
+      doc: doc, accepted: [], withheld: [], id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(),
     )
     && (match scheduling_of(
-      doc: doc, id: roadmap_launch_canary_child_node_id(), accepted: [], withheld: [],
+      doc: doc, id: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_child_node_id(), accepted: [], withheld: [],
     ) {
       Present { value: s } => match s {
-        SchedulingNotReady { missing } => count(missing) == 1 && all(missing, g => match g { GapContract { detail: _ } => true  _ => false })
+        gunbc.roadmap.roadmap_presentation.SchedulingNotReady { missing } => count(missing) == 1 && all(missing, g => match g { gunbc.roadmap.roadmap_readiness.GapContract { detail: _ } => true  _ => false })
         _ => false
       }
       Absent => false
     })
     && (match environment {
-      EnvironmentRefused { receipts: _, validation_summary: _, reason: _ } => true
-      EnvironmentAdmitted { receipts: _, validation_summary: _ } => false
+      gunbc.roadmap.roadmap_dispatch_environment.EnvironmentRefused { receipts: _, validation_summary: _, reason: _ } => true
+      gunbc.roadmap.roadmap_dispatch_environment.EnvironmentAdmitted { receipts: _, validation_summary: _ } => false
     })
     && (match admission {
-      LaunchRefused { refusal } => match refusal {
-        LaunchNotReady { missing } => count(missing) == 1 && all(missing, g => match g { GapContract { detail: _ } => true  _ => false })
+      gunbc.roadmap.roadmap_launch_admission.LaunchRefused { refusal } => match refusal {
+        gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing } => count(missing) == 1 && all(missing, g => match g { gunbc.roadmap.roadmap_readiness.GapContract { detail: _ } => true  _ => false })
         _ => false
       }
-      LaunchAdmitted { identity: _ } => false
+      gunbc.roadmap.roadmap_launch_admission.LaunchAdmitted { identity: _ } => false
     })
 }

@@ -1,189 +1,122 @@
 module gunbc.serving.serving_replica_profile
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat, nat_ceil_div }
-import std.optional { Optional, Present, Absent }
-import std.measure {
-  ByteSize, Millisecond, MoneyAmountMicro, PositiveMeasureCountBuilt, PositiveMeasureCountRefused,
-  PositiveSlotCount, TokenCount, TokensPerSecond, Watt,
-  byte_size, byte_size_count, millisecond, money_amount_micro, positive_slot_count,
-  positive_measure_count, positive_measure_count_from_int, positive_slot_count_value, token_count,
-  tokens_per_second, tokens_per_second_count, watt_count,
-}
-import std.algebra { string_contains }
-import std.integer { nat_to_int }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_identity }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited, cited_figure_read_obligation }
-import extdeps.huggingface.hub { HubRepoId }
-import extdeps.strata.serve_flags {
-  StrataServeFlags, StrataLaunchParameters, strata_launch_with_parallel,
-  StrataConversationCache, StrataConversationCacheBudget, StrataConversationCacheOff,
-  StrataConversationCacheUnset, strata_conversation_cache_words,
-  strata_parallel_minimum_slots,
-  strata_conversation_cache_unset_standing, strata_conversation_cache_unset_standing_pre_0_2_3,
-}
-import product.fabric.serving_throughput { ServingThroughput, ThroughputOperatorReading, ThroughputUnread }
-import gunbc.fleet.fleet_host_identity {
-  HostIdentity, operator_host_6ce85c, operator_host_srv1, operator_host_srv3, operator_host_srv4,
-}
-import gunbc.fleet.gpu_power_cap_boot_state { host_wide_gpu_cap_watts }
-import product.host_identity { host_identity_eq }
-import gunbc.host.srv1_serving_startup_receipt { srv1_serving_startup_reading }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import gunbc.serving.serving_host_memory {
-  ServingEngineMemory, ServingMemoryAssumed, ServingMemoryRead, ServingMemoryReading, ServingMemoryUnread,
-  host_6ce85c_engine_as_launched, srv1_lmcache_l1_tier, srv1_vllm_disk_snapshot_cost, srv1_vllm_disk_tier,
-  srv1_vllm_engine_memory,
-  srv3_strata_engine_memory, srv3_strata_snapshot_cost,
-  srv4_serving_engine_memory, srv4_strata_snapshot_cost, srv4_strata_parked_budget,
-  strata_iq3_s_snapshot_cost,
-}
-import gunbc.serving.serving_layout {
-  ArtifactHeldEvictable, ArtifactHeldPinned, ServingArtifactHold, ServingArtifactRung, ServingDevice,
-  ServingLayoutResult,
-  ServingSharedArtifact, host_6ce85c_a16_buses, host_6ce85c_grant, host_6ce85c_routed_expert_artifact,
-  serving_artifact_charged_host_ram, srv3_grant, srv3_layout, srv3_routed_expert_artifact, srv4_grant,
-  srv4_layout, srv4_routed_expert_artifact,
-}
-import gunbc.serving.serving_warm_admission { ServingWarmAdmission }
-import gunbc.serving.serving_capacity_anchor {
-  GrantAdmits, GrantUnmodeled, RungAdds, RungInclusiveOfHotter, ServingCapacityAnchor, ServingCapacityShape,
-  ServingRetentionGrant, ServingRungSharing, ServingShapeDerived, ServingShapeEstimated, ServingShapeRefusalReason,
-  ServingShapeRefused, ServingSwapDurability, ServingSwapMechanism, ServingSwapTier,
-  ServingWarmSwap, SwapByEngineEviction, SwapTierDisk, SwapTierHostRam, SurvivesProcessRestart,
-  WarmSwapRestores,
-  engine_warm_swap, serving_capacity_shape, serving_conversation_policy, serving_replica_grant_for,
-  slot_file_warm_swap, ServingGpuKvPool, GpuKvPoolNotBinding, GpuKvPoolRead, srv1_gpu_kv_pool, within_gpu_kv_pool,
-}
-import gunbc.serving.flash_next_maxq_fork_measurements { fork_prefill_readings }
-import gunbc.serving.flash_next_topology { ServingTopology, topology_dp }
-import gunbc.serving.srv1_topology_comparison {
-  Srv1TopologyRunIdentity, srv1_layout, srv1_topology_reading, srv1_topology_run,
-}
-import gunbc.serving.srv1_serving_launch { LilServeLaunch, srv1_serving_launch }
-import extdeps.vllm.lil_serve {
-  LilServeHardware, LilServeHardwareName, LilServeProfile, LilServeProfileName,
-}
-import gunbc.serving.strata_ada_pair_cell { srv3_iq3_s_artifact, srv3_strata_launch_parameters }
-import gunbc.serving.strata_parked_tier { strata_warm_admission, srv4_strata_rung_admissible }
-import gunbc.serving.serving_benchmark_run_receipt { ServingArtifact }
 
 type ServingEngineKind = LilVllm | StrataEngine
 
 type ReplicaModel
   = LilModel {
-      served_model: NonEmptyStr
-      checkpoint: HubRepoId
-      checkpoint_revision: NonEmptyStr
-      kv_cache_dtype: NonEmptyStr
-      launch: LilServeLaunch
-      run: Srv1TopologyRunIdentity
+      served_model: std.types.NonEmptyStr
+      checkpoint: extdeps.huggingface.hub.HubRepoId
+      checkpoint_revision: std.types.NonEmptyStr
+      kv_cache_dtype: std.types.NonEmptyStr
+      launch: extdeps.vllm.lil_serve.LilServeLaunch
+      run: gunbc.serving.srv1_topology_comparison.Srv1TopologyRunIdentity
     }
   | StrataModel {
-      artifact: ServingArtifact
-      artifact_standing: CitedFigureStanding
-      flags: Optional<StrataLaunchParameters>
-      flags_standing: Optional<CitedFigureStanding>
+      artifact: gunbc.serving.serving_benchmark_run_receipt.ServingArtifact
+      artifact_standing: extdeps.external_authority.CitedFigureStanding
+      flags: std.optional.Optional<extdeps.strata.serve_flags.StrataLaunchParameters>
+      flags_standing: std.optional.Optional<extdeps.external_authority.CitedFigureStanding>
     }
 
 type ReplicaGpuCard {
-  name: NonEmptyStr
-  board: DeclarationRef
-  vram: Optional<ServingMemoryReading>
-  power_cap: Optional<Watt>
-  uuid: Optional<NonEmptyStr>
-  pci_bus: Optional<NonEmptyStr>
+  name: std.types.NonEmptyStr
+  board: std.decl_ref.DeclarationRef
+  vram: std.optional.Optional<gunbc.serving.serving_host_memory.ServingMemoryReading>
+  power_cap: std.optional.Optional<std.measure.Watt>
+  uuid: std.optional.Optional<std.types.NonEmptyStr>
+  pci_bus: std.optional.Optional<std.types.NonEmptyStr>
 }
 
-fn card_of(d: ServingDevice, host: HostIdentity) -> ReplicaGpuCard {
+fn card_of(d: gunbc.serving.serving_layout.ServingDevice, host: product.host_identity.HostIdentity) -> ReplicaGpuCard {
   ReplicaGpuCard {
     name: d.device,
     board: d.board,
-    vram: Present { value: d.vram },
-    power_cap: host_wide_gpu_cap_watts(host: host),
-    uuid: Absent,
-    pci_bus: Absent,
+    vram: std.optional.Present { value: d.vram },
+    power_cap: gunbc.fleet.gpu_power_cap_boot_state.host_wide_gpu_cap_watts(host: host),
+    uuid: std.optional.Absent,
+    pci_bus: std.optional.Absent,
   }
 }
 
 type ReplicaParallelism
   = ReplicaOnOneDevice
   | ReplicaAcrossDevices {
-      devices: Nat
+      devices: std.nat.Nat
     }
 
 type ReplicaFigures
   = FiguresAtCoordinate {
-      topology: ServingTopology
-      sessions: Nat
+      topology: gunbc.serving.flash_next_topology.ServingTopology
+      sessions: std.nat.Nat
     }
   | FiguresOnRow {
-      context: TokenCount
-      throughput: ServingThroughput
-      cold_prefill: Optional<TokensPerSecond>
-      cold_prefill_standing: CitedFigureStanding
+      context: std.measure.TokenCount
+      throughput: product.fabric.serving_throughput.ServingThroughput
+      cold_prefill: std.optional.Optional<std.measure.TokensPerSecond>
+      cold_prefill_standing: extdeps.external_authority.CitedFigureStanding
     }
-  | FiguresUnmeasured { obligation: NonEmptyStr }
+  | FiguresUnmeasured { obligation: std.types.NonEmptyStr }
 
-fn strata_gpu_kv_pool() -> ServingGpuKvPool {
-  GpuKvPoolNotBinding {
-    reason: "Bet, not fact: this Strata card's cap is bounded by the retain/RAM session figure rather than the on-GPU KV pool, because Strata parks IDLE sessions in host RAM. Active turns still hold their KV on the GPU, so the bet is wrong -- the pool is the binding term -- if the active turns' on-GPU KV alone fills the pool at the policy context before the RAM session figure is reached; read that card's 'GPU KV cache size' log line and switch it to GpuKvPoolRead to check the bet." as NonEmptyStr,
-    trigger: "A Strata deployment's active-turn KV fills the GPU pool at the policy context, or parked sessions move onto a GPU KV pool -- either makes the pool the binding resource." as NonEmptyStr,
+fn strata_gpu_kv_pool() -> gunbc.serving.serving_capacity_anchor.ServingGpuKvPool {
+  gunbc.serving.serving_capacity_anchor.GpuKvPoolNotBinding {
+    reason: "Bet, not fact: this Strata card's cap is bounded by the retain/RAM session figure rather than the on-GPU KV pool, because Strata parks IDLE sessions in host RAM. Active turns still hold their KV on the GPU, so the bet is wrong -- the pool is the binding term -- if the active turns' on-GPU KV alone fills the pool at the policy context before the RAM session figure is reached; read that card's 'GPU KV cache size' log line and switch it to GpuKvPoolRead to check the bet." as std.types.NonEmptyStr,
+    trigger: "A Strata deployment's active-turn KV fills the GPU pool at the policy context, or parked sessions move onto a GPU KV pool -- either makes the pool the binding resource." as std.types.NonEmptyStr,
   }
 }
 
 type ServingReplicaProfile {
-  id: NonEmptyStr
-  host: HostIdentity
+  id: std.types.NonEmptyStr
+  host: product.host_identity.HostIdentity
   engine_kind: ServingEngineKind
-  gpu_kv_pool: ServingGpuKvPool
+  gpu_kv_pool: gunbc.serving.serving_capacity_anchor.ServingGpuKvPool
   model: ReplicaModel
-  gpu: List<ReplicaGpuCard>
+  gpu: std.types.List<ReplicaGpuCard>
   parallelism: ReplicaParallelism
-  context_window: TokenCount
+  context_window: std.measure.TokenCount
   figures: ReplicaFigures
-  warm_ladder: List<ServingWarmSwap>
-  grant: ServingRetentionGrant
-  engine_memory: Optional<ServingEngineMemory>
-  expert_artifact: Optional<ServingSharedArtifact>
-  monthly_cost: Optional<MoneyAmountMicro>
-  monthly_cost_standing: Optional<CitedFigureStanding>
+  warm_ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>
+  grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>
+  expert_artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>
+  monthly_cost: std.optional.Optional<std.measure.MoneyAmountMicro>
+  monthly_cost_standing: std.optional.Optional<extdeps.external_authority.CitedFigureStanding>
 }
 
-fn borrowed(o: String) -> CitedFigureStanding { TranscribedUncited { read_obligation: o as NonEmptyStr } }
+fn borrowed(o: String) -> extdeps.external_authority.CitedFigureStanding { extdeps.external_authority.TranscribedUncited { read_obligation: o as std.types.NonEmptyStr } }
 
-fn replica_gpu_count(p: ServingReplicaProfile) -> Nat { p.gpu.length() }
+fn replica_gpu_count(p: ServingReplicaProfile) -> std.nat.Nat { p.gpu.length() }
 
-fn replica_gpu_uuid(p: ServingReplicaProfile) -> Optional<NonEmptyStr> {
+fn replica_gpu_uuid(p: ServingReplicaProfile) -> std.optional.Optional<std.types.NonEmptyStr> {
   match p.gpu.first() {
-    Absent => Absent
-    Present { value: c } => c.uuid
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => c.uuid
   }
 }
 
-fn replica_gpu_board(p: ServingReplicaProfile) -> Optional<DeclarationRef> {
+fn replica_gpu_board(p: ServingReplicaProfile) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
   match p.gpu.first() {
-    Absent => Absent
-    Present { value: first } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: first } =>
       if fold(p.gpu.skip(n: 1), init: true, f: (acc, c) =>
-        acc && declaration_ref_identity(reference: c.board).digest == declaration_ref_identity(reference: first.board).digest) {
-        Present { value: first.board }
+        acc && std.decl_ref.declaration_ref_identity(reference: c.board).digest == std.decl_ref.declaration_ref_identity(reference: first.board).digest) {
+        std.optional.Present { value: first.board }
       } else {
-        Absent
+        std.optional.Absent
       }
   }
 }
 
 fn replica_survives_restart(p: ServingReplicaProfile) -> Bool {
   fold(p.warm_ladder, init: false, f: (acc, r) => acc || match r {
-    WarmSwapRestores { durability: SurvivesProcessRestart } => true
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart } => true
     _ => false
   })
 }
 
-fn replica_warm_mechanisms(p: ServingReplicaProfile) -> List<ServingSwapMechanism> {
-  fold(p.warm_ladder, init: [] as List<ServingSwapMechanism>, f: (acc, r) => match r {
-    WarmSwapRestores { mechanism: m } =>
+fn replica_warm_mechanisms(p: ServingReplicaProfile) -> std.types.List<gunbc.serving.serving_capacity_anchor.ServingSwapMechanism> {
+  fold(p.warm_ladder, init: [] as std.types.List<gunbc.serving.serving_capacity_anchor.ServingSwapMechanism>, f: (acc, r) => match r {
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { mechanism: m } =>
       if acc.any(seen => seen == m) {
         acc
       } else {
@@ -193,34 +126,34 @@ fn replica_warm_mechanisms(p: ServingReplicaProfile) -> List<ServingSwapMechanis
   })
 }
 
-fn replica_assumed_admission(p: ServingReplicaProfile) -> List<CitedFigureStanding> {
+fn replica_assumed_admission(p: ServingReplicaProfile) -> std.types.List<extdeps.external_authority.CitedFigureStanding> {
   fold(p.warm_ladder, init: [], f: (acc, r) => match r {
-    WarmSwapRestores { admission_standings: a } => concat(acc, a)
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { admission_standings: a } => concat(acc, a)
     _ => acc
   })
 }
 
 type ResolvedFigures {
-  context: TokenCount
-  throughput: ServingThroughput
-  cold_prefill: Optional<TokensPerSecond>
-  cold_prefill_standing: CitedFigureStanding
+  context: std.measure.TokenCount
+  throughput: product.fabric.serving_throughput.ServingThroughput
+  cold_prefill: std.optional.Optional<std.measure.TokensPerSecond>
+  cold_prefill_standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn resolve_replica_figures(figures: ReplicaFigures, live: Optional<ReplicaRunIdentity>) -> Optional<ResolvedFigures> {
+fn resolve_replica_figures(figures: ReplicaFigures, live: std.optional.Optional<ReplicaRunIdentity>) -> std.optional.Optional<ResolvedFigures> {
   match figures {
     FiguresOnRow { context: c, throughput: t, cold_prefill: cp, cold_prefill_standing: cps } =>
-      Present { value: ResolvedFigures { context: c, throughput: t, cold_prefill: cp, cold_prefill_standing: cps } }
-    FiguresUnmeasured { obligation: obligation } => Absent
-    FiguresAtCoordinate { topology: t, sessions: s } => match srv1_topology_reading(topology: t, sessions: s) {
-      Absent => Absent
-      Present { value: r } => match live {
-        Absent => Absent
-        Present { value: want } => match replica_run_identity_match(want: want, taken: r.run) {
-          ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: unchecked } => Absent
-          ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } => Present { value: ResolvedFigures {
+      std.optional.Present { value: ResolvedFigures { context: c, throughput: t, cold_prefill: cp, cold_prefill_standing: cps } }
+    FiguresUnmeasured { obligation: obligation } => std.optional.Absent
+    FiguresAtCoordinate { topology: t, sessions: s } => match gunbc.serving.srv1_topology_comparison.srv1_topology_reading(topology: t, sessions: s) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: r } => match live {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: want } => match replica_run_identity_match(want: want, taken: r.run) {
+          ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: unchecked } => std.optional.Absent
+          ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } => std.optional.Present { value: ResolvedFigures {
             context: r.context,
-            throughput: ThroughputOperatorReading { tokens_per_second: r.aggregate_output, at_concurrency: r.sessions, standing: r.standing },
+            throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: r.aggregate_output, at_concurrency: r.sessions, standing: r.standing },
             cold_prefill: fork_cold_prefill_128k(),
             cold_prefill_standing: borrowed(o: "fork_prefill_readings cold prefill at 128k on the Max-Q fork"),
           } }
@@ -230,72 +163,72 @@ fn resolve_replica_figures(figures: ReplicaFigures, live: Optional<ReplicaRunIde
   }
 }
 
-fn replica_figures_resolved(p: ServingReplicaProfile) -> Optional<ResolvedFigures> {
+fn replica_figures_resolved(p: ServingReplicaProfile) -> std.optional.Optional<ResolvedFigures> {
   resolve_replica_figures(figures: p.figures, live: replica_run_identity(p: p))
 }
 
-fn replica_throughput(p: ServingReplicaProfile, width: Nat) -> ServingThroughput {
+fn replica_throughput(p: ServingReplicaProfile, width: std.nat.Nat) -> product.fabric.serving_throughput.ServingThroughput {
   match replica_figures_resolved(p) {
-    Absent => ThroughputUnread
-    Present { value: f } => divide_reading(t: f.throughput, width: width)
+    std.optional.Absent => product.fabric.serving_throughput.ThroughputUnread
+    std.optional.Present { value: f } => divide_reading(t: f.throughput, width: width)
   }
 }
 
-fn divide_reading(t: ServingThroughput, width: Nat) -> ServingThroughput {
+fn divide_reading(t: product.fabric.serving_throughput.ServingThroughput, width: std.nat.Nat) -> product.fabric.serving_throughput.ServingThroughput {
   match t {
-    ThroughputUnread => ThroughputUnread
-    ThroughputOperatorReading { tokens_per_second: tps, at_concurrency: n, standing: s } =>
-      ThroughputOperatorReading {
-        tokens_per_second: tokens_per_second(count: tokens_per_second_count(r: tps) / width),
+    product.fabric.serving_throughput.ThroughputUnread => product.fabric.serving_throughput.ThroughputUnread
+    product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: tps, at_concurrency: n, standing: s } =>
+      product.fabric.serving_throughput.ThroughputOperatorReading {
+        tokens_per_second: std.measure.tokens_per_second(count: std.measure.tokens_per_second_count(r: tps) / width),
         at_concurrency: n / width,
         standing: s,
       }
   }
 }
 
-fn replica_share_width(p: ServingReplicaProfile) -> Nat {
+fn replica_share_width(p: ServingReplicaProfile) -> std.nat.Nat {
   match p.figures {
-    FiguresAtCoordinate { topology: t } => topology_dp(t: t)
+    FiguresAtCoordinate { topology: t } => gunbc.serving.flash_next_topology.topology_dp(t: t)
     FiguresOnRow { } => 1
     FiguresUnmeasured { obligation: obligation } => 1
   }
 }
 
-fn replica_concurrent_turns(p: ServingReplicaProfile) -> Nat? {
+fn replica_concurrent_turns(p: ServingReplicaProfile) -> std.nat.Nat? {
   match replica_figures_resolved(p) {
-    Absent => Absent
-    Present { value: f } => match f.throughput {
-      ThroughputUnread => Absent
-      ThroughputOperatorReading { at_concurrency: n } => concurrent_turns_shared(sessions: n, share_width: replica_share_width(p: p))
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: f } => match f.throughput {
+      product.fabric.serving_throughput.ThroughputUnread => std.optional.Absent
+      product.fabric.serving_throughput.ThroughputOperatorReading { at_concurrency: n } => concurrent_turns_shared(sessions: n, share_width: replica_share_width(p: p))
     }
   }
 }
 
-fn concurrent_turns_shared(sessions: Nat, share_width: Nat) -> Nat? {
-  nat_ceil_div(a: sessions, b: share_width)
+fn concurrent_turns_shared(sessions: std.nat.Nat, share_width: std.nat.Nat) -> std.nat.Nat? {
+  std.nat.nat_ceil_div(a: sessions, b: share_width)
 }
 
-fn replica_anchor(p: ServingReplicaProfile) -> ServingCapacityAnchor {
+fn replica_anchor(p: ServingReplicaProfile) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
   replica_anchor_named(p: p, deployment: p.id as String)
 }
 
-fn replica_anchor_named_with_grant(p: ServingReplicaProfile, grant: ServingRetentionGrant, deployment: String) -> ServingCapacityAnchor {
+fn replica_anchor_named_with_grant(p: ServingReplicaProfile, grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant, deployment: String) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
   match replica_figures_resolved(p) {
-    Absent => ServingCapacityAnchor {
-      deployment: deployment as NonEmptyStr,
+    std.optional.Absent => gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+      deployment: deployment as std.types.NonEmptyStr,
       grant: grant,
       context: match p.figures {
         FiguresOnRow { context: c } => c
-        FiguresAtCoordinate { } => serving_fleet_context_cap
-        FiguresUnmeasured { obligation: obligation } => serving_fleet_context_cap
+        FiguresAtCoordinate { } => gunbc.serving.serving_context_cap.serving_fleet_context_cap
+        FiguresUnmeasured { obligation: obligation } => gunbc.serving.serving_context_cap.serving_fleet_context_cap
       },
-      throughput: ThroughputUnread,
-      cold_prefill: Absent,
+      throughput: product.fabric.serving_throughput.ThroughputUnread,
+      cold_prefill: std.optional.Absent,
       cold_prefill_standing: borrowed(o: "no reading in gunbc.serving.srv1_topology_comparison at this replica's topology and session count"),
       warm_swap: p.warm_ladder,
     }
-    Present { value: f } => ServingCapacityAnchor {
-      deployment: deployment as NonEmptyStr,
+    std.optional.Present { value: f } => gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
+      deployment: deployment as std.types.NonEmptyStr,
       grant: grant,
       context: f.context,
       throughput: divide_reading(t: f.throughput, width: replica_share_width(p: p)),
@@ -306,70 +239,70 @@ fn replica_anchor_named_with_grant(p: ServingReplicaProfile, grant: ServingReten
   }
 }
 
-fn replica_anchor_named(p: ServingReplicaProfile, deployment: String) -> ServingCapacityAnchor {
+fn replica_anchor_named(p: ServingReplicaProfile, deployment: String) -> gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor {
   replica_anchor_named_with_grant(p: p, grant: p.grant, deployment: deployment)
 }
 
-fn replica_shaped(p: ServingReplicaProfile, a: ServingCapacityAnchor) -> ServingCapacityShape {
-  within_gpu_kv_pool(
-    shape: serving_capacity_shape(a: a, p: serving_conversation_policy),
+fn replica_shaped(p: ServingReplicaProfile, a: gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
+  gunbc.serving.serving_capacity_anchor.within_gpu_kv_pool(
+    shape: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: a, p: gunbc.serving.serving_capacity_anchor.serving_conversation_policy),
     pool: p.gpu_kv_pool,
-    context: serving_conversation_policy.anchor_context,
+    context: gunbc.serving.serving_capacity_anchor.serving_conversation_policy.anchor_context,
   )
 }
 
-fn replica_shape_named(p: ServingReplicaProfile, deployment: String) -> ServingCapacityShape {
+fn replica_shape_named(p: ServingReplicaProfile, deployment: String) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
   replica_shaped(p: p, a: replica_anchor_named(p: p, deployment: deployment))
 }
 
-fn replica_shape_named_with_grant(p: ServingReplicaProfile, grant: ServingRetentionGrant, deployment: String) -> ServingCapacityShape {
+fn replica_shape_named_with_grant(p: ServingReplicaProfile, grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant, deployment: String) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
   replica_shaped(p: p, a: replica_anchor_named_with_grant(p: p, grant: grant, deployment: deployment))
 }
 
-fn replica_admission_named(p: ServingReplicaProfile, layout: ServingLayoutResult, deployment: String, group: NonEmptyStr) -> ServingCapacityShape {
-  replica_shape_named_with_grant(p: p, grant: serving_replica_grant_for(layout: layout, deployment: deployment, group: group), deployment: deployment)
+fn replica_admission_named(p: ServingReplicaProfile, layout: gunbc.serving.serving_layout.ServingLayoutResult, deployment: String, group: std.types.NonEmptyStr) -> gunbc.serving.serving_capacity_anchor.ServingCapacityShape {
+  replica_shape_named_with_grant(p: p, grant: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: deployment, group: group), deployment: deployment)
 }
 
 type EngineLaunchRefusalReason
-  = LaunchParametersUnread { obligation: NonEmptyStr }
-  | LaunchShapeRefused { reason: ServingShapeRefusalReason }
+  = LaunchParametersUnread { obligation: std.types.NonEmptyStr }
+  | LaunchShapeRefused { reason: gunbc.serving.serving_capacity_anchor.ServingShapeRefusalReason }
   | LaunchTurnsZero
 
 type ReplicaEngineLaunch
-  = EngineLaunchDerived { flags: StrataServeFlags, slots: PositiveSlotCount }
-  | EngineLaunchEstimated { flags: StrataServeFlags, slots: PositiveSlotCount, standings: List<CitedFigureStanding> }
-  | EngineLaunchRefused { deployment: NonEmptyStr, reason: EngineLaunchRefusalReason }
+  = EngineLaunchDerived { flags: extdeps.strata.serve_flags.StrataServeFlags, slots: std.measure.PositiveSlotCount }
+  | EngineLaunchEstimated { flags: extdeps.strata.serve_flags.StrataServeFlags, slots: std.measure.PositiveSlotCount, standings: std.types.List<extdeps.external_authority.CitedFigureStanding> }
+  | EngineLaunchRefused { deployment: std.types.NonEmptyStr, reason: EngineLaunchRefusalReason }
 
-fn replica_engine_launch(p: ServingReplicaProfile, layout: ServingLayoutResult, group: NonEmptyStr) -> ReplicaEngineLaunch {
+fn replica_engine_launch(p: ServingReplicaProfile, layout: gunbc.serving.serving_layout.ServingLayoutResult, group: std.types.NonEmptyStr) -> ReplicaEngineLaunch {
   match p.model {
     LilModel { } => EngineLaunchRefused {
       deployment: p.id,
-      reason: LaunchParametersUnread { obligation: "vLLM replicas do not take Strata serve flags; their admitted concurrency is the shape's turns and their engine queues on it -- no --parallel to derive here" as NonEmptyStr },
+      reason: LaunchParametersUnread { obligation: "vLLM replicas do not take Strata serve flags; their admitted concurrency is the shape's turns and their engine queues on it -- no --parallel to derive here" as std.types.NonEmptyStr },
     },
-    StrataModel { artifact: _, artifact_standing: _, flags: Absent, flags_standing: st } => EngineLaunchRefused {
+    StrataModel { artifact: _, artifact_standing: _, flags: std.optional.Absent, flags_standing: st } => EngineLaunchRefused {
       deployment: p.id,
       reason: LaunchParametersUnread { obligation: match st {
-        Present { value: s } => match cited_figure_read_obligation(standing: s) {
-          Present { value: o } => o
-          Absent => "the parameter row's standing names no read obligation; read the live unit's ExecStart before quoting its launch" as NonEmptyStr
+        std.optional.Present { value: s } => match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
+          std.optional.Present { value: o } => o
+          std.optional.Absent => "the parameter row's standing names no read obligation; read the live unit's ExecStart before quoting its launch" as std.types.NonEmptyStr
         }
-        Absent => "no launched parameter row exists for this replica; read the live unit's ExecStart before quoting its launch" as NonEmptyStr
+        std.optional.Absent => "no launched parameter row exists for this replica; read the live unit's ExecStart before quoting its launch" as std.types.NonEmptyStr
       } },
     },
-    StrataModel { artifact: _, artifact_standing: _, flags: Present { value: params }, flags_standing: _ } =>
+    StrataModel { artifact: _, artifact_standing: _, flags: std.optional.Present { value: params }, flags_standing: _ } =>
       match replica_admission_named(p: p, layout: layout, deployment: p.id as String, group: group) {
-        ServingShapeRefused { deployment: _, reason: r } => EngineLaunchRefused { deployment: p.id, reason: LaunchShapeRefused { reason: r } }
-        ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } => match positive_measure_count_from_int(count: t as Int) {
-          PositiveMeasureCountRefused { cause: _ } => EngineLaunchRefused { deployment: p.id, reason: LaunchTurnsZero }
-          PositiveMeasureCountBuilt { count: c } =>
-            let slots = positive_slot_count(count: c)
-            EngineLaunchDerived { flags: strata_launch_with_parallel(parameters: params, parallel: slots), slots: slots }
+        gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: r } => EngineLaunchRefused { deployment: p.id, reason: LaunchShapeRefused { reason: r } }
+        gunbc.serving.serving_capacity_anchor.ServingShapeDerived { deployment: _, turns: t, held: _, bound: _, cold_reread: _ } => match std.measure.positive_measure_count_from_int(count: t as Int) {
+          std.measure.PositiveMeasureCountRefused { cause: _ } => EngineLaunchRefused { deployment: p.id, reason: LaunchTurnsZero }
+          std.measure.PositiveMeasureCountBuilt { count: c } =>
+            let slots = std.measure.positive_slot_count(count: c)
+            EngineLaunchDerived { flags: extdeps.strata.serve_flags.strata_launch_with_parallel(parameters: params, parallel: slots), slots: slots }
         }
-        ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: ss } => match positive_measure_count_from_int(count: t as Int) {
-          PositiveMeasureCountRefused { cause: _ } => EngineLaunchRefused { deployment: p.id, reason: LaunchTurnsZero }
-          PositiveMeasureCountBuilt { count: c } =>
-            let slots = positive_slot_count(count: c)
-            EngineLaunchEstimated { flags: strata_launch_with_parallel(parameters: params, parallel: slots), slots: slots, standings: ss }
+        gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: ss } => match std.measure.positive_measure_count_from_int(count: t as Int) {
+          std.measure.PositiveMeasureCountRefused { cause: _ } => EngineLaunchRefused { deployment: p.id, reason: LaunchTurnsZero }
+          std.measure.PositiveMeasureCountBuilt { count: c } =>
+            let slots = std.measure.positive_slot_count(count: c)
+            EngineLaunchEstimated { flags: extdeps.strata.serve_flags.strata_launch_with_parallel(parameters: params, parallel: slots), slots: slots, standings: ss }
         }
       },
   }
@@ -380,40 +313,40 @@ type ConcurrencyScope
   | PerMachine
 
 type ConcurrencyObservation {
-  deployment: NonEmptyStr,
+  deployment: std.types.NonEmptyStr,
   scope: ConcurrencyScope,
-  concurrency: PositiveSlotCount,
-  tokens_per_second: TokensPerSecond,
-  window: NonEmptyStr,
-  standing: CitedFigureStanding,
+  concurrency: std.measure.PositiveSlotCount,
+  tokens_per_second: std.measure.TokensPerSecond,
+  window: std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedFigureStanding,
 }
 
-fn concurrency_reading(deployment: String, scope: ConcurrencyScope, n: PositiveSlotCount, tok: Nat, window: String, instrument: String) -> ConcurrencyObservation {
+fn concurrency_reading(deployment: String, scope: ConcurrencyScope, n: std.measure.PositiveSlotCount, tok: std.nat.Nat, window: String, instrument: String) -> ConcurrencyObservation {
   ConcurrencyObservation {
-    deployment: deployment as NonEmptyStr,
+    deployment: deployment as std.types.NonEmptyStr,
     scope: scope,
     concurrency: n,
-    tokens_per_second: tokens_per_second(count: tok),
-    window: window as NonEmptyStr,
-    standing: TranscribedUncited { read_obligation: ((match scope {
+    tokens_per_second: std.measure.tokens_per_second(count: tok),
+    window: window as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: ((match scope {
       PerStream => "instrument: the engine journal's own per-turn line 'done: N tokens in T s (R tok/s)', averaged by the operator's session over the named window (ad-hoc read, 2026-11-24); "
       PerMachine => "instrument: engine /metrics totals differenced by the operator's ad-hoc /tmp/snap.py and /tmp/delta.py on srv1 (not an instrument; DESIGN 'name the instrument'); "
-    }) + instrument) as NonEmptyStr },
+    }) + instrument) as std.types.NonEmptyStr },
   }
 }
 
-data strata_concurrency_price_observations: List<ConcurrencyObservation> = [
-  concurrency_reading("srv3-strata", PerStream, positive_slot_count(count: positive_measure_count(predecessor: 3)), 6, "before 2026-11-24 19:56 UTC (operator set parallel 8 -> 2 and router cap 4 -> 2 at 19:56); ~6.6 tok/s relayed, recorded as the engine prints integers", "srv3 strata-pool engine journal"),
-  concurrency_reading("srv3-strata", PerStream, positive_slot_count(count: positive_measure_count(predecessor: 1)), 15, "21:40-21:55 UTC 2026-11-24 (15.1 tok/s; the wider ad-hoc range 13.6-15.8 sits in the read obligation's source, not restated as a figure)", "srv3 strata-pool engine journal"),
-  concurrency_reading("ken", PerStream, positive_slot_count(count: positive_measure_count(predecessor: 3)), 1, "before 2026-11-24 20:09 UTC (operator cut the ken router row's cap 4 -> 2 at 20:09)", "ken engine journal via the router host"),
-  concurrency_reading("ken", PerStream, positive_slot_count(count: positive_measure_count(predecessor: 1)), 25, "after 2026-11-24 20:09 UTC (25.7 tok/s relayed; 24.5 in the 21:15-21:30 window -- the integer this row carries is the relayed figure's floor of the two)", "ken engine journal via the router host"),
-  concurrency_reading("srv3-strata", PerMachine, positive_slot_count(count: positive_measure_count(predecessor: 3)), 14, "2026-11-24, before the 19:56 fix (14.5 tok/s per machine at 4-way, relayed)", "srv3 engine /metrics via srv1 ad-hoc scripts"),
-  concurrency_reading("srv4-strata", PerMachine, positive_slot_count(count: positive_measure_count(predecessor: 0)), 11, "2026-11-24 (11.2 tok/s per machine at 1-way, relayed)", "srv4 engine log (its TLS proxy does not expose /metrics -- see the 2026-11-24 observability note)"),
+data strata_concurrency_price_observations: std.types.List<ConcurrencyObservation> = [
+  concurrency_reading("srv3-strata", PerStream, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 3)), 6, "before 2026-11-24 19:56 UTC (operator set parallel 8 -> 2 and router cap 4 -> 2 at 19:56); ~6.6 tok/s relayed, recorded as the engine prints integers", "srv3 strata-pool engine journal"),
+  concurrency_reading("srv3-strata", PerStream, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 1)), 15, "21:40-21:55 UTC 2026-11-24 (15.1 tok/s; the wider ad-hoc range 13.6-15.8 sits in the read obligation's source, not restated as a figure)", "srv3 strata-pool engine journal"),
+  concurrency_reading("ken", PerStream, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 3)), 1, "before 2026-11-24 20:09 UTC (operator cut the ken router row's cap 4 -> 2 at 20:09)", "ken engine journal via the router host"),
+  concurrency_reading("ken", PerStream, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 1)), 25, "after 2026-11-24 20:09 UTC (25.7 tok/s relayed; 24.5 in the 21:15-21:30 window -- the integer this row carries is the relayed figure's floor of the two)", "ken engine journal via the router host"),
+  concurrency_reading("srv3-strata", PerMachine, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 3)), 14, "2026-11-24, before the 19:56 fix (14.5 tok/s per machine at 4-way, relayed)", "srv3 engine /metrics via srv1 ad-hoc scripts"),
+  concurrency_reading("srv4-strata", PerMachine, std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 0)), 11, "2026-11-24 (11.2 tok/s per machine at 1-way, relayed)", "srv4 engine log (its TLS proxy does not expose /metrics -- see the 2026-11-24 observability note)"),
 ]
 
-fn fork_cold_prefill_128k() -> Optional<TokensPerSecond> {
-  fold(fork_prefill_readings, init: Absent, f: (acc, r) =>
-    if r.label == "cold prefill, 128k" { Present { value: r.tokens_per_second } } else { acc })
+fn fork_cold_prefill_128k() -> std.optional.Optional<std.measure.TokensPerSecond> {
+  fold(gunbc.serving.flash_next_maxq_fork_measurements.fork_prefill_readings, init: std.optional.Absent, f: (acc, r) =>
+    if r.label == "cold prefill, 128k" { std.optional.Present { value: r.tokens_per_second } } else { acc })
 }
 
 fn srv1_replica_profile(
@@ -421,7 +354,7 @@ fn srv1_replica_profile(
   card_name: String,
   card_uuid: String,
   card_pci: String,
-  board: DeclarationRef,
+  board: std.decl_ref.DeclarationRef,
 ) -> ServingReplicaProfile {
   srv1_replica_profile_as(
     id: id,
@@ -429,8 +362,8 @@ fn srv1_replica_profile(
     card_uuid: card_uuid,
     card_pci: card_pci,
     board: board,
-    kv_dtype_instead: Absent,
-    power_cap_instead: Absent,
+    kv_dtype_instead: std.optional.Absent,
+    power_cap_instead: std.optional.Absent,
   )
 }
 
@@ -439,79 +372,79 @@ fn srv1_replica_profile_as(
   card_name: String,
   card_uuid: String,
   card_pci: String,
-  board: DeclarationRef,
-  kv_dtype_instead: Optional<NonEmptyStr>,
-  power_cap_instead: Optional<Watt>,
+  board: std.decl_ref.DeclarationRef,
+  kv_dtype_instead: std.optional.Optional<std.types.NonEmptyStr>,
+  power_cap_instead: std.optional.Optional<std.measure.Watt>,
 ) -> ServingReplicaProfile {
   ServingReplicaProfile {
-    id: id as NonEmptyStr,
-    host: operator_host_srv1,
+    id: id as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     engine_kind: LilVllm,
-    gpu_kv_pool: srv1_gpu_kv_pool(),
+    gpu_kv_pool: gunbc.serving.serving_capacity_anchor.srv1_gpu_kv_pool(),
     model: LilModel {
-      served_model: srv1_serving_startup_reading.served_model_name,
-      checkpoint: srv1_topology_run.checkpoint,
-      checkpoint_revision: srv1_topology_run.checkpoint_revision,
-      kv_cache_dtype: kv_dtype_or(own: srv1_topology_run.kv_cache_dtype, instead: kv_dtype_instead),
-      launch: srv1_serving_launch,
-      run: srv1_topology_run,
+      served_model: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.served_model_name,
+      checkpoint: gunbc.serving.srv1_topology_comparison.srv1_topology_run.checkpoint,
+      checkpoint_revision: gunbc.serving.srv1_topology_comparison.srv1_topology_run.checkpoint_revision,
+      kv_cache_dtype: kv_dtype_or(own: gunbc.serving.srv1_topology_comparison.srv1_topology_run.kv_cache_dtype, instead: kv_dtype_instead),
+      launch: gunbc.serving.srv1_serving_launch.srv1_serving_launch,
+      run: gunbc.serving.srv1_topology_comparison.srv1_topology_run,
     },
     gpu: [ReplicaGpuCard {
-      name: card_name as NonEmptyStr,
+      name: card_name as std.types.NonEmptyStr,
       board: board,
-      vram: Absent,
-      power_cap: Present { value: cap_or(own: srv1_topology_run.power_cap_each, instead: power_cap_instead) },
-      uuid: Present { value: card_uuid as NonEmptyStr },
-      pci_bus: Present { value: card_pci as NonEmptyStr },
+      vram: std.optional.Absent,
+      power_cap: std.optional.Present { value: cap_or(own: gunbc.serving.srv1_topology_comparison.srv1_topology_run.power_cap_each, instead: power_cap_instead) },
+      uuid: std.optional.Present { value: card_uuid as std.types.NonEmptyStr },
+      pci_bus: std.optional.Present { value: card_pci as std.types.NonEmptyStr },
     }],
     parallelism: ReplicaOnOneDevice,
-    context_window: serving_fleet_context_cap,
-    figures: FiguresAtCoordinate { topology: srv1_layout(tp: 1, dp: 2), sessions: 8 },
+    context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
+    figures: FiguresAtCoordinate { topology: gunbc.serving.srv1_topology_comparison.srv1_layout(tp: 1, dp: 2), sessions: 8 },
     warm_ladder: [
-      WarmSwapRestores {
-        tier: SwapTierHostRam,
-        mechanism: SwapByEngineEviction,
+      gunbc.serving.serving_capacity_anchor.WarmSwapRestores {
+        tier: gunbc.serving.serving_capacity_anchor.SwapTierHostRam,
+        mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction,
         durability: LostWithProcess,
-        sharing: RungAdds,
-        restore: millisecond(count: 156),
-        cache: srv1_lmcache_l1_tier,
-        slots: Absent,
-        cost: srv1_vllm_disk_snapshot_cost,
+        sharing: gunbc.serving.serving_capacity_anchor.RungAdds,
+        restore: std.measure.millisecond(count: 156),
+        cache: gunbc.serving.serving_host_memory.srv1_lmcache_l1_tier,
+        slots: std.optional.Absent,
+        cost: gunbc.serving.serving_host_memory.srv1_vllm_disk_snapshot_cost,
         standing: borrowed(o: "srv1 serve.log LMCache RETRIEVE finish_acknowledged p50 156 ms over 203 restores, 2026-11-08; the lines do not name the serving tier, and restored sizes are unread"),
         admission_standings: [],
       },
-      WarmSwapRestores {
-        tier: SwapTierDisk,
-        mechanism: SwapByEngineEviction,
-        durability: SurvivesProcessRestart,
-        sharing: RungInclusiveOfHotter,
-        restore: millisecond(count: 156),
-        cache: srv1_vllm_disk_tier,
-        slots: Absent,
-        cost: srv1_vllm_disk_snapshot_cost,
+      gunbc.serving.serving_capacity_anchor.WarmSwapRestores {
+        tier: gunbc.serving.serving_capacity_anchor.SwapTierDisk,
+        mechanism: gunbc.serving.serving_capacity_anchor.SwapByEngineEviction,
+        durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart,
+        sharing: gunbc.serving.serving_capacity_anchor.RungInclusiveOfHotter,
+        restore: std.measure.millisecond(count: 156),
+        cache: gunbc.serving.serving_host_memory.srv1_vllm_disk_tier,
+        slots: std.optional.Absent,
+        cost: gunbc.serving.serving_host_memory.srv1_vllm_disk_snapshot_cost,
         standing: borrowed(o: "srv1 serve.log LMCache RETRIEVE finish_acknowledged p50 156 ms over 203 restores, 2026-11-08; restored sizes unread"),
         admission_standings: [],
       },
     ],
-    grant: GrantUnmodeled { obligation: "no serving layout models srv1's vLLM replicas (their LMCache tiers inside srv1's shared-host budget)" as NonEmptyStr },
-    engine_memory: Present { value: srv1_vllm_engine_memory },
-    expert_artifact: Absent,
-    monthly_cost: Absent,
-    monthly_cost_standing: Absent,
+    grant: gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: "no serving layout models srv1's vLLM replicas (their LMCache tiers inside srv1's shared-host budget)" as std.types.NonEmptyStr },
+    engine_memory: std.optional.Present { value: gunbc.serving.serving_host_memory.srv1_vllm_engine_memory },
+    expert_artifact: std.optional.Absent,
+    monthly_cost: std.optional.Absent,
+    monthly_cost_standing: std.optional.Absent,
   }
 }
 
-fn kv_dtype_or(own: NonEmptyStr, instead: Optional<NonEmptyStr>) -> NonEmptyStr {
+fn kv_dtype_or(own: std.types.NonEmptyStr, instead: std.optional.Optional<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match instead {
-    Absent => own,
-    Present { value: value } => value,
+    std.optional.Absent => own,
+    std.optional.Present { value: value } => value,
   }
 }
 
-fn cap_or(own: Watt, instead: Optional<Watt>) -> Watt {
+fn cap_or(own: std.measure.Watt, instead: std.optional.Optional<std.measure.Watt>) -> std.measure.Watt {
   match instead {
-    Absent => own,
-    Present { value: value } => value,
+    std.optional.Absent => own,
+    std.optional.Present { value: value } => value,
   }
 }
 
@@ -520,7 +453,7 @@ data srv1_vllm_replica_0_profile: ServingReplicaProfile = srv1_replica_profile(
   card_name: "srv1-gpu-maxq",
   card_uuid: "GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3",
   card_pci: "0001:01:00.0",
-  board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_catalog"),
+  board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_max_q_board_catalog"),
 )
 
 data srv1_vllm_replica_1_profile: ServingReplicaProfile = srv1_replica_profile(
@@ -528,200 +461,185 @@ data srv1_vllm_replica_1_profile: ServingReplicaProfile = srv1_replica_profile(
   card_name: "srv1-gpu-workstation",
   card_uuid: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750",
   card_pci: "0004:01:00.0",
-  board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog"),
+  board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog"),
 )
 
-data srv3_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv3-strata",
-  host: operator_host_srv3,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "srv3's own artifact digests, read on srv3 (strata_ada_pair_cell srv3_iq3_s_artifact)"),
-    flags: Present { value: srv3_strata_launch_parameters },
-    flags_standing: Present { value: borrowed(o: "srv3's launched parameters are calm-crab-645's, carried by the benchmark cell's parameter row (strata_ada_pair_cell srv3_strata_launch_parameters); the live cfg.json was hand-edited and its parallel 8 -> 2 on 2026-11-24 -- re-read the live unit before quoting the launch") },
-  },
-  gpu: map(srv3_grant.devices, d => card_of(d: d, host: operator_host_srv3)),
-  parallelism: ReplicaAcrossDevices { devices: srv3_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 26), at_concurrency: 2, standing: borrowed(o: "srv3 engine.log 'strata batch (pipelined, 2 groups)' rows/s median 26.3 over 3,657 windows, mixed context, 2026-11-08") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "srv3 engine.log cold turns (0 reused, >20k read) median 838 tok/s over 3,496, 2026-11-08"),
-  },
-  warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "srv3 engine.log 'slot takes N tokens (copied in M ms)': 148-296 ms for 64-131k tokens, 2026-11-08"))],
-  grant: serving_replica_grant_for(layout: srv3_layout, deployment: "srv3-strata", group: "strata-pool" as NonEmptyStr),
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
-}
-
-data srv3_strata_profile_binding_kv_pool: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv3-strata",
-  host: operator_host_srv3,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: GpuKvPoolRead {
-    tokens: token_count(count: 150000),
-    standing: borrowed(o: "fixture: a hypothetical binding GPU KV pool (150,000 tokens -> floor 1 at the 100k policy context); re-read the engine's GPU KV cache size before giving any real card a binding pool"),
-    provenance: "fixture only: a Strata card whose GPU KV pool was READ and binds below its 2-turn shape" as NonEmptyStr,
-  },
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "srv3's own artifact digests, read on srv3 (strata_ada_pair_cell srv3_iq3_s_artifact)"),
-    flags: Present { value: srv3_strata_launch_parameters },
-    flags_standing: Present { value: borrowed(o: "srv3's launched parameters, as srv3_strata_profile; re-read the live unit before quoting the launch") },
-  },
-  gpu: map(srv3_grant.devices, d => card_of(d: d, host: operator_host_srv3)),
-  parallelism: ReplicaAcrossDevices { devices: srv3_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 26), at_concurrency: 2, standing: borrowed(o: "srv3 engine.log 'strata batch (pipelined, 2 groups)' 26 tok/s at 2-way, 2026-11-08; same reading as srv3_strata_profile") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "srv3 engine.log cold turns (0 reused, >20k read) median 838 tok/s over 3,496, 2026-11-08"),
-  },
-  warm_ladder: [engine_warm_swap(e: srv3_strata_engine_memory, cost: srv3_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "srv3 engine.log slot restore times 148-296 ms, 2026-11-08"))],
-  grant: serving_replica_grant_for(layout: srv3_layout, deployment: "srv3-strata", group: "strata-pool" as NonEmptyStr),
-  engine_memory: Present { value: srv3_strata_engine_memory },
-  expert_artifact: Present { value: srv3_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
-}
-
-data srv4_strata_profile: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv4-strata",
-  host: operator_host_srv4,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "BORROWED: srv4 runs the same IQ3_S shards as srv3 and its digest was read THERE; read srv4's own artifact digests before quoting srv4's model as verified"),
-    flags: Absent,
-    flags_standing: Present { value: borrowed(o: "srv4's launched flags (--batch 8, experts mmap) are described in its serving_host_memory rows and operator notes; read the live unit's ExecStart before quoting flags") },
-  },
-  gpu: map(srv4_grant.devices, d => card_of(d: d, host: operator_host_srv4)),
-  parallelism: ReplicaAcrossDevices { devices: srv4_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresOnRow {
-    context: token_count(count: 100000),
-    throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 30), at_concurrency: 1, standing: borrowed(o: "borrowed from srv3 (same RTX 2000 Ada pair and iq3_s): one turn at 100-125k decodes ~30 tok/s; read srv4's own engine log") },
-    cold_prefill: Present { value: tokens_per_second(count: 838) },
-    cold_prefill_standing: borrowed(o: "borrowed from srv3's cold turns; read srv4's own"),
-  },
-  warm_ladder: [
-    engine_warm_swap(e: srv4_serving_engine_memory, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's restore times; read srv4's own")),
-    slot_file_warm_swap(admissible: strata_warm_admission(v: srv4_strata_rung_admissible()), budget: srv4_strata_parked_budget, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 1500), standing: TranscribedUncited { read_obligation: "no save/restore timing exists for srv4 slot files: the operator declined the measurement, so 1500 ms is derived from the declared snapshot cost against the 2.50 GB/s drive plus deserialization. Read a save and a restore of a ~100k-context conversation on srv4 against the immutable model and quote the milliseconds; until then this rung's contribution is an estimate" as NonEmptyStr }, durability: SurvivesProcessRestart),
+data qwen4_compact_artifact: gunbc.serving.serving_benchmark_run_receipt.ServingArtifact = gunbc.serving.serving_benchmark_run_receipt.ServingArtifact {
+  name: "Qwen4-35B-A3B-Strata Compact" as std.types.NonEmptyStr,
+  quantization: "strata q4_lite compact" as std.types.NonEmptyStr,
+  files: [
+    gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "Qwen4-35B-A3B-Compact.strata" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Digest { hex: "57bd0ebba1813cbbc0677803fe63ea35a09bb6131273da765a8a2dde979a4829" } },
+    gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "Qwen4-35B-A3B-MTP.strata" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Digest { hex: "a88c15d27b271bb379ff03755c49bea761d5c17ec55ddb0b3ef36e1a3eebcbc2" } },
+    gunbc.serving.serving_benchmark_run_receipt.ServingArtifactFile { name: "Qwen4-35B-A3B-PLE-Q4.gguf" as std.types.NonEmptyStr, digest: std.content_hash.Sha256Digest { hex: "2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60" } },
   ],
-  grant: serving_replica_grant_for(layout: srv4_layout, deployment: "srv4-strata", group: "gunbc-srv4-daily-engine" as NonEmptyStr),
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
 }
 
-data srv_strata_profile_unread: ServingReplicaProfile = ServingReplicaProfile {
-  id: "srv-strata-unread",
-  host: operator_host_srv4,
-  engine_kind: StrataEngine,
-  gpu_kv_pool: strata_gpu_kv_pool(),
-  model: StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: borrowed(o: "same IQ3_S shards as srv3/srv4; the digest was read on srv3"),
-    flags: Absent,
-    flags_standing: Absent,
-  },
-  gpu: map(srv4_grant.devices, d => card_of(d: d, host: operator_host_srv4)),
-  parallelism: ReplicaAcrossDevices { devices: srv4_grant.devices.length() },
-  context_window: serving_fleet_context_cap,
-  figures: FiguresUnmeasured { obligation: "this host has joined the fleet; no engine log has been read, so its throughput is unmeasured -- read its engine log against the immutable model and quote the tok/s" as NonEmptyStr },
-  warm_ladder: [engine_warm_swap(e: srv4_serving_engine_memory, cost: srv4_strata_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's restore times; read srv4's own"))],
-  grant: serving_replica_grant_for(layout: srv4_layout, deployment: "srv-strata-unread", group: "gunbc-srv4-daily-engine" as NonEmptyStr),
-  engine_memory: Present { value: srv4_serving_engine_memory },
-  expert_artifact: Present { value: srv4_routed_expert_artifact },
-  monthly_cost: Absent,
-  monthly_cost_standing: Absent,
+fn qwen4_card_gpu_kv_pool() -> gunbc.serving.serving_capacity_anchor.ServingGpuKvPool {
+  gunbc.serving.serving_capacity_anchor.GpuKvPoolNotBinding {
+    reason: "the card's KV holds the one slot at the fleet context (the card class profile's device_min_elastic_vram), so the shape's turns are bounded by the one-slot device grant before the pool can bind" as std.types.NonEmptyStr,
+    trigger: "the card class launches more than one slot, or a context above serving_fleet_context_cap -- either makes the KV pool the binding term" as std.types.NonEmptyStr,
+  }
 }
+
+fn qwen4_card_engine_memory(grant: gunbc.serving.serving_layout.ServingResourceGrant, class: gunbc.serving.serving_layout.ServingCardClass, layout: gunbc.serving.serving_layout.ServingLayoutResult, group: std.types.NonEmptyStr) -> std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory> {
+  match layout {
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => std.optional.Absent
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+      gunbc.serving.serving_layout.serving_layout_host_memory(g: grant, b: class.profile, configs: rs).engines
+        |> filter(e => (e.name as String) == (group as String))
+        |> first()
+  }
+}
+
+fn qwen4_card_profile_as(id: std.types.NonEmptyStr, host: product.host_identity.HostIdentity, names: gunbc.serving.strata_names.StrataNames, grant: gunbc.serving.serving_layout.ServingResourceGrant, layout: gunbc.serving.serving_layout.ServingLayoutResult, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
+  let group = gunbc.serving.strata_names.strata_card_group(names: names, bus: row.bus)
+  ServingReplicaProfile {
+    id: id,
+    host: host,
+    engine_kind: StrataEngine,
+    gpu_kv_pool: qwen4_card_gpu_kv_pool(),
+    model: StrataModel {
+      artifact: qwen4_compact_artifact,
+      artifact_standing: borrowed(o: "sha256 of each file computed on srv3 and on srv4 after download (2026-12-19/20), equal to the SHA256SUMS beside the files in the Hugging Face repository strata-engine/Qwen4-35B-A3B-Strata; cite that repository's revision before quoting the digests as upstream's"),
+      flags: std.optional.Absent,
+      flags_standing: std.optional.Present { value: borrowed(o: "strata-q4-lite takes no StrataServeFlags: this replica's launch is its card class's StrataQ4LiteLaunch (gunbc.serving.serving_layout rtx_2000_ada_sm89_card_class), and no route renders a unit from it yet") },
+    },
+    gpu: [card_of(d: gunbc.serving.serving_layout.serving_card_device(class: class, row: row), host: host)],
+    parallelism: ReplicaOnOneDevice,
+    context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
+    figures: figures,
+    warm_ladder: [],
+    grant: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: id as String, group: group),
+    engine_memory: qwen4_card_engine_memory(grant: grant, class: class, layout: layout, group: group),
+    expert_artifact: std.optional.Absent,
+    monthly_cost: std.optional.Absent,
+    monthly_cost_standing: std.optional.Absent,
+  }
+}
+
+fn qwen4_card_profile(host: product.host_identity.HostIdentity, names: gunbc.serving.strata_names.StrataNames, grant: gunbc.serving.serving_layout.ServingResourceGrant, layout: gunbc.serving.serving_layout.ServingLayoutResult, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
+  qwen4_card_profile_as(id: gunbc.serving.strata_names.strata_card_deployment(names: names, card: row.card), host: host, names: names, grant: grant, layout: layout, class: class, row: row, figures: figures)
+}
+
+data srv3_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
+  context: std.measure.token_count(count: 211447),
+  throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 30), at_concurrency: 1, standing: borrowed(o: "srv3 GPU0 at its 40 W cap, one turn with 211,447 prompt tokens: 30.18 tok/s warm decode (2026-12-19); the two cards decoding together at ~211K read ~30 tok/s each. One reading per card, not a run-to-run spread") },
+  cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 640) },
+  cold_prefill_standing: borrowed(o: "srv3 GPU0 cold prefill of the 211,447-token prompt, ~640-670 tok/s (2026-12-19)"),
+}
+
+data srv4_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
+  context: std.measure.token_count(count: 211420),
+  throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 13), at_concurrency: 1, standing: borrowed(o: "srv4 GPU0 at its 30 W cap, one turn with 211,420 prompt tokens: 13.90 tok/s warm decode over 2,400 completion tokens, power-throttled at 29.8 W average (2026-12-20T16:11-16:14Z); host memory flat across the decode window (5,612-5,618 MiB, 0 major faults) and PCIe RX averaging 1.6 MB/s, with 0 of the experts taken by the KV. One reading on one card, not a run-to-run spread") },
+  cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 363) },
+  cold_prefill_standing: borrowed(o: "srv4 GPU0 cold prefill of the 211,420-token prompt at its 30 W cap: TTFT 581.2 s, so ~364 tok/s (2026-12-20)"),
+}
+
+fn srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, names: gunbc.serving.strata_names.srv3_strata_names, grant: gunbc.serving.serving_layout.srv3_grant, layout: gunbc.serving.serving_layout.srv3_layout, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: row, figures: srv3_qwen4_card_figures)
+}
+
+fn srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, names: gunbc.serving.strata_names.srv4_strata_names, grant: gunbc.serving.serving_layout.srv4_grant, layout: gunbc.serving.serving_layout.srv4_layout, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: row, figures: srv4_qwen4_card_figures)
+}
+
+data srv3_qwen4_card_profiles: std.types.List<ServingReplicaProfile> = map(gunbc.serving.serving_layout.srv3_card_rows, r => srv3_qwen4_card_profile(row: r))
+
+data srv4_qwen4_card_profiles: std.types.List<ServingReplicaProfile> = map(gunbc.serving.serving_layout.srv4_card_rows, r => srv4_qwen4_card_profile(row: r))
+
+fn srv_strata_profile_unread_on(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
+  qwen4_card_profile_as(
+    id: "srv-strata-unread" as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    names: gunbc.serving.strata_names.srv4_strata_names,
+    grant: gunbc.serving.serving_layout.srv4_grant,
+    layout: gunbc.serving.serving_layout.srv4_layout,
+    class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class,
+    row: row,
+    figures: FiguresUnmeasured { obligation: "this host has joined the fleet; no engine log has been read, so its throughput is unmeasured -- read its engine log against the immutable model and quote the tok/s" as std.types.NonEmptyStr },
+  )
+}
+
+data srv_strata_profile_unread: ServingReplicaProfile = srv_strata_profile_unread_on(row: gunbc.serving.serving_layout.srv4_card_0)
+
 fn h11_strata_profile(bus: String) -> ServingReplicaProfile {
-  let engine = host_6ce85c_engine_as_launched(bus: bus)
+  let engine = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: bus)
   h11_strata_profile_with_grant(
     bus: bus,
     launch_grant: match engine.conversation_slots {
-      Absent => GrantUnmodeled { obligation: "h11's engine row for this bus has not been read its conversation_slots; read the live unit before quoting its grant" as NonEmptyStr }
-      Present { value: n } => GrantAdmits { conversations: n }
+      std.optional.Absent => gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: "h11's engine row for this bus has not been read its conversation_slots; read the live unit before quoting its grant" as std.types.NonEmptyStr }
+      std.optional.Present { value: n } => gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: n }
     },
   )
 }
 
-fn h11_strata_profile_with_grant(bus: String, launch_grant: ServingRetentionGrant) -> ServingReplicaProfile {
-  let engine = host_6ce85c_engine_as_launched(bus: bus)
-  let card = filter(host_6ce85c_grant.devices, d => d.device == ("a16-" + bus))
+fn h11_strata_profile_with_grant(bus: String, launch_grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant) -> ServingReplicaProfile {
+  let engine = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: bus)
+  let card = filter(gunbc.serving.serving_layout.host_6ce85c_grant.devices, d => d.device == ("a16-" + bus))
   ServingReplicaProfile {
-    id: ("h11-strata-" + bus) as NonEmptyStr,
-    host: operator_host_6ce85c,
+    id: ("h11-strata-" + bus) as std.types.NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     engine_kind: StrataEngine,
     gpu_kv_pool: strata_gpu_kv_pool(),
     model: StrataModel {
-      artifact: srv3_iq3_s_artifact,
+      artifact: gunbc.serving.strata_ada_pair_cell.srv3_iq3_s_artifact,
       artifact_standing: borrowed(o: "BORROWED: h11 runs the same IQ3_S shards as srv3 and the digest was read THERE; read h11's own artifact digests before quoting its model as verified"),
-      flags: Absent,
-      flags_standing: Present { value: borrowed(o: "h11's launched flags (experts mlocked in RAM, one slot) are described in its serving_host_memory rows; read the live units' ExecStart before quoting flags") },
+      flags: std.optional.Absent,
+      flags_standing: std.optional.Present { value: borrowed(o: "h11's launched flags (experts mlocked in RAM, one slot) are described in its serving_host_memory rows; read the live units' ExecStart before quoting flags") },
     },
-    gpu: map(card, d => card_of(d: d, host: operator_host_6ce85c)),
+    gpu: map(card, d => card_of(d: d, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)),
     parallelism: ReplicaOnOneDevice,
-    context_window: serving_fleet_context_cap,
+    context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
     figures: FiguresOnRow {
-      context: token_count(count: 100000),
-      throughput: ThroughputOperatorReading { tokens_per_second: tokens_per_second(count: 12), at_concurrency: 1, standing: borrowed(o: "router_dev_policy note: one 16 GB A16 engine serves ~10-13 warm tok/s at 200k; read an h11 engine log at 100k") },
-      cold_prefill: Present { value: tokens_per_second(count: 210) },
+      context: std.measure.token_count(count: 100000),
+      throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 12), at_concurrency: 1, standing: borrowed(o: "router_dev_policy note: one 16 GB A16 engine serves ~10-13 warm tok/s at 200k; read an h11 engine log at 100k") },
+      cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 210) },
       cold_prefill_standing: borrowed(o: "router_dev_policy note: a moved Strata session re-reads 50-115k tokens in 4-9 min on an A16"),
     },
-    warm_ladder: [engine_warm_swap(e: engine, cost: strata_iq3_s_snapshot_cost, restore: millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's Strata restore times; read an h11 engine log"))],
+    warm_ladder: [gunbc.serving.serving_capacity_anchor.engine_warm_swap(e: engine, cost: gunbc.serving.serving_host_memory.strata_iq3_s_snapshot_cost, restore: std.measure.millisecond(count: 300), standing: borrowed(o: "borrowed from srv3's Strata restore times; read an h11 engine log"))],
     grant: launch_grant,
-    engine_memory: Present { value: engine },
-    expert_artifact: Present { value: host_6ce85c_routed_expert_artifact },
-    monthly_cost: Absent,
-    monthly_cost_standing: Absent,
+    engine_memory: std.optional.Present { value: engine },
+    expert_artifact: std.optional.Present { value: gunbc.serving.serving_layout.host_6ce85c_routed_expert_artifact },
+    monthly_cost: std.optional.Absent,
+    monthly_cost_standing: std.optional.Absent,
   }
 }
 
-fn replicas_on_host(host: HostIdentity) -> List<ServingReplicaProfile> {
-  filter(serving_replica_roster, p => host_identity_eq(a: p.host, b: host))
+fn replicas_on_host(host: product.host_identity.HostIdentity) -> std.types.List<ServingReplicaProfile> {
+  filter(serving_replica_roster, p => product.host_identity.host_identity_eq(a: p.host, b: host))
 }
 
-data serving_replica_roster: List<ServingReplicaProfile> =
-  concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile, srv3_strata_profile, srv4_strata_profile],
-         map(host_6ce85c_a16_buses, b => h11_strata_profile(bus: b)))
+data serving_replica_roster: std.types.List<ServingReplicaProfile> =
+  concat(concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile], concat(srv3_qwen4_card_profiles, srv4_qwen4_card_profiles)),
+         map(gunbc.serving.serving_layout.host_6ce85c_a16_buses, b => h11_strata_profile(bus: b)))
 
 type StrataDeployedBuildObservation {
-  host: NonEmptyStr
-  build: NonEmptyStr
+  host: std.types.NonEmptyStr
+  build: std.types.NonEmptyStr
   precedes_auto_size: Bool
-  provenance: NonEmptyStr
+  provenance: std.types.NonEmptyStr
 }
 
 data strata_deployed_build_precedes_the_auto_size: StrataDeployedBuildObservation = StrataDeployedBuildObservation {
-  host: "h11 (H11SSL, 2x R9700)" as NonEmptyStr,
-  build: "Strata 0.1.38, HIP build" as NonEmptyStr,
+  host: "h11 (H11SSL, 2x R9700)" as std.types.NonEmptyStr,
+  build: "Strata 0.1.38, HIP build" as std.types.NonEmptyStr,
   precedes_auto_size: true,
-  provenance: "the operator's 2026-11-24 report: h11-strata@83 and h11-strata@c3 ran from ~/strata-pool/cfg-83.json and cfg-c3.json with NEITHER cache flag, each holding only its live conversation, so every other conversation re-read its prompt cold; both engines were 0% prompt-cache warm in the 21:15 UTC window and 98.4% (h11-83) and 94.0% (h11-03/c3) in the 21:40-21:55 window after --conversation-cache-mib 8192 --conversation-cache-slots 4 was added by hand and the units restarted at 21:35/21:39 UTC, each then reusing 96-99% of each prompt while alternating between two conversations. Those are the operator's session's AD-HOC READS, not an instrument of this repository (gunbc.design_argument::epistemic_humility), and the host-side record of the edits themselves is Part A's, not this row's" as NonEmptyStr,
+  provenance: "the operator's 2026-11-24 report: h11-strata@83 and h11-strata@c3 ran from ~/strata-pool/cfg-83.json and cfg-c3.json with NEITHER cache flag, each holding only its live conversation, so every other conversation re-read its prompt cold; both engines were 0% prompt-cache warm in the 21:15 UTC window and 98.4% (h11-83) and 94.0% (h11-03/c3) in the 21:40-21:55 window after --conversation-cache-mib 8192 --conversation-cache-slots 4 was added by hand and the units restarted at 21:35/21:39 UTC, each then reusing 96-99% of each prompt while alternating between two conversations. Those are the operator's session's AD-HOC READS, not an instrument of this repository (gunbc.design_argument::epistemic_humility), and the host-side record of the edits themselves is Part A's, not this row's" as std.types.NonEmptyStr,
 }
 
 fn strata_parking_read_obligation(
-  unset_standing: CitedFigureStanding,
-  pre_release_standing: CitedFigureStanding,
+  unset_standing: extdeps.external_authority.CitedFigureStanding,
+  pre_release_standing: extdeps.external_authority.CitedFigureStanding,
   deployed: StrataDeployedBuildObservation,
-) -> NonEmptyStr {
+) -> std.types.NonEmptyStr {
   let cited_clause = match unset_standing {
-    TranscribedUncited { read_obligation: o } =>
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
       "for the release this module cites, the answer is not cited and the open read is: " + o
     _ =>
       "for the release this module cites, the answer it holds travels with the standing and nothing may be assumed beyond it"
   }
   let pre_clause = match pre_release_standing {
-    TranscribedUncited { read_obligation: o } =>
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
       "and for the releases before the auto-sizing landed -- " + deployed.build + " on " + deployed.host
         + (if deployed.precedes_auto_size { " is one of them" } else { " is not known to be one of them" })
         + " -- the open read is: " + o
@@ -730,42 +648,42 @@ fn strata_parking_read_obligation(
   }
   (("read the launch's argv, and on what grounds its author left the pair out: " + cited_clause + "; "
     + pre_clause + ". Until that read exists no verdict may be computed from a memory row, which describes"
-    + " the tier the host could offer and not the launch that was started") as NonEmptyStr)
+    + " the tier the host could offer and not the launch that was started") as std.types.NonEmptyStr)
 }
 
 type ParkingNeedsReadingCause
   = LaunchNeverRead {
-      held: Nat,
-      beyond: Optional<Nat>,
-      stated_parked_by_a_row: Optional<Nat>,
+      held: std.nat.Nat,
+      beyond: std.optional.Optional<std.nat.Nat>,
+      stated_parked_by_a_row: std.optional.Optional<std.nat.Nat>,
       estimate_is_inflated: Bool,
-      why: NonEmptyStr,
+      why: std.types.NonEmptyStr,
     }
   | NotAStrataLaunch { }
-  | GrantUnstated { why: NonEmptyStr }
-  | LiveSlotsUnstated { why: NonEmptyStr }
+  | GrantUnstated { why: std.types.NonEmptyStr }
+  | LiveSlotsUnstated { why: std.types.NonEmptyStr }
 
 type StrataParkingAgreement
-  = ParkedConversationsAgreed { parked: Nat }
+  = ParkedConversationsAgreed { parked: std.nat.Nat }
   | ParkedConversationsRefusedByTheLaunch {
-      held: Nat,
-      live: Nat,
-      beyond: Nat,
-      reason: NonEmptyStr,
+      held: std.nat.Nat,
+      live: std.nat.Nat,
+      beyond: std.nat.Nat,
+      reason: std.types.NonEmptyStr,
       estimate_is_inflated: Bool,
     }
   | ParkedConversationsLeftToTheBuild {
-      held: Nat,
-      live: Nat,
-      beyond: Nat,
-      stated_parked_by_a_row: Optional<Nat>,
+      held: std.nat.Nat,
+      live: std.nat.Nat,
+      beyond: std.nat.Nat,
+      stated_parked_by_a_row: std.optional.Optional<std.nat.Nat>,
       estimate_is_inflated: Bool,
     }
   | ParkedConversationsShortOfTheGrant {
-      parked: Nat,
-      beyond: Nat,
-      held: Nat,
-      live: Nat,
+      parked: std.nat.Nat,
+      beyond: std.nat.Nat,
+      held: std.nat.Nat,
+      live: std.nat.Nat,
       estimate_is_inflated: Bool,
     }
   | ParkingNeedsReading { cause: ParkingNeedsReadingCause }
@@ -791,8 +709,8 @@ fn strata_parking_agreement_sentence(agreement: StrataParkingAgreement) -> Strin
     ParkingNeedsReading { cause: LaunchNeverRead { held: h, beyond: b, stated_parked_by_a_row: row, estimate_is_inflated: e, why: w } } =>
       ("the layout grants this replica " + to_string(h) + " conversations warm")
         + (match b {
-            Present { value: v } => (", of which " + to_string(v) + " can only be warm by being parked") as String
-            Absent => (", and how many of them can only be warm by being parked is unknown, because the live" +
+            std.optional.Present { value: v } => (", of which " + to_string(v) + " can only be warm by being parked") as String
+            std.optional.Absent => (", and how many of them can only be warm by being parked is unknown, because the live" +
               " slot count sits in the same unread launch") as String
           })
         + parking_row_evidence(stated_parked_by_a_row: row)
@@ -805,27 +723,27 @@ fn strata_parking_agreement_sentence(agreement: StrataParkingAgreement) -> Strin
   }
 }
 
-fn parking_beyond_live_slots_sentence(held: Nat, live: Nat, beyond: Nat, policy: String) -> String {
+fn parking_beyond_live_slots_sentence(held: std.nat.Nat, live: std.nat.Nat, beyond: std.nat.Nat, policy: String) -> String {
   (("the layout grants this replica " + to_string(held)) +
     " conversations warm on an engine running " + to_string(live) +
     " slots at once, so " + to_string(beyond) +
     " could only be warm by being parked -- and this launch says: " + policy) as String
 }
 
-fn parking_short_of_grant_sentence(held: Nat, live: Nat, beyond: Nat, parked: Nat, source: String) -> String {
+fn parking_short_of_grant_sentence(held: std.nat.Nat, live: std.nat.Nat, beyond: std.nat.Nat, parked: std.nat.Nat, source: String) -> String {
   (("the layout grants this replica " + to_string(held)) +
     " conversations warm on an engine running " + to_string(live) +
     " slots at once, so " + to_string(beyond) + " can only be warm by being parked, but the most any row of" +
     " the model says may be parked is " + to_string(parked) + " -- from " + source) as String
 }
 
-fn parking_row_evidence(stated_parked_by_a_row: Optional<Nat>) -> String {
+fn parking_row_evidence(stated_parked_by_a_row: std.optional.Optional<std.nat.Nat>) -> String {
   match stated_parked_by_a_row {
-    Present { value: n } =>
+    std.optional.Present { value: n } =>
       ("; the model's memory row for this engine states " + to_string(n) +
         " parked slots, which is evidence for what to read, not a policy this launch chose -- a row read on" +
         " another bus is the weakest authority in the model (see the recurring-failure row it is named in)") as String
-    Absent => "" as String
+    std.optional.Absent => "" as String
   }
 }
 
@@ -838,45 +756,45 @@ fn parking_estimate_note(estimate_is_inflated: Bool) -> String {
   }
 }
 
-fn strata_parking_fleet_read_obligation() -> NonEmptyStr {
+fn strata_parking_fleet_read_obligation() -> std.types.NonEmptyStr {
   strata_parking_read_obligation(
-    unset_standing: strata_conversation_cache_unset_standing,
-    pre_release_standing: strata_conversation_cache_unset_standing_pre_0_2_3,
+    unset_standing: extdeps.strata.serve_flags.strata_conversation_cache_unset_standing,
+    pre_release_standing: extdeps.strata.serve_flags.strata_conversation_cache_unset_standing_pre_0_2_3,
     deployed: strata_deployed_build_precedes_the_auto_size,
   )
 }
 
 fn replica_parked_conversations(
-  parameters: Optional<StrataLaunchParameters>,
-  engine_memory: Optional<ServingEngineMemory>,
-) -> Optional<Nat> {
+  parameters: std.optional.Optional<extdeps.strata.serve_flags.StrataLaunchParameters>,
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>,
+) -> std.optional.Optional<std.nat.Nat> {
   let from_memory = match engine_memory {
-    Absent => Absent
-    Present { value: m } => m.conversation_slots
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: m } => m.conversation_slots
   }
   match parameters {
-    Absent => from_memory
-    Present { value: p } =>
+    std.optional.Absent => from_memory
+    std.optional.Present { value: p } =>
       match p.conversation_cache {
-        Present { value: StrataConversationCacheBudget { budget: _, slots: k } } =>
-          Present { value: positive_slot_count_value(slots: k) }
-        Present { value: StrataConversationCacheOff { reason: _ } } => Absent
-        Present { value: StrataConversationCacheUnset { detail: _ } } => from_memory
-        Absent => from_memory
+        std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheBudget { budget: _, slots: k } } =>
+          std.optional.Present { value: std.measure.positive_slot_count_value(slots: k) }
+        std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheOff { reason: _ } } => std.optional.Absent
+        std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheUnset { detail: _ } } => from_memory
+        std.optional.Absent => from_memory
       }
   }
 }
 
 fn parking_ask_agreement(
-  held: Nat,
-  beyond: Optional<Nat>,
-  stated_parked_by_a_row: Optional<Nat>,
+  held: std.nat.Nat,
+  beyond: std.optional.Optional<std.nat.Nat>,
+  stated_parked_by_a_row: std.optional.Optional<std.nat.Nat>,
   estimate_is_inflated: Bool,
   why: String,
 ) -> StrataParkingAgreement {
   let nothing_to_park = match beyond {
-    Present { value: b } => b == 0
-    Absent => nat_to_int(n: held) <= strata_parallel_minimum_slots()
+    std.optional.Present { value: b } => b == 0
+    std.optional.Absent => std.integer.nat_to_int(n: held) <= extdeps.strata.serve_flags.strata_parallel_minimum_slots()
   }
   if nothing_to_park {
     ParkedConversationsAgreed { parked: 0 }
@@ -887,27 +805,27 @@ fn parking_ask_agreement(
         beyond: beyond,
         stated_parked_by_a_row: stated_parked_by_a_row,
         estimate_is_inflated: estimate_is_inflated,
-        why: why as NonEmptyStr,
+        why: why as std.types.NonEmptyStr,
       },
     }
   }
 }
 
 fn parking_judgement_for_launch(
-  held: Nat,
-  parameters: StrataLaunchParameters,
-  live: Nat,
+  held: std.nat.Nat,
+  parameters: extdeps.strata.serve_flags.StrataLaunchParameters,
+  live: std.nat.Nat,
   estimated: Bool,
-  engine_memory: Optional<ServingEngineMemory>,
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>,
 ) -> StrataParkingAgreement {
   let beyond = if held > live { held - live } else { 0 }
   let stated = replica_parked_conversations(
-    parameters: Present { value: parameters },
+    parameters: std.optional.Present { value: parameters },
     engine_memory: engine_memory,
   )
   match parameters.conversation_cache {
-    Present { value: StrataConversationCacheBudget { budget: _, slots: k } } =>
-      let named = positive_slot_count_value(slots: k)
+    std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheBudget { budget: _, slots: k } } =>
+      let named = std.measure.positive_slot_count_value(slots: k)
       if named >= beyond {
         ParkedConversationsAgreed { parked: named }
       } else {
@@ -919,7 +837,7 @@ fn parking_judgement_for_launch(
           estimate_is_inflated: estimated,
         }
       }
-    Present { value: StrataConversationCacheOff { reason: r } } =>
+    std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheOff { reason: r } } =>
       if beyond > 0 {
         ParkedConversationsRefusedByTheLaunch {
           held: held,
@@ -931,7 +849,7 @@ fn parking_judgement_for_launch(
       } else {
         ParkedConversationsAgreed { parked: 0 }
       }
-    Present { value: StrataConversationCacheUnset { detail: _ } } =>
+    std.optional.Present { value: extdeps.strata.serve_flags.StrataConversationCacheUnset { detail: _ } } =>
       if beyond > 0 {
         ParkedConversationsLeftToTheBuild {
           held: held,
@@ -943,9 +861,9 @@ fn parking_judgement_for_launch(
       } else {
         ParkedConversationsAgreed { parked: 0 }
       }
-    Absent => parking_ask_agreement(
+    std.optional.Absent => parking_ask_agreement(
       held: held,
-      beyond: Present { value: beyond },
+      beyond: std.optional.Present { value: beyond },
       stated_parked_by_a_row: stated,
       estimate_is_inflated: estimated,
       why: "the launch record carries no read transcription of this engine's cache flags",
@@ -956,22 +874,22 @@ fn parking_judgement_for_launch(
 fn strata_launch_parking_agreement(
   model: ReplicaModel,
   launch: ReplicaEngineLaunch,
-  grant: ServingRetentionGrant,
-  engine_memory: Optional<ServingEngineMemory>,
+  grant: gunbc.serving.serving_capacity_anchor.ServingRetentionGrant,
+  engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>,
 ) -> StrataParkingAgreement {
   match model {
     LilModel { } => ParkingNeedsReading { cause: NotAStrataLaunch { } }
     StrataModel { artifact: _, artifact_standing: _, flags: _, flags_standing: _ } =>
       match grant {
-        GrantUnmodeled { obligation: o } => ParkingNeedsReading { cause: GrantUnstated { why: o } }
+        gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: o } => ParkingNeedsReading { cause: GrantUnstated { why: o } }
         GrantRefused { reason: r } => ParkingNeedsReading { cause: GrantUnstated { why: r } }
-        GrantAdmits { conversations: held } =>
+        gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: held } =>
           match launch {
             EngineLaunchRefused { deployment: _, reason: LaunchParametersUnread { obligation: o } } =>
               parking_ask_agreement(
                 held: held,
-                beyond: Absent,
-                stated_parked_by_a_row: replica_parked_conversations(parameters: Absent, engine_memory: engine_memory),
+                beyond: std.optional.Absent,
+                stated_parked_by_a_row: replica_parked_conversations(parameters: std.optional.Absent, engine_memory: engine_memory),
                 estimate_is_inflated: false,
                 why: o,
               )
@@ -981,7 +899,7 @@ fn strata_launch_parking_agreement(
                   why: ("the replica's capacity shape refuses it (" + r +
                     "), so its admitted concurrency -- and with it how many of its conversations could only be" +
                     " warm by being parked -- is unmodeled; resolve the shape before asking what this launch" +
-                    " parks") as NonEmptyStr,
+                    " parks") as std.types.NonEmptyStr,
                 },
               }
             EngineLaunchRefused { deployment: _, reason: LaunchTurnsZero } =>
@@ -989,20 +907,20 @@ fn strata_launch_parking_agreement(
                 cause: LiveSlotsUnstated {
                   why: "the replica's capacity shape derives zero conversation turns, so it admits no live slot" +
                     " and the parked-conversation question has no subject yet; resolve the shape (or the policy" +
-                    " behind its rate floor) before asking what this launch parks" as NonEmptyStr,
+                    " behind its rate floor) before asking what this launch parks" as std.types.NonEmptyStr,
                 },
               }
             EngineLaunchDerived { flags: fl, slots: s } => parking_judgement_for_launch(
               held: held,
               parameters: fl.launch,
-              live: positive_slot_count_value(slots: s),
+              live: std.measure.positive_slot_count_value(slots: s),
               estimated: false,
               engine_memory: engine_memory,
             )
             EngineLaunchEstimated { flags: fl, slots: s, standings: _ } => parking_judgement_for_launch(
               held: held,
               parameters: fl.launch,
-              live: positive_slot_count_value(slots: s),
+              live: std.measure.positive_slot_count_value(slots: s),
               estimated: true,
               engine_memory: engine_memory,
             )
@@ -1013,13 +931,13 @@ fn strata_launch_parking_agreement(
 
 fn replica_parking_agreement(
   p: ServingReplicaProfile,
-  layout: ServingLayoutResult,
-  group: NonEmptyStr,
+  layout: gunbc.serving.serving_layout.ServingLayoutResult,
+  group: std.types.NonEmptyStr,
 ) -> StrataParkingAgreement {
   strata_launch_parking_agreement(
     model: p.model,
     launch: replica_engine_launch(p: p, layout: layout, group: group),
-    grant: serving_replica_grant_for(layout: layout, deployment: p.id as String, group: group),
+    grant: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: p.id as String, group: group),
     engine_memory: p.engine_memory,
   )
 }
@@ -1033,57 +951,53 @@ fn parking_is_left_to_the_build(a: StrataParkingAgreement) -> Bool {
   }
 }
 
-fn srv3_strata_anchor() -> ServingCapacityAnchor { replica_anchor(p: srv3_strata_profile) }
-
-fn srv4_strata_anchor() -> ServingCapacityAnchor { replica_anchor(p: srv4_strata_profile) }
-
 type ReplicaRunIdentity {
-  checkpoint: HubRepoId
-  checkpoint_revision: NonEmptyStr
-  weights_quant: Optional<NonEmptyStr>
-  kv_cache_dtype: NonEmptyStr
-  engine_image_digest: NonEmptyStr
-  serve_profile: NonEmptyStr
-  hardware_profile: NonEmptyStr
+  checkpoint: extdeps.huggingface.hub.HubRepoId
+  checkpoint_revision: std.types.NonEmptyStr
+  weights_quant: std.optional.Optional<std.types.NonEmptyStr>
+  kv_cache_dtype: std.types.NonEmptyStr
+  engine_image_digest: std.types.NonEmptyStr
+  serve_profile: std.types.NonEmptyStr
+  hardware_profile: std.types.NonEmptyStr
   peer_to_peer: Bool
-  power_cap_each: Optional<Watt>
+  power_cap_each: std.optional.Optional<std.measure.Watt>
 }
 
 type ReplicaRunIdentityMatch {
   agrees: Bool
-  reasons: List<NonEmptyStr>
-  unchecked: List<NonEmptyStr>
+  reasons: std.types.List<std.types.NonEmptyStr>
+  unchecked: std.types.List<std.types.NonEmptyStr>
 }
 
-fn digests_agree(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
-  string_contains(s: a as String, pattern: b as String) || string_contains(s: b as String, pattern: a as String)
+fn digests_agree(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
+  std.algebra.string_contains(s: a as String, pattern: b as String) || std.algebra.string_contains(s: b as String, pattern: a as String)
 }
 
-fn one_reason(field: String, own: String, taken: String) -> List<NonEmptyStr> {
+fn one_reason(field: String, own: String, taken: String) -> std.types.List<std.types.NonEmptyStr> {
   [
     concat(
       concat(
-        concat(concat(field, ": this replica runs " as NonEmptyStr), own as NonEmptyStr),
-        ", the reading took " as NonEmptyStr
+        concat(concat(field, ": this replica runs " as std.types.NonEmptyStr), own as std.types.NonEmptyStr),
+        ", the reading took " as std.types.NonEmptyStr
       ),
-      taken as NonEmptyStr
-    ) as NonEmptyStr,
-  ] as List<NonEmptyStr>
+      taken as std.types.NonEmptyStr
+    ) as std.types.NonEmptyStr,
+  ] as std.types.List<std.types.NonEmptyStr>
 }
 
-fn one_plain_reason(text: String) -> List<NonEmptyStr> {
-  [text as NonEmptyStr] as List<NonEmptyStr>
+fn one_plain_reason(text: String) -> std.types.List<std.types.NonEmptyStr> {
+  [text as std.types.NonEmptyStr] as std.types.List<std.types.NonEmptyStr>
 }
 
-fn no_match(reasons: List<NonEmptyStr>) -> ReplicaRunIdentityMatch {
-  ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: [] as List<NonEmptyStr> }
+fn no_match(reasons: std.types.List<std.types.NonEmptyStr>) -> ReplicaRunIdentityMatch {
+  ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: [] as std.types.List<std.types.NonEmptyStr> }
 }
 
 fn agreed_match() -> ReplicaRunIdentityMatch {
-  ReplicaRunIdentityMatch { agrees: true, reasons: [] as List<NonEmptyStr>, unchecked: [] as List<NonEmptyStr> }
+  ReplicaRunIdentityMatch { agrees: true, reasons: [] as std.types.List<std.types.NonEmptyStr>, unchecked: [] as std.types.List<std.types.NonEmptyStr> }
 }
 
-fn replica_run_identity(p: ServingReplicaProfile) -> Optional<ReplicaRunIdentity> {
+fn replica_run_identity(p: ServingReplicaProfile) -> std.optional.Optional<ReplicaRunIdentity> {
   match p.model {
     LilModel {
       checkpoint: checkpoint,
@@ -1092,48 +1006,48 @@ fn replica_run_identity(p: ServingReplicaProfile) -> Optional<ReplicaRunIdentity
       launch: launch,
       run: run,
     } =>
-      Present {
+      std.optional.Present {
         value: ReplicaRunIdentity {
           checkpoint: checkpoint,
-          checkpoint_revision: srv1_serving_startup_reading.checkpoint_revision,
-          weights_quant: Present { value: srv1_serving_startup_reading.weight_quantization },
+          checkpoint_revision: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.checkpoint_revision,
+          weights_quant: std.optional.Present { value: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.weight_quantization },
           kv_cache_dtype: kv_cache_dtype,
-          engine_image_digest: srv1_serving_startup_reading.image_digest_sha256,
+          engine_image_digest: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.image_digest_sha256,
           serve_profile: serve_profile_name(profile: launch.profile),
           hardware_profile: hardware_profile_name(hardware: launch.hardware),
           peer_to_peer: run.gpu_peer_to_peer,
           power_cap_each: replica_power_cap_each(gpu: p.gpu),
         },
       },
-    StrataModel { artifact: artifact } => Absent,
+    StrataModel { artifact: artifact } => std.optional.Absent,
   }
 }
 
-fn replica_power_cap_each(gpu: List<ReplicaGpuCard>) -> Optional<Watt> {
-  replica_power_cap_each_walk(gpu: gpu, cap: Absent)
+fn replica_power_cap_each(gpu: std.types.List<ReplicaGpuCard>) -> std.optional.Optional<std.measure.Watt> {
+  replica_power_cap_each_walk(gpu: gpu, cap: std.optional.Absent)
 }
 
-fn replica_power_cap_each_walk(gpu: List<ReplicaGpuCard>, cap: Optional<Watt>) -> Optional<Watt> {
+fn replica_power_cap_each_walk(gpu: std.types.List<ReplicaGpuCard>, cap: std.optional.Optional<std.measure.Watt>) -> std.optional.Optional<std.measure.Watt> {
   match gpu.first() {
-    Absent => cap,
-    Present { value: head } =>
+    std.optional.Absent => cap,
+    std.optional.Present { value: head } =>
       match head.power_cap {
-        Absent => Absent,
-        Present { value: watt } =>
+        std.optional.Absent => std.optional.Absent,
+        std.optional.Present { value: watt } =>
           match cap {
-            Absent => replica_power_cap_each_walk(gpu: gpu.skip(n: 1), cap: Present { value: watt }),
-            Present { value: seen } =>
-              if watt_count(w: watt) == watt_count(w: seen) {
+            std.optional.Absent => replica_power_cap_each_walk(gpu: gpu.skip(n: 1), cap: std.optional.Present { value: watt }),
+            std.optional.Present { value: seen } =>
+              if std.measure.watt_count(w: watt) == std.measure.watt_count(w: seen) {
                 replica_power_cap_each_walk(gpu: gpu.skip(n: 1), cap: cap)
               } else {
-                Absent
+                std.optional.Absent
               },
           },
       },
   }
 }
 
-fn replica_run_identity_match(want: ReplicaRunIdentity, taken: Srv1TopologyRunIdentity) -> ReplicaRunIdentityMatch {
+fn replica_run_identity_match(want: ReplicaRunIdentity, taken: gunbc.serving.srv1_topology_comparison.Srv1TopologyRunIdentity) -> ReplicaRunIdentityMatch {
   if (want.checkpoint.path as String) != (taken.checkpoint.path as String) {
     no_match(reasons: one_reason(field: "checkpoint repository", own: want.checkpoint.path as String, taken: taken.checkpoint.path as String))
   } else if (want.checkpoint_revision as String) != (taken.checkpoint_revision as String) {
@@ -1153,24 +1067,24 @@ fn replica_run_identity_match(want: ReplicaRunIdentity, taken: Srv1TopologyRunId
   }
 }
 
-fn replica_power_cap_match(want: ReplicaRunIdentity, taken: Srv1TopologyRunIdentity) -> ReplicaRunIdentityMatch {
+fn replica_power_cap_match(want: ReplicaRunIdentity, taken: gunbc.serving.srv1_topology_comparison.Srv1TopologyRunIdentity) -> ReplicaRunIdentityMatch {
   match want.power_cap_each {
-    Absent => no_match(reasons: one_plain_reason(text: "this replica states no single per-card power cap, so no reading can be shown to share its cap")),
-    Present { value: cap } =>
-      if watt_count(w: cap) == watt_count(w: taken.power_cap_each) {
+    std.optional.Absent => no_match(reasons: one_plain_reason(text: "this replica states no single per-card power cap, so no reading can be shown to share its cap")),
+    std.optional.Present { value: cap } =>
+      if std.measure.watt_count(w: cap) == std.measure.watt_count(w: taken.power_cap_each) {
         match want.weights_quant {
-          Absent => ReplicaRunIdentityMatch {
+          std.optional.Absent => ReplicaRunIdentityMatch {
             agrees: true,
-            reasons: [] as List<NonEmptyStr>,
-            unchecked: ["neither this replica nor the reading's run identity states a weight quantization, so the axis is unchecked on both sides" as NonEmptyStr] as List<NonEmptyStr>,
+            reasons: [] as std.types.List<std.types.NonEmptyStr>,
+            unchecked: ["neither this replica nor the reading's run identity states a weight quantization, so the axis is unchecked on both sides" as std.types.NonEmptyStr] as std.types.List<std.types.NonEmptyStr>,
           },
-          Present { value: own_quant } => ReplicaRunIdentityMatch {
+          std.optional.Present { value: own_quant } => ReplicaRunIdentityMatch {
             agrees: true,
-            reasons: [] as List<NonEmptyStr>,
+            reasons: [] as std.types.List<std.types.NonEmptyStr>,
             unchecked: [concat(
               concat("this replica runs weights quantized as ", own_quant),
-              " and the reading's run identity carries no weight-quantization field to compare; only the KV dtype was checked -- read the weight quantization into the run identity" as NonEmptyStr
-            ) as NonEmptyStr] as List<NonEmptyStr>,
+              " and the reading's run identity carries no weight-quantization field to compare; only the KV dtype was checked -- read the weight quantization into the run identity" as std.types.NonEmptyStr
+            ) as std.types.NonEmptyStr] as std.types.List<std.types.NonEmptyStr>,
           },
         }
       } else {
@@ -1179,175 +1093,175 @@ fn replica_power_cap_match(want: ReplicaRunIdentity, taken: Srv1TopologyRunIdent
   }
 }
 
-fn serve_profile_name(profile: LilServeProfile) -> NonEmptyStr {
+fn serve_profile_name(profile: extdeps.vllm.lil_serve.LilServeProfile) -> std.types.NonEmptyStr {
   match profile {
-    LilServeProfileName { name: name } => name,
+    extdeps.vllm.lil_serve.LilServeProfileName { name: name } => name,
   }
 }
 
-fn hardware_profile_name(hardware: LilServeHardware) -> NonEmptyStr {
+fn hardware_profile_name(hardware: extdeps.vllm.lil_serve.LilServeHardware) -> std.types.NonEmptyStr {
   match hardware {
-    LilServeHardwareName { name: name } => name,
+    extdeps.vllm.lil_serve.LilServeHardwareName { name: name } => name,
   }
 }
 
 type ReplicaExpertRung
-  = ExpertOnDevice { bytes: Optional<ByteSize>, mechanism: NonEmptyStr }
-  | ExpertInHostRam { bytes: ByteSize, holds: ServingArtifactHold, mechanism: NonEmptyStr }
-  | ExpertOnDisk { bytes: Optional<ByteSize>, mechanism: NonEmptyStr }
+  = ExpertOnDevice { bytes: std.optional.Optional<std.measure.ByteSize>, mechanism: std.types.NonEmptyStr }
+  | ExpertInHostRam { bytes: std.measure.ByteSize, holds: gunbc.serving.serving_layout.ServingArtifactHold, mechanism: std.types.NonEmptyStr }
+  | ExpertOnDisk { bytes: std.optional.Optional<std.measure.ByteSize>, mechanism: std.types.NonEmptyStr }
 
-fn replica_expert_rungs(p: ServingReplicaProfile) -> List<ReplicaExpertRung> {
+fn replica_expert_rungs(p: ServingReplicaProfile) -> std.types.List<ReplicaExpertRung> {
   match p.expert_artifact {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: artifact } => expert_rungs_of(artifact: artifact),
+    std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+    std.optional.Present { value: artifact } => expert_rungs_of(artifact: artifact),
   }
 }
 
-fn expert_rungs_of(artifact: ServingSharedArtifact) -> List<ReplicaExpertRung> {
+fn expert_rungs_of(artifact: gunbc.serving.serving_layout.ServingSharedArtifact) -> std.types.List<ReplicaExpertRung> {
   concat(concat(device_rungs(artifact: artifact), ram_rungs(artifact: artifact)), disk_rungs(artifact: artifact))
 }
 
-fn device_rungs(artifact: ServingSharedArtifact) -> List<ReplicaExpertRung> {
+fn device_rungs(artifact: gunbc.serving.serving_layout.ServingSharedArtifact) -> std.types.List<ReplicaExpertRung> {
   match artifact.device {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: rung } =>
+    std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+    std.optional.Present { value: rung } =>
       [ExpertOnDevice {
         bytes: rung_bytes(rung: rung),
         mechanism: rung_mechanism(holds: rung.holds, realizes: rung.realizes),
-      }] as List<ReplicaExpertRung>,
+      }] as std.types.List<ReplicaExpertRung>,
   }
 }
 
-fn ram_rungs(artifact: ServingSharedArtifact) -> List<ReplicaExpertRung> {
+fn ram_rungs(artifact: gunbc.serving.serving_layout.ServingSharedArtifact) -> std.types.List<ReplicaExpertRung> {
   match artifact.host_ram {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: rung } =>
+    std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+    std.optional.Present { value: rung } =>
       match rung_bytes(rung: rung) {
-        Absent => [] as List<ReplicaExpertRung>,
-        Present { value: bytes } =>
+        std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+        std.optional.Present { value: bytes } =>
           [ExpertInHostRam {
             bytes: bytes,
             holds: rung.holds,
             mechanism: rung_mechanism(holds: rung.holds, realizes: rung.realizes),
-          }] as List<ReplicaExpertRung>,
+          }] as std.types.List<ReplicaExpertRung>,
       },
   }
 }
 
-fn disk_rungs(artifact: ServingSharedArtifact) -> List<ReplicaExpertRung> {
+fn disk_rungs(artifact: gunbc.serving.serving_layout.ServingSharedArtifact) -> std.types.List<ReplicaExpertRung> {
   match artifact.disk {
-    Absent => [] as List<ReplicaExpertRung>,
-    Present { value: rung } =>
+    std.optional.Absent => [] as std.types.List<ReplicaExpertRung>,
+    std.optional.Present { value: rung } =>
       [ExpertOnDisk {
         bytes: rung_bytes(rung: rung),
         mechanism: rung_mechanism(holds: rung.holds, realizes: rung.realizes),
-      }] as List<ReplicaExpertRung>,
+      }] as std.types.List<ReplicaExpertRung>,
   }
 }
 
-fn rung_bytes(rung: ServingArtifactRung) -> Optional<ByteSize> {
+fn rung_bytes(rung: gunbc.serving.serving_layout.ServingArtifactRung) -> std.optional.Optional<std.measure.ByteSize> {
   match rung.bytes {
-    ServingMemoryRead { bytes: bytes, provenance: _ } => Present { value: bytes },
-    _ => Absent,
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } => std.optional.Present { value: bytes },
+    _ => std.optional.Absent,
   }
 }
 
-fn rung_mechanism(holds: ServingArtifactHold, realizes: NonEmptyStr) -> NonEmptyStr {
+fn rung_mechanism(holds: gunbc.serving.serving_layout.ServingArtifactHold, realizes: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   match holds {
-    ArtifactHeldPinned { mechanism: mechanism } => mechanism,
-    ArtifactHeldEvictable { bound_by: bound_by, floor: floor, occupies: occupies } =>
+    gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: mechanism } => mechanism,
+    gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: floor, occupies: occupies } =>
       match floor {
-        ServingMemoryUnread { reason: reason } => bound_by,
+        gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: reason } => bound_by,
         _ => match occupies {
-          ServingMemoryUnread { reason: _ } => concat(bound_by, " (reclaimable down to its stated floor; its occupancy under that cap is unread)" as NonEmptyStr) as NonEmptyStr,
-          _ => concat(bound_by, " (reclaimable down to its stated floor; the budget leaves it its stated occupancy under that cap)" as NonEmptyStr) as NonEmptyStr,
+          gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => concat(bound_by, " (reclaimable down to its stated floor; its occupancy under that cap is unread)" as std.types.NonEmptyStr) as std.types.NonEmptyStr,
+          _ => concat(bound_by, " (reclaimable down to its stated floor; the budget leaves it its stated occupancy under that cap)" as std.types.NonEmptyStr) as std.types.NonEmptyStr,
         },
       },
   }
 }
 
-fn replica_expert_ram_charge(p: ServingReplicaProfile) -> Optional<ByteSize> {
+fn replica_expert_ram_charge(p: ServingReplicaProfile) -> std.optional.Optional<std.measure.ByteSize> {
   expert_ram_charge_of(artifact: p.expert_artifact)
 }
 
-fn expert_ram_charge_of(artifact: Optional<ServingSharedArtifact>) -> Optional<ByteSize> {
+fn expert_ram_charge_of(artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>) -> std.optional.Optional<std.measure.ByteSize> {
   match artifact {
-    Absent => Absent,
-    Present { value: row } =>
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: row } =>
       match row.host_ram {
-        Absent => Present { value: byte_size(count: 0) },
-        Present { value: rung } =>
-          match serving_artifact_charged_host_ram(a: row) {
-            Present { value: ServingMemoryRead { bytes: bytes, provenance: _ } } => Present { value: bytes },
-            Present { value: _ } => Absent,
-            Absent => Absent,
+        std.optional.Absent => std.optional.Present { value: std.measure.byte_size(count: 0) },
+        std.optional.Present { value: rung } =>
+          match gunbc.serving.serving_layout.serving_artifact_charged_host_ram(a: row) {
+            std.optional.Present { value: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } } => std.optional.Present { value: bytes },
+            std.optional.Present { value: _ } => std.optional.Absent,
+            std.optional.Absent => std.optional.Absent,
           },
       },
   }
 }
 
-fn replica_expert_placement_obligation(p: ServingReplicaProfile) -> Optional<NonEmptyStr> {
+fn replica_expert_placement_obligation(p: ServingReplicaProfile) -> std.optional.Optional<std.types.NonEmptyStr> {
   match p.expert_artifact {
-    Present { value: _ } => Absent,
-    Absent => Present {
+    std.optional.Present { value: _ } => std.optional.Absent,
+    std.optional.Absent => std.optional.Present {
       value: concat(
-        concat("no serving_layout artifact row models how ", p.host as NonEmptyStr),
-        " places its weights and experts (which tier holds them, pinned or capped, and how many bytes); read nvidia-smi's per-card used bytes and the engine's lock or mmap state" as NonEmptyStr
-      ) as NonEmptyStr,
+        concat("no serving_layout artifact row models how ", p.host as std.types.NonEmptyStr),
+        " places its weights and experts (which tier holds them, pinned or capped, and how many bytes); read nvidia-smi's per-card used bytes and the engine's lock or mmap state" as std.types.NonEmptyStr
+      ) as std.types.NonEmptyStr,
     },
   }
 }
 
 
 type ReplicaHostCharges {
-  ram: Optional<ByteSize>
-  disk: Optional<ByteSize>
-  obligations: List<NonEmptyStr>
+  ram: std.optional.Optional<std.measure.ByteSize>
+  disk: std.optional.Optional<std.measure.ByteSize>
+  obligations: std.types.List<std.types.NonEmptyStr>
 }
 
 type ChargeComponent {
-  bytes: Optional<ByteSize>
-  obligations: List<NonEmptyStr>
+  bytes: std.optional.Optional<std.measure.ByteSize>
+  obligations: std.types.List<std.types.NonEmptyStr>
 }
 
-fn component_unread(obligation: NonEmptyStr) -> ChargeComponent {
-  ChargeComponent { bytes: Absent, obligations: [obligation] as List<NonEmptyStr> }
+fn component_unread(obligation: std.types.NonEmptyStr) -> ChargeComponent {
+  ChargeComponent { bytes: std.optional.Absent, obligations: [obligation] as std.types.List<std.types.NonEmptyStr> }
 }
 
-fn component_read(bytes: ByteSize) -> ChargeComponent {
-  ChargeComponent { bytes: Present { value: bytes }, obligations: [] as List<NonEmptyStr> }
+fn component_read(bytes: std.measure.ByteSize) -> ChargeComponent {
+  ChargeComponent { bytes: std.optional.Present { value: bytes }, obligations: [] as std.types.List<std.types.NonEmptyStr> }
 }
 
-fn warm_ram_charge(ladder: List<ServingWarmSwap>) -> ChargeComponent {
-  warm_charge_walk(ladder: ladder, want_disk: false, best: Absent, obligations: [] as List<NonEmptyStr>)
+fn warm_ram_charge(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> ChargeComponent {
+  warm_charge_walk(ladder: ladder, want_disk: false, best: std.optional.Absent, obligations: [] as std.types.List<std.types.NonEmptyStr>)
 }
 
-fn warm_disk_charge(ladder: List<ServingWarmSwap>) -> ChargeComponent {
-  warm_charge_walk(ladder: ladder, want_disk: true, best: Absent, obligations: [] as List<NonEmptyStr>)
+fn warm_disk_charge(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>) -> ChargeComponent {
+  warm_charge_walk(ladder: ladder, want_disk: true, best: std.optional.Absent, obligations: [] as std.types.List<std.types.NonEmptyStr>)
 }
 
-fn warm_charge_walk(ladder: List<ServingWarmSwap>, want_disk: Bool, best: Optional<ByteSize>, obligations: List<NonEmptyStr>) -> ChargeComponent {
+fn warm_charge_walk(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>, want_disk: Bool, best: std.optional.Optional<std.measure.ByteSize>, obligations: std.types.List<std.types.NonEmptyStr>) -> ChargeComponent {
   match ladder.first() {
-    Absent =>
+    std.optional.Absent =>
       match best {
-        Present { value: bytes } => component_read(bytes: bytes),
-        Absent =>
+        std.optional.Present { value: bytes } => component_read(bytes: bytes),
+        std.optional.Absent =>
           match obligations.first() {
-            Absent => component_read(bytes: byte_size(count: 0)),
-            Present { value: _ } => ChargeComponent { bytes: Absent, obligations: obligations },
+            std.optional.Absent => component_read(bytes: std.measure.byte_size(count: 0)),
+            std.optional.Present { value: _ } => ChargeComponent { bytes: std.optional.Absent, obligations: obligations },
           },
       },
-    Present { value: head } =>
+    std.optional.Present { value: head } =>
       match head {
-        WarmSwapRestores { tier: tier, cache: cache } =>
+        gunbc.serving.serving_capacity_anchor.WarmSwapRestores { tier: tier, cache: cache } =>
           if tier_is_disk(tier: tier) == want_disk {
             match cache {
-              ServingMemoryRead { bytes: bytes, provenance: _ } =>
+              gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } =>
                 warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: bigger(a: best, b: bytes), obligations: obligations),
-              ServingMemoryAssumed { bytes: bytes, reason: reason } =>
-                warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: concat(obligations, [reason] as List<NonEmptyStr>)),
-              ServingMemoryUnread { reason: reason } =>
-                warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: concat(obligations, [reason] as List<NonEmptyStr>)),
+              gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: bytes, reason: reason } =>
+                warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: concat(obligations, [reason] as std.types.List<std.types.NonEmptyStr>)),
+              gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: reason } =>
+                warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: concat(obligations, [reason] as std.types.List<std.types.NonEmptyStr>)),
             }
           } else {
             warm_charge_walk(ladder: ladder.skip(n: 1), want_disk: want_disk, best: best, obligations: obligations)
@@ -1357,99 +1271,99 @@ fn warm_charge_walk(ladder: List<ServingWarmSwap>, want_disk: Bool, best: Option
   }
 }
 
-fn tier_is_disk(tier: ServingSwapTier) -> Bool {
+fn tier_is_disk(tier: gunbc.serving.serving_capacity_anchor.ServingSwapTier) -> Bool {
   match tier {
-    SwapTierDisk => true
+    gunbc.serving.serving_capacity_anchor.SwapTierDisk => true
     _ => false
   }
 }
 
-fn bigger(a: Optional<ByteSize>, b: ByteSize) -> Optional<ByteSize> {
+fn bigger(a: std.optional.Optional<std.measure.ByteSize>, b: std.measure.ByteSize) -> std.optional.Optional<std.measure.ByteSize> {
   match a {
-    Absent => Present { value: b },
-    Present { value: seen } =>
-      if byte_size_count(b: b) > byte_size_count(b: seen) {
-        Present { value: b }
+    std.optional.Absent => std.optional.Present { value: b },
+    std.optional.Present { value: seen } =>
+      if std.measure.byte_size_count(b: b) > std.measure.byte_size_count(b: seen) {
+        std.optional.Present { value: b }
       } else {
-        Present { value: seen }
+        std.optional.Present { value: seen }
       },
   }
 }
 
-fn anonymous_base_charge(engine_memory: Optional<ServingEngineMemory>) -> ChargeComponent {
+fn anonymous_base_charge(engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>) -> ChargeComponent {
   match engine_memory {
-    Absent => component_unread(obligation: "the host models no engine memory row for this replica, so the engine's anonymous base is unread" as NonEmptyStr),
-    Present { value: row } =>
+    std.optional.Absent => component_unread(obligation: "the host models no engine memory row for this replica, so the engine's anonymous base is unread" as std.types.NonEmptyStr),
+    std.optional.Present { value: row } =>
       match row.base {
-        ServingMemoryRead { bytes: bytes, provenance: _ } => component_read(bytes: bytes),
-        ServingMemoryAssumed { bytes: bytes, reason: reason } => component_unread(obligation: reason),
-        ServingMemoryUnread { reason: reason } => component_unread(obligation: reason),
+        gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: bytes, provenance: _ } => component_read(bytes: bytes),
+        gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: bytes, reason: reason } => component_unread(obligation: reason),
+        gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: reason } => component_unread(obligation: reason),
       },
   }
 }
 
-fn expert_charge_component(expert_artifact: Optional<ServingSharedArtifact>) -> ChargeComponent {
+fn expert_charge_component(expert_artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>) -> ChargeComponent {
   match expert_ram_charge_of(artifact: expert_artifact) {
-    Present { value: bytes } => component_read(bytes: bytes),
-    Absent =>
+    std.optional.Present { value: bytes } => component_read(bytes: bytes),
+    std.optional.Absent =>
       match expert_artifact {
-        Absent => component_unread(obligation: "no serving_layout artifact row models this host's weights and experts, so their host-RAM hold is unread" as NonEmptyStr),
-        Present { value: row } =>
-          component_unread(obligation: concat(concat("the host-RAM rung of the artifact ", row.name as NonEmptyStr), " states no readable byte figure" as NonEmptyStr) as NonEmptyStr),
+        std.optional.Absent => component_unread(obligation: "no serving_layout artifact row models this host's weights and experts, so their host-RAM hold is unread" as std.types.NonEmptyStr),
+        std.optional.Present { value: row } =>
+          component_unread(obligation: concat(concat("the host-RAM rung of the artifact ", row.name as std.types.NonEmptyStr), " states no readable byte figure" as std.types.NonEmptyStr) as std.types.NonEmptyStr),
       },
   }
 }
 
-fn configuration_charges(ladder: List<ServingWarmSwap>, expert_artifact: Optional<ServingSharedArtifact>, engine_memory: Optional<ServingEngineMemory>, replica_count: Nat) -> ReplicaHostCharges {
+fn configuration_charges(ladder: std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>, expert_artifact: std.optional.Optional<gunbc.serving.serving_layout.ServingSharedArtifact>, engine_memory: std.optional.Optional<gunbc.serving.serving_host_memory.ServingEngineMemory>, replica_count: std.nat.Nat) -> ReplicaHostCharges {
   let warm_ram = warm_ram_charge(ladder: ladder)
   let warm_disk = warm_disk_charge(ladder: ladder)
   let experts = expert_charge_component(expert_artifact: expert_artifact)
   let anon = anonymous_base_charge(engine_memory: engine_memory)
   let obligations = concat(concat(concat(warm_ram.obligations, warm_disk.obligations), experts.obligations), anon.obligations)
   ReplicaHostCharges {
-    ram: sum_or_absent(parts: [scale_component(base: warm_ram.bytes, times: replica_count), experts.bytes, anon.bytes] as List<Optional<ByteSize>>),
+    ram: sum_or_absent(parts: [scale_component(base: warm_ram.bytes, times: replica_count), experts.bytes, anon.bytes] as std.types.List<std.optional.Optional<std.measure.ByteSize>>),
     disk: scale_component(base: warm_disk.bytes, times: replica_count),
     obligations: obligations,
   }
 }
 
-fn scale_component(base: Optional<ByteSize>, times: Nat) -> Optional<ByteSize> {
+fn scale_component(base: std.optional.Optional<std.measure.ByteSize>, times: std.nat.Nat) -> std.optional.Optional<std.measure.ByteSize> {
   match base {
-    Absent => Absent,
-    Present { value: bytes } =>
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: bytes } =>
       if times == 0 {
-        Present { value: byte_size(count: 0) }
+        std.optional.Present { value: std.measure.byte_size(count: 0) }
       } else {
-        Present { value: byte_size(count: byte_size_count(b: bytes) * times) }
+        std.optional.Present { value: std.measure.byte_size(count: std.measure.byte_size_count(b: bytes) * times) }
       },
   }
 }
 
-fn parts_are_read(parts: List<Optional<ByteSize>>) -> Bool {
+fn parts_are_read(parts: std.types.List<std.optional.Optional<std.measure.ByteSize>>) -> Bool {
   fold(parts, init: true, f: (acc, part) =>
     if acc {
       match part {
-        Present { value: _ } => true,
-        Absent => false,
+        std.optional.Present { value: _ } => true,
+        std.optional.Absent => false,
       }
     } else {
       false
     })
 }
 
-fn parts_total_read(parts: List<Optional<ByteSize>>) -> ByteSize {
-  fold(parts, init: byte_size(count: 0), f: (acc, part) =>
+fn parts_total_read(parts: std.types.List<std.optional.Optional<std.measure.ByteSize>>) -> std.measure.ByteSize {
+  fold(parts, init: std.measure.byte_size(count: 0), f: (acc, part) =>
     match part {
-      Absent => acc,
-      Present { value: bytes } => byte_size(count: byte_size_count(b: acc) + byte_size_count(b: bytes)),
+      std.optional.Absent => acc,
+      std.optional.Present { value: bytes } => std.measure.byte_size(count: std.measure.byte_size_count(b: acc) + std.measure.byte_size_count(b: bytes)),
     })
 }
 
-fn sum_or_absent(parts: List<Optional<ByteSize>>) -> Optional<ByteSize> {
+fn sum_or_absent(parts: std.types.List<std.optional.Optional<std.measure.ByteSize>>) -> std.optional.Optional<std.measure.ByteSize> {
   if parts_are_read(parts: parts) {
-    Present { value: parts_total_read(parts: parts) }
+    std.optional.Present { value: parts_total_read(parts: parts) }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -1462,19 +1376,19 @@ fn replica_host_charges(p: ServingReplicaProfile) -> ReplicaHostCharges {
   )
 }
 
-fn replica_figures_refusal(p: ServingReplicaProfile) -> Optional<NonEmptyStr> {
+fn replica_figures_refusal(p: ServingReplicaProfile) -> std.optional.Optional<std.types.NonEmptyStr> {
   match p.figures {
-    FiguresOnRow { context: context, throughput: throughput, cold_prefill: cold_prefill, cold_prefill_standing: cold_prefill_standing } => Absent,
-    FiguresUnmeasured { obligation: obligation } => Present { value: obligation },
+    FiguresOnRow { context: context, throughput: throughput, cold_prefill: cold_prefill, cold_prefill_standing: cold_prefill_standing } => std.optional.Absent,
+    FiguresUnmeasured { obligation: obligation } => std.optional.Present { value: obligation },
     FiguresAtCoordinate { topology: topology, sessions: sessions } =>
-      match srv1_topology_reading(topology: topology, sessions: sessions) {
-        Absent => Present { value: "no reading at that topology and concurrency" as NonEmptyStr },
-        Present { value: reading } =>
+      match gunbc.serving.srv1_topology_comparison.srv1_topology_reading(topology: topology, sessions: sessions) {
+        std.optional.Absent => std.optional.Present { value: "no reading at that topology and concurrency" as std.types.NonEmptyStr },
+        std.optional.Present { value: reading } =>
           match replica_run_identity(p: p) {
-            Absent => Present { value: "this replica states no run identity, so no reading can be shown to match it" as NonEmptyStr },
-            Present { value: want } =>
+            std.optional.Absent => std.optional.Present { value: "this replica states no run identity, so no reading can be shown to match it" as std.types.NonEmptyStr },
+            std.optional.Present { value: want } =>
               match replica_run_identity_match(want: want, taken: reading.run) {
-                ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } => Absent,
+                ReplicaRunIdentityMatch { agrees: true, reasons: reasons, unchecked: unchecked } => std.optional.Absent,
                 ReplicaRunIdentityMatch { agrees: false, reasons: reasons, unchecked: unchecked } => reasons.first(),
               },
           },

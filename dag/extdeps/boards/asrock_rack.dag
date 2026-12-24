@@ -1,144 +1,69 @@
 module extdeps.boards.asrock_rack
 
-import extdeps.boards.types { HeldManualRevision,
-  BaseboardCatalogRow, DimmPopulation,
-  BaseboardPhysicalProfile,
-  PowerInputPopulationStanding, PowerInputMinimumOneStated,
-  BoardFunction, BmcManagementFunction, BmcGraphicsController, PcieErrorFirmwareFirstHandling,
-  BoardFunctionSwitch, JumperSwitch, FirmwareSetupSwitch, SwitchNotStated,
-  OnboardEthernetPort, OnboardEthernetPortRow, BmcSharingStated, BmcSharingNotStated, PortRowsStated,
-  BoardExpansionSlot, BoardExpansionSlots, SlotLaneObstacle,
-}
-import extdeps.vendor.asrock_rack { asrock_rack }
-import extdeps.boards.asrock_altrad8ud_setup_varstore { ras_menu, ras_pcie_aer_firmware_first_item }
-import extdeps.bmc.webui.nbd_proxy { BmcwebNbdProxyEndpointVariant, VmSlotIndexEndpoint, NbdSlotEndpoint }
-import extdeps.bmc.types {
-  BmcRedfishSurfaceRow,
-  BmcRedfishSurfaceShape,
-  RedfishFanControlResourceAbsent,
-  RedfishInitialDutyControlResource,
-  RedfishLegacyChassisThermal,
-  RedfishThermalSubsystemSensorCollection,
-  BmcFanControllerShape,
-  BmcFanCurve,
-  BmcFanCurveStep,
-  BmcFanPolicyObservation,
-  FanPidAggregatedEntry,
-  FanPidIndependentEntries,
-}
-import extdeps.bmc.capability { BmcCapability, BmcFirmwareCapabilityRow, BmcFirmwareVersion, HistoricalEvidenceSnapshot }
-import extdeps.bmc.redfish { RedfishFirstLoginPasswordChange }
-import extdeps.firmware.types {
-  FirmwarePrerequisiteObservation,
-  PushAcceptedByTarget,
-  PushRefusedByTarget,
-  BmcController,
-  NoFirmwarePrerequisite,
-  RequiresMinimumTargetFirmware,
-  FirmwareReleaseRow,
-  FirmwareSemanticVersion,
-  HostBios,
-  InstantFlashRom,
-  firmware_semantic_version,
-}
-import std.measure {
-  Micrometer, micrometer, ByteSize, MegatransfersPerSecond, byte_size, celsius, megatransfers_per_second, percent, positive_celsius_delta, positive_measure_count,
-  Watt, watt, Millimeter, millimeter, Celsius, Ampere, Volt, volt,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.cited_field { RowField, FromCitedFigure, NeedsReading }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
-import std.affine_space { point2 }
-import std.orthogonal_geometry { AxisAlignedRectangle2, OrthogonalConstruction, axis_aligned_rectangle2 }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.board_authority { BoardAuthorityRef }
-import extdeps.standards.motherboard_mounting_location { LocB, LocC, LocF, LocH, LocJ, LocL, LocM, LocR, LocS }
-import extdeps.boards.types {
-  HoleCorrespondenceInferred, HoleAbsenceExplicitlyDirected, HoleNotObservedInDrawing,
-  BoardStandardLocationCorrespondence, board_location_correspondence,
-  BoardStandardLocationRoster, board_standard_location_roster,
-}
-import extdeps.standards.motherboard_mounting_grid { MicroAtxMountingGrid }
-import extdeps.cpu.types { CpuSocket }
-import extdeps.cpu.ampere { ampere_lga4926_socket }
-import extdeps.uri { Uri, Https }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import std.nat { Nat }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/Manual/ALTRAD8UD-1L2T.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.boards.asrock_rack",
       decl_name: "LayoutConnectorEdge",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data asrock_altrad8ud_download_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data asrock_altrad8ud_download_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.asrockrack.com/general/productdetail.asp?Model=ALTRAD8UD-1L2T"
   }
 }
 
-data asrock_altrad8ud_bmc_manual_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data asrock_altrad8ud_bmc_manual_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/Manual/BMC/ALTRAD8UD-1L2T.pdf"
   }
 }
 
-data asrock_altrad8ud_srv3_nbd_proxy_ws_dry_run_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data asrock_altrad8ud_srv3_nbd_proxy_ws_dry_run_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/blob/main/docs/runbooks/srv3-nbd-proxy-ws-upgrade-dry-run.md"
   }
 }
 
-data asrock_altrad8ud_board_authority: BoardAuthorityRef = BoardAuthorityRef {
-  subject: DeclarationRef {
-    module_path: "extdeps.boards.asrock_rack",
-    decl_name: "asrock_altrad8ud_1l2t_catalog",
-    field: WholeDeclaration
-  }
-}
+data asrock_altrad8ud_1l2t_lan1: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)" }
+data asrock_altrad8ud_1l2t_lan2: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)" }
+data asrock_altrad8ud_1l2t_lan3: extdeps.boards.types.OnboardEthernetPortRow = extdeps.boards.types.OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: extdeps.boards.types.BmcSharingNotStated, switch: extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)" }
 
-data asrock_altrad8ud_1l2t_lan1: OnboardEthernetPortRow = OnboardEthernetPortRow { designator: "LAN1", controller: "Intel X550", bmc_sharing: BmcSharingStated, switch: SwitchNotStated { coarser: Absent }, citation: "manual v1.20 section 1.6, I/O panel item 3: 10G LAN RJ-45 Port (LAN1, shared NIC)" }
-data asrock_altrad8ud_1l2t_lan2: OnboardEthernetPortRow = OnboardEthernetPortRow { designator: "LAN2", controller: "Intel X550", bmc_sharing: BmcSharingNotStated, switch: SwitchNotStated { coarser: Absent }, citation: "manual v1.20 section 1.6, I/O panel item 2: 10G LAN RJ-45 Port (LAN2)" }
-data asrock_altrad8ud_1l2t_lan3: OnboardEthernetPortRow = OnboardEthernetPortRow { designator: "LAN3", controller: "Intel i210", bmc_sharing: BmcSharingNotStated, switch: SwitchNotStated { coarser: Absent }, citation: "manual v1.20 section 1.6, I/O panel item 5: 1G LAN RJ-45 Port (LAN3)" }
-
-data asrock_altrad8ud_1l2t_catalog: BaseboardCatalogRow = BaseboardCatalogRow {
-  model: asrock_altrad8ud_board_authority,
+data asrock_altrad8ud_1l2t_catalog: extdeps.boards.types.BaseboardCatalogRow = extdeps.boards.types.BaseboardCatalogRow {
+  model: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
   model_label: "ASRock Rack ALTRAD8UD-1L2T",
-  vendor: asrock_rack,
+  vendor: extdeps.vendor.asrock_rack.asrock_rack,
   bmc_firmware: OpenBmc,
-  onboard_ethernet_ports: PortRowsStated { rows: [asrock_altrad8ud_1l2t_lan1, asrock_altrad8ud_1l2t_lan2, asrock_altrad8ud_1l2t_lan3] },
+  onboard_ethernet_ports: extdeps.boards.types.PortRowsStated { rows: [asrock_altrad8ud_1l2t_lan1, asrock_altrad8ud_1l2t_lan2, asrock_altrad8ud_1l2t_lan3] },
 }
 
-data asrock_altrad8ud_redfish_system_id: NonEmptyStr = "system"
-data asrock_altrad8ud_redfish_chassis_id: NonEmptyStr = "ALTRAD8UD_1L2T"
-data asrock_altrad8ud_redfish_manager_id: NonEmptyStr = "bmc"
+data asrock_altrad8ud_redfish_system_id: std.types.NonEmptyStr = "system"
+data asrock_altrad8ud_redfish_chassis_id: std.types.NonEmptyStr = "ALTRAD8UD_1L2T"
+data asrock_altrad8ud_redfish_manager_id: std.types.NonEmptyStr = "bmc"
 
-data altrad8ud_openbmc_base_capabilities: List<BmcCapability> = [
+data altrad8ud_openbmc_base_capabilities: std.types.List<extdeps.bmc.capability.BmcCapability> = [
   CapabilityPowerControl,
   CapabilityBootSourceOverride,
   CapabilityAccountManagement,
   CapabilityFirmwareUpdate,
 ]
 
-data altrad8ud_openbmc_2_07_00_capabilities_list: List<BmcCapability> = [
+data altrad8ud_openbmc_2_07_00_capabilities_list: std.types.List<extdeps.bmc.capability.BmcCapability> = [
   CapabilityPowerControl,
   CapabilityBootSourceOverride,
   CapabilityAccountManagement,
@@ -147,99 +72,99 @@ data altrad8ud_openbmc_2_07_00_capabilities_list: List<BmcCapability> = [
   CapabilitySerialConsole,
 ]
 
-data altrad8ud_openbmc_2_07_00_serial_console_probe: NonEmptyStr = "Historical pre-upgrade observation: IPMI SOL Enabled=true, Privilege=ADMINISTRATOR, Payload Port=623 — confirmed live 2026-07-21 via ipmitool -I lanplus sol info against srv4 (192.168.1.195, then OpenBMC 2.07.00). The current version is a separate temporal observation, never inferred from this receipt."
+data altrad8ud_openbmc_2_07_00_serial_console_probe: std.types.NonEmptyStr = "Historical pre-upgrade observation: IPMI SOL Enabled=true, Privilege=ADMINISTRATOR, Payload Port=623 — confirmed live 2026-07-21 via ipmitool -I lanplus sol info against srv4 (192.168.1.195, then OpenBMC 2.07.00). The current version is a separate temporal observation, never inferred from this receipt."
 
-data asrock_altrad8ud_openbmc_2_07_00_capabilities: BmcFirmwareCapabilityRow = BmcFirmwareCapabilityRow {
-  firmware: BmcFirmwareVersion {
+data asrock_altrad8ud_openbmc_2_07_00_capabilities: extdeps.bmc.capability.BmcFirmwareCapabilityRow = extdeps.bmc.capability.BmcFirmwareCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
     family: OpenBmc,
-    version: firmware_semantic_version(major: 2, minor: 7, patch: 0),
+    version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
   },
   capabilities: altrad8ud_openbmc_2_07_00_capabilities_list,
 }
 
-data asrock_altrad8ud_openbmc_3_06_00_capabilities: BmcFirmwareCapabilityRow = BmcFirmwareCapabilityRow {
-  firmware: BmcFirmwareVersion {
+data asrock_altrad8ud_openbmc_3_06_00_capabilities: extdeps.bmc.capability.BmcFirmwareCapabilityRow = extdeps.bmc.capability.BmcFirmwareCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
     family: OpenBmc,
-    version: firmware_semantic_version(major: 3, minor: 6, patch: 0),
+    version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 6, patch: 0),
   },
   capabilities: altrad8ud_openbmc_base_capabilities,
 }
 
-data asrock_altrad8ud_openbmc_3_06_00_catalog_authority: ExternalAuthority = asrock_altrad8ud_bmc_manual_authority
+data asrock_altrad8ud_openbmc_3_06_00_catalog_authority: extdeps.external_authority.ExternalAuthority = asrock_altrad8ud_bmc_manual_authority
 
-data asrock_altrad8ud_openbmc_3_22_00_capabilities: BmcFirmwareCapabilityRow = BmcFirmwareCapabilityRow {
-  firmware: BmcFirmwareVersion {
+data asrock_altrad8ud_openbmc_3_22_00_capabilities: extdeps.bmc.capability.BmcFirmwareCapabilityRow = extdeps.bmc.capability.BmcFirmwareCapabilityRow {
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
     family: OpenBmc,
-    version: firmware_semantic_version(major: 3, minor: 22, patch: 0),
+    version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
   },
   capabilities: altrad8ud_openbmc_base_capabilities,
 }
 
-data asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog: List<BmcFirmwareCapabilityRow> = [
+data asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog: std.types.List<extdeps.bmc.capability.BmcFirmwareCapabilityRow> = [
   asrock_altrad8ud_openbmc_2_07_00_capabilities,
   asrock_altrad8ud_openbmc_3_06_00_capabilities,
   asrock_altrad8ud_openbmc_3_22_00_capabilities,
 ]
 
-data asrock_altrad8ud_shipped_bmc_firmware_capabilities: BmcFirmwareCapabilityRow = asrock_altrad8ud_openbmc_2_07_00_capabilities
+data asrock_altrad8ud_shipped_bmc_firmware_capabilities: extdeps.bmc.capability.BmcFirmwareCapabilityRow = asrock_altrad8ud_openbmc_2_07_00_capabilities
 
-data asrock_altrad8ud_openbmc_2_07_00_redfish_surface: BmcRedfishSurfaceRow = BmcRedfishSurfaceRow {
+data asrock_altrad8ud_openbmc_2_07_00_redfish_surface: extdeps.bmc.types.BmcRedfishSurfaceRow = extdeps.bmc.types.BmcRedfishSurfaceRow {
   firmware: asrock_altrad8ud_openbmc_2_07_00_capabilities.firmware,
-  shape: BmcRedfishSurfaceShape {
-    thermal_surface: RedfishThermalSubsystemSensorCollection,
-    fan_control_surface: RedfishFanControlResourceAbsent,
+  shape: extdeps.bmc.types.BmcRedfishSurfaceShape {
+    thermal_surface: extdeps.bmc.types.RedfishThermalSubsystemSensorCollection,
+    fan_control_surface: extdeps.bmc.types.RedfishFanControlResourceAbsent,
   },
 }
 
-data asrock_altrad8ud_openbmc_3_22_00_redfish_surface: BmcRedfishSurfaceRow = BmcRedfishSurfaceRow {
+data asrock_altrad8ud_openbmc_3_22_00_redfish_surface: extdeps.bmc.types.BmcRedfishSurfaceRow = extdeps.bmc.types.BmcRedfishSurfaceRow {
   firmware: asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
-  shape: BmcRedfishSurfaceShape {
-    thermal_surface: RedfishLegacyChassisThermal,
-    fan_control_surface: RedfishInitialDutyControlResource,
+  shape: extdeps.bmc.types.BmcRedfishSurfaceShape {
+    thermal_surface: extdeps.bmc.types.RedfishLegacyChassisThermal,
+    fan_control_surface: extdeps.bmc.types.RedfishInitialDutyControlResource,
   },
 }
 
-data asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog: List<BmcRedfishSurfaceRow> = [
+data asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog: std.types.List<extdeps.bmc.types.BmcRedfishSurfaceRow> = [
   asrock_altrad8ud_openbmc_2_07_00_redfish_surface,
   asrock_altrad8ud_openbmc_3_22_00_redfish_surface,
 ]
 
-data asrock_altrad8ud_factory_temp_soc_fan_curve_steps: List<BmcFanCurveStep> = [
-  BmcFanCurveStep { at_or_above: celsius(40), duty: percent(30) },
-  BmcFanCurveStep { at_or_above: celsius(55), duty: percent(40) },
-  BmcFanCurveStep { at_or_above: celsius(65), duty: percent(50) },
-  BmcFanCurveStep { at_or_above: celsius(75), duty: percent(75) },
-  BmcFanCurveStep { at_or_above: celsius(85), duty: percent(100) },
+data asrock_altrad8ud_factory_temp_soc_fan_curve_steps: std.types.List<extdeps.bmc.types.BmcFanCurveStep> = [
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(40), duty: std.measure.percent(30) },
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(55), duty: std.measure.percent(40) },
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(65), duty: std.measure.percent(50) },
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(75), duty: std.measure.percent(75) },
+  extdeps.bmc.types.BmcFanCurveStep { at_or_above: std.measure.celsius(85), duty: std.measure.percent(100) },
 ]
 
-data asrock_altrad8ud_factory_temp_soc_fan_curve: BmcFanCurve = BmcFanCurve {
+data asrock_altrad8ud_factory_temp_soc_fan_curve: extdeps.bmc.types.BmcFanCurve = extdeps.bmc.types.BmcFanCurve {
   control_sensor: "TEMP_SOC",
   steps: asrock_altrad8ud_factory_temp_soc_fan_curve_steps,
-  minimum_duty: percent(30),
-  sensor_unavailable_duty: percent(75),
-  zone_failsafe_duty: percent(30),
-  positive_hysteresis: positive_celsius_delta(
-    count: positive_measure_count(predecessor: 0),
+  minimum_duty: std.measure.percent(30),
+  sensor_unavailable_duty: std.measure.percent(75),
+  zone_failsafe_duty: std.measure.percent(30),
+  positive_hysteresis: std.measure.positive_celsius_delta(
+    count: std.measure.positive_measure_count(predecessor: 0),
   ),
-  negative_hysteresis: positive_celsius_delta(
-    count: positive_measure_count(predecessor: 0),
+  negative_hysteresis: std.measure.positive_celsius_delta(
+    count: std.measure.positive_measure_count(predecessor: 0),
   ),
 }
 
-data asrock_altrad8ud_factory_fan_config_digest: Digest = sha256_digest(
+data asrock_altrad8ud_factory_fan_config_digest: extdeps.crypto.hash.Digest = extdeps.crypto.hash.sha256_digest(
   hex: "d8bfd424085001709228abdd5c19decb53e7da36f51001200b4ff5519dcc6d02",
 )
 
-data asrock_altrad8ud_openbmc_2_07_00_fan_policy_observation: BmcFanPolicyObservation = BmcFanPolicyObservation {
+data asrock_altrad8ud_openbmc_2_07_00_fan_policy_observation: extdeps.bmc.types.BmcFanPolicyObservation = extdeps.bmc.types.BmcFanPolicyObservation {
   firmware: asrock_altrad8ud_openbmc_2_07_00_capabilities.firmware,
-  evidence_scope: HistoricalEvidenceSnapshot,
+  evidence_scope: extdeps.bmc.capability.HistoricalEvidenceSnapshot,
   curve: asrock_altrad8ud_factory_temp_soc_fan_curve,
   active_config_digest: asrock_altrad8ud_factory_fan_config_digest,
   selected_config_path: "/usr/share/swampd/config.json",
   board_config_path: "/usr/share/swampd/config-asrr.json",
   controller_service: "phosphor-pid-control.service",
   controller_binary: "/usr/bin/swampd",
-  controller_shape: FanPidIndependentEntries {
+  controller_shape: extdeps.bmc.types.FanPidIndependentEntries {
     entry_names: [
       "FAN1",
       "FAN1_2",
@@ -256,37 +181,37 @@ data asrock_altrad8ud_openbmc_2_07_00_fan_policy_observation: BmcFanPolicyObserv
   observed_at: 1785110400000,
 }
 
-data asrock_altrad8ud_openbmc_3_22_00_fan_policy_observation: BmcFanPolicyObservation = BmcFanPolicyObservation {
+data asrock_altrad8ud_openbmc_3_22_00_fan_policy_observation: extdeps.bmc.types.BmcFanPolicyObservation = extdeps.bmc.types.BmcFanPolicyObservation {
   firmware: asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
-  evidence_scope: HistoricalEvidenceSnapshot,
+  evidence_scope: extdeps.bmc.capability.HistoricalEvidenceSnapshot,
   curve: asrock_altrad8ud_factory_temp_soc_fan_curve,
   active_config_digest: asrock_altrad8ud_factory_fan_config_digest,
   selected_config_path: "/usr/share/swampd/config.json",
   board_config_path: "/usr/share/swampd/config-asrr.json",
   controller_service: "phosphor-pid-control.service",
   controller_binary: "/usr/bin/swampd",
-  controller_shape: FanPidAggregatedEntry {
+  controller_shape: extdeps.bmc.types.FanPidAggregatedEntry {
     entry_name: "FAN1",
     tach_inputs: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5"],
   },
   observed_at: 1785110400000,
 }
 
-data asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint: BmcwebNbdProxyEndpointVariant = VmSlotIndexEndpoint
+data asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint: extdeps.bmc.webui.nbd_proxy.BmcwebNbdProxyEndpointVariant = extdeps.bmc.webui.nbd_proxy.VmSlotIndexEndpoint
 
-data asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_absent_endpoints: List<BmcwebNbdProxyEndpointVariant> = [NbdSlotEndpoint]
+data asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_absent_endpoints: std.types.List<extdeps.bmc.webui.nbd_proxy.BmcwebNbdProxyEndpointVariant> = [extdeps.bmc.webui.nbd_proxy.NbdSlotEndpoint]
 
 type BmcReadOnlyProbeVerdict = ProbePresent | ProbeAbsent | ProbeInconclusive
 
 type BmcLiveReadOnlyProbeRow {
-  locator: NonEmptyStr
+  locator: std.types.NonEmptyStr
   verdict: BmcReadOnlyProbeVerdict
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
-data asrock_srv3_live_bmc_host: NonEmptyStr = "192.168.1.192"
+data asrock_srv3_live_bmc_host: std.types.NonEmptyStr = "192.168.1.192"
 
-data asrock_srv3_live_readonly_probe_rows: List<BmcLiveReadOnlyProbeRow> = [
+data asrock_srv3_live_readonly_probe_rows: std.types.List<BmcLiveReadOnlyProbeRow> = [
   BmcLiveReadOnlyProbeRow {
     locator: "/redfish/v1/Managers/bmc FirmwareVersion",
     verdict: ProbePresent,
@@ -324,7 +249,7 @@ data asrock_srv3_live_readonly_probe_rows: List<BmcLiveReadOnlyProbeRow> = [
   },
 ]
 
-data asrock_srv3_live_probe_firmware_version: FirmwareSemanticVersion = firmware_semantic_version(
+data asrock_srv3_live_probe_firmware_version: extdeps.firmware.types.FirmwareSemanticVersion = extdeps.firmware.types.firmware_semantic_version(
   major: 2,
   minor: 7,
   patch: 0,
@@ -335,8 +260,8 @@ fn live_probe_confirms_shipped_firmware_version() -> Bool {
 }
 
 fn live_probe_row_is_redfish_vm_absent(row: BmcLiveReadOnlyProbeRow) -> Bool {
-  if row.locator == ("/redfish/v1/Systems/system/VirtualMedia" as NonEmptyStr)
-      || row.locator == ("/redfish/v1/Managers/bmc/VirtualMedia" as NonEmptyStr) {
+  if row.locator == ("/redfish/v1/Systems/system/VirtualMedia" as std.types.NonEmptyStr)
+      || row.locator == ("/redfish/v1/Managers/bmc/VirtualMedia" as std.types.NonEmptyStr) {
     row.verdict == ProbeAbsent
   } else {
     true
@@ -351,11 +276,11 @@ fn live_probe_confirms_redfish_virtual_media_absent() -> Bool {
   )
 }
 
-fn live_probe_row_matches(locator: NonEmptyStr, verdict: BmcReadOnlyProbeVerdict, row: BmcLiveReadOnlyProbeRow) -> Bool {
+fn live_probe_row_matches(locator: std.types.NonEmptyStr, verdict: BmcReadOnlyProbeVerdict, row: BmcLiveReadOnlyProbeRow) -> Bool {
   row.locator == locator && row.verdict == verdict
 }
 
-fn live_probe_has_ws_upgrade_row(locator: NonEmptyStr, verdict: BmcReadOnlyProbeVerdict) -> Bool {
+fn live_probe_has_ws_upgrade_row(locator: std.types.NonEmptyStr, verdict: BmcReadOnlyProbeVerdict) -> Bool {
   fold(
     asrock_srv3_live_readonly_probe_rows,
     init: false,
@@ -365,167 +290,175 @@ fn live_probe_has_ws_upgrade_row(locator: NonEmptyStr, verdict: BmcReadOnlyProbe
 
 fn live_probe_confirms_nbd_proxy_vm_slot_ws_present() -> Bool {
   live_probe_has_ws_upgrade_row(
-    locator: "/vm/0/0 ws-upgrade" as NonEmptyStr,
+    locator: "/vm/0/0 ws-upgrade" as std.types.NonEmptyStr,
     verdict: ProbePresent
   )
-    && asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint == VmSlotIndexEndpoint
+    && asrock_altrad8ud_openbmc_2_07_00_nbd_proxy_primary_endpoint == extdeps.bmc.webui.nbd_proxy.VmSlotIndexEndpoint
 }
 
 fn live_probe_confirms_nbd_slot_ws_absent() -> Bool {
   live_probe_has_ws_upgrade_row(
-    locator: "/nbd/0 ws-upgrade" as NonEmptyStr,
+    locator: "/nbd/0 ws-upgrade" as std.types.NonEmptyStr,
     verdict: ProbeAbsent
   )
 }
 
-data asrock_altrad8ud_bios_3_10_instant_flash_release: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: asrock_altrad8ud_board_authority,
-  target: HostBios,
-  version: firmware_semantic_version(major: 3, minor: 10, patch: 0),
+data asrock_altrad8ud_bios_3_10_instant_flash_release: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  target: extdeps.firmware.types.HostBios,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 10, patch: 0),
   released_on: 1776124800000,
-  image_kind: InstantFlashRom,
-  image_uri: Uri {
-    scheme: Https
+  image_kind: extdeps.firmware.types.InstantFlashRom,
+  image_uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/BIOS/Server/ALTRAD8UD-1L2T(3.10)ROM.zip"
   },
-  image_bytes: byte_size(count: 5359089),
-  image_digest: Present {
-    value: sha256_digest(
+  image_bytes: std.measure.byte_size(count: 5359089),
+  image_digest: std.optional.Present {
+    value: extdeps.crypto.hash.sha256_digest(
       hex: "4338f8f23c86ca8fe1a27267153739893b3c27d72f6c09c7af8fbfd22347a223",
     ),
   },
   release_notes: "1. Updated RC to 0ACRB_021  2. Enhanced system compatibility",
-  prerequisite: NoFirmwarePrerequisite,
+  prerequisite: extdeps.firmware.types.NoFirmwarePrerequisite,
   authority: asrock_altrad8ud_download_authority,
 }
 
-data asrock_altrad8ud_bios_3_10_openbmc_release: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: asrock_altrad8ud_board_authority,
-  target: HostBios,
-  version: firmware_semantic_version(major: 3, minor: 10, patch: 0),
+data asrock_altrad8ud_bios_3_10_openbmc_release: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  target: extdeps.firmware.types.HostBios,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 10, patch: 0),
   released_on: 1776124800000,
   image_kind: OpenBmcWebUiTar,
-  image_uri: Uri {
-    scheme: Https
+  image_uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/BIOS/Server/ALTRAD8UD-1L2T(3.10)TAR.zip"
   },
-  image_bytes: byte_size(count: 5359341),
-  image_digest: Present {
-    value: sha256_digest(
+  image_bytes: std.measure.byte_size(count: 5359341),
+  image_digest: std.optional.Present {
+    value: extdeps.crypto.hash.sha256_digest(
       hex: "7693421cd665dd674f919856b1d3a46ecdbd80df2626665dcf0376f9cb7b7eb4",
     ),
   },
   release_notes: "1. Updated RC to 0ACRB_021  2. Enhanced system compatibility",
-  prerequisite: RequiresMinimumTargetFirmware {
-    target: BmcController,
-    minimum: firmware_semantic_version(major: 3, minor: 22, patch: 0),
+  prerequisite: extdeps.firmware.types.RequiresMinimumTargetFirmware {
+    target: extdeps.firmware.types.BmcController,
+    minimum: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
   },
   authority: asrock_altrad8ud_download_authority,
 }
 
-data asrock_altrad8ud_bios_3_10_obmc_push_artifact_name: NonEmptyStr = "obmc-bios-altrad8ud-1l2t-3.10.all.tar"
+data asrock_altrad8ud_bios_3_10_obmc_push_artifact_name: std.types.NonEmptyStr = "obmc-bios-altrad8ud-1l2t-3.10.all.tar"
 
-data asrock_altrad8ud_bios_3_10_obmc_push_artifact_bytes: ByteSize = byte_size(count: 33566720)
+data asrock_altrad8ud_bios_3_10_obmc_push_artifact_bytes: std.measure.ByteSize = std.measure.byte_size(count: 33566720)
 
-data asrock_altrad8ud_bios_3_10_obmc_push_artifact_digest: Digest = sha256_digest(
+data asrock_altrad8ud_bios_3_10_obmc_push_artifact_digest: extdeps.crypto.hash.Digest = extdeps.crypto.hash.sha256_digest(
   hex: "e3bb2a26b863f24045e9e3bc950a89cbe3f8a86d7dc1c6c7a243f3afe35416ec",
 )
 
-data asrock_altrad8ud_bios_3_10_obmc_manifest_purpose: NonEmptyStr = "xyz.openbmc_project.Software.Version.VersionPurpose.Host"
+data asrock_altrad8ud_bios_3_10_obmc_manifest_purpose: std.types.NonEmptyStr = "xyz.openbmc_project.Software.Version.VersionPurpose.Host"
 
-data asrock_altrad8ud_bios_3_10_obmc_manifest_machine_name: NonEmptyStr = "altrad8ud-1l2t"
+data asrock_altrad8ud_bios_3_10_obmc_manifest_machine_name: std.types.NonEmptyStr = "altrad8ud-1l2t"
 
-data asrock_altrad8ud_bmc_3_22_00_release: FirmwareReleaseRow = FirmwareReleaseRow {
-  board: asrock_altrad8ud_board_authority,
-  target: BmcController,
-  version: firmware_semantic_version(major: 3, minor: 22, patch: 0),
+data asrock_altrad8ud_bmc_3_22_00_release: extdeps.firmware.types.FirmwareReleaseRow = extdeps.firmware.types.FirmwareReleaseRow {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  target: extdeps.firmware.types.BmcController,
+  version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
   released_on: 1776124800000,
   image_kind: OpenBmcWebUiTar,
-  image_uri: Uri {
-    scheme: Https
+  image_uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.asrockrack.com/general/productdetail.asp?Model=ALTRAD8UD-1L2T"
   },
-  image_bytes: byte_size(count: 29060210),
-  image_digest: Present {
-    value: sha256_digest(
+  image_bytes: std.measure.byte_size(count: 29060210),
+  image_digest: std.optional.Present {
+    value: extdeps.crypto.hash.sha256_digest(
       hex: "0c1f458c396aff76ae0259509ea05c53eef57809fa202721875586792fa807bb",
     ),
   },
   release_notes: "1. A password change is enforced upon the first login to the WebUI  2. Improved BMC web information  3. Enhanced BMC system compatibility",
-  prerequisite: NoFirmwarePrerequisite,
+  prerequisite: extdeps.firmware.types.NoFirmwarePrerequisite,
   authority: asrock_altrad8ud_download_authority,
 }
 
-data asrock_altrad8ud_bmc_3_22_00_push_artifact_name: NonEmptyStr = "altrad8ud-1l2t_3.22.00.static.mtd.tar"
+data asrock_altrad8ud_bmc_3_22_00_push_artifact_name: std.types.NonEmptyStr = "altrad8ud-1l2t_3.22.00.static.mtd.tar"
 
-data asrock_altrad8ud_bmc_3_22_00_push_artifact_bytes: ByteSize = byte_size(count: 29347840)
+data asrock_altrad8ud_bmc_3_22_00_push_artifact_bytes: std.measure.ByteSize = std.measure.byte_size(count: 29347840)
 
-data asrock_altrad8ud_bmc_3_22_00_push_artifact_digest: Digest = sha256_digest(
+data asrock_altrad8ud_bmc_3_22_00_push_artifact_digest: extdeps.crypto.hash.Digest = extdeps.crypto.hash.sha256_digest(
   hex: "cb8b8e727174b8383f90f36e967838c46105bd42bc76cc08c4ac1383a88ca9de",
 )
 
-data asrock_altrad8ud_bmc_3_22_00_manifest_purpose: NonEmptyStr = "xyz.openbmc_project.Software.Version.VersionPurpose.BMC"
+data asrock_altrad8ud_bmc_3_22_00_manifest_purpose: std.types.NonEmptyStr = "xyz.openbmc_project.Software.Version.VersionPurpose.BMC"
 
-data asrock_altrad8ud_bmc_3_22_00_manifest_machine_name: NonEmptyStr = "altrad8ud-1l2t"
+data asrock_altrad8ud_bmc_3_22_00_manifest_machine_name: std.types.NonEmptyStr = "altrad8ud-1l2t"
 
-data asrock_altrad8ud_bmc_3_22_00_first_login_password_change: RedfishFirstLoginPasswordChange = RedfishFirstLoginPasswordChange {
-  message_id: "Base.1.16.0.PasswordChangeRequired" as NonEmptyStr,
+data asrock_altrad8ud_bmc_3_22_00_first_login_password_change: extdeps.bmc.redfish.RedfishFirstLoginPasswordChange = extdeps.bmc.redfish.RedfishFirstLoginPasswordChange {
+  message_id: "Base.1.16.0.PasswordChangeRequired" as std.types.NonEmptyStr,
   read_on: asrock_altrad8ud_bmc_3_22_00_release.version,
   authority: asrock_altrad8ud_download_authority,
 }
 
-data asrock_altrad8ud_firmware_release_catalog: List<FirmwareReleaseRow> = [
+data asrock_altrad8ud_firmware_release_catalog: std.types.List<extdeps.firmware.types.FirmwareReleaseRow> = [
   asrock_altrad8ud_bios_3_10_instant_flash_release,
   asrock_altrad8ud_bios_3_10_openbmc_release,
   asrock_altrad8ud_bmc_3_22_00_release,
 ]
 
-data asrock_altrad8ud_bios_310_push_refused_at_bmc_207: FirmwarePrerequisiteObservation = FirmwarePrerequisiteObservation {
-  board: asrock_altrad8ud_board_authority,
-  subject: HostBios,
+data asrock_altrad8ud_bios_310_push_refused_at_bmc_207: extdeps.firmware.types.FirmwarePrerequisiteObservation = extdeps.firmware.types.FirmwarePrerequisiteObservation {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  subject: extdeps.firmware.types.HostBios,
   image_kind: OpenBmcWebUiTar,
-  gating_target: BmcController,
-  gating_version: firmware_semantic_version(major: 2, minor: 7, patch: 0),
-  outcome: PushRefusedByTarget {
+  gating_target: extdeps.firmware.types.BmcController,
+  gating_version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
+  outcome: extdeps.firmware.types.PushRefusedByTarget {
     diagnostic: "Invalid ExtendedVersion: primary-all. Please check MANIFEST file!",
   },
   observed_at: 1786579200000,
 }
 
-data asrock_altrad8ud_bios_310_push_accepted_at_bmc_322: FirmwarePrerequisiteObservation = FirmwarePrerequisiteObservation {
-  board: asrock_altrad8ud_board_authority,
-  subject: HostBios,
+data asrock_altrad8ud_bios_310_push_accepted_at_bmc_322: extdeps.firmware.types.FirmwarePrerequisiteObservation = extdeps.firmware.types.FirmwarePrerequisiteObservation {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  subject: extdeps.firmware.types.HostBios,
   image_kind: OpenBmcWebUiTar,
-  gating_target: BmcController,
-  gating_version: firmware_semantic_version(major: 3, minor: 22, patch: 0),
-  outcome: PushAcceptedByTarget,
+  gating_target: extdeps.firmware.types.BmcController,
+  gating_version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
+  outcome: extdeps.firmware.types.PushAcceptedByTarget,
   observed_at: 1786582800000,
 }
 
-data asrock_altrad8ud_bios_openbmc_prerequisite_evidence: List<FirmwarePrerequisiteObservation> = [
+data asrock_altrad8ud_bios_openbmc_prerequisite_evidence: std.types.List<extdeps.firmware.types.FirmwarePrerequisiteObservation> = [
   asrock_altrad8ud_bios_310_push_refused_at_bmc_207,
   asrock_altrad8ud_bios_310_push_accepted_at_bmc_322,
 ]
 
-data asrock_altrad8ud_documented_dimm_populations: List<DimmPopulation> = [
-  DimmPopulation { board: asrock_altrad8ud_board_authority, slots: ["A1"], authority: extdeps_external_authority_anchor },
-  DimmPopulation { board: asrock_altrad8ud_board_authority, slots: ["A1", "E1"], authority: extdeps_external_authority_anchor },
-  DimmPopulation { board: asrock_altrad8ud_board_authority, slots: ["A1", "B1", "E1", "F1"], authority: extdeps_external_authority_anchor },
-  DimmPopulation {
-    board: asrock_altrad8ud_board_authority,
+data asrock_altrad8ud_documented_dimm_populations: std.types.List<extdeps.boards.types.DimmPopulation> = [
+  extdeps.boards.types.DimmPopulation { board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority, slots: ["A1"], authority: extdeps_external_authority_anchor },
+  extdeps.boards.types.DimmPopulation { board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority, slots: ["A1", "E1"], authority: extdeps_external_authority_anchor },
+  extdeps.boards.types.DimmPopulation { board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority, slots: ["A1", "B1", "E1", "F1"], authority: extdeps_external_authority_anchor },
+  extdeps.boards.types.DimmPopulation {
+    board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
     slots: ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"],
     authority: extdeps_external_authority_anchor,
   },
 ]
 
-data asrock_altrad8ud_scp_console_tcp_port: Nat = 2202
+data asrock_altrad8ud_dimm_slot_rows: extdeps.cited_field.RowField<std.types.List<extdeps.boards.types.DimmSlotRow>> = extdeps.cited_field.FromCitedFigure {
+  value: [
+    extdeps.boards.types.DimmSlotRow { slots: ["A1", "B1", "C1", "D1"] },
+    extdeps.boards.types.DimmSlotRow { slots: ["H1", "G1", "F1", "E1"] },
+  ],
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
 
-data asrock_altrad8ud_mechanical_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data asrock_altrad8ud_scp_console_tcp_port: std.nat.Nat = 2202
+
+data asrock_altrad8ud_mechanical_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.boards.asrock_rack",
       decl_name: "asrock_altrad8ud_1l2t_mechanical",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: asrock_altrad8ud_download_authority,
@@ -533,109 +466,108 @@ data asrock_altrad8ud_mechanical_model_scope: ExternalModelScope = ExternalModel
 }
 
 type AsrockAltrad8ud1l2tMechanical {
-  board_label: NonEmptyStr
-  form_factor_label: NonEmptyStr
-  processor_socket_count: Nat
-  socket: CpuSocket
-  processor_support_label: NonEmptyStr
-  dimm_slots_total: Nat
-  dimms_per_channel: Nat
-  ddr4_max_data_rate: MegatransfersPerSecond
-  network_label: NonEmptyStr
-  citation: NonEmptyStr
+  board_label: std.types.NonEmptyStr
+  form_factor_label: std.types.NonEmptyStr
+  processor_socket_count: std.nat.Nat
+  socket: extdeps.cpu.types.CpuSocket
+  processor_support_label: std.types.NonEmptyStr
+  dimm_slots_total: std.nat.Nat
+  dimms_per_channel: std.nat.Nat
+  ddr4_max_data_rate: std.measure.MegatransfersPerSecond
+  network_label: std.types.NonEmptyStr
+  citation: std.types.NonEmptyStr
 }
 
 data asrock_altrad8ud_1l2t_mechanical: AsrockAltrad8ud1l2tMechanical = AsrockAltrad8ud1l2tMechanical {
   board_label: "ASRock Rack ALTRAD8UD-1L2T",
   form_factor_label: "deep micro-ATX (9.6 x 10.5 in)",
   processor_socket_count: 1,
-  socket: ampere_lga4926_socket,
+  socket: extdeps.cpu.ampere.ampere_lga4926_socket,
   processor_support_label: "LGA 4926, Ampere Altra / Altra Max",
   dimm_slots_total: 8,
   dimms_per_channel: 1,
-  ddr4_max_data_rate: megatransfers_per_second(count: 3200),
+  ddr4_max_data_rate: std.measure.megatransfers_per_second(count: 3200),
   network_label: "2x 10GbE (Intel X550) + 1x 1GbE (Intel i210) per the vendor page",
   citation: "asrockrack.com product page for ALTRAD8UD-1L2T, read 2026-08-18",
 }
 
-data asrock_altrad8ud_channel_note: NonEmptyStr = "Eight DIMM slots at one DIMM per channel on the vendor page - the board exposes eight of the SoC's memory channels, so the one-DIMM-per-channel population IS the full population; there is no second-DIMM headroom on this platform, unlike the 16-slot dual-socket boards and the 32-slot 2DPC systems."
+data asrock_altrad8ud_channel_note: std.types.NonEmptyStr = "Eight DIMM slots at one DIMM per channel on the vendor page - the board exposes eight of the SoC's memory channels, so the one-DIMM-per-channel population IS the full population; there is no second-DIMM headroom on this platform, unlike the 16-slot dual-socket boards and the 32-slot 2DPC systems."
 
-fn asrock_altrad8ud_board_frame() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 31) }
+fn asrock_altrad8ud_board_frame() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 31) }
 
-fn asrock_altrad8ud_board_outline() -> OrthogonalConstruction<AxisAlignedRectangle2> {
-  axis_aligned_rectangle2(
-    min: point2(frame: asrock_altrad8ud_board_frame(), x: 0, y: 0),
-    max: point2(frame: asrock_altrad8ud_board_frame(), x: 243840, y: 266700)
+fn asrock_altrad8ud_board_outline() -> std.orthogonal_geometry.OrthogonalConstruction<std.orthogonal_geometry.AxisAlignedRectangle2> {
+  std.orthogonal_geometry.axis_aligned_rectangle2(
+    min: std.affine_space.point2(frame: asrock_altrad8ud_board_frame(), x: 0, y: 0),
+    max: std.affine_space.point2(frame: asrock_altrad8ud_board_frame(), x: 243840, y: 266700)
   )
 }
 
-data asrock_altrad8ud_board_outline_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data asrock_altrad8ud_board_outline_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.boards.asrock_rack",
     decl_name: "asrock_altrad8ud_board_outline",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: extdeps_external_authority_anchor
 }
 
-data asrock_altrad8ud_standoff_figure_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data asrock_altrad8ud_standoff_figure_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "drive.google.com/file/d/1z36tmUWAwOwXWy6ASmaPWJNzKoZggBs8/view"
   }
 }
 
-data asrock_altrad8ud_standard_location_correspondence: List<BoardStandardLocationCorrespondence> = [
-  board_location_correspondence(location: LocF, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocM, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocC, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocH, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocL, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocB, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocR, standing: HoleCorrespondenceInferred),
-  board_location_correspondence(location: LocJ, standing: HoleAbsenceExplicitlyDirected),
-  board_location_correspondence(location: LocS, standing: HoleNotObservedInDrawing),
+data asrock_altrad8ud_standard_location_correspondence: std.types.List<extdeps.boards.types.BoardStandardLocationCorrespondence> = [
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocF, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocM, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocC, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocH, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocL, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocB, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocR, standing: extdeps.boards.types.HoleCorrespondenceInferred),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocJ, standing: extdeps.boards.types.HoleAbsenceExplicitlyDirected),
+  extdeps.boards.types.board_location_correspondence(location: extdeps.standards.motherboard_mounting_location.LocS, standing: extdeps.boards.types.HoleNotObservedInDrawing),
 ]
 
-data asrock_altrad8ud_standard_location_roster: BoardStandardLocationRoster? = board_standard_location_roster(
-  grid: MicroAtxMountingGrid,
+data asrock_altrad8ud_standard_location_roster: extdeps.boards.types.BoardStandardLocationRoster? = extdeps.boards.types.board_standard_location_roster(
+  grid: extdeps.standards.motherboard_mounting_grid.MicroAtxMountingGrid,
   locations: asrock_altrad8ud_standard_location_correspondence,
 )
 
-
 type Altrad8udSocketPlacement {
-  centre_along_rear_edge: Micrometer
-  centre_depth_from_rear_edge: Micrometer
-  attachment_holes_along_min: Micrometer
-  attachment_holes_along_max: Micrometer
-  attachment_holes_depth_min: Micrometer
-  attachment_holes_depth_max: Micrometer
-  largest_attachment_hole_diameter: Micrometer
-  standing: CitedFigureStanding
+  centre_along_rear_edge: std.measure.Micrometer
+  centre_depth_from_rear_edge: std.measure.Micrometer
+  attachment_holes_along_min: std.measure.Micrometer
+  attachment_holes_along_max: std.measure.Micrometer
+  attachment_holes_depth_min: std.measure.Micrometer
+  attachment_holes_depth_max: std.measure.Micrometer
+  largest_attachment_hole_diameter: std.measure.Micrometer
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 data asrock_altrad8ud_socket_placement: Altrad8udSocketPlacement = Altrad8udSocketPlacement {
-  centre_along_rear_edge: micrometer(count: 75980),
-  centre_depth_from_rear_edge: micrometer(count: 146900),
-  attachment_holes_along_min: micrometer(count: 39980),
-  attachment_holes_along_max: micrometer(count: 111980),
-  attachment_holes_depth_min: micrometer(count: 93900),
-  attachment_holes_depth_max: micrometer(count: 199900),
-  largest_attachment_hole_diameter: micrometer(count: 9360),
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  centre_along_rear_edge: std.measure.micrometer(count: 75980),
+  centre_depth_from_rear_edge: std.measure.micrometer(count: 146900),
+  attachment_holes_along_min: std.measure.micrometer(count: 39980),
+  attachment_holes_along_max: std.measure.micrometer(count: 111980),
+  attachment_holes_depth_min: std.measure.micrometer(count: 93900),
+  attachment_holes_depth_max: std.measure.micrometer(count: 199900),
+  largest_attachment_hole_diameter: std.measure.micrometer(count: 9360),
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
 type BoardPlaneOrientation
   = XAlongRearIoYDepth
   | XDepthYAlongRearIo
 
-fn board_extent_along_rear_io(orientation: BoardPlaneOrientation, x: Micrometer, y: Micrometer) -> Micrometer {
+fn board_extent_along_rear_io(orientation: BoardPlaneOrientation, x: std.measure.Micrometer, y: std.measure.Micrometer) -> std.measure.Micrometer {
   match orientation {
     XAlongRearIoYDepth => x
     XDepthYAlongRearIo => y
   }
 }
 
-fn board_extent_depth(orientation: BoardPlaneOrientation, x: Micrometer, y: Micrometer) -> Micrometer {
+fn board_extent_depth(orientation: BoardPlaneOrientation, x: std.measure.Micrometer, y: std.measure.Micrometer) -> std.measure.Micrometer {
   match orientation {
     XAlongRearIoYDepth => y
     XDepthYAlongRearIo => x
@@ -644,21 +576,21 @@ fn board_extent_depth(orientation: BoardPlaneOrientation, x: Micrometer, y: Micr
 
 data asrock_altrad8ud_orientation: BoardPlaneOrientation = XAlongRearIoYDepth
 
-data asrock_altrad8ud_extent_along_rear_io: Micrometer = board_extent_along_rear_io(
+data asrock_altrad8ud_extent_along_rear_io: std.measure.Micrometer = board_extent_along_rear_io(
   orientation: asrock_altrad8ud_orientation,
-  x: micrometer(count: 243840),
-  y: micrometer(count: 266700)
+  x: std.measure.micrometer(count: 243840),
+  y: std.measure.micrometer(count: 266700)
 )
 
-data asrock_altrad8ud_extent_depth: Micrometer = board_extent_depth(
+data asrock_altrad8ud_extent_depth: std.measure.Micrometer = board_extent_depth(
   orientation: asrock_altrad8ud_orientation,
-  x: micrometer(count: 243840),
-  y: micrometer(count: 266700)
+  x: std.measure.micrometer(count: 243840),
+  y: std.measure.micrometer(count: 266700)
 )
 
-data asrock_altrad8ud_board_depth_nominal_exact: Micrometer = micrometer(count: 266700)
-data asrock_altrad8ud_front_mounting_row_offset: Micrometer = micrometer(count: 237490)
-data asrock_altrad8ud_front_overhang: Micrometer = micrometer(count: 29210)
+data asrock_altrad8ud_board_depth_nominal_exact: std.measure.Micrometer = std.measure.micrometer(count: 266700)
+data asrock_altrad8ud_front_mounting_row_offset: std.measure.Micrometer = std.measure.micrometer(count: 237490)
+data asrock_altrad8ud_front_overhang: std.measure.Micrometer = std.measure.micrometer(count: 29210)
 
 type Altrad8udMountingUnknown
   = HoleCorrespondencePhysicallyUnconfirmed
@@ -682,7 +614,7 @@ fn mounting_unknown_discharge(u: Altrad8udMountingUnknown) -> MountingUnknownDis
   }
 }
 
-data asrock_altrad8ud_open_mounting_unknowns: List<Altrad8udMountingUnknown> = [
+data asrock_altrad8ud_open_mounting_unknowns: std.types.List<Altrad8udMountingUnknown> = [
   HoleCorrespondencePhysicallyUnconfirmed,
   ProductHoleDiameterUnmeasured,
   UndersideKeepOutUnmeasured,
@@ -690,49 +622,48 @@ data asrock_altrad8ud_open_mounting_unknowns: List<Altrad8udMountingUnknown> = [
   StandoffHeightAndPadUnmeasured,
 ]
 
-
-data asrock_altrad8ud_manual_held: HeldManualRevision = HeldManualRevision {
-  title: Absent,
+data asrock_altrad8ud_manual_held: extdeps.boards.types.HeldManualRevision = extdeps.boards.types.HeldManualRevision {
+  title: std.optional.Absent,
   version_label: "1.20",
   published_label: "Jul. 2025",
   page_count: 95,
-  sha256_hex: Present { value: "2160675a09583bbd62e4d1223628f38cbf6c59b8fecc1cc32ec3b8be1f953848" },
+  sha256_hex: std.optional.Present { value: "2160675a09583bbd62e4d1223628f38cbf6c59b8fecc1cc32ec3b8be1f953848" },
   authority: extdeps_external_authority_anchor,
 }
 
-data asrock_altrad8ud_coin_cell: SlotLaneObstacle = SlotLaneObstacle {
+data asrock_altrad8ud_coin_cell: extdeps.boards.types.SlotLaneObstacle = extdeps.boards.types.SlotLaneObstacle {
   label: "RTC coin cell (vertical holder)",
   slot: "PCIE4",
-  depth_from_bracket_plane: micrometer(count: 234040),
-  half_extent: micrometer(count: 13000),
-  height_above_board: micrometer(count: 17000),
-  standing: TranscribedUncited {
+  depth_from_bracket_plane: std.measure.micrometer(count: 234040),
+  half_extent: std.measure.micrometer(count: 13000),
+  height_above_board: std.measure.micrometer(count: 17000),
+  standing: extdeps.external_authority.TranscribedUncited {
     read_obligation: "operator, on the board: the coin-cell holder's footprint and its centre's depth from the rear bracket plane, read directly (this row is 66.44 mm read beyond an installed A2's far end plus the A2's stated length), and its designator from the manual's section 1.4 layout",
   },
 }
 
-data asrock_altrad8ud_expansion_slots: BoardExpansionSlots = BoardExpansionSlots {
+data asrock_altrad8ud_expansion_slots: extdeps.boards.types.BoardExpansionSlots = extdeps.boards.types.BoardExpansionSlots {
   lane_obstacles: [asrock_altrad8ud_coin_cell],
   slots: [
-    BoardExpansionSlot { designator: "PCIE4", position: 4 },
-    BoardExpansionSlot { designator: "PCIE5", position: 5 },
-    BoardExpansionSlot { designator: "PCIE6", position: 6 },
-    BoardExpansionSlot { designator: "PCIE7", position: 7 },
+    extdeps.boards.types.BoardExpansionSlot { designator: "PCIE4", position: 4 },
+    extdeps.boards.types.BoardExpansionSlot { designator: "PCIE5", position: 5 },
+    extdeps.boards.types.BoardExpansionSlot { designator: "PCIE6", position: 6 },
+    extdeps.boards.types.BoardExpansionSlot { designator: "PCIE7", position: 7 },
   ],
-  positions: TranscribedUncited {
+  positions: extdeps.external_authority.TranscribedUncited {
     read_obligation: "operator, on the board, with a caliper: the centre-to-centre distance from PCIE4 to PCIE7 (or across the four card brackets). Adjacent positions predict 60.96 mm (three CEM pitches of 20.32 mm); the manual's undimensioned section 1.4 drawing scales to about 62.7 mm.",
   },
 }
 
-data asrock_altrad8ud_1l2t_physical_profile: BaseboardPhysicalProfile = BaseboardPhysicalProfile {
+data asrock_altrad8ud_1l2t_physical_profile: extdeps.boards.types.BaseboardPhysicalProfile = extdeps.boards.types.BaseboardPhysicalProfile {
   model_label: "ASRock Rack ALTRAD8UD-1L2T",
   socket_count: 1,
-  max_tdp_per_socket: watt(count: 250),
+  max_tdp_per_socket: std.measure.watt(count: 250),
   form_factor_label: "Deep Micro-ATX",
-  width: millimeter(count: 244),
-  depth: millimeter(count: 267),
+  width: std.measure.millimeter(count: 244),
+  depth: std.measure.millimeter(count: 267),
   dimm_slots: 8,
-  max_data_rate: megatransfers_per_second(count: 3200),
+  max_data_rate: std.measure.megatransfers_per_second(count: 3200),
   atx_24pin_count: 0,
   eps_8pin_count: 3,
   onboard_10gbe_ports: 2,
@@ -740,7 +671,7 @@ data asrock_altrad8ud_1l2t_physical_profile: BaseboardPhysicalProfile = Baseboar
   pcie_slots: 4,
 }
 
-data asrock_altrad8ud_max_tdp_standing: CitedFigureStanding = TranscribedUncited {
+data asrock_altrad8ud_max_tdp_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Section 1.2 of manual v1.20 states no socket power limit. Ground 250 W against the ASRock Rack product page or the Ampere Altra Max datasheet's socket TDP ceiling, or delete the field from the comparison.",
 }
 
@@ -760,32 +691,32 @@ fn asrock_altrad8ud_power_input_requirement(mode: BoardPowerInputMode, kind: Boa
   }
 }
 
-data asrock_altrad8ud_atx12v_ground_pins: List<Nat> = [1, 2, 3, 4]
-data asrock_altrad8ud_atx12v_twelve_volt_pins: List<Nat> = [5, 6, 7, 8]
-data asrock_altrad8ud_atx12v_nominal_input: Volt = volt(count: 12)
+data asrock_altrad8ud_atx12v_ground_pins: std.types.List<std.nat.Nat> = [1, 2, 3, 4]
+data asrock_altrad8ud_atx12v_twelve_volt_pins: std.types.List<std.nat.Nat> = [5, 6, 7, 8]
+data asrock_altrad8ud_atx12v_nominal_input: std.measure.Volt = std.measure.volt(count: 12)
 
 type MicroFit4PinSignal = AtxPwrOk | SignalGround | Atx5Vsb | PsOnActiveLow
-fn asrock_altrad8ud_atx4pin_signal(pin: Nat) -> MicroFit4PinSignal? {
-  if pin == 1 { Present { value: AtxPwrOk } }
-  else { if pin == 2 { Present { value: SignalGround } }
-  else { if pin == 3 { Present { value: Atx5Vsb } }
-  else { if pin == 4 { Present { value: PsOnActiveLow } } else { none } } } }
+fn asrock_altrad8ud_atx4pin_signal(pin: std.nat.Nat) -> MicroFit4PinSignal? {
+  if pin == 1 { std.optional.Present { value: AtxPwrOk } }
+  else { if pin == 2 { std.optional.Present { value: SignalGround } }
+  else { if pin == 3 { std.optional.Present { value: Atx5Vsb } }
+  else { if pin == 4 { std.optional.Present { value: PsOnActiveLow } } else { none } } } }
 }
 
-data asrock_altrad8ud_required_input_population: PowerInputPopulationStanding = PowerInputMinimumOneStated {
+data asrock_altrad8ud_required_input_population: extdeps.boards.types.PowerInputPopulationStanding = extdeps.boards.types.PowerInputMinimumOneStated {
   available_inputs: 3,
   stated_condition: "Under the lowest power supply, user can freely use ATX12V1, ATX12V2 or ATX12V3 connector. (manual v1.20 section 2.7)",
 }
 
-data asrock_altrad8ud_dc_in_standby_standing: CitedFigureStanding = TranscribedUncited {
+data asrock_altrad8ud_dc_in_standby_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Confirm on a held board under 12 V DC-IN with ATX4PIN1 unconnected that SB_PWR1 lights and the BMC boots; that observation is the receipt, recorded in the fleet layer.",
 }
 
-data asrock_altrad8ud_bundled_converter_cable_length: Millimeter = millimeter(count: 80)
+data asrock_altrad8ud_bundled_converter_cable_length: std.measure.Millimeter = std.measure.millimeter(count: 80)
 
-data asrock_altrad8ud_system_fan_header_count: Nat = 5
-data asrock_altrad8ud_fan_header_pin_count: Nat = 6
-data asrock_altrad8ud_fan_header_current_limit_standing: CitedFigureStanding = TranscribedUncited {
+data asrock_altrad8ud_system_fan_header_count: std.nat.Nat = 5
+data asrock_altrad8ud_fan_header_pin_count: std.nat.Nat = 6
+data asrock_altrad8ud_fan_header_current_limit_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Manual v1.20 states no per-header current limit for FAN1-FAN5. Ground against an ASRock Rack support statement before loading one header with a daisy-chained fan bank.",
 }
 
@@ -798,35 +729,33 @@ type RearIoPort
   | RearUsb3Pair34
   | RearIpmiLan
   | RearUidSwitch
-data asrock_altrad8ud_rear_io_ports: List<RearIoPort> = [RearVga, RearLan2TenGbe, RearLan1TenGbeSharedNic, RearUsb3Pair12, RearLan3OneGbe, RearUsb3Pair34, RearIpmiLan, RearUidSwitch]
+data asrock_altrad8ud_rear_io_ports: std.types.List<RearIoPort> = [RearVga, RearLan2TenGbe, RearLan1TenGbeSharedNic, RearUsb3Pair12, RearLan3OneGbe, RearUsb3Pair34, RearIpmiLan, RearUidSwitch]
 
-fn asrock_altrad8ud_function_switch(f: BoardFunction) -> BoardFunctionSwitch {
+fn asrock_altrad8ud_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
   match f {
-    BmcManagementFunction => JumperSwitch { designator: "BMC_DIS", off_position: "BMC Disabled (BMC Enabled is the default)", citation: "manual v1.20 section 2.6, layout item 22" }
-    BmcGraphicsController => SwitchNotStated { coarser: Present { value: "BMC_DIS (section 2.6, layout item 22) disables the whole BMC" } }
-    PcieErrorFirmwareFirstHandling => FirmwareSetupSwitch {
-      menu: ras_menu,
-      item: ras_pcie_aer_firmware_first_item,
+    extdeps.boards.types.BmcManagementFunction => extdeps.boards.types.JumperSwitch { designator: "BMC_DIS", off_position: "BMC Disabled (BMC Enabled is the default)", citation: "manual v1.20 section 2.6, layout item 22" }
+    extdeps.boards.types.BmcGraphicsController => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Present { value: "BMC_DIS (section 2.6, layout item 22) disables the whole BMC" } }
+    extdeps.boards.types.PcieErrorFirmwareFirstHandling => extdeps.boards.types.FirmwareSetupSwitch {
+      menu: extdeps.boards.asrock_altrad8ud_setup_varstore.ras_menu,
+      item: extdeps.boards.asrock_altrad8ud_setup_varstore.ras_pcie_aer_firmware_first_item,
       off_meaning: "Otherwise OS detects AER",
       citation: "manual v1.20 section 3.3.2",
     }
-    OnboardEthernetPort { port } => port.switch
+    extdeps.boards.types.OnboardEthernetPort { port } => port.switch
   }
 }
 
-
-
-data asrock_altrad8ud_rear_rj45_count: Nat = 4
+data asrock_altrad8ud_rear_rj45_count: std.nat.Nat = 4
 
 type BoardEdge = RearIoEdge | FrontEdge | SideEdgeNearDimmBankA | SideEdgeNearPcieSlots
 
 type LayoutConnectorEdge {
-  designator: NonEmptyStr
-  layout_item: Nat
+  designator: std.types.NonEmptyStr
+  layout_item: std.nat.Nat
   edge: BoardEdge
 }
 
-data asrock_altrad8ud_service_connector_edges: List<LayoutConnectorEdge> = [
+data asrock_altrad8ud_service_connector_edges: std.types.List<LayoutConnectorEdge> = [
   LayoutConnectorEdge { designator: "ATX4PIN1", layout_item: 6, edge: FrontEdge },
   LayoutConnectorEdge { designator: "ATX12V1", layout_item: 7, edge: FrontEdge },
   LayoutConnectorEdge { designator: "PSU_SMB1", layout_item: 8, edge: FrontEdge },
@@ -841,20 +770,20 @@ data asrock_altrad8ud_service_connector_edges: List<LayoutConnectorEdge> = [
   LayoutConnectorEdge { designator: "AUX_PANEL1", layout_item: 26, edge: SideEdgeNearPcieSlots },
 ]
 
-fn asrock_altrad8ud_connector_edge(designator: NonEmptyStr) -> BoardEdge? {
+fn asrock_altrad8ud_connector_edge(designator: std.types.NonEmptyStr) -> BoardEdge? {
   fold(asrock_altrad8ud_service_connector_edges, init: none, f: (acc, row) =>
-    if row.designator == designator { Present { value: row.edge } } else { acc })
+    if row.designator == designator { std.optional.Present { value: row.edge } } else { acc })
 }
 
-data asrock_altrad8ud_operating_ambient_min: Celsius = celsius(count: 10)
-data asrock_altrad8ud_operating_ambient_max: Celsius = celsius(count: 35)
+data asrock_altrad8ud_operating_ambient_min: std.measure.Celsius = std.measure.celsius(count: 10)
+data asrock_altrad8ud_operating_ambient_max: std.measure.Celsius = std.measure.celsius(count: 35)
 
-data asrock_altrad8ud_psu_smbus_header_pin_count: Nat = 5
+data asrock_altrad8ud_psu_smbus_header_pin_count: std.nat.Nat = 5
 
-data asrock_altrad8ud_soc_vrd_temperature_limit: RowField<Celsius> = NeedsReading {
+data asrock_altrad8ud_soc_vrd_temperature_limit: extdeps.cited_field.RowField<std.measure.Celsius> = extdeps.cited_field.NeedsReading {
   read_obligation: "Identify the SoC-rail VRM controller and power stages of the ALTRAD8UD-1L2T (board BOM or ASRock Rack support) and read their datasheets for maximum junction temperature, relating it to the CPU0_SOC_VRDTemp sensor location; manual v1.20 gives no regulator limit."
 }
 
-data asrock_altrad8ud_dimm_vrd_temperature_limit: RowField<Celsius> = NeedsReading {
+data asrock_altrad8ud_dimm_vrd_temperature_limit: extdeps.cited_field.RowField<std.measure.Celsius> = extdeps.cited_field.NeedsReading {
   read_obligation: "Identify the DIMM-rail VRM controller and power stages of the ALTRAD8UD-1L2T (board BOM or ASRock Rack support) and read their datasheets for maximum junction temperature, relating it to the CPU0_DIMMVRDTemp sensor location; manual v1.20 gives no regulator limit."
 }

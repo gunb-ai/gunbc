@@ -1,82 +1,22 @@
 module gunbc.fleet.fleet_host_budget
 
-import std.types { Int, List, String, Bool }
-import std.optional { Optional, Present, Absent }
-import std.measure {
-  ByteSize, byte_size, byte_size_count,
-  Memory, One,
-  HardwareThreadCount, hardware_thread_count,
-}
-import std.realization_width { byte_size_saturating_sub, cpu_cores_available }
-import extdeps.accounting.budget { Appropriation, LineItem }
-import product.budget_tree { BudgetNode, BudgetClaim, Guaranteed, node_conserves }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_layout {
-  CompilePoolPlacement, CompilePoolSliceDeclared, CompilePoolInRunnerSlots,
-  gunbc_compile_pool_placement,
-}
-import gunbc.fabric.fabric_control_plane_charge {
-  HostFabricControlPlaneClaim,
-  ControlPlaneNotPlaced,
-  ControlPlaneClaimResolved,
-  ControlPlaneClaimUnmeasured,
-}
-import gunbc.live_deploy.served_slice_charge {
-  HostServedDeploymentClaim,
-  ServedDeploymentNotPlaced,
-  ServedDeploymentClaimResolved,
-  ServedDeploymentClaimUnmeasured,
-}
-import gunbc.ci.ci_fleet { ComputeOffer }
-import gunbc.fleet.fleet_intent { compute_host_primary_cpu, PrimaryCpuMeasured, PrimaryCpuAbsentFromSurvey, PrimaryCpuCensusUnread }
-import extdeps.cpu { cpu_facts_threads }
-import gunbc.fleet.fleet_container {
-  FleetContainerType,
-  BaselineResolution,
-  BaselineResolved,
-  BaselineUnmeasured,
-  container_baseline_bytes,
-  gha_runner_container,
-}
-import gunbc.ci.ci_floor_measurement {
-  OomdEnforcementEvidence,
-  OomdEnforced,
-  OomdUnverified,
-  RunnerSliceCapEffectiveness,
-  CapEffective,
-  CapUnbounded,
-}
-import gunbc.host.host_memory_observation { oomd_actuation_floor, gunbc_fleet_oomd_floor_basis, gunbc_ci_host_usable_ram_for, host_usable_ram_ceiling_bytes }
-import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, BuildPoolOvercommitStanding, NoBuildPoolOvercommitDeclared, BuildPoolOvercommitDeclared }
-import std.decl_ref { DeclarationRef }
-import gunbc.session_admission_policy {
-  gunbc_session_admission_policy, session_admission_oomd_ceiling,
-}
-import gunbc.session_reservation_policy { session_reservation_bytes }
-import gunbc.oomd_install {
-  OomdGroundingThresholds,
-  gunbc_oomd_fleet_evidence,
-  gunbc_oomd_sessions_policy,
-  gunbc_oomd_sessions_pressure_limit,
-}
 
 type HeadroomPolicy
-  = HeadroomSet { bytes: ByteSize }
+  = HeadroomSet { bytes: std.measure.ByteSize }
   | HeadroomUnset
 
 data gunbc_fleet_headroom_policy: HeadroomPolicy = HeadroomUnset
 
 
 type HeadroomResolution
-  = HeadroomResolved { bytes: ByteSize }
+  = HeadroomResolved { bytes: std.measure.ByteSize }
   | HeadroomUnsound { reason: String }
 
-fn resolve_headroom(policy: HeadroomPolicy, floor: ByteSize) -> HeadroomResolution {
+fn resolve_headroom(policy: HeadroomPolicy, floor: std.measure.ByteSize) -> HeadroomResolution {
   match policy {
     HeadroomUnset => HeadroomUnsound { reason: "headroom policy unset" }
     HeadroomSet { bytes: b } =>
-      if byte_size_count(b: b) >= byte_size_count(b: floor) {
+      if std.measure.byte_size_count(b: b) >= std.measure.byte_size_count(b: floor) {
         HeadroomResolved { bytes: b }
       } else {
         HeadroomUnsound { reason: "below oomd actuation floor" }
@@ -84,47 +24,47 @@ fn resolve_headroom(policy: HeadroomPolicy, floor: ByteSize) -> HeadroomResoluti
   }
 }
 
-fn gunbc_fleet_oomd_evidence_for(host: HostIdentity) -> OomdEnforcementEvidence {
-  match session_admission_oomd_ceiling(p: gunbc_session_admission_policy) {
-    Absent => OomdUnverified
-    Present { value: ceiling } =>
-      gunbc_oomd_fleet_evidence(req: OomdGroundingThresholds {
+fn gunbc_fleet_oomd_evidence_for(host: product.host_identity.HostIdentity) -> gunbc.ci.ci_floor_measurement.OomdEnforcementEvidence {
+  match gunbc.session_admission_policy.session_admission_oomd_ceiling(p: gunbc.session_admission_policy.gunbc_session_admission_policy) {
+    std.optional.Absent => gunbc.ci.ci_floor_measurement.OomdUnverified
+    std.optional.Present { value: ceiling } =>
+      gunbc.oomd_install.gunbc_oomd_fleet_evidence(req: gunbc.oomd_install.OomdGroundingThresholds {
         per_session_cap: ceiling,
-        parent_slice_cap: session_reservation_bytes(host: host),
-        pressure_limit: gunbc_oomd_sessions_pressure_limit,
-        pressure_action: gunbc_oomd_sessions_policy.managed_oom_memory_pressure,
+        parent_slice_cap: gunbc.session_reservation_policy.session_reservation_bytes(host: host),
+        pressure_limit: gunbc.oomd_install.gunbc_oomd_sessions_pressure_limit,
+        pressure_action: gunbc.oomd_install.gunbc_oomd_sessions_policy.managed_oom_memory_pressure,
       })
   }
 }
 
 
 type CompilePoolResolution
-  = CompilePoolDerived { bytes: ByteSize }
+  = CompilePoolDerived { bytes: std.measure.ByteSize }
   | CompilePoolUnresolved { reason: String }
 
-fn compile_pool_bytes_for(placement: CompilePoolPlacement) -> CompilePoolResolution {
+fn compile_pool_bytes_for(placement: gunbc.host.host_layout.CompilePoolPlacement) -> CompilePoolResolution {
   match placement {
-    CompilePoolInRunnerSlots => CompilePoolDerived { bytes: byte_size(0) }
-    CompilePoolSliceDeclared { slice_unit: u } =>
+    gunbc.host.host_layout.CompilePoolInRunnerSlots => CompilePoolDerived { bytes: std.measure.byte_size(0) }
+    gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: u } =>
       CompilePoolUnresolved { reason: concat("a separate compile-pool slice is declared and nothing sizes it since the jobserver token derivation was retired: ", u) }
   }
 }
 
-data host_cpu_reserve_threads: HardwareThreadCount = hardware_thread_count(count: 8)
+data host_cpu_reserve_threads: std.measure.HardwareThreadCount = std.measure.hardware_thread_count(count: 8)
 
-fn appropriation_of(b: ByteSize) -> Appropriation<Memory, One> {
-  Appropriation { ceiling: b }
+fn appropriation_of(b: std.measure.ByteSize) -> extdeps.accounting.budget.Appropriation<std.measure.Memory, std.measure.One> {
+  extdeps.accounting.budget.Appropriation { ceiling: b }
 }
 
-fn overhead_claim(overhead: ByteSize) -> BudgetClaim {
-  BudgetClaim {
-    item: LineItem { purpose: "host_fixed_overhead", amount: overhead },
-    priority: Guaranteed,
+fn overhead_claim(overhead: std.measure.ByteSize) -> product.budget_tree.BudgetClaim {
+  product.budget_tree.BudgetClaim {
+    item: extdeps.accounting.budget.LineItem { purpose: "host_fixed_overhead", amount: overhead },
+    priority: product.budget_tree.Guaranteed,
   }
 }
 
-fn child_node(name: String, b: ByteSize) -> BudgetNode {
-  BudgetNode {
+fn child_node(name: String, b: std.measure.ByteSize) -> product.budget_tree.BudgetNode {
+  product.budget_tree.BudgetNode {
     name: name,
     appropriation: appropriation_of(b: b),
     claims: [],
@@ -132,21 +72,21 @@ fn child_node(name: String, b: ByteSize) -> BudgetNode {
   }
 }
 
-data gunbc_per_runner_memory_cap: ByteSize = gunbc_runner_slot_desired().memory_max
+data gunbc_per_runner_memory_cap: std.measure.ByteSize = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max
 
 fn host_allocation_tree(
-  host: ByteSize,
-  overhead: ByteSize,
-  headroom: ByteSize,
-  runner_pool: ByteSize,
-  session_pool: ByteSize,
-  compile_pool: ByteSize,
-  control_plane: ByteSize,
-  served_deployment: ByteSize,
-  serving: ByteSize,
-  build_pool: ByteSize
-) -> BudgetNode {
-  BudgetNode {
+  host: std.measure.ByteSize,
+  overhead: std.measure.ByteSize,
+  headroom: std.measure.ByteSize,
+  runner_pool: std.measure.ByteSize,
+  session_pool: std.measure.ByteSize,
+  compile_pool: std.measure.ByteSize,
+  control_plane: std.measure.ByteSize,
+  served_deployment: std.measure.ByteSize,
+  serving: std.measure.ByteSize,
+  build_pool: std.measure.ByteSize
+) -> product.budget_tree.BudgetNode {
+  product.budget_tree.BudgetNode {
     name: "host_allocation",
     appropriation: appropriation_of(b: host),
     claims: [overhead_claim(overhead: overhead)],
@@ -167,30 +107,30 @@ type HostAllocationVerdict
   = HostAllocationConserves
   | HostAllocationOversubscribed
   | HostAllocationUnchargeable { cause: String }
-  | HostAllocationAdmittedUnderDeclaredOvercommit { drop: DeclarationRef }
+  | HostAllocationAdmittedUnderDeclaredOvercommit { drop: std.decl_ref.DeclarationRef }
 
 fn host_allocation_verdict(
-  host: ByteSize,
-  overhead: ByteSize,
-  headroom: ByteSize,
-  runner_pool: ByteSize,
-  session_pool: ByteSize,
-  compile_pool: ByteSize,
-  control_plane: HostFabricControlPlaneClaim,
-  served_deployment: HostServedDeploymentClaim,
-  serving: Optional<ByteSize>,
-  build_pool: ByteSize,
-  build_pool_overcommit: BuildPoolOvercommitStanding
+  host: std.measure.ByteSize,
+  overhead: std.measure.ByteSize,
+  headroom: std.measure.ByteSize,
+  runner_pool: std.measure.ByteSize,
+  session_pool: std.measure.ByteSize,
+  compile_pool: std.measure.ByteSize,
+  control_plane: gunbc.fabric.fabric_control_plane_charge.HostFabricControlPlaneClaim,
+  served_deployment: gunbc.live_deploy.served_slice_charge.HostServedDeploymentClaim,
+  serving: std.optional.Optional<std.measure.ByteSize>,
+  build_pool: std.measure.ByteSize,
+  build_pool_overcommit: gunbc.runner.runner_slot_desired.BuildPoolOvercommitStanding
 ) -> HostAllocationVerdict {
   match control_plane {
-    ControlPlaneClaimUnmeasured { cause: c } => HostAllocationUnchargeable { cause: c }
-    ControlPlaneNotPlaced =>
+    gunbc.fabric.fabric_control_plane_charge.ControlPlaneClaimUnmeasured { cause: c } => HostAllocationUnchargeable { cause: c }
+    gunbc.fabric.fabric_control_plane_charge.ControlPlaneNotPlaced =>
       host_allocation_verdict_served(
         host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
-        session_pool: session_pool, compile_pool: compile_pool, control_plane: byte_size(0),
+        session_pool: session_pool, compile_pool: compile_pool, control_plane: std.measure.byte_size(0),
         served_deployment: served_deployment, serving: serving, build_pool: build_pool, build_pool_overcommit: build_pool_overcommit
       )
-    ControlPlaneClaimResolved { memory: m } =>
+    gunbc.fabric.fabric_control_plane_charge.ControlPlaneClaimResolved { memory: m } =>
       host_allocation_verdict_served(
         host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
         session_pool: session_pool, compile_pool: compile_pool, control_plane: m,
@@ -200,27 +140,27 @@ fn host_allocation_verdict(
 }
 
 fn host_allocation_verdict_served(
-  host: ByteSize,
-  overhead: ByteSize,
-  headroom: ByteSize,
-  runner_pool: ByteSize,
-  session_pool: ByteSize,
-  compile_pool: ByteSize,
-  control_plane: ByteSize,
-  served_deployment: HostServedDeploymentClaim,
-  serving: Optional<ByteSize>,
-  build_pool: ByteSize,
-  build_pool_overcommit: BuildPoolOvercommitStanding
+  host: std.measure.ByteSize,
+  overhead: std.measure.ByteSize,
+  headroom: std.measure.ByteSize,
+  runner_pool: std.measure.ByteSize,
+  session_pool: std.measure.ByteSize,
+  compile_pool: std.measure.ByteSize,
+  control_plane: std.measure.ByteSize,
+  served_deployment: gunbc.live_deploy.served_slice_charge.HostServedDeploymentClaim,
+  serving: std.optional.Optional<std.measure.ByteSize>,
+  build_pool: std.measure.ByteSize,
+  build_pool_overcommit: gunbc.runner.runner_slot_desired.BuildPoolOvercommitStanding
 ) -> HostAllocationVerdict {
   match served_deployment {
-    ServedDeploymentClaimUnmeasured { cause: c } => HostAllocationUnchargeable { cause: c }
-    ServedDeploymentNotPlaced =>
+    gunbc.live_deploy.served_slice_charge.ServedDeploymentClaimUnmeasured { cause: c } => HostAllocationUnchargeable { cause: c }
+    gunbc.live_deploy.served_slice_charge.ServedDeploymentNotPlaced =>
       host_allocation_verdict_charged(
         host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
         session_pool: session_pool, compile_pool: compile_pool, control_plane: control_plane,
-        served_deployment: byte_size(0), serving: serving, build_pool: build_pool, build_pool_overcommit: build_pool_overcommit
+        served_deployment: std.measure.byte_size(0), serving: serving, build_pool: build_pool, build_pool_overcommit: build_pool_overcommit
       )
-    ServedDeploymentClaimResolved { memory: m } =>
+    gunbc.live_deploy.served_slice_charge.ServedDeploymentClaimResolved { memory: m } =>
       host_allocation_verdict_charged(
         host: host, overhead: overhead, headroom: headroom, runner_pool: runner_pool,
         session_pool: session_pool, compile_pool: compile_pool, control_plane: control_plane,
@@ -230,23 +170,23 @@ fn host_allocation_verdict_served(
 }
 
 fn host_allocation_verdict_charged(
-  host: ByteSize,
-  overhead: ByteSize,
-  headroom: ByteSize,
-  runner_pool: ByteSize,
-  session_pool: ByteSize,
-  compile_pool: ByteSize,
-  control_plane: ByteSize,
-  served_deployment: ByteSize,
-  serving: Optional<ByteSize>,
-  build_pool: ByteSize,
-  build_pool_overcommit: BuildPoolOvercommitStanding
+  host: std.measure.ByteSize,
+  overhead: std.measure.ByteSize,
+  headroom: std.measure.ByteSize,
+  runner_pool: std.measure.ByteSize,
+  session_pool: std.measure.ByteSize,
+  compile_pool: std.measure.ByteSize,
+  control_plane: std.measure.ByteSize,
+  served_deployment: std.measure.ByteSize,
+  serving: std.optional.Optional<std.measure.ByteSize>,
+  build_pool: std.measure.ByteSize,
+  build_pool_overcommit: gunbc.runner.runner_slot_desired.BuildPoolOvercommitStanding
 ) -> HostAllocationVerdict {
   match serving {
-    Absent =>
+    std.optional.Absent =>
       HostAllocationUnchargeable { cause: "a serving replica's memory reservation on this host is unmeasured, so no allocation sum can be formed" }
-    Present { value: s } =>
-      if node_conserves(node: host_allocation_tree(
+    std.optional.Present { value: s } =>
+      if product.budget_tree.node_conserves(node: host_allocation_tree(
         host: host,
         overhead: overhead,
         headroom: headroom,
@@ -261,7 +201,7 @@ fn host_allocation_verdict_charged(
         HostAllocationConserves
       } else {
         oversubscription_under_declared_overcommit(
-          conserves_without_the_pool: node_conserves(node: host_allocation_tree(
+          conserves_without_the_pool: product.budget_tree.node_conserves(node: host_allocation_tree(
             host: host,
             overhead: overhead,
             headroom: headroom,
@@ -271,7 +211,7 @@ fn host_allocation_verdict_charged(
             control_plane: control_plane,
             served_deployment: served_deployment,
             serving: s,
-            build_pool: byte_size(0)
+            build_pool: std.measure.byte_size(0)
           )),
           build_pool: build_pool,
           overcommit: build_pool_overcommit,
@@ -280,11 +220,11 @@ fn host_allocation_verdict_charged(
   }
 }
 
-fn oversubscription_under_declared_overcommit(conserves_without_the_pool: Bool, build_pool: ByteSize, overcommit: BuildPoolOvercommitStanding) -> HostAllocationVerdict {
+fn oversubscription_under_declared_overcommit(conserves_without_the_pool: Bool, build_pool: std.measure.ByteSize, overcommit: gunbc.runner.runner_slot_desired.BuildPoolOvercommitStanding) -> HostAllocationVerdict {
   match overcommit {
-    NoBuildPoolOvercommitDeclared => HostAllocationOversubscribed
-    BuildPoolOvercommitDeclared { drop: d, pool: declared } =>
-      if conserves_without_the_pool && byte_size_count(b: declared) == byte_size_count(b: build_pool) {
+    gunbc.runner.runner_slot_desired.NoBuildPoolOvercommitDeclared => HostAllocationOversubscribed
+    gunbc.runner.runner_slot_desired.BuildPoolOvercommitDeclared { drop: d, pool: declared } =>
+      if conserves_without_the_pool && std.measure.byte_size_count(b: declared) == std.measure.byte_size_count(b: build_pool) {
         HostAllocationAdmittedUnderDeclaredOvercommit { drop: d }
       } else {
         HostAllocationOversubscribed
@@ -292,15 +232,24 @@ fn oversubscription_under_declared_overcommit(conserves_without_the_pool: Bool, 
   }
 }
 
-fn runner_slice_cap(host: ByteSize, overhead: ByteSize, session_slice: ByteSize, headroom: ByteSize, compile_pool: ByteSize) -> ByteSize {
-  let after_overhead = byte_size_saturating_sub(total: host, reserved: overhead)
-  let after_session = byte_size_saturating_sub(total: after_overhead, reserved: session_slice)
-  let after_headroom = byte_size_saturating_sub(total: after_session, reserved: headroom)
-  byte_size_saturating_sub(total: after_headroom, reserved: compile_pool)
+fn host_allocation_admits(host: product.host_identity.HostIdentity, verdict: HostAllocationVerdict) -> Bool {
+  match verdict {
+    HostAllocationConserves => true
+    HostAllocationAdmittedUnderDeclaredOvercommit { drop: d } => gunbc.runner.runner_slot_desired.host_build_pool_overcommit_cites(host: host, drop: d)
+    HostAllocationOversubscribed => false
+    HostAllocationUnchargeable { cause: _ } => false
+  }
 }
 
-fn runner_slice_node(runner_slice: ByteSize, runner_baseline: ByteSize) -> BudgetNode {
-  BudgetNode {
+fn runner_slice_cap(host: std.measure.ByteSize, overhead: std.measure.ByteSize, session_slice: std.measure.ByteSize, headroom: std.measure.ByteSize, compile_pool: std.measure.ByteSize) -> std.measure.ByteSize {
+  let after_overhead = std.realization_width.byte_size_saturating_sub(total: host, reserved: overhead)
+  let after_session = std.realization_width.byte_size_saturating_sub(total: after_overhead, reserved: session_slice)
+  let after_headroom = std.realization_width.byte_size_saturating_sub(total: after_session, reserved: headroom)
+  std.realization_width.byte_size_saturating_sub(total: after_headroom, reserved: compile_pool)
+}
+
+fn runner_slice_node(runner_slice: std.measure.ByteSize, runner_baseline: std.measure.ByteSize) -> product.budget_tree.BudgetNode {
+  product.budget_tree.BudgetNode {
     name: "runner_slice",
     appropriation: appropriation_of(b: runner_slice),
     claims: [],
@@ -310,15 +259,15 @@ fn runner_slice_node(runner_slice: ByteSize, runner_baseline: ByteSize) -> Budge
 
 fn fleet_host_budget_tree(
   name: String,
-  host: ByteSize,
-  overhead: ByteSize,
-  runner_baseline: ByteSize,
-  session_slice: ByteSize,
-  headroom: ByteSize,
-  runner_slice: ByteSize,
-  compile_pool: ByteSize
-) -> BudgetNode {
-  BudgetNode {
+  host: std.measure.ByteSize,
+  overhead: std.measure.ByteSize,
+  runner_baseline: std.measure.ByteSize,
+  session_slice: std.measure.ByteSize,
+  headroom: std.measure.ByteSize,
+  runner_slice: std.measure.ByteSize,
+  compile_pool: std.measure.ByteSize
+) -> product.budget_tree.BudgetNode {
+  product.budget_tree.BudgetNode {
     name: name,
     appropriation: appropriation_of(b: host),
     claims: [overhead_claim(overhead: overhead)],
@@ -331,44 +280,44 @@ fn fleet_host_budget_tree(
   }
 }
 
-fn runner_slice_cap_drifted(disk_cap: ByteSize, effective: RunnerSliceCapEffectiveness) -> Bool {
+fn runner_slice_cap_drifted(disk_cap: std.measure.ByteSize, effective: gunbc.ci.ci_floor_measurement.RunnerSliceCapEffectiveness) -> Bool {
   match effective {
-    CapUnbounded => true
-    CapEffective { bytes: b } => !(byte_size_count(b: disk_cap) == byte_size_count(b: b))
+    gunbc.ci.ci_floor_measurement.CapUnbounded => true
+    gunbc.ci.ci_floor_measurement.CapEffective { bytes: b } => !(std.measure.byte_size_count(b: disk_cap) == std.measure.byte_size_count(b: b))
   }
 }
 
 type FleetHostPlan
   = FleetHostPlanDerived {
       name: String,
-      tree: BudgetNode,
-      runner_slice_cap: ByteSize,
-      effective_runner_cpu_cap: HardwareThreadCount,
+      tree: product.budget_tree.BudgetNode,
+      runner_slice_cap: std.measure.ByteSize,
+      effective_runner_cpu_cap: std.measure.HardwareThreadCount,
     }
   | FleetHostPlanUnsound { reason: String }
 
 fn fleet_host_plan_for(
   name: String,
-  host: ByteSize,
-  overhead: ByteSize,
-  nproc: HardwareThreadCount,
-  runner: FleetContainerType,
-  session_slice: ByteSize,
+  host: std.measure.ByteSize,
+  overhead: std.measure.ByteSize,
+  nproc: std.measure.HardwareThreadCount,
+  runner: gunbc.fleet.fleet_container.FleetContainerType,
+  session_slice: std.measure.ByteSize,
   policy: HeadroomPolicy,
-  oomd: OomdEnforcementEvidence
+  oomd: gunbc.ci.ci_floor_measurement.OomdEnforcementEvidence
 ) -> FleetHostPlan {
   match oomd {
-    OomdUnverified =>
+    gunbc.ci.ci_floor_measurement.OomdUnverified =>
       FleetHostPlanUnsound { reason: "oomd enforcement unverified: systemd-oomd is the eviction backstop (srv2-reboot fix + the conservation keystone); refuse to derive a host plan without it (fail closed)" }
-    OomdEnforced =>
-          match container_baseline_bytes(c: runner) {
-            BaselineUnmeasured { reason: r } => FleetHostPlanUnsound { reason: r }
-            BaselineResolved { bytes: rb } => {
-              let floor = oomd_actuation_floor(host: host)
+    gunbc.ci.ci_floor_measurement.OomdEnforced =>
+          match gunbc.fleet.fleet_container.container_baseline_bytes(c: runner) {
+            gunbc.fleet.fleet_container.BaselineUnmeasured { reason: r } => FleetHostPlanUnsound { reason: r }
+            gunbc.fleet.fleet_container.BaselineResolved { bytes: rb } => {
+              let floor = gunbc.host.host_memory_observation.oomd_actuation_floor(host: host)
               match resolve_headroom(policy: policy, floor: floor) {
                 HeadroomUnsound { reason: r } => FleetHostPlanUnsound { reason: r }
                 HeadroomResolved { bytes: hr } =>
-                  match compile_pool_bytes_for(placement: gunbc_compile_pool_placement) {
+                  match compile_pool_bytes_for(placement: gunbc.host.host_layout.gunbc_compile_pool_placement) {
                     CompilePoolUnresolved { reason: cr } => FleetHostPlanUnsound { reason: cr }
                     CompilePoolDerived { bytes: compile_pool } => {
                       let slice = runner_slice_cap(host: host, overhead: overhead, session_slice: session_slice, headroom: hr, compile_pool: compile_pool)
@@ -377,7 +326,7 @@ fn fleet_host_plan_for(
                         name: name,
                         tree: tree,
                         runner_slice_cap: slice,
-                        effective_runner_cpu_cap: cpu_cores_available(nproc: nproc, margin: host_cpu_reserve_threads),
+                        effective_runner_cpu_cap: std.realization_width.cpu_cores_available(nproc: nproc, margin: host_cpu_reserve_threads),
                       }
                     }
                   }
@@ -390,35 +339,35 @@ fn fleet_host_plan_for(
 fn fleet_host_plan() -> FleetHostPlan {
   fleet_host_plan_for(
     name: "fleet_host",
-    host: byte_size(134217728000),
-    overhead: byte_size(17179869184),
-    nproc: hardware_thread_count(count: 128),
-    runner: gha_runner_container,
-    session_slice: byte_size(0),
+    host: std.measure.byte_size(134217728000),
+    overhead: std.measure.byte_size(17179869184),
+    nproc: std.measure.hardware_thread_count(count: 128),
+    runner: gunbc.fleet.fleet_container.gha_runner_container,
+    session_slice: std.measure.byte_size(0),
     policy: gunbc_fleet_headroom_policy,
-    oomd: OomdUnverified
+    oomd: gunbc.ci.ci_floor_measurement.OomdUnverified
   )
 }
 
 fn fleet_host_plan_for_offer(
-  offer: ComputeOffer,
-  overhead: ByteSize,
-  session_slice: ByteSize,
+  offer: gunbc.ci.ci_fleet.ComputeOffer,
+  overhead: std.measure.ByteSize,
+  session_slice: std.measure.ByteSize,
   policy: HeadroomPolicy,
-  oomd: OomdEnforcementEvidence
+  oomd: gunbc.ci.ci_floor_measurement.OomdEnforcementEvidence
 ) -> FleetHostPlan {
-  match compute_host_primary_cpu(host: offer.supply.physical) {
-    PrimaryCpuCensusUnread { host: _ } =>
+  match gunbc.fleet.fleet_intent.compute_host_primary_cpu(host: offer.supply.physical) {
+    gunbc.fleet.fleet_intent.PrimaryCpuCensusUnread { host: _ } =>
       FleetHostPlanUnsound { reason: "no hardware census has been read for this host: refuse to derive a host plan from a board nobody has surveyed (fail closed)" }
-    PrimaryCpuAbsentFromSurvey { host: _ } =>
+    gunbc.fleet.fleet_intent.PrimaryCpuAbsentFromSurvey { host: _ } =>
       FleetHostPlanUnsound { reason: "compute offer has no primary CPU facts: refuse to derive a host plan without a measured core count (the CPU-core runner cap needs nproc; fail closed)" }
-    PrimaryCpuMeasured { cpu: cpu } =>
+    gunbc.fleet.fleet_intent.PrimaryCpuMeasured { cpu: cpu } =>
       fleet_host_plan_for(
         name: offer.supply.physical.identity,
-        host: host_usable_ram_ceiling_bytes(host: offer.supply.physical.identity),
+        host: gunbc.host.host_memory_observation.host_usable_ram_ceiling_bytes(host: offer.supply.physical.identity),
         overhead: overhead,
-        nproc: cpu_facts_threads(cpu: cpu),
-        runner: gha_runner_container,
+        nproc: extdeps.cpu.cpu_facts_threads(cpu: cpu),
+        runner: gunbc.fleet.fleet_container.gha_runner_container,
         session_slice: session_slice,
         policy: policy,
         oomd: oomd

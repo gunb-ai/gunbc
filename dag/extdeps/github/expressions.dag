@@ -1,43 +1,36 @@
 module extdeps.github.expressions
-import std.optional { Absent, Optional, Present }
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.communication.medium { Lossless }
-import std.algebra { fold_list, list_head, skip, length, trim }
-import std.types { Bool, List, String, Int }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/learn-github-actions/expressions"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.expressions",
       decl_name: "Expression",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data github_expression_operators_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data github_expression_operators_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/evaluate-expressions-in-workflows-and-actions#operators"
   }
 }
 
-data github_expression_format_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data github_expression_format_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/evaluate-expressions-in-workflows-and-actions#format"
   }
 }
@@ -71,8 +64,8 @@ type ExpressionFunction
   | Failure
 
 type Expression
-  = ContextAccess { context: ExpressionContext, path: List<String> }
-  | FunctionCall { function: ExpressionFunction, args: List<Expression> }
+  = ContextAccess { context: ExpressionContext, path: std.types.List<String> }
+  | FunctionCall { function: ExpressionFunction, args: std.types.List<Expression> }
   | StringLiteral { value: String }
   | LogicalOr { left: Expression, right: Expression }
   | LogicalAnd { left: Expression, right: Expression }
@@ -86,7 +79,7 @@ type Expression
   | BoolLiteral { value: Bool }
   | NullLiteral
   | NumberLiteral { text: String }
-  | FilteredContextAccess { context: ExpressionContext, path: List<FilterSegment> }
+  | FilteredContextAccess { context: ExpressionContext, path: std.types.List<FilterSegment> }
 
 type FilterSegment
   = FilterKey { name: String }
@@ -119,7 +112,7 @@ fn step_outcome_is(step_id: String, outcome: StepContextOutcome) -> Expression {
 }
 
 type ExpressionTemplate {
-  segments: List<TemplateSegment>
+  segments: std.types.List<TemplateSegment>
 }
 
 fn context_name(context: ExpressionContext) -> String {
@@ -220,8 +213,8 @@ fn dot_form_leading_code_point(c: Int) -> Bool {
 
 fn path_segment_takes_dot_form(segment: String) -> Bool {
   match segment.chars().first() {
-    Absent => false
-    Present { value: lead } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lead } =>
       dot_form_leading_code_point(c: lead)
         && all(segment.chars(), c => dot_form_code_point(c: c))
   }
@@ -235,7 +228,7 @@ fn render_path_segment_with(segment: String, sp: ExpressionSpellings) -> String 
   }
 }
 
-fn join_path_with(path: List<String>, sp: ExpressionSpellings) -> String {
+fn join_path_with(path: std.types.List<String>, sp: ExpressionSpellings) -> String {
   fold(path, init: "", f: (acc, segment) =>
     concat(acc, render_path_segment_with(segment: segment, sp: sp)))
 }
@@ -247,12 +240,12 @@ fn render_filter_segment_with(segment: FilterSegment, sp: ExpressionSpellings) -
   }
 }
 
-fn join_filter_path_with(path: List<FilterSegment>, sp: ExpressionSpellings) -> String {
+fn join_filter_path_with(path: std.types.List<FilterSegment>, sp: ExpressionSpellings) -> String {
   fold(path, init: "", f: (acc, segment) =>
     concat(acc, render_filter_segment_with(segment: segment, sp: sp)))
 }
 
-fn serialize_args_with(args: List<Expression>, sp: ExpressionSpellings) -> String {
+fn serialize_args_with(args: std.types.List<Expression>, sp: ExpressionSpellings) -> String {
   join(map(args, a => serialize_expression_with(expression: a, sp: sp)), sp.arg_sep)
 }
 
@@ -348,11 +341,11 @@ fn serialize_template_with(template: ExpressionTemplate, sp: ExpressionSpellings
     concat(acc, serialize_segment_with(segment: segment, sp: sp)))
 }
 
-fn join_path(path: List<String>) -> String {
+fn join_path(path: std.types.List<String>) -> String {
   join_path_with(path: path, sp: default_expression_spellings)
 }
 
-fn serialize_args(args: List<Expression>) -> String {
+fn serialize_args(args: std.types.List<Expression>) -> String {
   serialize_args_with(args: args, sp: default_expression_spellings)
 }
 
@@ -372,26 +365,26 @@ fn serialize_template(template: ExpressionTemplate) -> String {
   serialize_template_with(template: template, sp: default_expression_spellings)
 }
 
-data all_expression_contexts: List<ExpressionContext> = [
+data all_expression_contexts: std.types.List<ExpressionContext> = [
   Github, Env, Vars, Job, Jobs, Steps, Runner, Secrets, Strategy, Matrix, Needs, Inputs
 ]
 
-data all_expression_functions: List<ExpressionFunction> = [
+data all_expression_functions: std.types.List<ExpressionFunction> = [
   Contains, StartsWith, EndsWith, Format, Join, ToJSON, FromJSON, HashFiles,
   Success, Always, Cancelled, Failure
 ]
 
 fn context_from_name(name: String) -> ExpressionContext? {
   fold(all_expression_contexts, init: none, f: (acc, c) => match acc {
-    Present { value: x } => Present { value: x }
-    Absent => if context_name(context: c) == name { Present { value: c } } else { none }
+    std.optional.Present { value: x } => std.optional.Present { value: x }
+    std.optional.Absent => if context_name(context: c) == name { std.optional.Present { value: c } } else { none }
   })
 }
 
 fn function_from_name(name: String) -> ExpressionFunction? {
   fold(all_expression_functions, init: none, f: (acc, fn_variant) => match acc {
-    Present { value: x } => Present { value: x }
-    Absent => if function_name(function: fn_variant) == name { Present { value: fn_variant } } else { none }
+    std.optional.Present { value: x } => std.optional.Present { value: x }
+    std.optional.Absent => if function_name(function: fn_variant) == name { std.optional.Present { value: fn_variant } } else { none }
   })
 }
 
@@ -431,22 +424,22 @@ type StringScan {
   next: Int
 }
 
-fn punct_rows(sp: ExpressionSpellings) -> List<PunctRow> {
+fn punct_rows(sp: ExpressionSpellings) -> std.types.List<PunctRow> {
   [
-    PunctRow { spelling: trim(s: sp.or_op), token: TokOr },
-    PunctRow { spelling: trim(s: sp.and_op), token: TokAnd },
-    PunctRow { spelling: trim(s: sp.neq_op), token: TokNeq },
-    PunctRow { spelling: trim(s: sp.eq_op), token: TokEq },
-    PunctRow { spelling: trim(s: sp.le_op), token: TokLe },
-    PunctRow { spelling: trim(s: sp.ge_op), token: TokGe },
-    PunctRow { spelling: trim(s: sp.lt_op), token: TokLt },
-    PunctRow { spelling: trim(s: sp.gt_op), token: TokGt },
-    PunctRow { spelling: trim(s: sp.not_op), token: TokNot },
+    PunctRow { spelling: std.algebra.trim(s: sp.or_op), token: TokOr },
+    PunctRow { spelling: std.algebra.trim(s: sp.and_op), token: TokAnd },
+    PunctRow { spelling: std.algebra.trim(s: sp.neq_op), token: TokNeq },
+    PunctRow { spelling: std.algebra.trim(s: sp.eq_op), token: TokEq },
+    PunctRow { spelling: std.algebra.trim(s: sp.le_op), token: TokLe },
+    PunctRow { spelling: std.algebra.trim(s: sp.ge_op), token: TokGe },
+    PunctRow { spelling: std.algebra.trim(s: sp.lt_op), token: TokLt },
+    PunctRow { spelling: std.algebra.trim(s: sp.gt_op), token: TokGt },
+    PunctRow { spelling: std.algebra.trim(s: sp.not_op), token: TokNot },
     PunctRow { spelling: sp.path_sep, token: TokDot },
     PunctRow { spelling: sp.wildcard, token: TokStar },
-    PunctRow { spelling: trim(s: sp.arg_sep), token: TokComma },
-    PunctRow { spelling: trim(s: sp.call_open), token: TokOpenParen },
-    PunctRow { spelling: trim(s: sp.call_close), token: TokCloseParen },
+    PunctRow { spelling: std.algebra.trim(s: sp.arg_sep), token: TokComma },
+    PunctRow { spelling: std.algebra.trim(s: sp.call_open), token: TokOpenParen },
+    PunctRow { spelling: std.algebra.trim(s: sp.call_close), token: TokCloseParen },
     PunctRow { spelling: "[", token: TokOpenBracket },
     PunctRow { spelling: "]", token: TokCloseBracket },
   ]
@@ -454,8 +447,8 @@ fn punct_rows(sp: ExpressionSpellings) -> List<PunctRow> {
 
 fn code_at(s: String, i: Int) -> Int {
   match substring(s: s, start: i, end: i + 1).chars().first() {
-    Absent => 0 - 1
-    Present { value: c } => c
+    std.optional.Absent => 0 - 1
+    std.optional.Present { value: c } => c
   }
 }
 
@@ -492,10 +485,10 @@ fn punct_row_matches(rest: String, row: PunctRow, allow_words: Bool) -> Bool {
 
 fn punct_match(rest: String, sp: ExpressionSpellings, allow_words: Bool) -> PunctMatch? {
   fold(punct_rows(sp: sp), init: none, f: (acc, row) => match acc {
-    Present { value: m } => Present { value: m }
-    Absent =>
+    std.optional.Present { value: m } => std.optional.Present { value: m }
+    std.optional.Absent =>
       if punct_row_matches(rest: rest, row: row, allow_words: allow_words) {
-        Present { value: PunctMatch { token: row.token, width: string_length(s: row.spelling) } }
+        std.optional.Present { value: PunctMatch { token: row.token, width: string_length(s: row.spelling) } }
       } else {
         none
       }
@@ -509,8 +502,8 @@ fn name_run_end(s: String, j: Int, n: Int, sp: ExpressionSpellings) -> Int {
     j
   } else {
     match punct_match(rest: substring(s: s, start: j, end: n), sp: sp, allow_words: false) {
-      Present { value: _ } => j
-      Absent => name_run_end(s: s, j: j + 1, n: n, sp: sp)
+      std.optional.Present { value: _ } => j
+      std.optional.Absent => name_run_end(s: s, j: j + 1, n: n, sp: sp)
     }
   }
 }
@@ -545,11 +538,11 @@ fn decimal_mantissa_admitted(text: String) -> Bool {
     all_digit_codes(text: text)
   } else if parts.length() == 2 {
     match parts.first() {
-      Absent => false
-      Present { value: whole } =>
+      std.optional.Absent => false
+      std.optional.Present { value: whole } =>
         match parts.skip(n: 1).first() {
-          Absent => false
-          Present { value: frac } => all_digit_codes(text: whole) && all_digit_codes(text: frac)
+          std.optional.Absent => false
+          std.optional.Present { value: frac } => all_digit_codes(text: whole) && all_digit_codes(text: frac)
         }
     }
   } else {
@@ -567,11 +560,11 @@ fn number_text_admitted(text: String) -> Bool {
       decimal_mantissa_admitted(text: body)
     } else if parts.length() == 2 {
       match parts.first() {
-        Absent => false
-        Present { value: mant } =>
+        std.optional.Absent => false
+        std.optional.Present { value: mant } =>
           match parts.skip(n: 1).first() {
-            Absent => false
-            Present { value: exp } => decimal_mantissa_admitted(text: mant) && all_digit_codes(text: unsigned_exponent_digits(text: exp))
+            std.optional.Absent => false
+            std.optional.Present { value: exp } => decimal_mantissa_admitted(text: mant) && all_digit_codes(text: unsigned_exponent_digits(text: exp))
           }
       }
     } else {
@@ -589,29 +582,29 @@ fn scan_string_body(s: String, j: Int, n: Int, q: String, acc: String) -> String
     if starts_with(s: rest, prefix: concat(q, q)) {
       scan_string_body(s: s, j: j + 2 * qw, n: n, q: q, acc: concat(acc, q))
     } else if starts_with(s: rest, prefix: q) {
-      Present { value: StringScan { value: acc, next: j + qw } }
+      std.optional.Present { value: StringScan { value: acc, next: j + qw } }
     } else {
       scan_string_body(s: s, j: j + 1, n: n, q: q, acc: concat(acc, substring(s: s, start: j, end: j + 1)))
     }
   }
 }
 
-fn tokenize_from(s: String, i: Int, n: Int, sp: ExpressionSpellings, acc: List<ExpressionToken>) -> List<ExpressionToken>? {
+fn tokenize_from(s: String, i: Int, n: Int, sp: ExpressionSpellings, acc: std.types.List<ExpressionToken>) -> std.types.List<ExpressionToken>? {
   if i >= n {
-    Present { value: acc }
+    std.optional.Present { value: acc }
   } else if is_space_code(c: code_at(s: s, i: i)) {
     tokenize_from(s: s, i: i + 1, n: n, sp: sp, acc: acc)
   } else {
     let rest = substring(s: s, start: i, end: n)
     if starts_with(s: rest, prefix: sp.string_quote) {
       match scan_string_body(s: s, j: i + string_length(s: sp.string_quote), n: n, q: sp.string_quote, acc: "") {
-        Absent => none
-        Present { value: scan } => tokenize_from(s: s, i: scan.next, n: n, sp: sp, acc: concat(acc, [TokString { value: scan.value }]))
+        std.optional.Absent => none
+        std.optional.Present { value: scan } => tokenize_from(s: s, i: scan.next, n: n, sp: sp, acc: concat(acc, [TokString { value: scan.value }]))
       }
     } else {
       match punct_match(rest: rest, sp: sp, allow_words: true) {
-        Present { value: m } => tokenize_from(s: s, i: i + m.width, n: n, sp: sp, acc: concat(acc, [m.token]))
-        Absent => {
+        std.optional.Present { value: m } => tokenize_from(s: s, i: i + m.width, n: n, sp: sp, acc: concat(acc, [m.token]))
+        std.optional.Absent => {
           let c = code_at(s: s, i: i)
           if is_digit_code(c: c) || (c == 45 && is_digit_code(c: code_at(s: s, i: i + 1))) {
             let stop = number_run_end(s: s, j: i + 1, n: n)
@@ -633,138 +626,138 @@ fn tokenize_from(s: String, i: Int, n: Int, sp: ExpressionSpellings, acc: List<E
   }
 }
 
-fn tokenize_expression_with(s: String, sp: ExpressionSpellings) -> List<ExpressionToken>? {
+fn tokenize_expression_with(s: String, sp: ExpressionSpellings) -> std.types.List<ExpressionToken>? {
   tokenize_from(s: s, i: 0, n: string_length(s: s), sp: sp, acc: [])
 }
 
 type ParsedExpression {
   expression: Expression
-  rest: List<ExpressionToken>
+  rest: std.types.List<ExpressionToken>
 }
 
 type ParsedArgs {
-  args: List<Expression>
-  rest: List<ExpressionToken>
+  args: std.types.List<Expression>
+  rest: std.types.List<ExpressionToken>
 }
 
 type ParsedPath {
-  path: List<FilterSegment>
-  rest: List<ExpressionToken>
+  path: std.types.List<FilterSegment>
+  rest: std.types.List<ExpressionToken>
 }
 
-fn plain_path_keys(path: List<FilterSegment>) -> List<String>? {
+fn plain_path_keys(path: std.types.List<FilterSegment>) -> std.types.List<String>? {
   match path.first() {
-    Absent => Present { value: [] }
-    Present { value: FilterAll } => none
-    Present { value: FilterKey { name: n } } =>
+    std.optional.Absent => std.optional.Present { value: [] }
+    std.optional.Present { value: FilterAll } => none
+    std.optional.Present { value: FilterKey { name: n } } =>
       match plain_path_keys(path: path.skip(n: 1)) {
-        Absent => none
-        Present { value: rest } => Present { value: concat([n], rest) }
+        std.optional.Absent => none
+        std.optional.Present { value: rest } => std.optional.Present { value: concat([n], rest) }
       }
   }
 }
 
-fn context_access_from_path(ctx: ExpressionContext, path: List<FilterSegment>) -> Expression {
+fn context_access_from_path(ctx: ExpressionContext, path: std.types.List<FilterSegment>) -> Expression {
   match plain_path_keys(path: path) {
-    Present { value: keys } => ContextAccess { context: ctx, path: keys }
-    Absent => FilteredContextAccess { context: ctx, path: path }
+    std.optional.Present { value: keys } => ContextAccess { context: ctx, path: keys }
+    std.optional.Absent => FilteredContextAccess { context: ctx, path: path }
   }
 }
 
-fn parse_path_tail(toks: List<ExpressionToken>, sofar: List<FilterSegment>) -> ParsedPath? {
+fn parse_path_tail(toks: std.types.List<ExpressionToken>, sofar: std.types.List<FilterSegment>) -> ParsedPath? {
   match toks.first() {
-    Present { value: TokDot } =>
+    std.optional.Present { value: TokDot } =>
       match toks.skip(n: 1).first() {
-        Present { value: TokName { text: name } } =>
+        std.optional.Present { value: TokName { text: name } } =>
           parse_path_tail(toks: toks.skip(n: 2), sofar: concat(sofar, [FilterKey { name: name }]))
-        Present { value: TokStar } =>
+        std.optional.Present { value: TokStar } =>
           parse_path_tail(toks: toks.skip(n: 2), sofar: concat(sofar, [FilterAll]))
         _ => none
       }
-    Present { value: TokOpenBracket } =>
+    std.optional.Present { value: TokOpenBracket } =>
       match toks.skip(n: 1).first() {
-        Present { value: TokString { value: key } } =>
+        std.optional.Present { value: TokString { value: key } } =>
           match toks.skip(n: 2).first() {
-            Present { value: TokCloseBracket } =>
+            std.optional.Present { value: TokCloseBracket } =>
               parse_path_tail(toks: toks.skip(n: 3), sofar: concat(sofar, [FilterKey { name: key }]))
             _ => none
           }
         _ => none
       }
-    _ => Present { value: ParsedPath { path: sofar, rest: toks } }
+    _ => std.optional.Present { value: ParsedPath { path: sofar, rest: toks } }
   }
 }
 
-fn parse_call_args(toks: List<ExpressionToken>, sofar: List<Expression>, sp: ExpressionSpellings) -> ParsedArgs? {
+fn parse_call_args(toks: std.types.List<ExpressionToken>, sofar: std.types.List<Expression>, sp: ExpressionSpellings) -> ParsedArgs? {
   match parse_or_level(toks: toks, sp: sp) {
-    Absent => none
-    Present { value: p } => {
+    std.optional.Absent => none
+    std.optional.Present { value: p } => {
       let args = concat(sofar, [p.expression])
       match p.rest.first() {
-        Present { value: TokComma } => parse_call_args(toks: p.rest.skip(n: 1), sofar: args, sp: sp)
-        Present { value: TokCloseParen } => Present { value: ParsedArgs { args: args, rest: p.rest.skip(n: 1) } }
+        std.optional.Present { value: TokComma } => parse_call_args(toks: p.rest.skip(n: 1), sofar: args, sp: sp)
+        std.optional.Present { value: TokCloseParen } => std.optional.Present { value: ParsedArgs { args: args, rest: p.rest.skip(n: 1) } }
         _ => none
       }
     }
   }
 }
 
-fn parse_call(fn_variant: ExpressionFunction, toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_call(fn_variant: ExpressionFunction, toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match toks.first() {
-    Present { value: TokCloseParen } =>
-      Present { value: ParsedExpression { expression: FunctionCall { function: fn_variant, args: [] }, rest: toks.skip(n: 1) } }
+    std.optional.Present { value: TokCloseParen } =>
+      std.optional.Present { value: ParsedExpression { expression: FunctionCall { function: fn_variant, args: [] }, rest: toks.skip(n: 1) } }
     _ =>
       match parse_call_args(toks: toks, sofar: [], sp: sp) {
-        Absent => none
-        Present { value: a } =>
-          Present { value: ParsedExpression { expression: FunctionCall { function: fn_variant, args: a.args }, rest: a.rest } }
+        std.optional.Absent => none
+        std.optional.Present { value: a } =>
+          std.optional.Present { value: ParsedExpression { expression: FunctionCall { function: fn_variant, args: a.args }, rest: a.rest } }
       }
   }
 }
 
-fn parse_name_primary(name: String, toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_name_primary(name: String, toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   if name == sp.true_literal {
-    Present { value: ParsedExpression { expression: BoolLiteral { value: true }, rest: toks } }
+    std.optional.Present { value: ParsedExpression { expression: BoolLiteral { value: true }, rest: toks } }
   } else if name == sp.false_literal {
-    Present { value: ParsedExpression { expression: BoolLiteral { value: false }, rest: toks } }
+    std.optional.Present { value: ParsedExpression { expression: BoolLiteral { value: false }, rest: toks } }
   } else if name == sp.null_literal {
-    Present { value: ParsedExpression { expression: NullLiteral, rest: toks } }
+    std.optional.Present { value: ParsedExpression { expression: NullLiteral, rest: toks } }
   } else {
     match toks.first() {
-      Present { value: TokOpenParen } =>
+      std.optional.Present { value: TokOpenParen } =>
         match function_from_name(name: name) {
-          Absent => none
-          Present { value: fn_variant } => parse_call(fn_variant: fn_variant, toks: toks.skip(n: 1), sp: sp)
+          std.optional.Absent => none
+          std.optional.Present { value: fn_variant } => parse_call(fn_variant: fn_variant, toks: toks.skip(n: 1), sp: sp)
         }
       _ =>
         match context_from_name(name: name) {
-          Absent => none
-          Present { value: ctx } =>
+          std.optional.Absent => none
+          std.optional.Present { value: ctx } =>
             match parse_path_tail(toks: toks, sofar: []) {
-              Absent => none
-              Present { value: p } =>
-                Present { value: ParsedExpression { expression: context_access_from_path(ctx: ctx, path: p.path), rest: p.rest } }
+              std.optional.Absent => none
+              std.optional.Present { value: p } =>
+                std.optional.Present { value: ParsedExpression { expression: context_access_from_path(ctx: ctx, path: p.path), rest: p.rest } }
             }
         }
     }
   }
 }
 
-fn parse_primary(toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_primary(toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match toks.first() {
-    Absent => none
-    Present { value: TokString { value: v } } =>
-      Present { value: ParsedExpression { expression: StringLiteral { value: v }, rest: toks.skip(n: 1) } }
-    Present { value: TokNumber { text: t } } =>
-      Present { value: ParsedExpression { expression: NumberLiteral { text: t }, rest: toks.skip(n: 1) } }
-    Present { value: TokName { text: name } } => parse_name_primary(name: name, toks: toks.skip(n: 1), sp: sp)
-    Present { value: TokOpenParen } =>
+    std.optional.Absent => none
+    std.optional.Present { value: TokString { value: v } } =>
+      std.optional.Present { value: ParsedExpression { expression: StringLiteral { value: v }, rest: toks.skip(n: 1) } }
+    std.optional.Present { value: TokNumber { text: t } } =>
+      std.optional.Present { value: ParsedExpression { expression: NumberLiteral { text: t }, rest: toks.skip(n: 1) } }
+    std.optional.Present { value: TokName { text: name } } => parse_name_primary(name: name, toks: toks.skip(n: 1), sp: sp)
+    std.optional.Present { value: TokOpenParen } =>
       match parse_or_level(toks: toks.skip(n: 1), sp: sp) {
-        Absent => none
-        Present { value: inner } =>
+        std.optional.Absent => none
+        std.optional.Present { value: inner } =>
           match inner.rest.first() {
-            Present { value: TokCloseParen } =>
-              Present { value: ParsedExpression { expression: inner.expression, rest: inner.rest.skip(n: 1) } }
+            std.optional.Present { value: TokCloseParen } =>
+              std.optional.Present { value: ParsedExpression { expression: inner.expression, rest: inner.rest.skip(n: 1) } }
             _ => none
           }
       }
@@ -772,13 +765,13 @@ fn parse_primary(toks: List<ExpressionToken>, sp: ExpressionSpellings) -> Parsed
   }
 }
 
-fn parse_unary_level(toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_unary_level(toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match toks.first() {
-    Present { value: TokNot } =>
+    std.optional.Present { value: TokNot } =>
       match parse_unary_level(toks: toks.skip(n: 1), sp: sp) {
-        Absent => none
-        Present { value: p } =>
-          Present { value: ParsedExpression { expression: LogicalNot { operand: p.expression }, rest: p.rest } }
+        std.optional.Absent => none
+        std.optional.Present { value: p } =>
+          std.optional.Present { value: ParsedExpression { expression: LogicalNot { operand: p.expression }, rest: p.rest } }
       }
     _ => parse_primary(toks: toks, sp: sp)
   }
@@ -786,88 +779,88 @@ fn parse_unary_level(toks: List<ExpressionToken>, sp: ExpressionSpellings) -> Pa
 
 fn comparison_node(token: ExpressionToken, left: Expression, right: Expression) -> Expression? {
   match token {
-    TokEq => Present { value: Equals { left: left, right: right } }
-    TokNeq => Present { value: NotEquals { left: left, right: right } }
-    TokLt => Present { value: LessThan { left: left, right: right } }
-    TokLe => Present { value: LessOrEqual { left: left, right: right } }
-    TokGt => Present { value: GreaterThan { left: left, right: right } }
-    TokGe => Present { value: GreaterOrEqual { left: left, right: right } }
+    TokEq => std.optional.Present { value: Equals { left: left, right: right } }
+    TokNeq => std.optional.Present { value: NotEquals { left: left, right: right } }
+    TokLt => std.optional.Present { value: LessThan { left: left, right: right } }
+    TokLe => std.optional.Present { value: LessOrEqual { left: left, right: right } }
+    TokGt => std.optional.Present { value: GreaterThan { left: left, right: right } }
+    TokGe => std.optional.Present { value: GreaterOrEqual { left: left, right: right } }
     _ => none
   }
 }
 
-fn parse_comparison_tail(left: Expression, toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_comparison_tail(left: Expression, toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match toks.first() {
-    Present { value: op } =>
+    std.optional.Present { value: op } =>
       match comparison_node(token: op, left: left, right: left) {
-        Absent => Present { value: ParsedExpression { expression: left, rest: toks } }
-        Present { value: _ } =>
+        std.optional.Absent => std.optional.Present { value: ParsedExpression { expression: left, rest: toks } }
+        std.optional.Present { value: _ } =>
           match parse_unary_level(toks: toks.skip(n: 1), sp: sp) {
-            Absent => none
-            Present { value: r } =>
+            std.optional.Absent => none
+            std.optional.Present { value: r } =>
               match comparison_node(token: op, left: left, right: r.expression) {
-                Absent => none
-                Present { value: node } => parse_comparison_tail(left: node, toks: r.rest, sp: sp)
+                std.optional.Absent => none
+                std.optional.Present { value: node } => parse_comparison_tail(left: node, toks: r.rest, sp: sp)
               }
           }
       }
-    Absent => Present { value: ParsedExpression { expression: left, rest: toks } }
+    std.optional.Absent => std.optional.Present { value: ParsedExpression { expression: left, rest: toks } }
   }
 }
 
-fn parse_comparison_level(toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_comparison_level(toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match parse_unary_level(toks: toks, sp: sp) {
-    Absent => none
-    Present { value: l } => parse_comparison_tail(left: l.expression, toks: l.rest, sp: sp)
+    std.optional.Absent => none
+    std.optional.Present { value: l } => parse_comparison_tail(left: l.expression, toks: l.rest, sp: sp)
   }
 }
 
-fn parse_and_tail(left: Expression, toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_and_tail(left: Expression, toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match toks.first() {
-    Present { value: TokAnd } =>
+    std.optional.Present { value: TokAnd } =>
       match parse_comparison_level(toks: toks.skip(n: 1), sp: sp) {
-        Absent => none
-        Present { value: r } => parse_and_tail(left: LogicalAnd { left: left, right: r.expression }, toks: r.rest, sp: sp)
+        std.optional.Absent => none
+        std.optional.Present { value: r } => parse_and_tail(left: LogicalAnd { left: left, right: r.expression }, toks: r.rest, sp: sp)
       }
-    _ => Present { value: ParsedExpression { expression: left, rest: toks } }
+    _ => std.optional.Present { value: ParsedExpression { expression: left, rest: toks } }
   }
 }
 
-fn parse_and_level(toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_and_level(toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match parse_comparison_level(toks: toks, sp: sp) {
-    Absent => none
-    Present { value: l } => parse_and_tail(left: l.expression, toks: l.rest, sp: sp)
+    std.optional.Absent => none
+    std.optional.Present { value: l } => parse_and_tail(left: l.expression, toks: l.rest, sp: sp)
   }
 }
 
-fn parse_or_tail(left: Expression, toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_or_tail(left: Expression, toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match toks.first() {
-    Present { value: TokOr } =>
+    std.optional.Present { value: TokOr } =>
       match parse_and_level(toks: toks.skip(n: 1), sp: sp) {
-        Absent => none
-        Present { value: r } => parse_or_tail(left: LogicalOr { left: left, right: r.expression }, toks: r.rest, sp: sp)
+        std.optional.Absent => none
+        std.optional.Present { value: r } => parse_or_tail(left: LogicalOr { left: left, right: r.expression }, toks: r.rest, sp: sp)
       }
-    _ => Present { value: ParsedExpression { expression: left, rest: toks } }
+    _ => std.optional.Present { value: ParsedExpression { expression: left, rest: toks } }
   }
 }
 
-fn parse_or_level(toks: List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
+fn parse_or_level(toks: std.types.List<ExpressionToken>, sp: ExpressionSpellings) -> ParsedExpression? {
   match parse_and_level(toks: toks, sp: sp) {
-    Absent => none
-    Present { value: l } => parse_or_tail(left: l.expression, toks: l.rest, sp: sp)
+    std.optional.Absent => none
+    std.optional.Present { value: l } => parse_or_tail(left: l.expression, toks: l.rest, sp: sp)
   }
 }
 
 fn parse_expression_with(s: String, sp: ExpressionSpellings) -> Expression? {
   match tokenize_expression_with(s: s, sp: sp) {
-    Absent => none
-    Present { value: toks } =>
+    std.optional.Absent => none
+    std.optional.Present { value: toks } =>
       match parse_or_level(toks: toks, sp: sp) {
-        Absent => none
-        Present { value: p } =>
+        std.optional.Absent => none
+        std.optional.Present { value: p } =>
           match p.rest.first() {
-            Absent => Present { value: p.expression }
-            Present { value: _ } => none
+            std.optional.Absent => std.optional.Present { value: p.expression }
+            std.optional.Present { value: _ } => none
           }
       }
   }
@@ -888,37 +881,37 @@ fn find_interpolation_close(s: String, j: Int, n: Int, close: String, q: String)
     let rest = substring(s: s, start: j, end: n)
     if starts_with(s: rest, prefix: q) {
       match scan_string_body(s: s, j: j + string_length(s: q), n: n, q: q, acc: "") {
-        Absent => none
-        Present { value: scan } => find_interpolation_close(s: s, j: scan.next, n: n, close: close, q: q)
+        std.optional.Absent => none
+        std.optional.Present { value: scan } => find_interpolation_close(s: s, j: scan.next, n: n, close: close, q: q)
       }
     } else if starts_with(s: rest, prefix: close) {
-      Present { value: j }
+      std.optional.Present { value: j }
     } else {
       find_interpolation_close(s: s, j: j + 1, n: n, close: close, q: q)
     }
   }
 }
 
-fn literal_segments(text: String) -> List<TemplateSegment> {
+fn literal_segments(text: String) -> std.types.List<TemplateSegment> {
   if text == "" { [] } else { [ LiteralText { text: text } ] }
 }
 
-fn ingest_segments_from(s: String, i: Int, n: Int, sp: ExpressionSpellings, open: String, close: String, acc: List<TemplateSegment>) -> List<TemplateSegment>? {
+fn ingest_segments_from(s: String, i: Int, n: Int, sp: ExpressionSpellings, open: String, close: String, acc: std.types.List<TemplateSegment>) -> std.types.List<TemplateSegment>? {
   let parts = split(s: substring(s: s, start: i, end: n), delimiter: open)
   let lead = match parts.first() {
-    Present { value: l } => l
-    Absent => ""
+    std.optional.Present { value: l } => l
+    std.optional.Absent => ""
   }
   if parts.length() < 2 {
-    Present { value: concat(acc, literal_segments(text: lead)) }
+    std.optional.Present { value: concat(acc, literal_segments(text: lead)) }
   } else {
     let body_start = i + string_length(s: lead) + string_length(s: open)
     match find_interpolation_close(s: s, j: body_start, n: n, close: close, q: sp.string_quote) {
-      Absent => none
-      Present { value: c } =>
+      std.optional.Absent => none
+      std.optional.Present { value: c } =>
         match parse_expression_with(s: substring(s: s, start: body_start, end: c), sp: sp) {
-          Absent => none
-          Present { value: e } =>
+          std.optional.Absent => none
+          std.optional.Present { value: e } =>
             ingest_segments_from(s: s, i: c + string_length(s: close), n: n, sp: sp, open: open, close: close,
               acc: concat(concat(acc, literal_segments(text: lead)), [ Interpolation { expression: e } ]))
         }
@@ -927,9 +920,9 @@ fn ingest_segments_from(s: String, i: Int, n: Int, sp: ExpressionSpellings, open
 }
 
 fn ingest_template_with(src: String, sp: ExpressionSpellings) -> ExpressionTemplate? {
-  match ingest_segments_from(s: src, i: 0, n: string_length(s: src), sp: sp, open: trim(s: sp.interp_open), close: trim(s: sp.interp_close), acc: []) {
-    Absent => none
-    Present { value: segs } => Present { value: ExpressionTemplate { segments: segs } }
+  match ingest_segments_from(s: src, i: 0, n: string_length(s: src), sp: sp, open: std.algebra.trim(s: sp.interp_open), close: std.algebra.trim(s: sp.interp_close), acc: []) {
+    std.optional.Absent => none
+    std.optional.Present { value: segs } => std.optional.Present { value: ExpressionTemplate { segments: segs } }
   }
 }
 
@@ -941,7 +934,7 @@ fn runner_os() -> Expression { ContextAccess { context: Runner, path: ["os"] } }
 fn runner_arch() -> Expression { ContextAccess { context: Runner, path: ["arch"] } }
 fn runner_temp() -> Expression { ContextAccess { context: Runner, path: ["temp"] } }
 
-data runner_provided_env_var_names: List<String> = [
+data runner_provided_env_var_names: std.types.List<String> = [
   "RUNNER_NAME",
   "RUNNER_OS",
   "RUNNER_ARCH",
@@ -951,7 +944,7 @@ data runner_provided_env_var_names: List<String> = [
   "RUNNER_ENVIRONMENT"
 ]
 
-fn string_in_list(needle: String, haystack: List<String>) -> Bool {
+fn string_in_list(needle: String, haystack: std.types.List<String>) -> Bool {
   fold(haystack, init: false, f: (acc, candidate) => acc || (candidate == needle))
 }
 
@@ -1059,7 +1052,7 @@ fn template_uses_context(template: ExpressionTemplate, target: ExpressionContext
   })
 }
 
-fn any_template_accesses_runner_var_via_env(templates: List<ExpressionTemplate>) -> Bool {
+fn any_template_accesses_runner_var_via_env(templates: std.types.List<ExpressionTemplate>) -> Bool {
   fold(templates, init: false, f: (acc, template) =>
     acc || template_accesses_runner_var_via_env(template: template))
 }
@@ -1068,8 +1061,8 @@ fn gha_value_is_truthy(s: String) -> Bool {
   s != ""
 }
 
-fn github_path_key(path: List<String>) -> String {
-  fold_list(
+fn github_path_key(path: std.types.List<String>) -> String {
+  std.algebra.fold_list(
     xs: path,
     empty: "",
     cons: fn(acc, s) {
@@ -1092,7 +1085,7 @@ type FormatEvaluationRefusal
   | FormatPlaceholderNotArg0 { template: String }
 
 type ExpressionEvaluationRefusal
-  = UnmodeledContext { context: ExpressionContext, path: List<String> }
+  = UnmodeledContext { context: ExpressionContext, path: std.types.List<String> }
   | UnmodeledFunction { function: ExpressionFunction }
   | UnmodeledFormat { cause: FormatEvaluationRefusal }
   | UnmodeledNonStringForm
@@ -1111,20 +1104,20 @@ fn apply_format_arg0(template: String, arg0: String) -> ExpressionEvaluation {
   }
 }
 
-fn eval_format_args(args: List<Expression>, github_path: fn(List<String>) -> GithubPathResolution) -> ExpressionEvaluation {
-  let n = length(xs: args)
+fn eval_format_args(args: std.types.List<Expression>, github_path: fn(std.types.List<String>) -> GithubPathResolution, steps_path: fn(std.types.List<String>) -> GithubPathResolution) -> ExpressionEvaluation {
+  let n = std.algebra.length(xs: args)
   if n != 2 {
     ExpressionEvaluationRefused { cause: UnmodeledFormat { cause: FormatArityNotOneSubstitution { argument_count: n } } }
   } else {
-    match list_head(xs: args) {
-      Absent => ExpressionEvaluationRefused { cause: UnmodeledFormat { cause: FormatArityNotOneSubstitution { argument_count: 0 } } }
-      Present { value: tmpl } =>
+    match std.algebra.list_head(xs: args) {
+      std.optional.Absent => ExpressionEvaluationRefused { cause: UnmodeledFormat { cause: FormatArityNotOneSubstitution { argument_count: 0 } } }
+      std.optional.Present { value: tmpl } =>
         match tmpl {
           StringLiteral { value: t } =>
-            match list_head(xs: skip(xs: args, n: 1)) {
-              Absent => ExpressionEvaluationRefused { cause: UnmodeledFormat { cause: FormatArityNotOneSubstitution { argument_count: n } } }
-              Present { value: arg } =>
-                match evaluate_expression(expression: arg, github_path: github_path) {
+            match std.algebra.list_head(xs: std.algebra.skip(xs: args, n: 1)) {
+              std.optional.Absent => ExpressionEvaluationRefused { cause: UnmodeledFormat { cause: FormatArityNotOneSubstitution { argument_count: n } } }
+              std.optional.Present { value: arg } =>
+                match evaluate_expression_with_steps(expression: arg, github_path: github_path, steps_path: steps_path) {
                   ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
                   ExpressionValue { value: arg0 } => apply_format_arg0(template: t, arg0: arg0)
                 }
@@ -1164,44 +1157,59 @@ fn eval_format_args(args: List<Expression>, github_path: fn(List<String>) -> Git
   }
 }
 
-fn evaluate_expression(expression: Expression, github_path: fn(List<String>) -> GithubPathResolution) -> ExpressionEvaluation {
+fn unmodeled_steps(_path: std.types.List<String>) -> GithubPathResolution { GithubPathUnmodeled }
+
+fn evaluate_expression(expression: Expression, github_path: fn(std.types.List<String>) -> GithubPathResolution) -> ExpressionEvaluation {
+  evaluate_expression_with_steps(expression: expression, github_path: github_path, steps_path: unmodeled_steps)
+}
+
+fn evaluate_expression_with_steps(
+  expression: Expression,
+  github_path: fn(std.types.List<String>) -> GithubPathResolution,
+  steps_path: fn(std.types.List<String>) -> GithubPathResolution
+) -> ExpressionEvaluation {
   match expression {
     ContextAccess { context: Github, path: p } =>
       match github_path(p) {
         GithubPathValue { value: v } => ExpressionValue { value: v }
         GithubPathUnmodeled => ExpressionEvaluationRefused { cause: UnmodeledContext { context: Github, path: p } }
       }
+    ContextAccess { context: Steps, path: p } =>
+      match steps_path(p) {
+        GithubPathValue { value: v } => ExpressionValue { value: v }
+        GithubPathUnmodeled => ExpressionEvaluationRefused { cause: UnmodeledContext { context: Steps, path: p } }
+      }
     ContextAccess { context: c, path: p } =>
       ExpressionEvaluationRefused { cause: UnmodeledContext { context: c, path: p } }
-    FunctionCall { function: Format, args: a } => eval_format_args(args: a, github_path: github_path)
+    FunctionCall { function: Format, args: a } => eval_format_args(args: a, github_path: github_path, steps_path: steps_path)
     FunctionCall { function: f, args: _ } =>
       ExpressionEvaluationRefused { cause: UnmodeledFunction { function: f } }
     StringLiteral { value: v } => ExpressionValue { value: v }
     LogicalOr { left: l, right: r } =>
-      match evaluate_expression(expression: l, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: l, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: lv } =>
           if gha_value_is_truthy(s: lv) {
             ExpressionValue { value: lv }
           } else {
-            evaluate_expression(expression: r, github_path: github_path)
+            evaluate_expression_with_steps(expression: r, github_path: github_path, steps_path: steps_path)
           }
       }
     LogicalAnd { left: l, right: r } =>
-      match evaluate_expression(expression: l, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: l, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: lv } =>
           if gha_value_is_truthy(s: lv) {
-            evaluate_expression(expression: r, github_path: github_path)
+            evaluate_expression_with_steps(expression: r, github_path: github_path, steps_path: steps_path)
           } else {
             ExpressionValue { value: lv }
           }
       }
     Equals { left: l, right: r } =>
-      match evaluate_expression(expression: l, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: l, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: lv } =>
-          match evaluate_expression(expression: r, github_path: github_path) {
+          match evaluate_expression_with_steps(expression: r, github_path: github_path, steps_path: steps_path) {
             ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
             ExpressionValue { value: rv } =>
               if lv == rv {
@@ -1212,10 +1220,10 @@ fn evaluate_expression(expression: Expression, github_path: fn(List<String>) -> 
           }
       }
     NotEquals { left: l, right: r } =>
-      match evaluate_expression(expression: l, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: l, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: lv } =>
-          match evaluate_expression(expression: r, github_path: github_path) {
+          match evaluate_expression_with_steps(expression: r, github_path: github_path, steps_path: steps_path) {
             ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
             ExpressionValue { value: rv } =>
               if lv == rv {
@@ -1226,7 +1234,7 @@ fn evaluate_expression(expression: Expression, github_path: fn(List<String>) -> 
           }
       }
     LogicalNot { operand: o } =>
-      match evaluate_expression(expression: o, github_path: github_path) {
+      match evaluate_expression_with_steps(expression: o, github_path: github_path, steps_path: steps_path) {
         ExpressionEvaluationRefused { cause: c } => ExpressionEvaluationRefused { cause: c }
         ExpressionValue { value: v } => if gha_value_is_truthy(s: v) { ExpressionValue { value: "" } } else { ExpressionValue { value: "true" } }
       }

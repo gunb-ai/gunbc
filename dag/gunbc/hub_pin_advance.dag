@@ -1,0 +1,138 @@
+module gunbc.hub_pin_advance
+
+
+type HubObservedFile {
+  path_in_repo: std.types.NonEmptyStr
+  bytes: std.measure.ByteSize
+  sha256_hex: std.types.NonEmptyStr
+}
+
+type HubTreeObservation {
+  revision: std.types.NonEmptyStr
+  files: std.types.List<HubObservedFile>
+  pinned_revision_resolves: Bool
+}
+
+type HubPinDeviation
+  = HubPinFileAdded { path_in_repo: std.types.NonEmptyStr }
+  | HubPinFileRemoved { path_in_repo: std.types.NonEmptyStr }
+  | HubPinFileChanged { path_in_repo: std.types.NonEmptyStr }
+
+type HubPinAdvance
+  = HubPinCurrent { revision: std.types.NonEmptyStr }
+  | HubPinRelocated { pinned_revision: std.types.NonEmptyStr, observed_revision: std.types.NonEmptyStr, pinned_revision_resolves: Bool }
+  | HubPinContentChanged { pinned_revision: std.types.NonEmptyStr, observed_revision: std.types.NonEmptyStr, deviations: std.types.List<HubPinDeviation>, pinned_revision_resolves: Bool }
+  | HubPinObservationRefused { cause: String }
+
+type HubPinBumpTier
+  = HubPinNoBump
+  | HubPinBumpAutomatically
+  | HubPinBumpAfterAdmission
+  | HubPinBumpRefused
+
+fn hub_pin_file_matches(pinned: extdeps.huggingface.hub.HubFileDigest, observed: HubObservedFile) -> Bool {
+  ((pinned.sha256_hex as String) == (observed.sha256_hex as String))
+    && ((std.measure.byte_size_count(b: pinned.bytes) as Int) == (std.measure.byte_size_count(b: observed.bytes) as Int))
+}
+
+fn hub_pin_deviations(pin: std.types.List<extdeps.huggingface.hub.HubFileDigest>, observed: std.types.List<HubObservedFile>) -> std.types.List<HubPinDeviation> {
+  let removed_or_changed = fold(pin, init: [], f: fn(acc, p) {
+    match std.list.first_where(xs: observed, keep: o => (o.path_in_repo as String) == (p.path_in_repo as String)) {
+      std.optional.Absent => concat(acc, [HubPinFileRemoved { path_in_repo: p.path_in_repo }])
+      std.optional.Present { value: o } => if hub_pin_file_matches(pinned: p, observed: o) { acc } else { concat(acc, [HubPinFileChanged { path_in_repo: p.path_in_repo }]) }
+    }
+  })
+  let added = map(
+    filter(observed, o => !any(pin, p => (p.path_in_repo as String) == (o.path_in_repo as String))),
+    o => HubPinFileAdded { path_in_repo: o.path_in_repo },
+  )
+  concat(removed_or_changed, added)
+}
+
+fn hub_pin_advance_of(pinned_revision: std.types.NonEmptyStr, pin: std.types.List<extdeps.huggingface.hub.HubFileDigest>, observation: HubTreeObservation) -> HubPinAdvance {
+  let deviations = hub_pin_deviations(pin: pin, observed: observation.files)
+  if (observation.revision as String) == (pinned_revision as String) {
+    if !observation.pinned_revision_resolves {
+      HubPinObservationRefused { cause: "the observed revision is the pinned one, yet the pinned revision is reported as not resolving" }
+    } else if is_empty(deviations) {
+      HubPinCurrent { revision: pinned_revision }
+    } else {
+      HubPinObservationRefused { cause: "one revision observed with contents other than its pin; the pin or the observation is wrong" }
+    }
+  } else if is_empty(deviations) {
+    HubPinRelocated { pinned_revision: pinned_revision, observed_revision: observation.revision, pinned_revision_resolves: observation.pinned_revision_resolves }
+  } else {
+    HubPinContentChanged { pinned_revision: pinned_revision, observed_revision: observation.revision, deviations: deviations, pinned_revision_resolves: observation.pinned_revision_resolves }
+  }
+}
+
+fn hub_pin_advance(pin: std.types.List<extdeps.huggingface.hub.HubFileDigest>, observation: HubTreeObservation) -> HubPinAdvance {
+  match pin.first() {
+    std.optional.Absent => HubPinObservationRefused { cause: "the pin names no files" }
+    std.optional.Present { value: head } =>
+      if any(pin, d => (d.revision as String) != (head.revision as String)) {
+        HubPinObservationRefused { cause: "the pin spans more than one revision" }
+      } else if is_empty(observation.files) {
+        HubPinObservationRefused { cause: "the observation lists no files" }
+      } else {
+        match std.list.first_duplicate_by_key(xs: pin, key: d => d.path_in_repo as String) {
+          std.optional.Present { value: d } => HubPinObservationRefused { cause: concat("the pin names a path twice: ", d.path_in_repo as String) }
+          std.optional.Absent => match std.list.first_duplicate_by_key(xs: observation.files, key: o => o.path_in_repo as String) {
+            std.optional.Present { value: o } => HubPinObservationRefused { cause: concat("the observation lists a path twice: ", o.path_in_repo as String) }
+            std.optional.Absent => hub_pin_advance_of(pinned_revision: head.revision, pin: pin, observation: observation)
+          }
+        }
+      }
+  }
+}
+
+fn hub_pin_bump_tier(advance: HubPinAdvance) -> HubPinBumpTier {
+  match advance {
+    HubPinCurrent { revision: _ } => HubPinNoBump
+    HubPinRelocated { pinned_revision: _, observed_revision: _, pinned_revision_resolves: _ } => HubPinBumpAutomatically
+    HubPinContentChanged { pinned_revision: _, observed_revision: _, deviations: _, pinned_revision_resolves: _ } => HubPinBumpAfterAdmission
+    HubPinObservationRefused { cause: _ } => HubPinBumpRefused
+  }
+}
+
+fn hub_pin_bump_tier_word(tier: HubPinBumpTier) -> String {
+  match tier {
+    HubPinNoBump => "no-bump"
+    HubPinBumpAutomatically => "bump-automatically"
+    HubPinBumpAfterAdmission => "bump-after-admission"
+    HubPinBumpRefused => "REFUSED"
+  }
+}
+
+fn hub_pin_deviation_word(d: HubPinDeviation) -> String {
+  match d {
+    HubPinFileAdded { path_in_repo: p } => concat("+", p as String)
+    HubPinFileRemoved { path_in_repo: p } => concat("-", p as String)
+    HubPinFileChanged { path_in_repo: p } => concat("~", p as String)
+  }
+}
+
+fn hub_pin_resolves_word(resolves: Bool) -> String {
+  if resolves { "" } else { " pinned-revision-gone" }
+}
+
+fn hub_pin_advance_line(subject: std.types.NonEmptyStr, advance: HubPinAdvance) -> String {
+  let tier = hub_pin_bump_tier_word(tier: hub_pin_bump_tier(advance: advance))
+  match advance {
+    HubPinCurrent { revision: r } => join([subject as String, tier, "current", r as String], " ")
+    HubPinRelocated { pinned_revision: p, observed_revision: o, pinned_revision_resolves: rs } =>
+      concat(join([subject as String, tier, "relocated", join([p as String, o as String], "->"), "content-identical"], " "), hub_pin_resolves_word(resolves: rs))
+    HubPinContentChanged { pinned_revision: p, observed_revision: o, deviations: ds, pinned_revision_resolves: rs } =>
+      concat(join([subject as String, tier, "content-changed", join([p as String, o as String], "->"), join(map(ds, d => hub_pin_deviation_word(d: d)), ",")], " "), hub_pin_resolves_word(resolves: rs))
+    HubPinObservationRefused { cause: c } => join([subject as String, tier, c], " ")
+  }
+}
+
+fn hub_pin_reading_names_pinned_content(read_revision: std.types.NonEmptyStr, pinned_revision: std.types.NonEmptyStr, relocations: std.types.List<HubPinAdvance>) -> Bool {
+  (read_revision as String) == (pinned_revision as String)
+    || relocations.any(a => match a {
+      HubPinRelocated { pinned_revision: from, observed_revision: to, pinned_revision_resolves: _ } =>
+        (from as String) == (read_revision as String) && (to as String) == (pinned_revision as String)
+      _ => false
+    })
+}

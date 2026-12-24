@@ -1,146 +1,105 @@
 module test.claim.contributor_onboarding_path
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
 
-import gunbc.contributor_onboarding_path {
-  OnboardingStep,
-  OnboardingObstacle,
-  OnboardingBlocker,
-  SelfServe,
-  NeedsCredential,
-  NeedsOperatorDecision,
-  NeedsMachine,
-  ObstacleDisposition,
-  RemediedByDerivation,
-  DocumentedRemedy,
-  OperatorGated,
-  onboarding_steps,
-  onboarding_obstacles,
-  onboarding_design_reading,
-  DesignReading,
-  DesignReadingPriority,
-  ReferencePart,
-  design_reading_label,
-  FirstDay,
-  BeforeFirstCommit,
-  WhenItBites,
-  readings_have_a_first_day,
-  first_day_readings,
-  reading_priority_is_first_day,
-  obstacles_with_undeclared_step,
-  steps_blocked_on_others,
-  operator_gated_obstacles,
-  obstacles_undiscoverable_from_symptom,
-  step_id_is_declared,
-  blocker_is_self_serve,
-  disposition_is_operator_gated,
-  expected_contributor_onboarding_md
-}
-import gunbc.repo.repo_self_build { repo_self_build_command }
-import gunbc.cli_invoke { gunbc_bin_name }
-import std.optional { Absent, Present }
-import std.types { String, List, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn string_contains_marker(haystack: String, marker: String) -> Bool {
   string_contains(s: haystack, pattern: marker)
 }
 
 test fn every_obstacle_names_a_declared_step() -> Bool {
-  count(obstacles_with_undeclared_step()) == 0 && count(onboarding_obstacles) > 0
+  count(gunbc.contributor_onboarding_path.obstacles_with_undeclared_step()) == 0 && count(gunbc.contributor_onboarding_path.onboarding_obstacles) > 0
 }
 
 test fn an_undeclared_step_id_is_not_accepted() -> Bool {
-  !step_id_is_declared(id: "no-such-step") && step_id_is_declared(id: "build")
+  !gunbc.contributor_onboarding_path.step_id_is_declared(id: "no-such-step") && gunbc.contributor_onboarding_path.step_id_is_declared(id: "build")
 }
 
 test fn the_bus_factor_census_is_populated_and_typed() -> Bool {
-  let blocked = steps_blocked_on_others()
-  let gated = operator_gated_obstacles()
+  let blocked = gunbc.contributor_onboarding_path.steps_blocked_on_others()
+  let gated = gunbc.contributor_onboarding_path.operator_gated_obstacles()
   count(blocked) > 0
     && count(gated) > 0
-    && fold(blocked, init: true, f: fn(acc, s) { acc && !blocker_is_self_serve(b: s.blocker) })
-    && fold(gated, init: true, f: fn(acc, o) { acc && disposition_is_operator_gated(d: o.disposition) })
+    && fold(blocked, init: true, f: fn(acc, s) { acc && !gunbc.contributor_onboarding_path.blocker_is_self_serve(b: s.blocker) })
+    && fold(gated, init: true, f: fn(acc, o) { acc && gunbc.contributor_onboarding_path.disposition_is_operator_gated(d: o.disposition) })
 }
 
 test fn the_roster_carries_obstacles_the_error_text_does_not_explain() -> Bool {
-  count(obstacles_undiscoverable_from_symptom()) > 0
-    && count(obstacles_undiscoverable_from_symptom()) <= count(onboarding_obstacles)
+  count(gunbc.contributor_onboarding_path.obstacles_undiscoverable_from_symptom()) > 0
+    && count(gunbc.contributor_onboarding_path.obstacles_undiscoverable_from_symptom()) <= count(gunbc.contributor_onboarding_path.onboarding_obstacles)
 }
 
 test fn the_rendered_page_carries_the_authority_build_argv() -> Bool {
-  let md = expected_contributor_onboarding_md()
-  let argv = repo_self_build_command(bins: [gunbc_bin_name])
+  let md = gunbc.contributor_onboarding_path.expected_contributor_onboarding_md()
+  let argv = gunbc.repo.repo_self_build.repo_self_build_command(bins: [gunbc.cli_invoke.gunbc_bin_name])
   string_contains_marker(haystack: md, marker: argv)
 }
 
 test fn the_rendered_page_names_every_declared_step() -> Bool {
-  let md = expected_contributor_onboarding_md()
-  fold(onboarding_steps, init: true, f: fn(acc, s) {
+  let md = gunbc.contributor_onboarding_path.expected_contributor_onboarding_md()
+  fold(gunbc.contributor_onboarding_path.onboarding_steps, init: true, f: fn(acc, s) {
     acc && string_contains_marker(haystack: md, marker: (s.id as String))
   })
 }
 
-data fixture_readings_without_a_first_day: List<DesignReading> = [
-  DesignReading {
-    parts: FreeSemigroup { head: ReferencePart { title: "a fixture section", cite: decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
-    priority: BeforeFirstCommit,
-    why: "needed before a first commit" as NonEmptyStr,
+data fixture_readings_without_a_first_day: std.types.List<gunbc.contributor_onboarding_path.DesignReading> = [
+  gunbc.contributor_onboarding_path.DesignReading {
+    parts: std.algebra.FreeSemigroup { head: gunbc.contributor_onboarding_path.ReferencePart { title: "a fixture section", cite: std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
+    priority: gunbc.contributor_onboarding_path.BeforeFirstCommit,
+    why: "needed before a first commit" as std.types.NonEmptyStr,
   },
-  DesignReading {
-    parts: FreeSemigroup { head: ReferencePart { title: "another fixture section", cite: decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
-    priority: WhenItBites,
-    why: "deferrable" as NonEmptyStr,
+  gunbc.contributor_onboarding_path.DesignReading {
+    parts: std.algebra.FreeSemigroup { head: gunbc.contributor_onboarding_path.ReferencePart { title: "another fixture section", cite: std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
+    priority: gunbc.contributor_onboarding_path.WhenItBites,
+    why: "deferrable" as std.types.NonEmptyStr,
   },
 ]
 
-data fixture_readings_with_a_first_day: List<DesignReading> = [
-  DesignReading {
-    parts: FreeSemigroup { head: ReferencePart { title: "a first-day section", cite: decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
-    priority: FirstDay,
-    why: "needed before a build" as NonEmptyStr,
+data fixture_readings_with_a_first_day: std.types.List<gunbc.contributor_onboarding_path.DesignReading> = [
+  gunbc.contributor_onboarding_path.DesignReading {
+    parts: std.algebra.FreeSemigroup { head: gunbc.contributor_onboarding_path.ReferencePart { title: "a first-day section", cite: std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
+    priority: gunbc.contributor_onboarding_path.FirstDay,
+    why: "needed before a build" as std.types.NonEmptyStr,
   },
 ]
 
 test fn the_reading_order_has_a_first_day() -> Bool {
-  readings_have_a_first_day(readings: onboarding_design_reading)
-    && count(first_day_readings()) > 0
+  gunbc.contributor_onboarding_path.readings_have_a_first_day(readings: gunbc.contributor_onboarding_path.onboarding_design_reading)
+    && count(gunbc.contributor_onboarding_path.first_day_readings()) > 0
 }
 
 test fn a_reading_order_with_no_first_day_is_refused() -> Bool {
-  readings_have_a_first_day(readings: fixture_readings_with_a_first_day)
-    && !readings_have_a_first_day(readings: fixture_readings_without_a_first_day)
+  gunbc.contributor_onboarding_path.readings_have_a_first_day(readings: fixture_readings_with_a_first_day)
+    && !gunbc.contributor_onboarding_path.readings_have_a_first_day(readings: fixture_readings_without_a_first_day)
     && count(fixture_readings_without_a_first_day) > 0
 }
 
 test fn only_the_first_day_priority_answers_first_day() -> Bool {
-  reading_priority_is_first_day(pr: FirstDay)
-    && !reading_priority_is_first_day(pr: BeforeFirstCommit)
-    && !reading_priority_is_first_day(pr: WhenItBites)
+  gunbc.contributor_onboarding_path.reading_priority_is_first_day(pr: gunbc.contributor_onboarding_path.FirstDay)
+    && !gunbc.contributor_onboarding_path.reading_priority_is_first_day(pr: gunbc.contributor_onboarding_path.BeforeFirstCommit)
+    && !gunbc.contributor_onboarding_path.reading_priority_is_first_day(pr: gunbc.contributor_onboarding_path.WhenItBites)
 }
 
 test fn how_to_work_is_read_on_the_first_day() -> Bool {
   let marker = "gunbc.design_argument::how_to_work"
-  any(first_day_readings(), r => string_contains(s: design_reading_label(r: r), pattern: marker))
-    && any(onboarding_design_reading, r =>
-         string_contains(s: design_reading_label(r: r), pattern: marker)
-           && reading_priority_is_first_day(pr: r.priority))
+  any(gunbc.contributor_onboarding_path.first_day_readings(), r => string_contains(s: gunbc.contributor_onboarding_path.design_reading_label(r: r), pattern: marker))
+    && any(gunbc.contributor_onboarding_path.onboarding_design_reading, r =>
+         string_contains(s: gunbc.contributor_onboarding_path.design_reading_label(r: r), pattern: marker)
+           && gunbc.contributor_onboarding_path.reading_priority_is_first_day(pr: r.priority))
 }
 
 test fn the_rendered_reading_order_names_design_by_symbol() -> Bool {
-  let md = expected_contributor_onboarding_md()
-  all(onboarding_design_reading, r => string_contains(s: md, pattern: design_reading_label(r: r)))
+  let md = gunbc.contributor_onboarding_path.expected_contributor_onboarding_md()
+  all(gunbc.contributor_onboarding_path.onboarding_design_reading, r => string_contains(s: md, pattern: gunbc.contributor_onboarding_path.design_reading_label(r: r)))
     && string_contains(s: md, pattern: "`gunbc.design_argument::single_authority`")
     && !string_contains(s: md, pattern: "reasoned serially")
 }
 
 test fn onboarding_exercises_claims_and_checks_the_mirrors() -> Bool {
-  let commands = map(onboarding_steps, step => match step.command {
-    Present { value } => value as String
-    Absent => ""
+  let commands = map(gunbc.contributor_onboarding_path.onboarding_steps, step => match step.command {
+    std.optional.Present { value } => value as String
+    std.optional.Absent => ""
   })
   any(commands, cmd => string_contains(s: cmd, pattern: "//test/claim/list_last_optional_witness:empty_list_last_is_absent"))
     && any(commands, cmd => cmd == "target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_check")

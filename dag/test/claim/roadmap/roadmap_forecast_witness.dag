@@ -1,149 +1,63 @@
 module test.claim.roadmap.roadmap_forecast_witness
 
-import std.measure {
-  millisecond,
-  millisecond_count,
-  positive_measure_count,
-}
-import std.types { Map }
-import std.algebra { empty_map, map_insert, map_lookup }
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_status { PlainLine }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId,
-  RoadmapNodeIdentity,
-  RoadmapNode,
-  RoadmapEdge,
-  Dispatchable,
-  NotDispatchable,
-  node_sizing_subject_id,
-  ManualAcceptance,
-}
-import gunbc.roadmap.roadmap_authority {
-  roadmap_authority_projection,
-  roadmap_acceptance_event_history_load, roadmap_retired_node_ids_load,
-  RoadmapAuthorityProjection,
-  RoadmapAuthorityProjected,
-  RoadmapAuthorityProjectionRefused,
-  active_roadmap_nodes_for_accepted,
-}
-import std.keyed_row { KeyedRow }
-import gunbc.roadmap.roadmap_sizing {
-  SizingDerived,
-  NodeSizing,
-  IntricacyMedium, IntricacyHigh,
-  VolumeSmall, VolumeMedium,
-}
-import gunbc.roadmap.roadmap_forecast {
-  NodeSizingAssignment,
-  NodeSizingAdaptation,
-  node_sizing_adaptation,
-  SizingAssignmentRefused,
-  SizingForAnotherSubject,
-  SizingAssignedTwice,
-  CycleTimeObservation,
-  AcceptedRoadmapNodePullHistory,
-  roadmap_cycle_time_observation_builds,
-  accepted_cycle_time_observations,
-  cycle_time_history_refusals,
-  cycle_time_population_exclusions,
-  accepted_node_pull_links,
-  HistoryNodeUnsized,
-  HistoryNodeMissing,
-  HistoryNodeDuplicate,
-  HistoryAcceptanceMissing,
-  HistoryAcceptanceDuplicate,
-  HistoryPullMissing,
-  HistoryPullDuplicate,
-  HistoryPullNotMergedAfterOpen,
-  HistoryAcceptanceCarrierLoadRefused,
-  HistorySizingAssignmentRefused,
-  ForecastAnchorObservation,
-  ReviewCycleCount,
-  OperatorMergeLatencyAssumption,
-  end_to_end_belt_slot_occupancy_assumption,
-  ScheduleForecastAssumptions,
-  ScheduleForecast,
-  ScheduleForecastKnown,
-  ScheduleForecastRefused,
-  ForecastRefusal,
-  ForecastGraphEmpty,
-  DependencyCycle,
-  NodeUnsized,
-  CycleTimeObservationNonPositive,
-  NoCalibrationSample,
-  WorkerConcurrencyCapInvalid,
-  CalibrationHistoryRefused,
-  DependencyEndpointUnknown,
-  ForecastRoadmapAuthorityRefused,
-  ForecastBuildRefused,
-  schedule_forecast,
-  roadmap_schedule_forecast_over,
-  AdjustmentUnavailable,
-  ReviewCycleDurationUnobserved,
-  OperatorMergeLatencyUnobserved,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn assumptions_with_cap(max_concurrent: Int) -> ScheduleForecastAssumptions {
-  ScheduleForecastAssumptions {
-    worker_concurrency_cap: BeltCapacity { max_concurrent: max_concurrent },
-    review_cycle_count: ReviewCycleCount { count: positive_measure_count(predecessor: 0) },
-    operator_merge_latency: OperatorMergeLatencyAssumption { duration: millisecond(count: 5) },
-    belt_slot_occupancy: end_to_end_belt_slot_occupancy_assumption,
+fn assumptions_with_cap(max_concurrent: Int) -> gunbc.roadmap.roadmap_forecast.ScheduleForecastAssumptions {
+  gunbc.roadmap.roadmap_forecast.ScheduleForecastAssumptions {
+    worker_concurrency_cap: gunbc.roadmap.roadmap_belt.BeltCapacity { max_concurrent: max_concurrent },
+    review_cycle_count: gunbc.roadmap.roadmap_forecast.ReviewCycleCount { count: std.measure.positive_measure_count(predecessor: 0) },
+    operator_merge_latency: gunbc.roadmap.roadmap_forecast.OperatorMergeLatencyAssumption { duration: std.measure.millisecond(count: 5) },
+    belt_slot_occupancy: gunbc.roadmap.roadmap_forecast.end_to_end_belt_slot_occupancy_assumption,
   }
 }
 
-fn assumptions() -> ScheduleForecastAssumptions {
+fn assumptions() -> gunbc.roadmap.roadmap_forecast.ScheduleForecastAssumptions {
   assumptions_with_cap(max_concurrent: 3)
 }
 
-fn anchor() -> ForecastAnchorObservation {
-  ForecastAnchorObservation { observed_at: 1000 }
+fn anchor() -> gunbc.roadmap.roadmap_forecast.ForecastAnchorObservation {
+  gunbc.roadmap.roadmap_forecast.ForecastAnchorObservation { observed_at: 1000 }
 }
 
-fn fixture_node(id: String) -> RoadmapNode {
-  RoadmapNode {
-    identity: concat("fixture-", id) as RoadmapNodeIdentity,
-    node: id as RoadmapNodeId,
-    line: PlainLine { content: id },
+fn fixture_node(id: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: concat("fixture-", id) as gunbc.planning.piece.MintedIdentity,
+    node: id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.PlainLine { content: id },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: ManualAcceptance },
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "fixture",
     parent: none,
   }
 }
 
-fn sized_at(n: RoadmapNode, cell: NodeSizing) -> NodeSizingAssignment {
-  KeyedRow { row_key: node_sizing_subject_id(rn: n), value: cell }
+fn sized_at(n: gunbc.roadmap.roadmap_model.RoadmapNode, cell: gunbc.roadmap.roadmap_sizing.NodeSizing) -> gunbc.roadmap.roadmap_forecast.NodeSizingAssignment {
+  std.keyed_row.KeyedRow { row_key: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: n), value: cell }
 }
 
-fn fixture_sizings(ns: List<RoadmapNode>) -> List<NodeSizingAssignment> {
+fn fixture_sizings(ns: List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> List<gunbc.roadmap.roadmap_forecast.NodeSizingAssignment> {
   ns |> map(n => sized_at(n: n, cell: fixture_cell()))
 }
 
-fn observation(id: String, cell: NodeSizing, duration_ms: Int) -> CycleTimeObservation {
-  CycleTimeObservation {
-    node: id as RoadmapNodeId,
+fn observation(id: String, cell: gunbc.roadmap.roadmap_sizing.NodeSizing, duration_ms: Int) -> gunbc.roadmap.roadmap_forecast.CycleTimeObservation {
+  gunbc.roadmap.roadmap_forecast.CycleTimeObservation {
+    node: id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
     sizing_cell: cell,
     pull_number: duration_ms,
-    cycle_time: millisecond(count: duration_ms),
+    cycle_time: std.measure.millisecond(count: duration_ms),
     accepted_on: "2026-08-01",
     source_url: "https://github.com/gunb-ai/gunbc/pull/1",
-    provenance: AcceptedRoadmapNodePullHistory,
+    provenance: gunbc.roadmap.roadmap_forecast.AcceptedRoadmapNodePullHistory,
   }
 }
 
-fn fixture_cell() -> NodeSizing {
-  NodeSizing { intricacy: IntricacyMedium, volume: VolumeMedium }
+fn fixture_cell() -> gunbc.roadmap.roadmap_sizing.NodeSizing {
+  gunbc.roadmap.roadmap_sizing.NodeSizing { intricacy: gunbc.roadmap.roadmap_sizing.IntricacyMedium, volume: gunbc.roadmap.roadmap_sizing.VolumeMedium }
 }
 
-fn fixture_observations() -> List<CycleTimeObservation> {
+fn fixture_observations() -> List<gunbc.roadmap.roadmap_forecast.CycleTimeObservation> {
   [
     observation(id: "history-a", cell: fixture_cell(), duration_ms: 10),
     observation(id: "history-b", cell: fixture_cell(), duration_ms: 20),
@@ -152,37 +66,37 @@ fn fixture_observations() -> List<CycleTimeObservation> {
 }
 
 test fn witness_cited_acceptance_pr_history_refuses_every_link_as_unsized() -> Bool {
-  let links = accepted_node_pull_links()
-  let builds = roadmap_cycle_time_observation_builds()
-  let refusals = cycle_time_history_refusals(builds: builds)
+  let links = gunbc.roadmap.roadmap_forecast.accepted_node_pull_links()
+  let builds = gunbc.roadmap.roadmap_forecast.roadmap_cycle_time_observation_builds()
+  let refusals = gunbc.roadmap.roadmap_forecast.cycle_time_history_refusals(builds: builds)
   count(links) > 0
     && count(builds) == count(links)
     && count(refusals) == count(links)
-    && count(accepted_cycle_time_observations(builds: builds)) == 0
-    && count(cycle_time_population_exclusions(builds: builds)) == 0
+    && count(gunbc.roadmap.roadmap_forecast.accepted_cycle_time_observations(builds: builds)) == 0
+    && count(gunbc.roadmap.roadmap_forecast.cycle_time_population_exclusions(builds: builds)) == 0
     && all(links, link => any(refusals, refusal => match refusal {
-      HistoryNodeUnsized { node } => node == link.node
-      HistoryNodeMissing { node: _ } => false
-      HistoryNodeDuplicate { node: _ } => false
-      HistoryAcceptanceMissing { node: _ } => false
-      HistoryAcceptanceDuplicate { node: _ } => false
-      HistoryPullMissing { node: _, pull_number: _ } => false
-      HistoryPullDuplicate { node: _, pull_number: _ } => false
-      HistoryPullNotMergedAfterOpen { node: _, pull_number: _ } => false
-      HistoryAcceptanceCarrierLoadRefused { detail: _ } => false
-      HistorySizingAssignmentRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryNodeUnsized { node } => node == link.node
+      gunbc.roadmap.roadmap_forecast.HistoryNodeMissing { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryNodeDuplicate { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryAcceptanceMissing { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryAcceptanceDuplicate { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryPullMissing { node: _, pull_number: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryPullDuplicate { node: _, pull_number: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryPullNotMergedAfterOpen { node: _, pull_number: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryAcceptanceCarrierLoadRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistorySizingAssignmentRefused { refusals: _ } => false
     }))
     && all(refusals, refusal => match refusal {
-      HistoryNodeUnsized { node } => any(links, link => link.node == node)
-      HistoryNodeMissing { node: _ } => false
-      HistoryNodeDuplicate { node: _ } => false
-      HistoryAcceptanceMissing { node: _ } => false
-      HistoryAcceptanceDuplicate { node: _ } => false
-      HistoryPullMissing { node: _, pull_number: _ } => false
-      HistoryPullDuplicate { node: _, pull_number: _ } => false
-      HistoryPullNotMergedAfterOpen { node: _, pull_number: _ } => false
-      HistoryAcceptanceCarrierLoadRefused { detail: _ } => false
-      HistorySizingAssignmentRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryNodeUnsized { node } => any(links, link => link.node == node)
+      gunbc.roadmap.roadmap_forecast.HistoryNodeMissing { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryNodeDuplicate { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryAcceptanceMissing { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryAcceptanceDuplicate { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryPullMissing { node: _, pull_number: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryPullDuplicate { node: _, pull_number: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryPullNotMergedAfterOpen { node: _, pull_number: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistoryAcceptanceCarrierLoadRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_forecast.HistorySizingAssignmentRefused { refusals: _ } => false
     })
 }
 
@@ -190,10 +104,10 @@ test fn witness_fully_calibrated_graph_derives_three_point_critical_path() -> Bo
   let a = fixture_node(id: "a")
   let b = fixture_node(id: "b")
   let c = fixture_node(id: "c")
-  let result = schedule_forecast(
+  let result = gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [a, b, c],
     sizings: fixture_sizings(ns: [a, b, c]),
-    edges: [RoadmapEdge { child: b.node, parent: a.node }],
+    edges: [gunbc.roadmap.roadmap_model.RoadmapEdge { child: b.node, parent: a.node }],
     observations: fixture_observations(),
     history_refusals: [],
     population_exclusions: [],
@@ -201,24 +115,24 @@ test fn witness_fully_calibrated_graph_derives_three_point_critical_path() -> Bo
     anchor: anchor(),
   )
   match result {
-    ScheduleForecastRefused { refusals: _ } => false
-    ScheduleForecastKnown { forecast } =>
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast } =>
       forecast.critical_path == [a.node, b.node]
         && count(forecast.nodes) == 3
         && forecast.completion_lower_bound.earliest.epoch_ms == 1020
         && forecast.completion_lower_bound.median.epoch_ms == 1040
         && forecast.completion_lower_bound.latest.epoch_ms == 1060
-        && millisecond_count(m: forecast.lower_bounds.total_work.duration.median) == 60
-        && millisecond_count(m: forecast.lower_bounds.critical_path_minimum.duration.median) == 40
-        && millisecond_count(m: forecast.lower_bounds.capacity_constrained_minimum.duration.median) == 40
-        && millisecond_count(m: forecast.lower_bounds.parallelism_headroom.ratio.median.num) == 60
-        && millisecond_count(m: forecast.lower_bounds.parallelism_headroom.ratio.median.denom) == 40
+        && std.measure.millisecond_count(m: forecast.lower_bounds.total_work.duration.median) == 60
+        && std.measure.millisecond_count(m: forecast.lower_bounds.critical_path_minimum.duration.median) == 40
+        && std.measure.millisecond_count(m: forecast.lower_bounds.capacity_constrained_minimum.duration.median) == 40
+        && std.measure.millisecond_count(m: forecast.lower_bounds.parallelism_headroom.ratio.median.num) == 60
+        && std.measure.millisecond_count(m: forecast.lower_bounds.parallelism_headroom.ratio.median.denom) == 40
         && count(forecast.calibration_population_exclusions) == 0
         && match forecast.scenario_adjustment {
-          AdjustmentUnavailable { causes } => count(causes) == 2
+          gunbc.roadmap.roadmap_forecast.AdjustmentUnavailable { causes } => count(causes) == 2
         }
         && forecast.assumptions.worker_concurrency_cap.max_concurrent == 3
-        && millisecond_count(m: forecast.assumptions.operator_merge_latency.duration) == 5
+        && std.measure.millisecond_count(m: forecast.assumptions.operator_merge_latency.duration) == 5
   }
 }
 
@@ -226,7 +140,7 @@ test fn witness_worker_cap_changes_completion_lower_bound() -> Bool {
   let a = fixture_node(id: "capacity-a")
   let b = fixture_node(id: "capacity-b")
   let c = fixture_node(id: "capacity-c")
-  let one_worker = schedule_forecast(
+  let one_worker = gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [a, b, c],
     sizings: fixture_sizings(ns: [a, b, c]),
     edges: [],
@@ -236,7 +150,7 @@ test fn witness_worker_cap_changes_completion_lower_bound() -> Bool {
     assumptions: assumptions_with_cap(max_concurrent: 1),
     anchor: anchor(),
   )
-  let three_workers = schedule_forecast(
+  let three_workers = gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [a, b, c],
     sizings: fixture_sizings(ns: [a, b, c]),
     edges: [],
@@ -247,15 +161,15 @@ test fn witness_worker_cap_changes_completion_lower_bound() -> Bool {
     anchor: anchor(),
   )
   match one_worker {
-    ScheduleForecastRefused { refusals: _ } => false
-    ScheduleForecastKnown { forecast: serialized_bound } => match three_workers {
-      ScheduleForecastRefused { refusals: _ } => false
-      ScheduleForecastKnown { forecast: parallel_bound } =>
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: serialized_bound } => match three_workers {
+      gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: parallel_bound } =>
         serialized_bound.completion_lower_bound.median.epoch_ms == 1060
           && parallel_bound.completion_lower_bound.median.epoch_ms == 1020
-          && millisecond_count(m: serialized_bound.lower_bounds.total_work.duration.median) == 60
-          && millisecond_count(m: serialized_bound.lower_bounds.critical_path_minimum.duration.median) == 20
-          && millisecond_count(m: serialized_bound.lower_bounds.capacity_constrained_minimum.duration.median) == 60
+          && std.measure.millisecond_count(m: serialized_bound.lower_bounds.total_work.duration.median) == 60
+          && std.measure.millisecond_count(m: serialized_bound.lower_bounds.critical_path_minimum.duration.median) == 20
+          && std.measure.millisecond_count(m: serialized_bound.lower_bounds.capacity_constrained_minimum.duration.median) == 60
           && serialized_bound.completion_lower_bound.median.epoch_ms > parallel_bound.completion_lower_bound.median.epoch_ms
     }
   }
@@ -263,7 +177,7 @@ test fn witness_worker_cap_changes_completion_lower_bound() -> Bool {
 
 test fn witness_invalid_worker_cap_refuses() -> Bool {
   let n = fixture_node(id: "invalid-cap")
-  match schedule_forecast(
+  match gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [n],
     sizings: fixture_sizings(ns: [n]),
     edges: [],
@@ -273,26 +187,26 @@ test fn witness_invalid_worker_cap_refuses() -> Bool {
     assumptions: assumptions_with_cap(max_concurrent: 0),
     anchor: anchor(),
   ) {
-    ScheduleForecastKnown { forecast: _ } => false
-    ScheduleForecastRefused { refusals } => count(refusals) == 1 && any(refusals, refusal => match refusal {
-      WorkerConcurrencyCapInvalid { declared_cap } => declared_cap == 0
-      ForecastGraphEmpty => false
-      DependencyCycle { nodes: _ } => false
-      DependencyEndpointUnknown { nodes: _ } => false
-      NodeUnsized { nodes: _ } => false
-      CycleTimeObservationNonPositive { nodes: _ } => false
-      NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
-      CalibrationHistoryRefused { refusals: _ } => false
-      ForecastRoadmapAuthorityRefused { detail: _ } => false
-      ForecastBuildRefused { node: _ } => false
-      SizingAssignmentRefused { refusals: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals } => count(refusals) == 1 && any(refusals, refusal => match refusal {
+      gunbc.roadmap.roadmap_forecast.WorkerConcurrencyCapInvalid { declared_cap } => declared_cap == 0
+      gunbc.roadmap.roadmap_forecast.ForecastGraphEmpty => false
+      gunbc.roadmap.roadmap_forecast.DependencyCycle { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.DependencyEndpointUnknown { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.CycleTimeObservationNonPositive { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
+      gunbc.roadmap.roadmap_forecast.CalibrationHistoryRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastRoadmapAuthorityRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastBuildRefused { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.SizingAssignmentRefused { refusals: _ } => false
     })
   }
 }
 
 test fn witness_zero_cycle_time_observation_refuses_before_headroom() -> Bool {
   let n = fixture_node(id: "zero-cycle")
-  match schedule_forecast(
+  match gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [n],
     sizings: fixture_sizings(ns: [n]),
     edges: [],
@@ -302,25 +216,25 @@ test fn witness_zero_cycle_time_observation_refuses_before_headroom() -> Bool {
     assumptions: assumptions(),
     anchor: anchor(),
   ) {
-    ScheduleForecastKnown { forecast: _ } => false
-    ScheduleForecastRefused { refusals } => count(refusals) == 1 && any(refusals, refusal => match refusal {
-      CycleTimeObservationNonPositive { nodes } => nodes == [n.node]
-      ForecastGraphEmpty => false
-      DependencyCycle { nodes: _ } => false
-      DependencyEndpointUnknown { nodes: _ } => false
-      NodeUnsized { nodes: _ } => false
-      NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
-      WorkerConcurrencyCapInvalid { declared_cap: _ } => false
-      CalibrationHistoryRefused { refusals: _ } => false
-      ForecastRoadmapAuthorityRefused { detail: _ } => false
-      ForecastBuildRefused { node: _ } => false
-      SizingAssignmentRefused { refusals: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals } => count(refusals) == 1 && any(refusals, refusal => match refusal {
+      gunbc.roadmap.roadmap_forecast.CycleTimeObservationNonPositive { nodes } => nodes == [n.node]
+      gunbc.roadmap.roadmap_forecast.ForecastGraphEmpty => false
+      gunbc.roadmap.roadmap_forecast.DependencyCycle { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.DependencyEndpointUnknown { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
+      gunbc.roadmap.roadmap_forecast.WorkerConcurrencyCapInvalid { declared_cap: _ } => false
+      gunbc.roadmap.roadmap_forecast.CalibrationHistoryRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastRoadmapAuthorityRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastBuildRefused { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.SizingAssignmentRefused { refusals: _ } => false
     })
   }
 }
 
 test fn witness_empty_graph_refuses() -> Bool {
-  match schedule_forecast(
+  match gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [],
     sizings: [],
     edges: [],
@@ -330,14 +244,14 @@ test fn witness_empty_graph_refuses() -> Bool {
     assumptions: assumptions(),
     anchor: anchor(),
   ) {
-    ScheduleForecastKnown { forecast: _ } => false
-    ScheduleForecastRefused { refusals } => refusals == [ForecastGraphEmpty]
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals } => refusals == [gunbc.roadmap.roadmap_forecast.ForecastGraphEmpty]
   }
 }
 
 test fn witness_unsized_node_refuses() -> Bool {
   let n = fixture_node(id: "unsized")
-  match schedule_forecast(
+  match gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [n],
     sizings: [],
     edges: [],
@@ -347,28 +261,28 @@ test fn witness_unsized_node_refuses() -> Bool {
     assumptions: assumptions(),
     anchor: anchor(),
   ) {
-    ScheduleForecastKnown { forecast: _ } => false
-    ScheduleForecastRefused { refusals } => any(refusals, refusal => match refusal {
-      NodeUnsized { nodes } => nodes == [n.node]
-      CycleTimeObservationNonPositive { nodes: _ } => false
-      ForecastGraphEmpty => false
-      DependencyCycle { nodes: _ } => false
-      DependencyEndpointUnknown { nodes: _ } => false
-      NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
-      WorkerConcurrencyCapInvalid { declared_cap: _ } => false
-      CalibrationHistoryRefused { refusals: _ } => false
-      ForecastRoadmapAuthorityRefused { detail: _ } => false
-      ForecastBuildRefused { node: _ } => false
-      SizingAssignmentRefused { refusals: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals } => any(refusals, refusal => match refusal {
+      gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes } => nodes == [n.node]
+      gunbc.roadmap.roadmap_forecast.CycleTimeObservationNonPositive { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastGraphEmpty => false
+      gunbc.roadmap.roadmap_forecast.DependencyCycle { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.DependencyEndpointUnknown { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
+      gunbc.roadmap.roadmap_forecast.WorkerConcurrencyCapInvalid { declared_cap: _ } => false
+      gunbc.roadmap.roadmap_forecast.CalibrationHistoryRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastRoadmapAuthorityRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastBuildRefused { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.SizingAssignmentRefused { refusals: _ } => false
     })
   }
 }
 
 test fn witness_empty_calibration_cell_refuses() -> Bool {
   let n = fixture_node(id: "missing-cell")
-  match schedule_forecast(
+  match gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [n],
-    sizings: [sized_at(n: n, cell: NodeSizing { intricacy: IntricacyHigh, volume: VolumeSmall })],
+    sizings: [sized_at(n: n, cell: (gunbc.roadmap.roadmap_sizing.NodeSizing { intricacy: gunbc.roadmap.roadmap_sizing.IntricacyHigh, volume: gunbc.roadmap.roadmap_sizing.VolumeSmall }))],
     edges: [],
     observations: fixture_observations(),
     history_refusals: [],
@@ -376,22 +290,22 @@ test fn witness_empty_calibration_cell_refuses() -> Bool {
     assumptions: assumptions(),
     anchor: anchor(),
   ) {
-    ScheduleForecastKnown { forecast: _ } => false
-    ScheduleForecastRefused { refusals } => any(refusals, refusal => match refusal {
-      NoCalibrationSample { gaps, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => count(gaps) == 1 && match first(gaps) {
-        Present { value: g } => g.nodes == [n.node]
-        Absent => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals } => any(refusals, refusal => match refusal {
+      gunbc.roadmap.roadmap_forecast.NoCalibrationSample { gaps, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => count(gaps) == 1 && match first(gaps) {
+        std.optional.Present { value: g } => g.nodes == [n.node]
+        std.optional.Absent => false
       }
-      ForecastGraphEmpty => false
-      DependencyCycle { nodes: _ } => false
-      DependencyEndpointUnknown { nodes: _ } => false
-      NodeUnsized { nodes: _ } => false
-      CycleTimeObservationNonPositive { nodes: _ } => false
-      WorkerConcurrencyCapInvalid { declared_cap: _ } => false
-      CalibrationHistoryRefused { refusals: _ } => false
-      ForecastRoadmapAuthorityRefused { detail: _ } => false
-      ForecastBuildRefused { node: _ } => false
-      SizingAssignmentRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastGraphEmpty => false
+      gunbc.roadmap.roadmap_forecast.DependencyCycle { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.DependencyEndpointUnknown { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.CycleTimeObservationNonPositive { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.WorkerConcurrencyCapInvalid { declared_cap: _ } => false
+      gunbc.roadmap.roadmap_forecast.CalibrationHistoryRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastRoadmapAuthorityRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastBuildRefused { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.SizingAssignmentRefused { refusals: _ } => false
     })
   }
 }
@@ -399,12 +313,12 @@ test fn witness_empty_calibration_cell_refuses() -> Bool {
 test fn witness_dependency_cycle_refuses() -> Bool {
   let a = fixture_node(id: "cycle-a")
   let b = fixture_node(id: "cycle-b")
-  match schedule_forecast(
+  match gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [a, b],
     sizings: fixture_sizings(ns: [a, b]),
     edges: [
-      RoadmapEdge { child: a.node, parent: b.node },
-      RoadmapEdge { child: b.node, parent: a.node },
+      (gunbc.roadmap.roadmap_model.RoadmapEdge { child: a.node, parent: b.node }),
+      (gunbc.roadmap.roadmap_model.RoadmapEdge { child: b.node, parent: a.node }),
     ],
     observations: fixture_observations(),
     history_refusals: [],
@@ -412,19 +326,19 @@ test fn witness_dependency_cycle_refuses() -> Bool {
     assumptions: assumptions(),
     anchor: anchor(),
   ) {
-    ScheduleForecastKnown { forecast: _ } => false
-    ScheduleForecastRefused { refusals } => any(refusals, refusal => match refusal {
-      DependencyCycle { nodes } => count(nodes) == 2
-      ForecastGraphEmpty => false
-      DependencyEndpointUnknown { nodes: _ } => false
-      NodeUnsized { nodes: _ } => false
-      CycleTimeObservationNonPositive { nodes: _ } => false
-      NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
-      WorkerConcurrencyCapInvalid { declared_cap: _ } => false
-      CalibrationHistoryRefused { refusals: _ } => false
-      ForecastRoadmapAuthorityRefused { detail: _ } => false
-      ForecastBuildRefused { node: _ } => false
-      SizingAssignmentRefused { refusals: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals } => any(refusals, refusal => match refusal {
+      gunbc.roadmap.roadmap_forecast.DependencyCycle { nodes } => count(nodes) == 2
+      gunbc.roadmap.roadmap_forecast.ForecastGraphEmpty => false
+      gunbc.roadmap.roadmap_forecast.DependencyEndpointUnknown { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.CycleTimeObservationNonPositive { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
+      gunbc.roadmap.roadmap_forecast.WorkerConcurrencyCapInvalid { declared_cap: _ } => false
+      gunbc.roadmap.roadmap_forecast.CalibrationHistoryRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastRoadmapAuthorityRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastBuildRefused { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.SizingAssignmentRefused { refusals: _ } => false
     })
   }
 }
@@ -432,9 +346,9 @@ test fn witness_dependency_cycle_refuses() -> Bool {
 test fn witness_forecast_cannot_promote_into_observation_position() -> Bool {
   let a = fixture_node(id: "projection-a")
   match first(fixture_observations()) {
-    Absent => false
-    Present { value: observed } => {
-      match schedule_forecast(
+    std.optional.Absent => false
+    std.optional.Present { value: observed } => {
+      match gunbc.roadmap.roadmap_forecast.schedule_forecast(
         nodes: [a],
         sizings: fixture_sizings(ns: [a]),
         edges: [],
@@ -444,10 +358,10 @@ test fn witness_forecast_cannot_promote_into_observation_position() -> Bool {
         assumptions: assumptions(),
         anchor: anchor(),
       ) {
-        ScheduleForecastRefused { refusals: _ } => false
-        ScheduleForecastKnown { forecast } => {
-          let projected: ScheduleForecast = forecast
-          millisecond_count(m: observed.cycle_time) == 10
+        gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals: _ } => false
+        gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast } => {
+          let projected: gunbc.roadmap.roadmap_forecast.ScheduleForecast = forecast
+          std.measure.millisecond_count(m: observed.cycle_time) == 10
             && projected.anchor.observed_at == anchor().observed_at
         }
       }
@@ -455,36 +369,36 @@ test fn witness_forecast_cannot_promote_into_observation_position() -> Bool {
   }
 }
 
-fn reported_unsized_ids(refusals: List<ForecastRefusal>) -> List<RoadmapNodeId> {
+fn reported_unsized_ids(refusals: List<gunbc.roadmap.roadmap_forecast.ForecastRefusal>) -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   fold(refusals, init: [], f: fn(acc, refusal) {
     match refusal {
-      NodeUnsized { nodes } => concat(acc, nodes)
-      NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => acc
-      ForecastGraphEmpty => acc
-      DependencyCycle { nodes: _ } => acc
-      DependencyEndpointUnknown { nodes: _ } => acc
-      CycleTimeObservationNonPositive { nodes: _ } => acc
-      WorkerConcurrencyCapInvalid { declared_cap: _ } => acc
-      CalibrationHistoryRefused { refusals: _ } => acc
-      ForecastRoadmapAuthorityRefused { detail: _ } => acc
-      ForecastBuildRefused { node: _ } => acc
-      SizingAssignmentRefused { refusals: _ } => acc
+      gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes } => concat(acc, nodes)
+      gunbc.roadmap.roadmap_forecast.NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => acc
+      gunbc.roadmap.roadmap_forecast.ForecastGraphEmpty => acc
+      gunbc.roadmap.roadmap_forecast.DependencyCycle { nodes: _ } => acc
+      gunbc.roadmap.roadmap_forecast.DependencyEndpointUnknown { nodes: _ } => acc
+      gunbc.roadmap.roadmap_forecast.CycleTimeObservationNonPositive { nodes: _ } => acc
+      gunbc.roadmap.roadmap_forecast.WorkerConcurrencyCapInvalid { declared_cap: _ } => acc
+      gunbc.roadmap.roadmap_forecast.CalibrationHistoryRefused { refusals: _ } => acc
+      gunbc.roadmap.roadmap_forecast.ForecastRoadmapAuthorityRefused { detail: _ } => acc
+      gunbc.roadmap.roadmap_forecast.ForecastBuildRefused { node: _ } => acc
+      gunbc.roadmap.roadmap_forecast.SizingAssignmentRefused { refusals: _ } => acc
     }
   })
 }
 
-fn node_id_set(ids: List<RoadmapNodeId>) -> Map<String, Bool> {
-  fold(ids, init: empty_map(), f: fn(m, id) { map_insert(m: m, key: id as String, value: true) })
+fn node_id_set(ids: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> std.types.Map<String, Bool> {
+  fold(ids, init: std.algebra.empty_map(), f: fn(m, id) { std.algebra.map_insert(m: m, key: id as String, value: true) })
 }
 
-fn node_id_present(m: Map<String, Bool>, id: RoadmapNodeId) -> Bool {
-  match map_lookup(m: m, key: id as String) {
-    Present { value: _ } => true
-    Absent => false
+fn node_id_present(m: std.types.Map<String, Bool>, id: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> Bool {
+  match std.algebra.map_lookup(m: m, key: id as String) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn node_id_sets_agree(reported: List<RoadmapNodeId>, expected: List<RoadmapNodeId>) -> Bool {
+fn node_id_sets_agree(reported: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>, expected: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> Bool {
   let reported_set = node_id_set(ids: reported)
   let expected_set = node_id_set(ids: expected)
   count(reported) == count(expected)
@@ -492,11 +406,11 @@ fn node_id_sets_agree(reported: List<RoadmapNodeId>, expected: List<RoadmapNodeI
     && all(reported, id => node_id_present(m: expected_set, id: id))
 }
 
-fn active_node_ids_for_plan(plan: RoadmapAuthorityProjection) -> List<RoadmapNodeId> {
+fn active_node_ids_for_plan(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   match plan {
-    RoadmapAuthorityProjectionRefused { detail: _ } => []
-    RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
-      active_roadmap_nodes_for_accepted(accepted: accepted, withheld: withheld) |> map(n => n.node)
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => []
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
+      gunbc.roadmap.roadmap_authority.active_roadmap_nodes_for_accepted(accepted: accepted, withheld: withheld) |> map(n => n.node)
   }
 }
 
@@ -505,21 +419,21 @@ test fn witness_an_extra_unsized_payload_is_not_hidden_by_a_correct_one() -> Boo
   let b = fixture_node(id: "gather-b").node
   let x = fixture_node(id: "gather-x").node
   let expected = [a, b]
-  let exact = [NodeUnsized { nodes: [a, b] }]
-  let with_extra = [NodeUnsized { nodes: [a, b] }, NodeUnsized { nodes: [x] }]
-  let duplicated = [NodeUnsized { nodes: [a, b] }, NodeUnsized { nodes: [a] }]
+  let exact = [gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: [a, b] }]
+  let with_extra = [gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: [a, b] }, gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: [x] }]
+  let duplicated = [gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: [a, b] }, gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: [a] }]
   node_id_sets_agree(reported: reported_unsized_ids(refusals: exact), expected: expected)
     && !node_id_sets_agree(reported: reported_unsized_ids(refusals: with_extra), expected: expected)
     && !node_id_sets_agree(reported: reported_unsized_ids(refusals: duplicated), expected: expected)
 }
 
 test fn witness_live_graph_refuses_every_node_as_unsized_while_the_deriver_is_a_stub() -> Bool {
-  let plan = roadmap_authority_projection(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load())
+  let plan = gunbc.roadmap.roadmap_authority.roadmap_authority_projection(history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load(), retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load())
   let expected = active_node_ids_for_plan(plan: plan)
   count(expected) > 0
-    && match roadmap_schedule_forecast_over(plan: plan, assumptions: assumptions(), anchor: anchor()) {
-      ScheduleForecastKnown { forecast: _ } => false
-      ScheduleForecastRefused { refusals } =>
+    && match gunbc.roadmap.roadmap_forecast.roadmap_schedule_forecast_over(plan: plan, assumptions: assumptions(), anchor: anchor()) {
+      gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: _ } => false
+      gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals } =>
         node_id_sets_agree(reported: reported_unsized_ids(refusals: refusals), expected: expected)
     }
 }
@@ -527,40 +441,40 @@ test fn witness_live_graph_refuses_every_node_as_unsized_while_the_deriver_is_a_
 test fn witness_a_cell_answered_for_another_subject_refuses() -> Bool {
   let a = fixture_node(id: "subject-a")
   let b = fixture_node(id: "subject-b")
-  let answered_for_b = SizingDerived {
-    subject: node_sizing_subject_id(rn: b),
-    sizing: NodeSizing { intricacy: IntricacyHigh, volume: VolumeSmall },
+  let answered_for_b = gunbc.roadmap.roadmap_sizing.SizingDerived {
+    subject: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: b),
+    sizing: gunbc.roadmap.roadmap_sizing.NodeSizing { intricacy: gunbc.roadmap.roadmap_sizing.IntricacyHigh, volume: gunbc.roadmap.roadmap_sizing.VolumeSmall },
   }
-  let adapted = node_sizing_adaptation(rn: a, d: answered_for_b)
+  let adapted = gunbc.roadmap.roadmap_forecast.node_sizing_adaptation(rn: a, d: answered_for_b)
   count(adapted.assignments) == 0
     && count(adapted.refusals) == 1
     && all(adapted.refusals, r => match r {
-      SizingForAnotherSubject { asked, answered } =>
-        asked == node_sizing_subject_id(rn: a) && answered == node_sizing_subject_id(rn: b)
-      SizingAssignedTwice { subject: _, first: _, duplicate: _ } => false
+      gunbc.roadmap.roadmap_forecast.SizingForAnotherSubject { asked, answered } =>
+        asked == gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: a) && answered == gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: b)
+      gunbc.roadmap.roadmap_forecast.SizingAssignedTwice { subject: _, first: _, duplicate: _ } => false
     })
 }
 
 test fn witness_a_cell_answered_for_its_own_subject_is_admitted() -> Bool {
   let a = fixture_node(id: "subject-a")
-  let answered_for_a = SizingDerived {
-    subject: node_sizing_subject_id(rn: a),
-    sizing: NodeSizing { intricacy: IntricacyHigh, volume: VolumeSmall },
+  let answered_for_a = gunbc.roadmap.roadmap_sizing.SizingDerived {
+    subject: gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: a),
+    sizing: gunbc.roadmap.roadmap_sizing.NodeSizing { intricacy: gunbc.roadmap.roadmap_sizing.IntricacyHigh, volume: gunbc.roadmap.roadmap_sizing.VolumeSmall },
   }
-  let adapted = node_sizing_adaptation(rn: a, d: answered_for_a)
+  let adapted = gunbc.roadmap.roadmap_forecast.node_sizing_adaptation(rn: a, d: answered_for_a)
   count(adapted.refusals) == 0
     && count(adapted.assignments) == 1
     && all(adapted.assignments, assignment =>
-      assignment.row_key == node_sizing_subject_id(rn: a)
-        && assignment.value.volume == VolumeSmall)
+      assignment.row_key == gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: a)
+        && assignment.value.volume == gunbc.roadmap.roadmap_sizing.VolumeSmall)
 }
 
 test fn witness_two_cells_for_one_subject_refuse_rather_than_being_ordered() -> Bool {
   let n = fixture_node(id: "twice-sized")
-  match schedule_forecast(
+  match gunbc.roadmap.roadmap_forecast.schedule_forecast(
     nodes: [n],
     sizings: [
-      sized_at(n: n, cell: NodeSizing { intricacy: IntricacyHigh, volume: VolumeSmall }),
+      sized_at(n: n, cell: (gunbc.roadmap.roadmap_sizing.NodeSizing { intricacy: gunbc.roadmap.roadmap_sizing.IntricacyHigh, volume: gunbc.roadmap.roadmap_sizing.VolumeSmall })),
       sized_at(n: n, cell: fixture_cell()),
     ],
     edges: [],
@@ -570,25 +484,25 @@ test fn witness_two_cells_for_one_subject_refuse_rather_than_being_ordered() -> 
     assumptions: assumptions(),
     anchor: anchor(),
   ) {
-    ScheduleForecastKnown { forecast: _ } => false
-    ScheduleForecastRefused { refusals } => any(refusals, refusal => match refusal {
-      SizingAssignmentRefused { refusals: conflicts } =>
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastKnown { forecast: _ } => false
+    gunbc.roadmap.roadmap_forecast.ScheduleForecastRefused { refusals } => any(refusals, refusal => match refusal {
+      gunbc.roadmap.roadmap_forecast.SizingAssignmentRefused { refusals: conflicts } =>
         count(conflicts) == 1
           && all(conflicts, c => match c {
-            SizingAssignedTwice { subject, first: _, duplicate: _ } =>
-              subject == node_sizing_subject_id(rn: n)
-            SizingForAnotherSubject { asked: _, answered: _ } => false
+            gunbc.roadmap.roadmap_forecast.SizingAssignedTwice { subject, first: _, duplicate: _ } =>
+              subject == gunbc.roadmap.roadmap_model.node_sizing_subject_id(rn: n)
+            gunbc.roadmap.roadmap_forecast.SizingForAnotherSubject { asked: _, answered: _ } => false
           })
-      NodeUnsized { nodes: _ } => false
-      NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
-      ForecastGraphEmpty => false
-      DependencyCycle { nodes: _ } => false
-      DependencyEndpointUnknown { nodes: _ } => false
-      CycleTimeObservationNonPositive { nodes: _ } => false
-      WorkerConcurrencyCapInvalid { declared_cap: _ } => false
-      CalibrationHistoryRefused { refusals: _ } => false
-      ForecastRoadmapAuthorityRefused { detail: _ } => false
-      ForecastBuildRefused { node: _ } => false
+      gunbc.roadmap.roadmap_forecast.NodeUnsized { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.NoCalibrationSample { gaps: _, population_exclusions: _, assumptions: _, scenario_adjustment: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastGraphEmpty => false
+      gunbc.roadmap.roadmap_forecast.DependencyCycle { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.DependencyEndpointUnknown { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.CycleTimeObservationNonPositive { nodes: _ } => false
+      gunbc.roadmap.roadmap_forecast.WorkerConcurrencyCapInvalid { declared_cap: _ } => false
+      gunbc.roadmap.roadmap_forecast.CalibrationHistoryRefused { refusals: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastRoadmapAuthorityRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_forecast.ForecastBuildRefused { node: _ } => false
     })
   }
 }

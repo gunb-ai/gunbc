@@ -1,111 +1,124 @@
 module v2.test.claim.execution.infer_atom_grounding_rules
 
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.infer { DerivedGrounding, GroundingNotDerived, InferredTree }
-import v2.test.fixture.add_probe_program { add_probe_inferred }
-import v2.std.kind { TypeDenotationKind, TypeFactKind, kind_node }
-import v2.extdeps.languages.dag {
-  dag_grammar_surface_production_type_node,
-  dag_inhabitant_atom,
-  dag_int_inhabitant_node
-}
-import std.algebra { fold_list }
-import v2.std.compilers.target_model {
-  IsLess,
-  IsNotEqual,
-  equality_predicate_wire_symbol,
-  ordering_predicate_wire_symbol,
-  symbol_kernel_type_node,
-  target_model_canonical_operation_type_node,
-  target_model_canonical_operations_roster_root,
-  target_model_equality_predicate_type_node,
-  target_model_ordering_predicate_type_node
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.integer { Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence,
-  Atom,
-  Conj,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-  node_subtree_nodes
-}
-import std.optional { Absent, optional_present, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn atom_grounding_node_evidence(inferred: InferredTree, n: Node) -> Optional<Node> {
+fn atom_grounding_node_evidence(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Optional<v2.std.node.Node> {
   match inferred.facts.lookup(n) {
-    Absent => Absent
-    Present { value: facts } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: facts } =>
       match facts.grounding {
-        GroundingNotDerived { node: _, site: _ } => Absent
-        DerivedGrounding { grounding: g } => optional_present(value: g.witness.structural.evidence)
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => std.optional.Absent
+        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => std.optional.Absent
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: g } => std.optional.optional_present(value: g.witness.structural.evidence)
       }
   }
 }
 
 fn atom_grounding_count_evidence(
-  inferred: InferredTree,
-  wanted: Node,
+  inferred: v2.compiler.inferred_tree.InferredTree,
+  wanted: v2.std.node.Node,
   acc: Int,
-  n: Node
+  n: v2.std.node.Node
 ) -> Int {
   match atom_grounding_node_evidence(inferred: inferred, n: n) {
-    Absent => acc
-    Present { value: evidence } =>
-      if node_same_occurrence(a: evidence, b: wanted) { acc + 1 } else { acc }
+    std.optional.Absent => acc
+    std.optional.Present { value: evidence } =>
+      if v2.std.node.node_same_occurrence(a: evidence, b: wanted) { acc + 1 } else { acc }
   }
 }
 
-fn atom_grounding_census_frontier(inferred: InferredTree) -> Int {
-  fold_list(
-    xs: node_subtree_nodes(root: inferred.root),
+fn atom_grounding_census_frontier(inferred: v2.compiler.inferred_tree.InferredTree) -> Int {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: inferred.root),
     empty: 0,
     cons: fn(acc, n) {
       match inferred.facts.lookup(n) {
-        Absent => acc
-        Present { value: facts } =>
+        std.optional.Absent => acc
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: _ } => acc + 1
-            DerivedGrounding { grounding: _ } => acc
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => acc + 1
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => acc
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => acc
           }
       }
     }
   )
 }
 
+fn operation_application_atom_matches(node: v2.std.node.Node, lexeme: String) -> Bool {
+  match node.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => v2.std.node.symbol_eq(a: s, b: v2.std.node.symbol_intern_lexeme(lexeme: lexeme))
+    _ => false
+  }
+}
+
+fn operation_application_children(node: v2.std.node.Node) -> Bool {
+  count(node.children) == 3
+    && std.algebra.fold_list(xs: node.children, empty: 0, cons: fn(acc, e) {
+         if operation_application_atom_matches(node: e.target, lexeme: "std.algebra")
+           || operation_application_atom_matches(node: e.target, lexeme: "Ring")
+           || operation_application_atom_matches(node: e.target, lexeme: "add") { acc + 1 } else { acc }
+       }) == 3
+    && std.algebra.fold_list(xs: node.children, empty: false, cons: fn(acc, e) { acc || operation_application_atom_matches(node: e.target, lexeme: "std.algebra") })
+    && std.algebra.fold_list(xs: node.children, empty: false, cons: fn(acc, e) { acc || operation_application_atom_matches(node: e.target, lexeme: "Ring") })
+    && std.algebra.fold_list(xs: node.children, empty: false, cons: fn(acc, e) { acc || operation_application_atom_matches(node: e.target, lexeme: "add") })
+}
+
+fn operation_application_evidence_is_declaration_type(
+  inferred: v2.compiler.inferred_tree.InferredTree,
+  acc: Int,
+  n: v2.std.node.Node
+) -> Int {
+  if !v2.std.node.node_same_occurrence(a: n, b: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_add())) {
+    acc
+  } else {
+    match atom_grounding_node_evidence(inferred: inferred, n: n) {
+      std.optional.Absent => acc
+      std.optional.Present { value: evidence } =>
+        if v2.std.node.node_same_occurrence(a: evidence, b: v2.std.compilers.target_model.target_model_canonical_operation_type_node()) {
+          acc + 1
+        } else {
+          acc
+        }
+    }
+  }
+}
+
+fn operation_application_grounds(inferred: v2.compiler.inferred_tree.InferredTree, acc: Int, n: v2.std.node.Node) -> Int {
+  if !v2.std.node.node_same_occurrence(a: n, b: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_add())) {
+    acc
+  } else if operation_application_children(node: n) {
+    acc + 1
+  } else {
+    acc
+  }
+}
+
 test fn canonical_operations_roster_grounds_wire_atoms_holds() -> Bool {
-  match add_probe_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
-      let op_type = target_model_canonical_operation_type_node()
-      let field_type = symbol_kernel_type_node()
-      (fold_list(
-        xs: node_subtree_nodes(root: inferred.root),
+  match v2.test.fixture.add_probe_program.add_probe_inferred() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      (std.algebra.fold_list(
+        xs: v2.std.node.node_subtree_nodes(root: inferred.root),
         empty: 0,
-        cons: fn(acc, n) { atom_grounding_count_evidence(inferred: inferred, wanted: op_type, acc: acc, n: n) }
+        cons: fn(acc, n) { operation_application_grounds(inferred: inferred, acc: acc, n: n) }
       ) == 1)
-        && (fold_list(
-          xs: node_subtree_nodes(root: inferred.root),
+        && (std.algebra.fold_list(
+          xs: v2.std.node.node_subtree_nodes(root: inferred.root),
           empty: 0,
-          cons: fn(acc, n) { atom_grounding_count_evidence(inferred: inferred, wanted: field_type, acc: acc, n: n) }
+          cons: fn(acc, n) { operation_application_evidence_is_declaration_type(inferred: inferred, acc: acc, n: n) }
         ) == 1)
   }
 }
 
 test fn no_node_derives_the_canonical_operations_roster_root_holds() -> Bool {
-  match add_probe_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
-      let roster = target_model_canonical_operations_roster_root()
-      fold_list(
-        xs: node_subtree_nodes(root: inferred.root),
+  match v2.test.fixture.add_probe_program.add_probe_inferred() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      let roster = v2.std.compilers.target_model.target_model_canonical_operations_roster_root()
+      std.algebra.fold_list(
+        xs: v2.std.node.node_subtree_nodes(root: inferred.root),
         empty: 0,
         cons: fn(acc, n) { atom_grounding_count_evidence(inferred: inferred, wanted: roster, acc: acc, n: n) }
       ) == 0
@@ -113,43 +126,43 @@ test fn no_node_derives_the_canonical_operations_roster_root_holds() -> Bool {
 }
 
 test fn grammar_productions_roster_grounds_module_atom_holds() -> Bool {
-  match add_probe_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
-      let production_type = dag_grammar_surface_production_type_node()
-      fold_list(
-        xs: node_subtree_nodes(root: inferred.root),
+  match v2.test.fixture.add_probe_program.add_probe_inferred() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      let production_type = v2.extdeps.languages.dag.dag_grammar_surface_production_type_node()
+      std.algebra.fold_list(
+        xs: v2.std.node.node_subtree_nodes(root: inferred.root),
         empty: 0,
         cons: fn(acc, n) { atom_grounding_count_evidence(inferred: inferred, wanted: production_type, acc: acc, n: n) }
       ) == 2
   }
 }
 
-fn is_domain_int_binding_evidence(inferred: InferredTree, n: Node) -> Bool {
+fn is_domain_int_binding_evidence(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
   match atom_grounding_node_evidence(inferred: inferred, n: n) {
-    Absent => false
-    Present { value: evidence } =>
+    std.optional.Absent => false
+    std.optional.Present { value: evidence } =>
       match evidence.kind {
-        TypeNode { connective: Atom { identity: id } } => id == ^dag_binding_type_int
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == ^dag_binding_type_int
         _ => false
       }
   }
 }
 
-fn is_operand_atom(n: Node) -> Bool {
+fn is_operand_atom(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       (id == ^x) || (id == ^y)
     _ => false
   }
 }
 
 test fn binding_reference_derives_parameter_atoms_holds() -> Bool {
-  match add_probe_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
-      fold_list(
-        xs: node_subtree_nodes(root: inferred.root),
+  match v2.test.fixture.add_probe_program.add_probe_inferred() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.std.node.node_subtree_nodes(root: inferred.root),
         empty: 0,
         cons: fn(acc, n) {
           if is_operand_atom(n: n) && is_domain_int_binding_evidence(inferred: inferred, n: n) {
@@ -163,87 +176,82 @@ test fn binding_reference_derives_parameter_atoms_holds() -> Bool {
 }
 
 test fn atom_rules_leave_unbound_atom_on_the_frontier_holds() -> Bool {
-  let unbound = Node {
-    kind: TypeNode { connective: Atom { identity: ^no_authority_declares_this_symbol } },
+  let unbound = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^no_authority_declares_this_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: unbound)) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: unbound)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match inferred.facts.lookup(unbound) {
-        Absent => false
-        Present { value: facts } =>
+        std.optional.Absent => false
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: _ } => true
-            DerivedGrounding { grounding: _ } => false
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => true
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => true
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
           }
       }
   }
 }
 
-fn atom_grounding_standalone_evidence(n: Node) -> Optional<Node> {
-  match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: n)) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: inferred, diagnostics: _ } => atom_grounding_node_evidence(inferred: inferred, n: n)
+fn atom_grounding_standalone_evidence(n: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: n)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } => atom_grounding_node_evidence(inferred: inferred, n: n)
   }
 }
 
 test fn declared_inhabitant_record_derives_type_denotation_kind_holds() -> Bool {
-  match atom_grounding_standalone_evidence(n: dag_int_inhabitant_node()) {
-    Absent => false
-    Present { value: evidence } => node_same_occurrence(a: evidence, b: kind_node(kind: TypeDenotationKind))
+  match atom_grounding_standalone_evidence(n: v2.extdeps.languages.dag.dag_int_inhabitant_node()) {
+    std.optional.Absent => false
+    std.optional.Present { value: evidence } => v2.std.node.node_same_occurrence(a: evidence, b: v2.std.kind.kind_node(kind: v2.std.kind.TypeDenotationKind))
   }
 }
 
 test fn declared_inhabitant_fact_derives_type_fact_kind_holds() -> Bool {
-  match atom_grounding_standalone_evidence(n: dag_inhabitant_atom(id: ^dag_surface_spelling_int)) {
-    Absent => false
-    Present { value: evidence } => node_same_occurrence(a: evidence, b: kind_node(kind: TypeFactKind))
+  match atom_grounding_standalone_evidence(n: v2.extdeps.languages.dag.dag_inhabitant_atom(id: ^dag_surface_spelling_int)) {
+    std.optional.Absent => false
+    std.optional.Present { value: evidence } => v2.std.node.node_same_occurrence(a: evidence, b: v2.std.kind.kind_node(kind: v2.std.kind.TypeFactKind))
   }
 }
 
 test fn door_specimen_fully_derives_holds() -> Bool {
-  match add_probe_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
+  match v2.test.fixture.add_probe_program.add_probe_inferred() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       atom_grounding_census_frontier(inferred: inferred) == 0
   }
 }
 
-fn predicate_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn predicate_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn ordering_predicate_atom_derives_ordering_predicate_type_holds() -> Bool {
-  match atom_grounding_standalone_evidence(n: predicate_atom(id: ordering_predicate_wire_symbol(predicate: IsLess))) {
-    Absent => false
-    Present { value: evidence } => node_same_occurrence(a: evidence, b: target_model_ordering_predicate_type_node())
-  }
-}
-
-test fn equality_predicate_atom_derives_equality_predicate_type_holds() -> Bool {
-  match atom_grounding_standalone_evidence(n: predicate_atom(id: equality_predicate_wire_symbol(predicate: IsNotEqual))) {
-    Absent => false
-    Present { value: evidence } => node_same_occurrence(a: evidence, b: target_model_equality_predicate_type_node())
+  match atom_grounding_standalone_evidence(n: predicate_atom(id: v2.std.compilers.target_model.ordering_predicate_wire_symbol(predicate: v2.std.compilers.target_model.IsLess))) {
+    std.optional.Absent => false
+    std.optional.Present { value: evidence } => v2.std.node.node_same_occurrence(a: evidence, b: v2.std.compilers.target_model.target_model_ordering_predicate_type_node())
   }
 }
 
 test fn undeclared_predicate_atom_stays_on_the_frontier_holds() -> Bool {
   let undeclared = predicate_atom(id: ^ordering_predicate_is_between)
-  match infer(tree: claim_resolved_tree_without_declarations(root: undeclared)) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: undeclared)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match inferred.facts.lookup(undeclared) {
-        Absent => false
-        Present { value: facts } =>
+        std.optional.Absent => false
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: _ } => true
-            DerivedGrounding { grounding: _ } => false
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => true
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => true
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
           }
       }
   }

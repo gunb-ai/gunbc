@@ -1,25 +1,17 @@
 module test.claim.stage0_cargo_manifest_bins_witness
 
-import std.types { String, Bool, List }
-import std.algebra { string_contains }
-import gunbc.stage0.stage0_cargo_manifest {
-  CargoManifestBinParse,
-  CargoManifestBinsParsed,
-  CargoManifestBinsParseRefused,
-  parse_stage0_cargo_manifest_bins
-}
 
-fn bins_parse_to(manifest: String, expected: List<String>) -> Bool {
-  match parse_stage0_cargo_manifest_bins(manifest: manifest) {
-    CargoManifestBinsParsed { authored_relative_paths: paths } => paths == expected
-    CargoManifestBinsParseRefused { detail: _ } => false
+fn bins_parse_to(manifest: String, expected: std.types.List<String>) -> Bool {
+  match gunbc.stage0.stage0_cargo_manifest.parse_stage0_cargo_manifest_bins(manifest: manifest) {
+    gunbc.stage0.stage0_cargo_manifest.CargoManifestBinsParsed { authored_relative_paths: paths } => paths == expected
+    gunbc.stage0.stage0_cargo_manifest.CargoManifestBinsParseRefused { detail: _ } => false
   }
 }
 
 fn bins_refuse_with(manifest: String, pattern: String) -> Bool {
-  match parse_stage0_cargo_manifest_bins(manifest: manifest) {
-    CargoManifestBinsParsed { authored_relative_paths: _ } => false
-    CargoManifestBinsParseRefused { detail: d } => string_contains(s: d, pattern: pattern)
+  match gunbc.stage0.stage0_cargo_manifest.parse_stage0_cargo_manifest_bins(manifest: manifest) {
+    gunbc.stage0.stage0_cargo_manifest.CargoManifestBinsParsed { authored_relative_paths: _ } => false
+    gunbc.stage0.stage0_cargo_manifest.CargoManifestBinsParseRefused { detail: d } => std.algebra.string_contains(s: d, pattern: pattern)
   }
 }
 

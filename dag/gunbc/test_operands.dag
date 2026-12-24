@@ -1,0 +1,127 @@
+module gunbc.test_operands
+
+
+type TestOperandAdmission
+  = TestOperandExactTarget { label: extdeps.bazel.label.Label }
+  | TestOperandNativeRoute { pattern: extdeps.bazel.target_pattern.TargetPattern }
+  | TestOperandClaimRoute { pattern: extdeps.bazel.target_pattern.TargetPattern }
+  | TestOperandSetForm { pattern: extdeps.bazel.target_pattern.TargetPattern }
+  | TestOperandRefused { operand: String, cause: extdeps.bazel.target_pattern.TargetPatternRefusal }
+
+fn admit_test_operand(
+  operand: String,
+  native_universe: extdeps.bazel.target_pattern.TargetPattern,
+  claim_universe: extdeps.bazel.target_pattern.TargetPattern
+) -> TestOperandAdmission {
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: operand) {
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: c } => TestOperandRefused { operand: operand, cause: c }
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern: p } =>
+      if extdeps.bazel.target_pattern.target_pattern_within(inner: p, outer: native_universe) {
+        TestOperandNativeRoute { pattern: p }
+      } else if extdeps.bazel.target_pattern.target_pattern_within(inner: p, outer: claim_universe) {
+        TestOperandClaimRoute { pattern: p }
+      } else {
+        match p {
+          extdeps.bazel.target_pattern.SingleTarget { label: l } => TestOperandExactTarget { label: l }
+          extdeps.bazel.target_pattern.PackageTargets { package: _ } => TestOperandSetForm { pattern: p }
+          extdeps.bazel.target_pattern.SubtreeTargets { package: _ } => TestOperandSetForm { pattern: p }
+        }
+      }
+  }
+}
+
+fn test_operand_set_form_refusal_rendered(operand: String) -> String {
+  concat(
+    concat("gunbc test: ", operand),
+    " denotes a SET of targets outside every route's universe (the native test route and the claim route); no executor enumerates that population, and a set form is never widened into another route"
+  )
+}
+
+type TestOperandSelection
+  = TestOperandsSelected { exact: std.types.List<extdeps.bazel.label.Label>, native: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, claim: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, seen: std.types.List<String> }
+  | TestOperandsEmpty
+  | TestOperandsRefused { operand: String, cause: TestOperandFoldRefusal }
+
+type TestOperandFoldRefusal
+  = FoldPatternRefused { cause: extdeps.bazel.target_pattern.TargetPatternRefusal }
+  | FoldSetFormOutsideEveryUniverse { pattern: extdeps.bazel.target_pattern.TargetPattern }
+
+fn test_operands_admit_one(
+  operand: String,
+  native_universe: extdeps.bazel.target_pattern.TargetPattern,
+  claim_universe: extdeps.bazel.target_pattern.TargetPattern
+) -> TestOperandSelection {
+  match admit_test_operand(operand: operand, native_universe: native_universe, claim_universe: claim_universe) {
+    TestOperandExactTarget { label: l } =>
+      TestOperandsSelected { exact: [l], native: [], claim: [], seen: [operand] }
+    TestOperandNativeRoute { pattern: p } =>
+      TestOperandsSelected { exact: [], native: [p], claim: [], seen: [operand] }
+    TestOperandClaimRoute { pattern: p } =>
+      TestOperandsSelected { exact: [], native: [], claim: [p], seen: [operand] }
+    TestOperandSetForm { pattern: p } =>
+      TestOperandsRefused { operand: operand, cause: FoldSetFormOutsideEveryUniverse { pattern: p } }
+    TestOperandRefused { operand: o, cause: c } =>
+      TestOperandsRefused { operand: o, cause: FoldPatternRefused { cause: c } }
+  }
+}
+
+fn test_operands_merge(acc: TestOperandSelection, next: TestOperandSelection) -> TestOperandSelection {
+  match acc {
+    TestOperandsRefused { operand: o, cause: c } => TestOperandsRefused { operand: o, cause: c }
+    TestOperandsEmpty => next
+    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => match next {
+      TestOperandsSelected { exact: e2, native: n2, claim: c2, seen: s2 } => TestOperandsSelected {
+        exact: fold(e2, init: e, f: (a1, x) => append(a1, x)),
+        native: fold(n2, init: n, f: (a2, x) => append(a2, x)),
+        claim: fold(c2, init: c, f: (a3, x) => append(a3, x)),
+        seen: fold(s2, init: s, f: (a4, x) => append(a4, x))
+      }
+      TestOperandsEmpty => TestOperandsSelected { exact: e, native: n, claim: c, seen: s }
+      TestOperandsRefused { operand: o, cause: c2 } => TestOperandsRefused { operand: o, cause: c2 }
+    }
+  }
+}
+
+fn admit_test_operands(
+  operands: std.types.List<String>,
+  native_universe: extdeps.bazel.target_pattern.TargetPattern,
+  claim_universe: extdeps.bazel.target_pattern.TargetPattern
+) -> TestOperandSelection {
+  if length(operands) == 0 {
+    TestOperandsEmpty
+  } else {
+    fold(
+      operands,
+      init: TestOperandsSelected { exact: [], native: [], claim: [], seen: [] },
+      f: (acc, operand) => match acc {
+        TestOperandsRefused { operand: o, cause: c } => TestOperandsRefused { operand: o, cause: c }
+        TestOperandsEmpty =>
+          test_operands_admit_one(
+            operand: operand,
+            native_universe: native_universe,
+            claim_universe: claim_universe
+          )
+        TestOperandsSelected { exact: e, native: n, claim: c, seen: s } =>
+          if any(s, t => t == operand) {
+            TestOperandsSelected { exact: e, native: n, claim: c, seen: s }
+          } else {
+            test_operands_merge(
+              acc: acc,
+              next: test_operands_admit_one(
+                operand: operand,
+                native_universe: native_universe,
+                claim_universe: claim_universe
+              )
+            )
+          }
+      }
+    )
+  }
+}
+
+fn test_operand_refusal_rendered(operand: String, cause: extdeps.bazel.target_pattern.TargetPatternRefusal) -> String {
+  concat(
+    concat("gunbc test: operand is not an admitted target pattern: ", operand),
+    concat("\n  cause: ", extdeps.bazel.target_pattern.target_pattern_refusal_text(r: cause))
+  )
+}

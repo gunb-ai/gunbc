@@ -1,16 +1,9 @@
 module extdeps.shell.exec
 
-import std.types { Int, Bool, NonEmptyStr, Unit }
-import v2.std.compilers.cli_surface { ProcessArgvExpansion }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.transports.shell { ShellOutcome }
-import extdeps.exec.exec_arg_limit { host_exec_arg_max_strlen }
-import std.measure { ByteSize }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html"
   }
 }
@@ -26,8 +19,6 @@ fn transport_script_seal(body: String) -> TransportScript
     decl_ref(module_path: "gunbc.fleet.fleet_release_bins_key", decl_name: "release_bins_transport"),
   ]
   = TransportScript { body: body }
-
-data shell_exec_transport_ceiling_authority: ByteSize = host_exec_arg_max_strlen
 
 service shell.Exec {
   operation Run {
@@ -53,7 +44,7 @@ service shell.Exec {
 
   operation RunArgv {
     requires opaque
-    input { program: NonEmptyStr, arguments: ProcessArgvExpansion }
+    input { program: std.types.NonEmptyStr, arguments: v2.std.compilers.cli_surface.ProcessArgvExpansion }
 
     output {
       exit_code: Int from "exit_code"
@@ -72,7 +63,7 @@ service shell.Exec {
   }
   operation RunArgvStdin {
     requires opaque
-    input { program: NonEmptyStr, arguments: ProcessArgvExpansion, stdin_payload: String }
+    input { program: std.types.NonEmptyStr, arguments: v2.std.compilers.cli_surface.ProcessArgvExpansion, stdin_payload: String }
 
     output {
       exit_code: Int from "exit_code"
@@ -93,10 +84,10 @@ service shell.Exec {
 
   operation RunArgvOutcome {
     requires opaque
-    input { program: NonEmptyStr, arguments: ProcessArgvExpansion }
+    input { program: std.types.NonEmptyStr, arguments: v2.std.compilers.cli_surface.ProcessArgvExpansion }
 
     output {
-      outcome: ShellOutcome
+      outcome: extdeps.transports.shell.ShellOutcome
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
       stderr: String from "stderr"
@@ -134,7 +125,7 @@ type ProcessObservation {
 
 type ProcessRunOutcome
   = ProcessRan { observation: ProcessObservation }
-  | ProcessNotSpawned { program: NonEmptyStr, cause: NonEmptyStr }
+  | ProcessNotSpawned { program: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 fn process_observation(exit_code: Int, stdout: String, stderr: String) -> ProcessObservation {
   ProcessObservation { exit_code: exit_code, stdout: stdout, stderr: stderr }

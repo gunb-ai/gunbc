@@ -1,29 +1,8 @@
 module gunbc.scm.write_spine_ingress
 
-import std.types { String, NonEmptyStr }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemFileObservation,
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-  FilesystemEntryName,
-  FilesystemEntryNameAdmitted,
-  FilesystemEntryNameRefused,
-  admit_filesystem_entry_name,
-  filesystem_entry_name_text,
-  filesystem_listing_observation,
-  filesystem_read_outcome,
-  filesystem_file_observation,
-  filesystem_established_absence_path,
-}
-import gunbc.scm.repository_envelope { RepositoryEnvelope }
-import gunbc.scm.write_spine { StageIngress, StageCandidateRefused, stage_source_at_path }
 
 type WorkspaceAdd
-  = WorkspaceAdded(StageIngress)
+  = WorkspaceAdded(gunbc.scm.write_spine.StageIngress)
   | WorkspaceSubjectNotAnEntry { name: String, cause: String }
   | WorkspacePathNotAddressable { path: String }
   | WorkspaceFileAbsent { path: String }
@@ -32,7 +11,7 @@ type WorkspaceAdd
   | WorkspaceSubjectRefused { directory: String, name: String, cause: String }
 
 fn add_workspace_file(
-  repository: RepositoryEnvelope,
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
   directory: String,
   name: String,
   manifest_path: String,
@@ -40,14 +19,14 @@ fn add_workspace_file(
   if manifest_path == "" {
     WorkspacePathNotAddressable { path: manifest_path }
   } else {
-    match admit_filesystem_entry_name(name: name) {
-      FilesystemEntryNameRefused { name: n, cause: c } =>
+    match extdeps.filesystem.filesystem_io.admit_filesystem_entry_name(name: name) {
+      extdeps.filesystem.filesystem_io.FilesystemEntryNameRefused { name: n, cause: c } =>
         WorkspaceSubjectNotAnEntry { name: n, cause: c }
-      FilesystemEntryNameAdmitted(component) =>
+      extdeps.filesystem.filesystem_io.FilesystemEntryNameAdmitted(component) =>
         stage_observed_file(
           repository: repository,
           observation: observe_workspace_file(directory: directory, component: component),
-          manifest_path: manifest_path as NonEmptyStr,
+          manifest_path: manifest_path as std.types.NonEmptyStr,
         )
     }
   }
@@ -55,14 +34,14 @@ fn add_workspace_file(
 
 fn observe_workspace_file(
   directory: String,
-  component: FilesystemEntryName,
-) -> FilesystemFileObservation {
-  let entry = filesystem_entry_name_text(component: component)
+  component: extdeps.filesystem.filesystem_io.FilesystemEntryName,
+) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  let entry = extdeps.filesystem.filesystem_io.filesystem_entry_name_text(component: component)
   let path = join([directory, "/", entry], "")
-  let listed = Filesystem.List(path: directory)
-  let read = Filesystem.Read(path: path)
-  filesystem_file_observation(
-    listing: filesystem_listing_observation(
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: directory,
       success: listed.success,
       entries: listed.entries,
@@ -70,27 +49,27 @@ fn observe_workspace_file(
     ),
     name: entry,
     path: path,
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   )
 }
 
 fn stage_observed_file(
-  repository: RepositoryEnvelope,
-  observation: FilesystemFileObservation,
-  manifest_path: NonEmptyStr,
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+  observation: extdeps.filesystem.filesystem_io.FilesystemFileObservation,
+  manifest_path: std.types.NonEmptyStr,
 ) -> WorkspaceAdd {
   match observation {
-    FilesystemFileRead { path: _, content: content } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: content } =>
       WorkspaceAdded(
-        stage_source_at_path(repository: repository, path: manifest_path, text: content)
+        gunbc.scm.write_spine.stage_source_at_path(repository: repository, path: manifest_path, text: content)
       )
-    FilesystemFileAbsent(established) =>
-      WorkspaceFileAbsent { path: filesystem_established_absence_path(absence: established) }
-    FilesystemFileIndeterminate { cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(established) =>
+      WorkspaceFileAbsent { path: extdeps.filesystem.filesystem_io.filesystem_established_absence_path(absence: established) }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } =>
       WorkspaceFileIndeterminate { cause: c }
-    FilesystemFileObservationsDisagree { path: p, cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: p, cause: c } =>
       WorkspaceFileMoved { path: p, cause: c }
-    FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
       WorkspaceSubjectRefused { directory: d, name: n, cause: c }
   }
 }

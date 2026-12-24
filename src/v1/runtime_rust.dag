@@ -1,8 +1,5 @@
 module v1.compiler.runtime_rust
 
-import extdeps.filesystem.rust_realization { rust_file_create_new_canonical_block }
-import extdeps.rust.cargo { CargoFeature }
-import extdeps.posix.clock_gettime { ClockThreadCputimeId, clock_id_label }
 
 fn rt_header() -> String {
   concat(
@@ -14,16 +11,16 @@ fn rt_header() -> String {
     "use std::rc::Rc;\n\n")
 }
 
-fn rt_text_lookup_work_counter_feature() -> CargoFeature {
-  CargoFeature { name: "text_lookup_work_counter", dependencies: [] }
+fn rt_text_lookup_work_counter_feature() -> extdeps.rust.cargo.CargoFeature {
+  extdeps.rust.cargo.CargoFeature { name: "text_lookup_work_counter", dependencies: [] }
 }
 
-fn rust_runtime_cargo_features() -> List<CargoFeature> {
+fn rust_runtime_cargo_features() -> List<extdeps.rust.cargo.CargoFeature> {
   [rt_text_lookup_work_counter_feature()]
 }
 
-fn rt_text_lookup_work_counter_forward(dependency_package: String) -> CargoFeature {
-  CargoFeature {
+fn rt_text_lookup_work_counter_forward(dependency_package: String) -> extdeps.rust.cargo.CargoFeature {
+  extdeps.rust.cargo.CargoFeature {
     name: rt_text_lookup_work_counter_feature().name,
     dependencies: [concat(dependency_package, "/", rt_text_lookup_work_counter_feature().name)]
   }
@@ -1113,7 +1110,7 @@ fn rt_rc_container_ops() -> String {
 
 fn rt_filesystem() -> String {
   concat(
-    rust_file_create_new_canonical_block(), "\n",
+    extdeps.filesystem.rust_realization.rust_file_create_new_canonical_block(), "\n",
     "#[derive(Debug, Clone)]\n",
     "pub struct FilesystemReadResult {\n",
     "    pub content: String,\n",
@@ -1315,7 +1312,7 @@ fn rt_hash_ops() -> String {
     "/// (+ generated mirror `v1_compiler_compile.rs`);\n",
     "/// the interpreter arm in `v1_interpreter.rs`.\n",
     "/// Same seed-side host transport class as\n",
-    "/// `phase_profile.rs` / `GUNBC_FLOOR_GANTT`.\n",
+    "/// the `[pre-entry]` phase receipt in `cli_run/pre_entry_phase.rs`.\n",
     "pub fn trace_mark(label: String) \{\n",
     "    use std::sync::\{Mutex, OnceLock\};\n",
     "    use std::time::Instant;\n",
@@ -1586,9 +1583,9 @@ fn rt_realization_measurement() -> String {
     "pub fn observed_thread_cpu_nanos(_label: String) -> i64 \{\n",
     "    let mut ts = libc::timespec \{ tv_sec: 0, tv_nsec: 0 \};\n",
     "    // SAFETY: clock_gettime writes one timespec through a pointer to a live local.\n",
-    "    let rc = unsafe \{ libc::clock_gettime(libc::", clock_id_label(c: ClockThreadCputimeId), ", &mut ts) \};\n",
+    "    let rc = unsafe \{ libc::clock_gettime(libc::", extdeps.posix.clock_gettime.clock_id_label(c: extdeps.posix.clock_gettime.ClockThreadCputimeId), ", &mut ts) \};\n",
     "    if rc != 0 \{\n",
-    "        eprintln!(\"REFUSED: clock_gettime(", clock_id_label(c: ClockThreadCputimeId), ") is unavailable on this host (\{\}); no thread CPU span is measurable and the wall is not substituted\", std::io::Error::last_os_error());\n",
+    "        eprintln!(\"REFUSED: clock_gettime(", extdeps.posix.clock_gettime.clock_id_label(c: extdeps.posix.clock_gettime.ClockThreadCputimeId), ") is unavailable on this host (\{\}); no thread CPU span is measurable and the wall is not substituted\", std::io::Error::last_os_error());\n",
     "        std::process::exit(2);\n",
     "    \}\n",
     "    (ts.tv_sec as i64).saturating_mul(1_000_000_000).saturating_add(ts.tv_nsec as i64)\n",

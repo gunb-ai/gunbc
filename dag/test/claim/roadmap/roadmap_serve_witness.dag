@@ -1,143 +1,56 @@
 module test.claim.roadmap.roadmap_serve_witness
-import gunbc.site.document { site_styles }
-import std.access { Permit, Deny }
-import gunbc.auth.request_authentication { human_write_admission, tracker_write_authorization_policy, roadmap_deployment_access_policy, ServeActionSaveOwnView, ServeActionDispatchNode, RequestAuthenticationEvidence, AuthAbsent, GoogleOidcSession, AccessPathLocalDev, RequestAccessPath, IngressUnattested, HostAccountPeerEvidence, lab_agent_host_account, lab_agent_principal }
 
-import gunbc.roadmap.roadmap_serve {
-  RoadmapServeHandler, IssueQueryHandler, authenticated_write_author_principal, serve_issue_query,
-  roadmap_serve_handle_over,
-  RoadmapDailyPageHandler,
-  DispatchJsonHandler, HealthzHandler, DashboardInstanceHandler,
-  BeltDispatchHandler, DispatchAssetHandler,
-  SessionsJsonHandler, AttemptsJsonHandler, WorkflowJsonHandler, StandingsJsonHandler, BeltStopHandler,
-  BeltPublishHandler,
-  IssueDetailPageHandler, IssueAssignHandler, IssueCommentHandler, IssueAssignmentContextHandler,
-  serve_issue_assignment_context_over, serve_issue_view_preferences_over,
-  serve_issue_assign_response_over, assignment_confirmation_display,
-  serve_dispatch_handler_response_over,
-  IssueViewPreferencesReadHandler, IssueViewPreferencesSaveHandler,
-  AuthSessionHandler, AuthLoginHandler, AuthGoogleCallbackHandler, AuthLogoutHandler,
-  roadmap_serve_route_table_build,
-  roadmap_serve_route_specs,
-  roadmap_serve_own_route_specs,
-  roadmap_serve_approval_cutover_route_specs,
-  ApprovalBrokerCutoverHandler,
-  roadmap_serve_selection_response_for_instance,
-  roadmap_serve_invoke_for_instance,
-  roadmap_serve_respond_for_instance,
-  roadmap_serve_respond_over,
-  ServedDailyBodyAuthority, DailyBodyRenderedUnderThisPlan, DailyBodyAuthorityUnknown,
-  belt_dispatch_status,
-  issue_form_field,
-  serve_assignment_launch_follow_through_over,
-  serve_fabric_assignment_response,
-  issue_comment_body_of,
-  serve_comment_recorded_response,
-  auth_session_body,
-  serve_attaching_follow_ups,
-  serve_text_response,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltSpawnOutcome, Spawned, SpawnFailed, SpawnLaunchPending, SpawnNotAdmitted,
-  belt_dispatch_result_exemplars,
-  BeltObligationStarted, BeltObligationHeld, BeltObligationEnqueueRefused,
-}
-import gunbc.roadmap.roadmap_launch_admission {
-  LaunchRefusal, launch_identity_exemplar,
-  LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved, LaunchRevisionNotLanded,
-  LaunchAuthorityUnobserved, LaunchNodeUnknown, LaunchNotReady, LaunchSessionsUnobservable,
-  LaunchAlreadyLive, LaunchStaleSession, LaunchLivenessUnobserved, LaunchSessionMultiplicityConflict,
-  LaunchNoCapacity,
-}
-import gunbc.roadmap.roadmap_readiness { GapInReview, GapDependencies, GapContract, GapNotAgentWork }
-import gunbc.roadmap.roadmap_execution_contract { OperatorExclusiveMode }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv1_live_dashboard_instance, srv2_preview_dashboard_instance, srv1_lab_dashboard_instance }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
-import gunbc.roadmap.roadmap_component { roadmap_dispatch_asset_path, dispatch_client_js_source }
-import extdeps.http.server {
-  ServeHttpRequest, ServeHttpResponse,
-  ServeWireResponse, ServeRequestHeader,
-  ServeRequestHeaderReading, ServeRequestHeaderAbsent, ServeRequestHeaderSingle, ServeRequestHeaderRepeated,
-  serve_request_header_reading,
-  RequestSecurityContext, ServedRouteTable,
-  ServedRouteSpec, ServedRouteTableBuild, ServedRouteTableBuilt, ServedRouteTableBuildRefused,
-  serve_build_route_table,
-  RouteSelection, SelectedStatic, SelectedDynamic, MethodNotAllowed, NoRouteMatched,
-  serve_select_route,
-  HttpMethodParse, KnownMethod, UnknownMethod,
-  parse_http_method_label,
-  media_type_wire_label,
-  text_plain_utf8,
-}
-import extdeps.uri_path { PathParamBinding, path_param_value }
-import gunbc.auth.approval_broker_serve { approval_broker_route_specs }
-import std.types {
-  String, Int, Bool, List, NonEmptyStr, Email }
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-}
-import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_page { roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet }
-import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
-import gunbc.roadmap.roadmap_event_log { StandingsUnobserved, IssueComment, EventPrincipalAuthenticated, LegacyEmailPrincipal }
-import gunbc.auth.session {
-  AuthenticatedSession, AuthMethodGoogleOidc, SessionClientTrackerWeb, CsrfToken,
-  SessionProfile, SessionCookieAbsent,
-}
-import extdeps.uri { Uri, Https }
-import gunbc.principal_projection {
-  PrincipalRef, principal_ref_label, principal_ref_eq, fabric_workflow_principal }
-import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
-import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_dispatch_url_path, roadmap_site_daily_url_path }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.auth.approval_status_wire { filed_approval_status_text, StatusNotFiled }
-import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
-import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT }
 
-fn live_table_or_empty() -> ServedRouteTable<RoadmapServeHandler> {
-  match roadmap_serve_route_table_build() {
-    ServedRouteTableBuilt { table: t } => t
-    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => ServedRouteTable { routes: [] }
+fn live_table_or_empty() -> extdeps.http.server.ServedRouteTable<gunbc.roadmap.roadmap_serve.RoadmapServeHandler> {
+  match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
+    extdeps.http.server.ServedRouteTableBuilt { table: t } => t
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => extdeps.http.server.ServedRouteTable { routes: [] }
   }
 }
 
-fn selects(method: HttpMethod, path: String, want: RoadmapServeHandler) -> Bool {
-  match serve_select_route(table: live_table_or_empty(), method: method, path: path) {
-    SelectedDynamic { handler: h, params: _ } => h == want
-    SelectedStatic { route: _ } => false
-    MethodNotAllowed { allowed: _ } => false
-    NoRouteMatched => false
+fn selects(method: extdeps.ietf.http_semantics.HttpMethod, path: String, want: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
+  selects_from(table: live_table_or_empty(), method: method, path: path, want: want)
+}
+
+fn selects_from(table: extdeps.http.server.ServedRouteTable<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>, method: extdeps.ietf.http_semantics.HttpMethod, path: String, want: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
+  match extdeps.http.server.serve_select_route(table: table, method: method, path: path) {
+    extdeps.http.server.SelectedDynamic { handler: h, params: _ } => h == want
+    extdeps.http.server.SelectedStatic { route: _ } => false
+    extdeps.http.server.MethodNotAllowed { allowed: _ } => false
+    extdeps.http.server.NoRouteMatched => false
   }
 }
 
 test fn witness_serve_table_selection() -> Bool {
-  selects(method: GET, path: "/", want: RoadmapDailyPageHandler)
-    && selects(method: GET, path: "/target/roadmap-dispatch.json", want: DispatchJsonHandler)
-    && selects(method: GET, path: "/healthz", want: HealthzHandler)
-    && selects(method: GET, path: "/instance.json", want: DashboardInstanceHandler)
-    && selects(method: GET, path: "/sessions.json", want: SessionsJsonHandler)
-    && selects(method: GET, path: "/attempts.json", want: AttemptsJsonHandler)
-    && selects(method: GET, path: "/workflow.json", want: WorkflowJsonHandler)
-    && selects(method: GET, path: "/standings.json", want: StandingsJsonHandler)
-    && selects(method: GET, path: roadmap_dispatch_asset_path, want: DispatchAssetHandler)
-    && selects(method: POST, path: "/dispatch/some-node", want: BeltDispatchHandler)
-    && selects(method: POST, path: "/cleanup/some-node", want: BeltStopHandler)
-    && selects(method: POST, path: "/stop/some-node", want: BeltStopHandler)
-    && selects(method: POST, path: "/publish/some-node", want: BeltPublishHandler)
+  let table = live_table_or_empty()
+  selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/", want: gunbc.roadmap.roadmap_serve.RoadmapDailyPageHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/target/roadmap-dispatch.json", want: gunbc.roadmap.roadmap_serve.DispatchJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/healthz", want: gunbc.roadmap.roadmap_serve.HealthzHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/instance.json", want: gunbc.roadmap.roadmap_serve.DashboardInstanceHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/sessions.json", want: gunbc.roadmap.roadmap_serve.SessionsJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/attempts.json", want: gunbc.roadmap.roadmap_serve.AttemptsJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/workflow.json", want: gunbc.roadmap.roadmap_serve.WorkflowJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/pieces.json", want: gunbc.roadmap.roadmap_serve.PiecesJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/fabric/pieces", want: gunbc.roadmap.roadmap_serve.FabricPiecesHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/standings.json", want: gunbc.roadmap.roadmap_serve.StandingsJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path, want: gunbc.roadmap.roadmap_serve.DispatchAssetHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/dispatch/some-node", want: gunbc.roadmap.roadmap_serve.BeltDispatchHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/cleanup/some-node", want: gunbc.roadmap.roadmap_serve.BeltStopHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/stop/some-node", want: gunbc.roadmap.roadmap_serve.BeltStopHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/publish/some-node", want: gunbc.roadmap.roadmap_serve.BeltPublishHandler)
 }
 
 test fn witness_asset_route_serves_modeled_js() -> Bool {
-  let r = roadmap_serve_invoke_for_instance(
-    instance: srv1_live_dashboard_instance(),
-    handler: DispatchAssetHandler,
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_invoke_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    handler: gunbc.roadmap.roadmap_serve.DispatchAssetHandler,
     params: [],
-    request: fixture_request(method: GET, path: roadmap_dispatch_asset_path),
-    release_revision: deploy_witness_release_revision,
+    request: fixture_request(method: extdeps.ietf.http_semantics.GET, path: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path),
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   r.status == 200
-    && media_type_wire_label(m: r.content_type) == "text/javascript; charset=utf-8"
-    && r.body == dispatch_client_js_source()
+    && extdeps.http.server.media_type_wire_label(m: r.content_type) == "text/javascript; charset=utf-8"
+    && r.body == gunbc.roadmap.roadmap_component.dispatch_client_js_source()
     && string_contains(s: r.body, pattern: "s === 'spawned' ? 'ok'")
     && string_contains(s: r.body, pattern: "fetch('/instance.json')")
     && string_contains(s: r.body, pattern: "fetch('/workflow.json')")
@@ -147,253 +60,257 @@ test fn witness_asset_route_serves_modeled_js() -> Bool {
 }
 
 test fn witness_dispatch_param_bound() -> Bool {
-  match serve_select_route(table: live_table_or_empty(), method: POST, path: "/dispatch/2-cd-transport") {
-    SelectedDynamic { handler: _, params: ps } =>
-      path_param_value(params: ps, name: "node_id") == "2-cd-transport"
-    SelectedStatic { route: _ } => false
-    MethodNotAllowed { allowed: _ } => false
-    NoRouteMatched => false
+  match extdeps.http.server.serve_select_route(table: live_table_or_empty(), method: extdeps.ietf.http_semantics.POST, path: "/dispatch/2-cd-transport") {
+    extdeps.http.server.SelectedDynamic { handler: _, params: ps } =>
+      extdeps.uri_path.path_param_value(params: ps, name: "node_id") == "2-cd-transport"
+    extdeps.http.server.SelectedStatic { route: _ } => false
+    extdeps.http.server.MethodNotAllowed { allowed: _ } => false
+    extdeps.http.server.NoRouteMatched => false
   }
 }
 
 test fn witness_dispatch_get_folds_405() -> Bool {
-  match serve_select_route(table: live_table_or_empty(), method: GET, path: "/dispatch/x") {
-    MethodNotAllowed { allowed: ms } => count(ms) == 1 && any(ms, m => m == POST)
-    SelectedStatic { route: _ } => false
-    SelectedDynamic { handler: _, params: _ } => false
-    NoRouteMatched => false
+  match extdeps.http.server.serve_select_route(table: live_table_or_empty(), method: extdeps.ietf.http_semantics.GET, path: "/dispatch/x") {
+    extdeps.http.server.MethodNotAllowed { allowed: ms } => count(ms) == 1 && any(ms, m => m == extdeps.ietf.http_semantics.POST)
+    extdeps.http.server.SelectedStatic { route: _ } => false
+    extdeps.http.server.SelectedDynamic { handler: _, params: _ } => false
+    extdeps.http.server.NoRouteMatched => false
   }
 }
 
-fn fixture_request(method: HttpMethod, path: String) -> ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence> {
-  ServeHttpRequest {
+fn fixture_request(method: extdeps.ietf.http_semantics.HttpMethod, path: String) -> extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence> {
+  extdeps.http.server.ServeHttpRequest {
     method: method,
     path: path,
     body: "",
-    security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent },
+    security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent },
   }
 }
 
-fn fixture_dispatch_params() -> List<PathParamBinding> {
-  [PathParamBinding { name: "node_id", value: "some-node" }]
+fn fixture_dispatch_params() -> std.types.List<extdeps.uri_path.PathParamBinding> {
+  [extdeps.uri_path.PathParamBinding { name: "node_id", value: "some-node" }]
+}
+
+fn fixture_planned_dispatch_params() -> std.types.List<extdeps.uri_path.PathParamBinding> {
+  [extdeps.uri_path.PathParamBinding { name: "node_id", value: "emitter-produces-main-rs" }]
 }
 
 test fn unauthenticated_dispatch_refuses_before_actuation() -> Bool {
-  let r = roadmap_serve_invoke_for_instance(
-    instance: srv1_live_dashboard_instance(),
-    handler: BeltDispatchHandler,
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_invoke_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    handler: gunbc.roadmap.roadmap_serve.BeltDispatchHandler,
     params: fixture_dispatch_params(),
-    request: fixture_request(method: POST, path: "/dispatch/some-node"),
-    release_revision: deploy_witness_release_revision,
+    request: fixture_request(method: extdeps.ietf.http_semantics.POST, path: "/dispatch/some-node"),
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   r.status == 403 && string_contains(s: r.body, pattern: "google-oidc-session")
 }
 
 test fn unauthenticated_dispatch_on_the_test_stage_reaches_the_declaration_guard() -> Bool {
-  let r = serve_dispatch_handler_response_over(
-    instance: srv1_lab_dashboard_instance(),
-    plan: fn() { roadmap_plan_projection() },
-    params: fixture_dispatch_params(),
+  let r = gunbc.roadmap.roadmap_serve.serve_dispatch_handler_response_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection() },
+    params: fixture_planned_dispatch_params(),
     executor_word: "",
-    request: ServeHttpRequest {
-      method: POST,
-      path: "/dispatch/some-node",
+    request: extdeps.http.server.ServeHttpRequest {
+      method: extdeps.ietf.http_semantics.POST,
+      path: "/dispatch/emitter-produces-main-rs",
       body: "leaf_stage=not-a-number",
-      security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent },
+      security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent },
     },
     observed_at: fn() { "2026-12-14T12:00:00Z" },
   )
   r.status == 400 && string_contains(s: r.body, pattern: "leaf index") && !string_contains(s: r.body, pattern: "google-oidc-session")
 }
 
-fn fixture_live_session() -> AuthenticatedSession {
-  AuthenticatedSession {
-    session_id: "session-live" as NonEmptyStr,
-    principal: PrincipalRef {
-      authority: "google-oidc" as NonEmptyStr,
-      namespace: "accounts" as NonEmptyStr,
-      subject: "sub-1" as NonEmptyStr,
+fn fixture_live_session() -> gunbc.auth.session.AuthenticatedSession {
+  gunbc.auth.session.AuthenticatedSession {
+    session_id: "session-live" as std.types.NonEmptyStr,
+    principal: gunbc.principal_projection.PrincipalRef {
+      authority: "google-oidc" as std.types.NonEmptyStr,
+      namespace: "accounts" as std.types.NonEmptyStr,
+      subject: "sub-1" as std.types.NonEmptyStr,
     },
     authenticated_at: "2026-09-27T00:00:00Z",
     expires_at: "2099-01-01T00:00:00Z",
-    auth_method: AuthMethodGoogleOidc,
-    client: SessionClientTrackerWeb,
-    csrf: CsrfToken { token: "csrf-1" as NonEmptyStr },
-    profile: SessionProfile {
+    auth_method: gunbc.auth.session.AuthMethodGoogleOidc,
+    client: gunbc.auth.session.SessionClientTrackerWeb,
+    csrf: gunbc.auth.session.CsrfToken { token: "csrf-1" as std.types.NonEmptyStr },
+    profile: gunbc.auth.session.SessionProfile {
       picture: none,
       name: Present { value: "Test Operator" },
-      email: Present { value: "operator@gunb.ai" as Email },
+      email: Present { value: "operator@gunb.ai" as std.types.Email },
     },
   }
 }
 
 test fn dispatch_without_csrf_refuses_as_cross_site() -> Bool {
-  let r = roadmap_serve_invoke_for_instance(
-    instance: srv1_live_dashboard_instance(),
-    handler: BeltDispatchHandler,
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_invoke_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    handler: gunbc.roadmap.roadmap_serve.BeltDispatchHandler,
     params: fixture_dispatch_params(),
-    request: ServeHttpRequest {
-      method: POST,
+    request: extdeps.http.server.ServeHttpRequest {
+      method: extdeps.ietf.http_semantics.POST,
       path: "/dispatch/some-node",
       body: "",
-      security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: GoogleOidcSession { session: fixture_live_session() } },
+      security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: fixture_live_session() } },
     },
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   r.status == 403 && string_contains(s: r.body, pattern: "CSRF token")
 }
 
 test fn authenticated_dispatch_with_csrf_passes_the_write_law() -> Bool {
-  match human_write_admission(
-    route_path: "/dispatch" as NonEmptyStr,
-    action: ServeActionDispatchNode,
-    security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: GoogleOidcSession { session: witness_auth_session() } },
-    authorization_policy: tracker_write_authorization_policy,
-    deployment_policy: roadmap_deployment_access_policy,
+  match gunbc.auth.request_authentication.human_write_admission(
+    route_path: "/dispatch" as std.types.NonEmptyStr,
+    action: gunbc.auth.request_authentication.ServeActionDispatchNode,
+    security: (extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: (gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() }) }),
+    authorization_policy: gunbc.auth.request_authentication.tracker_write_authorization_policy,
+    deployment_policy: gunbc.auth.request_authentication.roadmap_deployment_access_policy,
     csrf_presented: "csrf-1",
     observed_at: fn() { "2026-09-27T01:00:00Z" },
   ) {
-    Permit => true
-    Deny { refusal: _ } => false
+    std.access.Permit => true
+    std.access.Deny { refusal: _ } => false
   }
 }
 
 test fn assign_without_csrf_refuses_without_the_clock() -> Bool {
-  let r = serve_issue_assign_response_over(
-    instance: srv2_preview_dashboard_instance(),
+  let r = gunbc.roadmap.roadmap_serve.serve_issue_assign_response_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     plan: fn() { caller_supplied_plan_fixture() },
-    request: ServeHttpRequest {
-      method: POST,
+    request: extdeps.http.server.ServeHttpRequest {
+      method: extdeps.ietf.http_semantics.POST,
       path: "/issue/demo-node/assign",
       body: "",
-      security: RequestSecurityContext {
-        access_path: AccessPathLocalDev,
-        authentication: GoogleOidcSession { session: fixture_live_session() },
+      security: extdeps.http.server.RequestSecurityContext {
+        access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
+        authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: fixture_live_session() },
       },
     },
-    params: [PathParamBinding { name: "node_id", value: "demo-node" }],
+    params: [extdeps.uri_path.PathParamBinding { name: "node_id", value: "demo-node" }],
   )
   r.status == 403 && string_contains(s: r.body, pattern: "CSRF token")
 }
 
-fn agent_door_assign(instance: HostDashboardInstance) -> ServeHttpResponse {
-  serve_issue_assign_response_over(
+fn agent_door_assign(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> extdeps.http.server.ServeHttpResponse {
+  gunbc.roadmap.roadmap_serve.serve_issue_assign_response_over(
     instance: instance,
     plan: fn() { caller_supplied_plan_fixture() },
-    request: ServeHttpRequest {
-      method: POST,
+    request: extdeps.http.server.ServeHttpRequest {
+      method: extdeps.ietf.http_semantics.POST,
       path: "/issue/demo-node/assign",
       body: "",
-      security: RequestSecurityContext {
-        access_path: AccessPathLocalDev,
-        authentication: HostAccountPeerEvidence { account: lab_agent_host_account, principal: lab_agent_principal },
+      security: extdeps.http.server.RequestSecurityContext {
+        access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
+        authentication: gunbc.auth.request_authentication.HostAccountPeerEvidence { account: gunbc.auth.request_authentication.lab_agent_host_account, principal: gunbc.auth.request_authentication.lab_agent_principal },
       },
     },
-    params: [PathParamBinding { name: "node_id", value: "demo-node" }],
+    params: [extdeps.uri_path.PathParamBinding { name: "node_id", value: "demo-node" }],
   )
 }
 
 test fn the_lab_agent_door_reaches_the_assign_handler_and_a_non_lab_instance_refuses() -> Bool {
-  let lab = agent_door_assign(instance: srv1_lab_dashboard_instance())
-  let other = agent_door_assign(instance: srv2_preview_dashboard_instance())
-  let live = agent_door_assign(instance: srv1_live_dashboard_instance())
+  let lab = agent_door_assign(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
+  let other = agent_door_assign(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance())
+  let live = agent_door_assign(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
   lab.status == 404 && string_contains(s: lab.body, pattern: "issue not found")
     && other.status == 403 && live.status == 403
 }
 
 test fn the_admitted_agent_write_is_authored_by_the_agent_principal() -> Bool {
-  match authenticated_write_author_principal(security: RequestSecurityContext {
-    access_path: AccessPathLocalDev,
-    authentication: HostAccountPeerEvidence { account: lab_agent_host_account, principal: lab_agent_principal } }) {
-    Present { value: who } => principal_ref_eq(a: who, b: lab_agent_principal)
+  match gunbc.roadmap.roadmap_serve.authenticated_write_author_principal(security: (extdeps.http.server.RequestSecurityContext {
+    access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
+    authentication: (gunbc.auth.request_authentication.HostAccountPeerEvidence { account: gunbc.auth.request_authentication.lab_agent_host_account, principal: gunbc.auth.request_authentication.lab_agent_principal }) })) {
+    Present { value: who } => gunbc.principal_projection.principal_ref_eq(a: who, b: gunbc.auth.request_authentication.lab_agent_principal)
     Absent => false
   }
 }
 
 test fn unauthenticated_cleanup_refuses_before_actuation() -> Bool {
-  let r = roadmap_serve_invoke_for_instance(
-    instance: srv1_live_dashboard_instance(),
-    handler: BeltStopHandler,
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_invoke_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    handler: gunbc.roadmap.roadmap_serve.BeltStopHandler,
     params: fixture_dispatch_params(),
-    request: fixture_request(method: POST, path: "/cleanup/some-node"),
-    release_revision: deploy_witness_release_revision,
+    request: fixture_request(method: extdeps.ietf.http_semantics.POST, path: "/cleanup/some-node"),
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   r.status == 403 && string_contains(s: r.body, pattern: "google-oidc-session")
 }
 
 test fn dispatch_client_posts_the_session_csrf_token() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   string_contains(s: js, pattern: "fetch('/auth/session'")
     && string_contains(s: js, pattern: "csrf=")
     && string_contains(s: js, pattern: "session && session.csrf")
 }
 
 test fn witness_unknown_path_folds_404_response() -> Bool {
-  let r = roadmap_serve_selection_response_for_instance(instance: srv1_live_dashboard_instance(), sel: NoRouteMatched, request: fixture_request(method: GET, path: "/nope"), release_revision: deploy_witness_release_revision)
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_selection_response_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), sel: extdeps.http.server.NoRouteMatched, request: fixture_request(method: extdeps.ietf.http_semantics.GET, path: "/nope"), release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision)
   r.status == 404
 }
 
 test fn witness_405_response_carries_allowed() -> Bool {
-  let r = roadmap_serve_selection_response_for_instance(instance: srv1_live_dashboard_instance(), sel: MethodNotAllowed { allowed: [POST] }, request: fixture_request(method: GET, path: "/dispatch/x"), release_revision: deploy_witness_release_revision)
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_selection_response_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), sel: extdeps.http.server.MethodNotAllowed { allowed: [extdeps.ietf.http_semantics.POST] }, request: fixture_request(method: extdeps.ietf.http_semantics.GET, path: "/dispatch/x"), release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision)
   r.status == 405 && string_contains(s: r.body, pattern: "POST")
 }
 
-fn na(r: LaunchRefusal) -> BeltSpawnOutcome { SpawnNotAdmitted { node_id: "n", refusal: r } }
+fn na(r: gunbc.roadmap.roadmap_launch_admission.LaunchRefusal) -> gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome { gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "n", refusal: r } }
 
 fn status_is_typed(s: Int) -> Bool {
   s == 200 || s == 202 || s == 403 || s == 404 || s == 409 || s == 502 || s == 503
 }
 
 test fn witness_dispatch_status_total() -> Bool {
-  belt_dispatch_status(r: Spawned { node_id: "n", session_name: "s", provider: "codex", launch: launch_identity_exemplar() }) == 200
-    && belt_dispatch_status(r: SpawnLaunchPending { node_id: "n", session_name: "s", provider: "codex", launch: launch_identity_exemplar(), entry: "e" }) == 202
-    && belt_dispatch_status(r: na(r: LaunchAlreadyLive { session_name: "s" })) == 200
-    && belt_dispatch_status(r: na(r: LaunchInstanceActuationRefused { instance_id: "i", reason: "r" })) == 403
-    && belt_dispatch_status(r: na(r: LaunchNodeUnknown)) == 404
-    && belt_dispatch_status(r: na(r: LaunchNotReady { missing: [GapInReview] })) == 409
-    && belt_dispatch_status(r: na(r: LaunchSessionsUnobservable { reason: "r" })) == 503
-    && belt_dispatch_status(r: na(r: LaunchAuthorityUnobserved { detail: "d" })) == 503
-    && belt_dispatch_status(r: SpawnFailed { node_id: "n", step: "git", detail: "d", provider: "codex", launch: launch_identity_exemplar() }) == 502
-    && belt_dispatch_status(r: na(r: LaunchStaleSession { session_name: "s", detail: "d" })) == 409
-    && belt_dispatch_status(r: na(r: LaunchSessionMultiplicityConflict { session_names: ["s1", "s2"], session_count: 2 })) == 409
-    && belt_dispatch_status(r: na(r: LaunchLivenessUnobserved { session_name: "s", reason: "r" })) == 503
-    && belt_dispatch_status(r: na(r: LaunchRevisionUnobserved { cause: "c" })) == 503
-    && belt_dispatch_status(r: na(r: LaunchRevisionNotLanded { local: "l", admitted: "a" })) == 403
-    && belt_dispatch_status(r: na(r: LaunchNotReady { missing: [GapDependencies { blockers: ["p"] }] })) == 409
-    && belt_dispatch_status(r: na(r: LaunchNotReady { missing: [GapContract { detail: "r" }] })) == 409
-    && belt_dispatch_status(r: na(r: LaunchNotReady { missing: [GapNotAgentWork { mode: OperatorExclusiveMode }] })) == 409
-    && all(belt_dispatch_result_exemplars(), r => status_is_typed(s: belt_dispatch_status(r: r)))
+  gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: "n", session_name: "s", provider: "codex", launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar() }) == 200
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: gunbc.roadmap.roadmap_belt_actuate.SpawnLaunchPending { node_id: "n", session_name: "s", provider: "codex", launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar(), entry: "e" }) == 202
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name: "s" })) == 200
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchInstanceActuationRefused { instance_id: "i", reason: "r" })) == 403
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchNodeUnknown)) == 404
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapInReview] })) == 409
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchSessionsUnobservable { reason: "r" })) == 503
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchAuthorityUnobserved { detail: "d" })) == 503
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: "n", step: "git", detail: "d", provider: "codex", launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar() }) == 502
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchStaleSession { session_name: "s", detail: "d" })) == 409
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchSessionMultiplicityConflict { session_names: ["s1", "s2"], session_count: 2 })) == 409
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchLivenessUnobserved { session_name: "s", reason: "r" })) == 503
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchRevisionUnobserved { cause: "c" })) == 503
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchRevisionNotLanded { local: "l", admitted: "a" })) == 403
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapDependencies { blockers: ["p"] }] })) == 409
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapContract { detail: "r" }] })) == 409
+    && gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapNotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode }] })) == 409
+    && all(gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_result_exemplars(), r => status_is_typed(s: gunbc.roadmap.roadmap_serve.belt_dispatch_status(r: r)))
 }
 
-fn fixture_preview_dispatch_params() -> List<PathParamBinding> {
-  [PathParamBinding { name: "node_id", value: "ts-dispatch-provider-events" }]
+fn fixture_preview_dispatch_params() -> std.types.List<extdeps.uri_path.PathParamBinding> {
+  [extdeps.uri_path.PathParamBinding { name: "node_id", value: "ts-dispatch-provider-events" }]
 }
 
 test fn unauthenticated_preview_dispatch_refuses_before_actuation() -> Bool {
-  let r = roadmap_serve_invoke_for_instance(
-    instance: srv2_preview_dashboard_instance(),
-    handler: BeltDispatchHandler,
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_invoke_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
+    handler: gunbc.roadmap.roadmap_serve.BeltDispatchHandler,
     params: fixture_preview_dispatch_params(),
-    request: fixture_request(method: POST, path: "/dispatch/ts-dispatch-provider-events"),
-    release_revision: deploy_witness_release_revision,
+    request: fixture_request(method: extdeps.ietf.http_semantics.POST, path: "/dispatch/ts-dispatch-provider-events"),
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   r.status == 403 && string_contains(s: r.body, pattern: "google-oidc-session")
 }
 
 test fn witness_preview_dispatch_refuses_before_effects() -> Bool {
-  let request = ServeHttpRequest {
-    method: POST,
-    path: "/dispatch/ts-dispatch-provider-events",
+  let request = extdeps.http.server.ServeHttpRequest {
+    method: extdeps.ietf.http_semantics.POST,
+    path: "/dispatch/emitter-produces-main-rs",
     body: "csrf=csrf-1",
-    security: RequestSecurityContext {
-      access_path: AccessPathLocalDev,
-      authentication: GoogleOidcSession { session: fixture_live_session() },
+    security: extdeps.http.server.RequestSecurityContext {
+      access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
+      authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: fixture_live_session() },
     },
   }
-  let r = serve_dispatch_handler_response_over(
-    instance: srv2_preview_dashboard_instance(),
-    plan: fn() { roadmap_plan_projection() },
-    params: fixture_preview_dispatch_params(),
+  let r = gunbc.roadmap.roadmap_serve.serve_dispatch_handler_response_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
+    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection() },
+    params: fixture_planned_dispatch_params(),
     executor_word: "",
     request: request,
     observed_at: fn() { "2026-09-27T01:00:00Z" },
@@ -405,13 +322,13 @@ test fn witness_preview_dispatch_refuses_before_effects() -> Bool {
 }
 
 test fn witness_instance_route_names_posture_and_paths() -> Bool {
-  let r = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "GET",
     path: "/instance.json",
     body: "",
     tailscale_identity: "",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   r.status == 200
     && string_contains(s: r.body, pattern: "\"instance_id\": \"srv2-preview-codex-feedback-v0\"")
@@ -427,82 +344,82 @@ test fn witness_instance_route_names_posture_and_paths() -> Bool {
 }
 
 test fn witness_live_table_builds_ready_routes() -> Bool {
-  match roadmap_serve_route_table_build() {
-    ServedRouteTableBuilt { table: t } =>
-      count(t.routes) > 0 && count(t.routes) == count(roadmap_serve_route_specs())
-    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
+  match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
+    extdeps.http.server.ServedRouteTableBuilt { table: t } =>
+      count(t.routes) > 0 && count(t.routes) == count(gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
   }
 }
 
 test fn witness_malformed_route_literal_refuses_table() -> Bool {
   let specs = [
-    ServedRouteSpec { method: GET, raw: "/ok", handler: HealthzHandler },
-    ServedRouteSpec { method: GET, raw: "/dispatch/\{node_id", handler: BeltDispatchHandler },
+    extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/ok", handler: gunbc.roadmap.roadmap_serve.HealthzHandler },
+    extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/dispatch/\{node_id", handler: gunbc.roadmap.roadmap_serve.BeltDispatchHandler },
   ]
-  match serve_build_route_table(specs: specs) {
-    ServedRouteTableBuildRefused { raw: r, segment: _, reason: _ } => r == "/dispatch/\{node_id"
-    ServedRouteTableBuilt { table: _ } => false
+  match extdeps.http.server.serve_build_route_table(specs: specs) {
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: r, segment: _, reason: _ } => r == "/dispatch/\{node_id"
+    extdeps.http.server.ServedRouteTableBuilt { table: _ } => false
   }
 }
 
 test fn witness_unknown_method_refuses() -> Bool {
-  match parse_http_method_label(label: "BREW") {
-    UnknownMethod { label: l } => l == "BREW"
-    KnownMethod { method: _ } => false
+  match extdeps.http.server.parse_http_method_label(label: "BREW") {
+    extdeps.http.server.UnknownMethod { label: l } => l == "BREW"
+    extdeps.http.server.KnownMethod { method: _ } => false
   }
 }
 
 test fn witness_unknown_method_folds_501_response() -> Bool {
-  let r = roadmap_serve_respond_for_instance(instance: srv1_live_dashboard_instance(), method_label: "BREW", path: "/", body: "", tailscale_identity: "", release_revision: deploy_witness_release_revision)
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), method_label: "BREW", path: "/", body: "", tailscale_identity: "", release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision)
   r.status == 501 && string_contains(s: r.body, pattern: "BREW")
 }
 
 test fn witness_known_methods_parse() -> Bool {
-  match parse_http_method_label(label: "GET") {
-    KnownMethod { method: m } => m == GET
-    UnknownMethod { label: _ } => false
+  match extdeps.http.server.parse_http_method_label(label: "GET") {
+    extdeps.http.server.KnownMethod { method: m } => m == extdeps.ietf.http_semantics.GET
+    extdeps.http.server.UnknownMethod { label: _ } => false
   }
-  && match parse_http_method_label(label: "POST") {
-    KnownMethod { method: m } => m == POST
-    UnknownMethod { label: _ } => false
+  && match extdeps.http.server.parse_http_method_label(label: "POST") {
+    extdeps.http.server.KnownMethod { method: m } => m == extdeps.ietf.http_semantics.POST
+    extdeps.http.server.UnknownMethod { label: _ } => false
   }
 }
 
 test fn the_approval_link_routes_are_not_served() -> Bool {
-  let get = roadmap_serve_respond_for_instance(
-    instance: srv1_live_dashboard_instance(),
+  let get = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     method_label: "GET",
     path: "/approve/abc123",
     body: "",
     tailscale_identity: "briansrls@github",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
-  let post = roadmap_serve_respond_for_instance(
-    instance: srv1_live_dashboard_instance(),
+  let post = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     method_label: "POST",
     path: "/approve/abc123",
     body: "",
     tailscale_identity: "briansrls@github",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   get.status == 404 && post.status == 404
 }
 
 test fn an_unreadable_submission_is_refused_before_any_host_read() -> Bool {
-  let r = roadmap_serve_respond_for_instance(
-    instance: srv1_live_dashboard_instance(),
+  let r = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     method_label: "POST",
     path: "/approvals",
     body: "not an envelope",
     tailscale_identity: "",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   r.status == 503 && string_contains(s: r.body, pattern: "writer authority is held by")
     && !string_contains(s: r.body, pattern: "submission unreadable")
 }
 
 test fn an_unfiled_escalation_status_is_text_plain_standing() -> Bool {
-  let body = filed_approval_status_text(status: StatusNotFiled)
+  let body = gunbc.auth.approval_status_wire.filed_approval_status_text(status: gunbc.auth.approval_status_wire.StatusNotFiled)
   string_contains(s: body, pattern: "standing=")
     && !string_contains(s: body, pattern: "{")
 }
@@ -511,13 +428,13 @@ fn caller_supplied_plan_section_title() -> String { "A plan supplied by the call
 
 fn public_plan_section_title() -> String { "Active deliverables" }
 
-fn caller_supplied_plan_fixture() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjected {
-    doc: RoadmapDocument {
+fn caller_supplied_plan_fixture() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected {
+    doc: gunbc.roadmap.roadmap_document.RoadmapDocument {
       preamble: [],
       lead_lanes: [],
       sections: [
-        RoadmapSection { title: caller_supplied_plan_section_title(), elements: [] },
+        gunbc.roadmap.roadmap_document.RoadmapSection { title: caller_supplied_plan_section_title(), elements: [] },
       ],
     },
     accepted: [],
@@ -526,32 +443,32 @@ fn caller_supplied_plan_fixture() -> RoadmapAuthorityProjection {
   }
 }
 
-fn serve_over_plan(plan: RoadmapAuthorityProjection, path: String) -> ServeHttpResponse {
-  serve_over_plan_declaring(plan: plan, daily_body: DailyBodyRenderedUnderThisPlan, path: path)
+fn serve_over_plan(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, path: String) -> extdeps.http.server.ServeHttpResponse {
+  serve_over_plan_declaring(plan: plan, daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan, path: path)
 }
 
 fn serve_over_plan_declaring(
-  plan: RoadmapAuthorityProjection,
-  daily_body: ServedDailyBodyAuthority,
+  plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  daily_body: gunbc.roadmap.roadmap_serve.ServedDailyBodyAuthority,
   path: String,
-) -> ServeHttpResponse {
-  roadmap_serve_respond_over(
-    instance: srv2_preview_dashboard_instance(),
+) -> extdeps.http.server.ServeHttpResponse {
+  gunbc.roadmap.roadmap_serve.roadmap_serve_respond_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     plan: fn() { plan },
     daily_body: daily_body,
     method_label: "GET",
     path: path,
     body: "",
     tailscale_identity: "",
-    ingress: IngressUnattested,
-    release_revision: deploy_witness_release_revision,
+    ingress: gunbc.auth.request_authentication.IngressUnattested,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
 }
 
 test fn witness_dispatch_json_answers_from_the_supplied_plan() -> Bool {
   let r = serve_over_plan(
     plan: caller_supplied_plan_fixture(),
-    path: roadmap_site_dispatch_url_path as String,
+    path: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_dispatch_url_path as String,
   )
   r.status == 200
     && !string_contains(s: r.body, pattern: public_plan_section_title())
@@ -560,8 +477,8 @@ test fn witness_dispatch_json_answers_from_the_supplied_plan() -> Bool {
 test fn witness_supplied_plan_refusal_travels_to_the_wire() -> Bool {
   let detail = "the caller's plan carrier could not be read"
   let dispatch = serve_over_plan(
-    plan: RoadmapAuthorityProjectionRefused { detail: detail },
-    path: roadmap_site_dispatch_url_path as String,
+    plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: detail },
+    path: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_dispatch_url_path as String,
   )
   string_contains(s: dispatch.body, pattern: "\"refused\": true")
     && !string_contains(s: dispatch.body, pattern: public_plan_section_title())
@@ -573,28 +490,27 @@ test fn witness_an_unrouted_path_is_refused_not_answered() -> Bool {
   r.status == 404
 }
 
-fn daily_page_html_over_plan(plan: RoadmapAuthorityProjection) -> String {
-  match try_serialize_html_source(node: roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
+fn daily_page_html_over_plan(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> String {
+  match extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
     proj: plan,
     attempts: [],
     attempts_refused: none,
-    standings: StandingsUnobserved { reason: "witness render: the event carrier is not consulted" },
-    launch: launch_host_unobserved_static_render(),
+    standings: (gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "witness render: the event carrier is not consulted" }),
+    launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(),
     stale_nodes: [],
     profiles: [],
-    memberships: roadmap_memberships(),
-    stylesheet: site_styles(rules: []),
+    stylesheet: gunbc.site.document.site_styles(rules: []), source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded()
   )) {
-    EmitOk { html } => html
-    EmitRejected { reason } => reason
+    extdeps.languages.html.EmitOk { html } => html
+    extdeps.languages.html.EmitRejected { reason } => reason
   }
 }
 
 test fn witness_undeclared_daily_body_refuses_rather_than_answering() -> Bool {
   let r = serve_over_plan_declaring(
     plan: caller_supplied_plan_fixture(),
-    daily_body: DailyBodyAuthorityUnknown,
-    path: roadmap_site_daily_url_path as String,
+    daily_body: gunbc.roadmap.roadmap_serve.DailyBodyAuthorityUnknown,
+    path: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_daily_url_path as String,
   )
   r.status == 503
     && string_contains(s: r.body, pattern: "carries no identity of the authority it came from")
@@ -605,61 +521,61 @@ test fn witness_undeclared_daily_body_refuses_rather_than_answering() -> Bool {
 test fn witness_undeclared_daily_body_costs_no_other_route() -> Bool {
   let dispatch = serve_over_plan_declaring(
     plan: caller_supplied_plan_fixture(),
-    daily_body: DailyBodyAuthorityUnknown,
-    path: roadmap_site_dispatch_url_path as String,
+    daily_body: gunbc.roadmap.roadmap_serve.DailyBodyAuthorityUnknown,
+    path: gunbc.roadmap.roadmap_site_surface_render.roadmap_site_dispatch_url_path as String,
   )
   dispatch.status == 200
     && !string_contains(s: dispatch.body, pattern: public_plan_section_title())
 }
 
 test fn witness_issue_detail_route_selects() -> Bool {
-  selects(method: GET, path: "/issue/some-node", want: IssueDetailPageHandler)
-    && selects(method: GET, path: "/issue/some-node/assignment", want: IssueAssignmentContextHandler)
-    && selects(method: POST, path: "/issue/some-node/assign", want: IssueAssignHandler)
-    && selects(method: POST, path: "/issue/some-node/comment", want: IssueCommentHandler)
+  selects(method: extdeps.ietf.http_semantics.GET, path: "/issue/some-node", want: gunbc.roadmap.roadmap_serve.IssueDetailPageHandler)
+    && selects(method: extdeps.ietf.http_semantics.GET, path: "/issue/some-node/assignment", want: gunbc.roadmap.roadmap_serve.IssueAssignmentContextHandler)
+    && selects(method: extdeps.ietf.http_semantics.POST, path: "/issue/some-node/assign", want: gunbc.roadmap.roadmap_serve.IssueAssignHandler)
+    && selects(method: extdeps.ietf.http_semantics.POST, path: "/issue/some-node/comment", want: gunbc.roadmap.roadmap_serve.IssueCommentHandler)
 }
 
 test fn witness_assign_form_field_reads_urlencoded_body() -> Bool {
   let body = "expected_revision=abc123&return_to=&assignee=briansrls%40gunb.ai"
-  issue_form_field(body: body, name: "assignee") == "briansrls@gunb.ai"
-    && issue_form_field(body: body, name: "expected_revision") == "abc123"
-    && issue_form_field(body: body, name: "return_to") == ""
-    && issue_form_field(body: body, name: "missing") == ""
-    && issue_form_field(body: "assignee=a@b.c", name: "assignee") == "a@b.c"
+  gunbc.roadmap.roadmap_serve.issue_form_field(body: body, name: "assignee") == "briansrls@gunb.ai"
+    && gunbc.roadmap.roadmap_serve.issue_form_field(body: body, name: "expected_revision") == "abc123"
+    && gunbc.roadmap.roadmap_serve.issue_form_field(body: body, name: "return_to") == ""
+    && gunbc.roadmap.roadmap_serve.issue_form_field(body: body, name: "missing") == ""
+    && gunbc.roadmap.roadmap_serve.issue_form_field(body: "assignee=a@b.c", name: "assignee") == "a@b.c"
 }
 
 test fn witness_assign_route_refuses_404_and_403_before_any_host_read() -> Bool {
-  let unknown = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let unknown = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "POST",
     path: "/issue/no-such-issue/assign",
     body: "assignee=briansrls@gunb.ai",
     tailscale_identity: "briansrls@github",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
-  let no_session_no_header = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let no_session_no_header = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "POST",
     path: "/issue/vm-service/assign",
     body: "assignee=briansrls@gunb.ai",
     tailscale_identity: "",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
-  let tailnet_only = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let tailnet_only = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "POST",
     path: "/issue/vm-service/assign",
     body: "assignee=briansrls@gunb.ai",
     tailscale_identity: "briansrls@github",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
-  let bad_selector_tailnet_only = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let bad_selector_tailnet_only = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "POST",
     path: "/issue/vm-service/assign",
     body: "assignee=not-an-email",
     tailscale_identity: "briansrls@github",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   unknown.status == 403
     && string_contains(s: unknown.body, pattern: "google-oidc-session")
@@ -670,16 +586,16 @@ test fn witness_assign_route_refuses_404_and_403_before_any_host_read() -> Bool 
     && bad_selector_tailnet_only.status == 403
 }
 
-fn fixture_human_ref() -> PrincipalRef {
-  PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-human" as NonEmptyStr }
+fn fixture_human_ref() -> gunbc.principal_projection.PrincipalRef {
+  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "sub-human" as std.types.NonEmptyStr }
 }
 
 test fn witness_fabric_assignment_never_dispatches() -> Bool {
-  let r = serve_assignment_launch_follow_through_over(
-    instance: srv2_preview_dashboard_instance(),
+  let r = gunbc.roadmap.roadmap_serve.serve_assignment_launch_follow_through_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     plan: caller_supplied_plan_fixture(),
     node_id: "some-node",
-    assignee: fabric_workflow_principal,
+    assignee: gunbc.principal_projection.fabric_workflow_principal,
     event_id: "evt-9",
     profiles: [],
   )
@@ -693,8 +609,8 @@ test fn witness_fabric_assignment_never_dispatches() -> Bool {
 }
 
 test fn witness_human_assignment_never_dispatches() -> Bool {
-  let r = serve_assignment_launch_follow_through_over(
-    instance: srv2_preview_dashboard_instance(),
+  let r = gunbc.roadmap.roadmap_serve.serve_assignment_launch_follow_through_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     plan: caller_supplied_plan_fixture(),
     node_id: "some-node",
     assignee: fixture_human_ref(),
@@ -710,17 +626,17 @@ test fn witness_human_assignment_never_dispatches() -> Bool {
 }
 
 test fn witness_fabric_refusal_leaves_fabric_assigned_and_locates_the_wait() -> Bool {
-  let blocked = serve_fabric_assignment_response(
+  let blocked = gunbc.roadmap.roadmap_serve.serve_fabric_assignment_response(
     node_id: "some-node",
-    assignee_display: assignment_confirmation_display(assignee: fabric_workflow_principal, profiles: []),
+    assignee_display: gunbc.roadmap.roadmap_serve.assignment_confirmation_display(assignee: gunbc.principal_projection.fabric_workflow_principal, profiles: []),
     event_id: "evt-2",
-    outcome: na(r: LaunchNotReady { missing: [GapDependencies { blockers: ["dep-a", "dep-b"] }] }),
+    outcome: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapDependencies { blockers: ["dep-a", "dep-b"] }] }),
   )
-  let no_capacity = serve_fabric_assignment_response(
+  let no_capacity = gunbc.roadmap.roadmap_serve.serve_fabric_assignment_response(
     node_id: "some-node",
-    assignee_display: assignment_confirmation_display(assignee: fabric_workflow_principal, profiles: []),
+    assignee_display: gunbc.roadmap.roadmap_serve.assignment_confirmation_display(assignee: gunbc.principal_projection.fabric_workflow_principal, profiles: []),
     event_id: "evt-3",
-    outcome: na(r: LaunchNoCapacity { occupied: 3, max_concurrent: 3 }),
+    outcome: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchNoCapacity { occupied: 3, max_concurrent: 3 }),
   )
   blocked.status == 409
     && string_contains(s: blocked.body, pattern: "assigned: some-node → Fabric (fabric@gunb.ai) (event evt-2)")
@@ -735,11 +651,11 @@ test fn witness_fabric_refusal_leaves_fabric_assigned_and_locates_the_wait() -> 
 }
 
 test fn witness_fabric_assignment_admitted_names_the_session() -> Bool {
-  let r = serve_fabric_assignment_response(
+  let r = gunbc.roadmap.roadmap_serve.serve_fabric_assignment_response(
     node_id: "some-node",
-    assignee_display: assignment_confirmation_display(assignee: fabric_workflow_principal, profiles: []),
+    assignee_display: gunbc.roadmap.roadmap_serve.assignment_confirmation_display(assignee: gunbc.principal_projection.fabric_workflow_principal, profiles: []),
     event_id: "evt-4",
-    outcome: Spawned { node_id: "some-node", session_name: "gunbc-some-node-abc", provider: "codex", launch: launch_identity_exemplar() },
+    outcome: gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: "some-node", session_name: "gunbc-some-node-abc", provider: "codex", launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar() },
   )
   r.status == 200
     && string_contains(s: r.body, pattern: "assigned: some-node → Fabric (fabric@gunb.ai) (event evt-4)")
@@ -748,11 +664,11 @@ test fn witness_fabric_assignment_admitted_names_the_session() -> Bool {
 }
 
 test fn witness_reassign_same_revision_joins_the_existing_request() -> Bool {
-  let r = serve_fabric_assignment_response(
+  let r = gunbc.roadmap.roadmap_serve.serve_fabric_assignment_response(
     node_id: "some-node",
-    assignee_display: assignment_confirmation_display(assignee: fabric_workflow_principal, profiles: []),
+    assignee_display: gunbc.roadmap.roadmap_serve.assignment_confirmation_display(assignee: gunbc.principal_projection.fabric_workflow_principal, profiles: []),
     event_id: "evt-5",
-    outcome: na(r: LaunchAlreadyLive { session_name: "gunbc-some-node-abc" }),
+    outcome: na(r: gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name: "gunbc-some-node-abc" }),
   )
   r.status == 200
     && string_contains(s: r.body, pattern: "waiting on fabric: already_live")
@@ -765,45 +681,45 @@ test fn witness_comment_body_parse_cuts_at_the_first_field_and_keeps_markdown_ve
   let keyless = "body=just the body"
   let trailing_newlines = "key=k&body=line%0A%0A"
   let no_body = "key=k&expected_revision=x"
-  issue_comment_body_of(wire: with_key) == "first line\nsecond line\nbody= not a field"
-    && issue_comment_body_of(wire: keyless) == "just the body"
-    && issue_comment_body_of(wire: trailing_newlines) == "line\n\n"
-    && issue_comment_body_of(wire: no_body) == ""
-    && issue_comment_body_of(wire: "") == ""
+  gunbc.roadmap.roadmap_serve.issue_comment_body_of(wire: with_key) == "first line\nsecond line\nbody= not a field"
+    && gunbc.roadmap.roadmap_serve.issue_comment_body_of(wire: keyless) == "just the body"
+    && gunbc.roadmap.roadmap_serve.issue_comment_body_of(wire: trailing_newlines) == "line\n\n"
+    && gunbc.roadmap.roadmap_serve.issue_comment_body_of(wire: no_body) == ""
+    && gunbc.roadmap.roadmap_serve.issue_comment_body_of(wire: "") == ""
 }
 
 test fn witness_comment_route_refuses_404_and_403_before_any_host_read() -> Bool {
-  let unknown = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let unknown = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "POST",
     path: "/issue/no-such-issue/comment",
     body: "body=hello",
     tailscale_identity: "briansrls@github",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
-  let no_session_no_header = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let no_session_no_header = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "POST",
     path: "/issue/vm-service/comment",
     body: "body=hello",
     tailscale_identity: "",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
-  let tailnet_only = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let tailnet_only = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "POST",
     path: "/issue/vm-service/comment",
     body: "body=hello",
     tailscale_identity: "briansrls@github",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
-  let empty_body_tailnet_only = roadmap_serve_respond_for_instance(
-    instance: srv2_preview_dashboard_instance(),
+  let empty_body_tailnet_only = gunbc.roadmap.roadmap_serve.roadmap_serve_respond_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     method_label: "POST",
     path: "/issue/vm-service/comment",
     body: "key=k&body=",
     tailscale_identity: "briansrls@github",
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   unknown.status == 403
     && string_contains(s: unknown.body, pattern: "google-oidc-session")
@@ -816,12 +732,12 @@ test fn witness_comment_route_refuses_404_and_403_before_any_host_read() -> Bool
 
 test fn witness_comment_recorded_response_names_the_deep_link() -> Bool {
   let comments = [
-    IssueComment { ordinal: 1, comment: "k1" as NonEmptyStr, author: EventPrincipalAuthenticated { ref: fixture_human_ref() }, body: "one", visibility: "public" as NonEmptyStr, parent_comment: none, created_at: "t1", edited_at: "", deleted: false },
-    IssueComment { ordinal: 2, comment: "k2" as NonEmptyStr, author: EventPrincipalAuthenticated { ref: fixture_human_ref() }, body: "two", visibility: "public" as NonEmptyStr, parent_comment: none, created_at: "t2", edited_at: "", deleted: false },
+    gunbc.roadmap.roadmap_event_log.IssueComment { ordinal: 1, comment: "k1" as std.types.NonEmptyStr, author: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: fixture_human_ref() }, body: "one", visibility: "public" as std.types.NonEmptyStr, parent_comment: none, created_at: "t1", edited_at: "", deleted: false },
+    gunbc.roadmap.roadmap_event_log.IssueComment { ordinal: 2, comment: "k2" as std.types.NonEmptyStr, author: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: fixture_human_ref() }, body: "two", visibility: "public" as std.types.NonEmptyStr, parent_comment: none, created_at: "t2", edited_at: "", deleted: false },
   ]
-  let first = serve_comment_recorded_response(node_id: "demo-node", comments: comments, comment: "k2", event_id: "evt-9", already_present: false)
-  let retry = serve_comment_recorded_response(node_id: "demo-node", comments: comments, comment: "k2", event_id: "", already_present: true)
-  let missing = serve_comment_recorded_response(node_id: "demo-node", comments: comments, comment: "k9", event_id: "evt-10", already_present: false)
+  let first = gunbc.roadmap.roadmap_serve.serve_comment_recorded_response(node_id: "demo-node", comments: comments, comment: "k2", event_id: "evt-9", already_present: false)
+  let retry = gunbc.roadmap.roadmap_serve.serve_comment_recorded_response(node_id: "demo-node", comments: comments, comment: "k2", event_id: "", already_present: true)
+  let missing = gunbc.roadmap.roadmap_serve.serve_comment_recorded_response(node_id: "demo-node", comments: comments, comment: "k9", event_id: "evt-10", already_present: false)
   first.status == 200
     && string_contains(s: first.body, pattern: "comment recorded: /issue/demo-node#comment-2 (event evt-9)")
     && retry.status == 200
@@ -830,103 +746,103 @@ test fn witness_comment_recorded_response_names_the_deep_link() -> Bool {
     && !string_contains(s: missing.body, pattern: "#comment-")
 }
 
-fn witness_auth_session() -> AuthenticatedSession {
-  AuthenticatedSession {
-    session_id: "session-1" as NonEmptyStr,
-    principal: PrincipalRef {
-      authority: "google-oidc" as NonEmptyStr,
-      namespace: "accounts" as NonEmptyStr,
-      subject: "sub-1" as NonEmptyStr,
+fn witness_auth_session() -> gunbc.auth.session.AuthenticatedSession {
+  gunbc.auth.session.AuthenticatedSession {
+    session_id: "session-1" as std.types.NonEmptyStr,
+    principal: gunbc.principal_projection.PrincipalRef {
+      authority: "google-oidc" as std.types.NonEmptyStr,
+      namespace: "accounts" as std.types.NonEmptyStr,
+      subject: "sub-1" as std.types.NonEmptyStr,
     },
     authenticated_at: "2026-09-27T00:00:00Z",
     expires_at: "2026-09-27T12:00:00Z",
-    auth_method: AuthMethodGoogleOidc,
-    client: SessionClientTrackerWeb,
-    csrf: CsrfToken { token: "csrf-1" as NonEmptyStr },
-    profile: SessionProfile {
-      picture: Present { value: Uri { scheme: Https, locator: "lh3.googleusercontent.com/a/avatar-sub-1" as NonEmptyStr } },
+    auth_method: gunbc.auth.session.AuthMethodGoogleOidc,
+    client: gunbc.auth.session.SessionClientTrackerWeb,
+    csrf: gunbc.auth.session.CsrfToken { token: "csrf-1" as std.types.NonEmptyStr },
+    profile: gunbc.auth.session.SessionProfile {
+      picture: Present { value: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "lh3.googleusercontent.com/a/avatar-sub-1" as std.types.NonEmptyStr } },
       name: Present { value: "Test Operator" },
-      email: Present { value: "operator@gunb.ai" as Email },
+      email: Present { value: "operator@gunb.ai" as std.types.Email },
     },
   }
 }
 
-fn witness_auth_session_without_picture() -> AuthenticatedSession {
-  AuthenticatedSession {
-    session_id: "session-1" as NonEmptyStr,
-    principal: PrincipalRef {
-      authority: "google-oidc" as NonEmptyStr,
-      namespace: "accounts" as NonEmptyStr,
-      subject: "sub-1" as NonEmptyStr,
+fn witness_auth_session_without_picture() -> gunbc.auth.session.AuthenticatedSession {
+  gunbc.auth.session.AuthenticatedSession {
+    session_id: "session-1" as std.types.NonEmptyStr,
+    principal: gunbc.principal_projection.PrincipalRef {
+      authority: "google-oidc" as std.types.NonEmptyStr,
+      namespace: "accounts" as std.types.NonEmptyStr,
+      subject: "sub-1" as std.types.NonEmptyStr,
     },
     authenticated_at: "2026-09-27T00:00:00Z",
     expires_at: "2026-09-27T12:00:00Z",
-    auth_method: AuthMethodGoogleOidc,
-    client: SessionClientTrackerWeb,
-    csrf: CsrfToken { token: "csrf-1" as NonEmptyStr },
-    profile: SessionProfile { picture: none, name: none, email: none },
+    auth_method: gunbc.auth.session.AuthMethodGoogleOidc,
+    client: gunbc.auth.session.SessionClientTrackerWeb,
+    csrf: gunbc.auth.session.CsrfToken { token: "csrf-1" as std.types.NonEmptyStr },
+    profile: gunbc.auth.session.SessionProfile { picture: none, name: none, email: none },
   }
 }
 
 test fn the_session_and_login_routes_select_their_handlers() -> Bool {
-  match roadmap_serve_route_table_build() {
-    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
-    ServedRouteTableBuilt { table: t } =>
-      match serve_select_route(table: t, method: GET, path: "/auth/session") {
-        SelectedDynamic { handler: AuthSessionHandler, params: _ } => true
+  match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
+    extdeps.http.server.ServedRouteTableBuilt { table: t } =>
+      match extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.GET, path: "/auth/session") {
+        extdeps.http.server.SelectedDynamic { handler: gunbc.roadmap.roadmap_serve.AuthSessionHandler, params: _ } => true
         _ => false
       }
-        && match serve_select_route(table: t, method: GET, path: "/auth/login") {
-          SelectedDynamic { handler: AuthLoginHandler, params: _ } => true
+        && match extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.GET, path: "/auth/login") {
+          extdeps.http.server.SelectedDynamic { handler: gunbc.roadmap.roadmap_serve.AuthLoginHandler, params: _ } => true
           _ => false
         }
-        && match serve_select_route(table: t, method: GET, path: "/auth/google/callback") {
-          SelectedDynamic { handler: AuthGoogleCallbackHandler, params: _ } => true
+        && match extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.GET, path: "/auth/google/callback") {
+          extdeps.http.server.SelectedDynamic { handler: gunbc.roadmap.roadmap_serve.AuthGoogleCallbackHandler, params: _ } => true
           _ => false
         }
-        && match serve_select_route(table: t, method: POST, path: "/auth/logout") {
-          SelectedDynamic { handler: AuthLogoutHandler, params: _ } => true
+        && match extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.POST, path: "/auth/logout") {
+          extdeps.http.server.SelectedDynamic { handler: gunbc.roadmap.roadmap_serve.AuthLogoutHandler, params: _ } => true
           _ => false
         }
   }
 }
 
 test fn the_session_route_renders_anonymous_and_authenticated_standings() -> Bool {
-  string_contains(s: auth_session_body(evidence: AuthAbsent), pattern: "\"authenticated\": false")
-    && !string_contains(s: auth_session_body(evidence: AuthAbsent), pattern: "principal:")
-    && string_contains(s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session() }), pattern: "\"authenticated\": true")
-    && string_contains(s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session() }), pattern: "principal:google-oidc/accounts/sub-1")
-    && string_contains(s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session() }), pattern: "2026-09-27T12:00:00Z")
-    && string_contains(s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session() }), pattern: "csrf-1")
-    && !string_contains(s: auth_session_body(evidence: AuthAbsent), pattern: "csrf")
+  string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.AuthAbsent), pattern: "\"authenticated\": false")
+    && !string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.AuthAbsent), pattern: "principal:")
+    && string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() }), pattern: "\"authenticated\": true")
+    && string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() }), pattern: "principal:google-oidc/accounts/sub-1")
+    && string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() }), pattern: "2026-09-27T12:00:00Z")
+    && string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() }), pattern: "csrf-1")
+    && !string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.AuthAbsent), pattern: "csrf")
 }
 
 test fn the_session_wire_carries_the_picture_only_when_the_profile_projects_one() -> Bool {
   string_contains(
-    s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session() }),
+    s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() }),
     pattern: "\"picture\": \"https://lh3.googleusercontent.com/a/avatar-sub-1\"",
   )
     && string_contains(
-      s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session() }),
+      s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() }),
       pattern: "\"name\": \"Test Operator\"",
     )
-    && !string_contains(s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session_without_picture() }), pattern: "\"picture\"")
-    && !string_contains(s: auth_session_body(evidence: GoogleOidcSession { session: witness_auth_session_without_picture() }), pattern: "\"name\"")
-    && !string_contains(s: auth_session_body(evidence: AuthAbsent), pattern: "\"picture\"")
-    && !string_contains(s: auth_session_body(evidence: AuthAbsent), pattern: "\"name\"")
-    && !string_contains(s: auth_session_body(evidence: SessionStandingInvalid { standing: SessionCookieAbsent }), pattern: "\"picture\"")
-    && !string_contains(s: auth_session_body(evidence: SessionStandingInvalid { standing: SessionCookieAbsent }), pattern: "\"name\"")
+    && !string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session_without_picture() }), pattern: "\"picture\"")
+    && !string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session_without_picture() }), pattern: "\"name\"")
+    && !string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.AuthAbsent), pattern: "\"picture\"")
+    && !string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: gunbc.auth.request_authentication.AuthAbsent), pattern: "\"name\"")
+    && !string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieAbsent }), pattern: "\"picture\"")
+    && !string_contains(s: gunbc.roadmap.roadmap_serve.auth_session_body(evidence: SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieAbsent }), pattern: "\"name\"")
 }
 
 test fn witness_inline_assignment_context_refuses_without_session_or_issue() -> Bool {
-  let anonymous = serve_issue_assignment_context_over(
-    instance: srv2_preview_dashboard_instance(), plan: caller_supplied_plan_fixture(), params: [],
-    request: ServeHttpRequest { method: GET, path: "/issue/missing/assignment", body: "",
-      security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent } })
-  let unknown = serve_issue_assignment_context_over(
-    instance: srv2_preview_dashboard_instance(), plan: caller_supplied_plan_fixture(), params: [],
-    request: ServeHttpRequest { method: GET, path: "/issue/missing/assignment", body: "",
-      security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: GoogleOidcSession { session: witness_auth_session() } } })
+  let anonymous = gunbc.roadmap.roadmap_serve.serve_issue_assignment_context_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: caller_supplied_plan_fixture(), params: [],
+    request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.GET, path: "/issue/missing/assignment", body: "",
+      security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent } })
+  let unknown = gunbc.roadmap.roadmap_serve.serve_issue_assignment_context_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: caller_supplied_plan_fixture(), params: [],
+    request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.GET, path: "/issue/missing/assignment", body: "",
+      security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() } } })
   anonymous.status == 401
     && string_contains(s: anonymous.body, pattern: "Sign in")
     && !string_contains(s: anonymous.body, pattern: "csrf")
@@ -935,68 +851,68 @@ test fn witness_inline_assignment_context_refuses_without_session_or_issue() -> 
 }
 
 test fn roadmap_approval_rows_are_projected_from_the_broker() -> Bool {
-  let projected = roadmap_serve_approval_cutover_route_specs()
-  let broker = approval_broker_route_specs()
+  let projected = gunbc.roadmap.roadmap_serve.roadmap_serve_approval_cutover_route_specs()
+  let broker = gunbc.auth.approval_broker_serve.approval_broker_route_specs()
   count(projected) > 0
     && all(projected, p => any(broker, b => b.method == p.method && b.raw == p.raw))
-    && count(roadmap_serve_route_specs())
-       == count(roadmap_serve_own_route_specs()) + count(projected)
+    && count(gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
+       == count(gunbc.roadmap.roadmap_serve.roadmap_serve_own_route_specs()) + count(projected)
 }
 
-fn roadmap_approval_request_lands_on_the_broker_arm(method: HttpMethod, path: String) -> Bool {
-  match serve_select_route(table: live_table_or_empty(), method: method, path: path) {
-    SelectedDynamic { handler: h, params: _ } => match h {
-      ApprovalBrokerCutoverHandler { route: _ } => true
+fn roadmap_approval_request_lands_on_the_broker_arm(method: extdeps.ietf.http_semantics.HttpMethod, path: String) -> Bool {
+  match extdeps.http.server.serve_select_route(table: live_table_or_empty(), method: method, path: path) {
+    extdeps.http.server.SelectedDynamic { handler: h, params: _ } => match h {
+      gunbc.roadmap.roadmap_serve.ApprovalBrokerCutoverHandler { route: _ } => true
       _ => false
     }
-    SelectedStatic { route: _ } => false
-    MethodNotAllowed { allowed: _ } => false
-    NoRouteMatched => false
+    extdeps.http.server.SelectedStatic { route: _ } => false
+    extdeps.http.server.MethodNotAllowed { allowed: _ } => false
+    extdeps.http.server.NoRouteMatched => false
   }
 }
 
 test fn roadmap_approval_paths_are_owned_only_by_the_broker_arm() -> Bool {
-  roadmap_approval_request_lands_on_the_broker_arm(method: POST, path: "/approvals")
-    && roadmap_approval_request_lands_on_the_broker_arm(method: GET, path: "/approvals/esc-1")
+  roadmap_approval_request_lands_on_the_broker_arm(method: extdeps.ietf.http_semantics.POST, path: "/approvals")
+    && roadmap_approval_request_lands_on_the_broker_arm(method: extdeps.ietf.http_semantics.GET, path: "/approvals/esc-1")
 }
 
 test fn a_planted_header_list_reads_as_absent_single_or_repeated() -> Bool {
   let headers = [
-    ServeRequestHeader { name: "accept", value: "text/html" },
-    ServeRequestHeader { name: "x-cookie", value: "gunbc_session=planted" },
-    ServeRequestHeader { name: "cookie", value: "theme=dark" },
+    extdeps.http.server.ServeRequestHeader { name: "accept", value: "text/html" },
+    extdeps.http.server.ServeRequestHeader { name: "x-cookie", value: "gunbc_session=planted" },
+    extdeps.http.server.ServeRequestHeader { name: "cookie", value: "theme=dark" },
   ]
-  serve_request_header_reading(headers: headers, name: "cookie") == ServeRequestHeaderSingle { value: "theme=dark" }
-    && serve_request_header_reading(headers: headers, name: "authorization") == ServeRequestHeaderAbsent
-    && serve_request_header_reading(headers: [], name: "cookie") == ServeRequestHeaderAbsent
-    && serve_request_header_reading(
-      headers: concat(headers, [ServeRequestHeader { name: "cookie", value: "theme=light" }]),
+  extdeps.http.server.serve_request_header_reading(headers: headers, name: "cookie") == extdeps.http.server.ServeRequestHeaderSingle { value: "theme=dark" }
+    && extdeps.http.server.serve_request_header_reading(headers: headers, name: "authorization") == extdeps.http.server.ServeRequestHeaderAbsent
+    && extdeps.http.server.serve_request_header_reading(headers: [], name: "cookie") == extdeps.http.server.ServeRequestHeaderAbsent
+    && extdeps.http.server.serve_request_header_reading(
+      headers: concat(headers, [extdeps.http.server.ServeRequestHeader { name: "cookie", value: "theme=light" }]),
       name: "cookie",
-    ) == ServeRequestHeaderRepeated { occurrences: 2 }
+    ) == extdeps.http.server.ServeRequestHeaderRepeated { occurrences: 2 }
 }
 
-fn witness_assignment_context_over_headers(headers: List<ServeRequestHeader>) -> ServeWireResponse {
-  roadmap_serve_handle_over(
-    instance: srv2_preview_dashboard_instance(),
+fn witness_assignment_context_over_headers(headers: std.types.List<extdeps.http.server.ServeRequestHeader>) -> extdeps.http.server.ServeWireResponse {
+  gunbc.roadmap.roadmap_serve.roadmap_serve_handle_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     plan: fn() { caller_supplied_plan_fixture() },
-    daily_body: DailyBodyRenderedUnderThisPlan,
+    daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan,
     method: "GET",
     path: "/issue/demo-node/assignment",
     body: "",
     tailscale_identity: "",
-    ingress: IngressUnattested,
+    ingress: gunbc.auth.request_authentication.IngressUnattested,
     request_headers: headers,
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
 }
 
 test fn the_served_entry_reads_the_cookie_field_from_its_declared_request_headers() -> Bool {
-  let absent = witness_assignment_context_over_headers(headers: [ServeRequestHeader { name: "accept", value: "application/json" }])
-  let other = witness_assignment_context_over_headers(headers: [ServeRequestHeader { name: "cookie", value: "theme=dark" }])
-  let malformed = witness_assignment_context_over_headers(headers: [ServeRequestHeader { name: "cookie", value: "gunbc_session=a; gunbc_session=b" }])
+  let absent = witness_assignment_context_over_headers(headers: [extdeps.http.server.ServeRequestHeader { name: "accept", value: "application/json" }])
+  let other = witness_assignment_context_over_headers(headers: [extdeps.http.server.ServeRequestHeader { name: "cookie", value: "theme=dark" }])
+  let malformed = witness_assignment_context_over_headers(headers: [extdeps.http.server.ServeRequestHeader { name: "cookie", value: "gunbc_session=a; gunbc_session=b" }])
   let repeated = witness_assignment_context_over_headers(headers: [
-    ServeRequestHeader { name: "cookie", value: "gunbc_session=a" },
-    ServeRequestHeader { name: "cookie", value: "gunbc_session=b" },
+    extdeps.http.server.ServeRequestHeader { name: "cookie", value: "gunbc_session=a" },
+    extdeps.http.server.ServeRequestHeader { name: "cookie", value: "gunbc_session=b" },
   ])
   absent.status == 401
     && absent.body == "Sign in to assign this issue."
@@ -1010,32 +926,32 @@ test fn the_served_entry_reads_the_cookie_field_from_its_declared_request_header
 
 
 test fn preference_routes_are_account_scoped_and_require_csrf_before_store_access() -> Bool {
-  let anonymous = ServeHttpRequest { method: GET, path: "/preferences/issues", body: "", security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent } }
-  let no_csrf = ServeHttpRequest { method: POST, path: "/preferences/issues", body: "preferences=invalid", security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: GoogleOidcSession { session: witness_auth_session() } } }
-  selects(method: GET, path: "/preferences/issues", want: IssueViewPreferencesReadHandler)
-    && selects(method: POST, path: "/preferences/issues", want: IssueViewPreferencesSaveHandler)
-    && serve_issue_view_preferences_over(instance: srv2_preview_dashboard_instance(), request: anonymous, saving: false).status == 401
-    && serve_issue_view_preferences_over(instance: srv2_preview_dashboard_instance(), request: anonymous, saving: true).status == 401
-    && match human_write_admission(route_path: "/preferences/issues", action: ServeActionSaveOwnView, security: no_csrf.security, authorization_policy: tracker_write_authorization_policy, deployment_policy: roadmap_deployment_access_policy, csrf_presented: "", observed_at: fn() { "2026-09-27T01:00:00Z" }) {
-      Deny { refusal: _ } => true
-      Permit => false
+  let anonymous = extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.GET, path: "/preferences/issues", body: "", security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent } }
+  let no_csrf = extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.POST, path: "/preferences/issues", body: "preferences=invalid", security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() } } }
+  selects(method: extdeps.ietf.http_semantics.GET, path: "/preferences/issues", want: gunbc.roadmap.roadmap_serve.IssueViewPreferencesReadHandler)
+    && selects(method: extdeps.ietf.http_semantics.POST, path: "/preferences/issues", want: gunbc.roadmap.roadmap_serve.IssueViewPreferencesSaveHandler)
+    && gunbc.roadmap.roadmap_serve.serve_issue_view_preferences_over(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), request: anonymous, saving: false).status == 401
+    && gunbc.roadmap.roadmap_serve.serve_issue_view_preferences_over(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), request: anonymous, saving: true).status == 401
+    && match gunbc.auth.request_authentication.human_write_admission(route_path: "/preferences/issues", action: gunbc.auth.request_authentication.ServeActionSaveOwnView, security: no_csrf.security, authorization_policy: gunbc.auth.request_authentication.tracker_write_authorization_policy, deployment_policy: gunbc.auth.request_authentication.roadmap_deployment_access_policy, csrf_presented: "", observed_at: fn() { "2026-09-27T01:00:00Z" }) {
+      std.access.Deny { refusal: _ } => true
+      std.access.Permit => false
     }
 }
 
 test fn issue_query_selects_read_only_route_and_refuses_invalid_views() -> Bool {
-  let request = ServeHttpRequest { method: POST, path: "/issues/query", body: "preferences=invalid&offset=0", security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent } }
-  selects(method: POST, path: "/issues/query", want: IssueQueryHandler)
-    && serve_issue_query(instance: srv2_preview_dashboard_instance(), request: request).status == 400
+  let request = extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.POST, path: "/issues/query", body: "preferences=invalid&offset=0", security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent } }
+  selects(method: extdeps.ietf.http_semantics.POST, path: "/issues/query", want: gunbc.roadmap.roadmap_serve.IssueQueryHandler)
+    && gunbc.roadmap.roadmap_serve.serve_issue_query(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), request: request).status == 400
 }
 
 test fn a_refused_follow_up_enqueue_keeps_the_action_status_and_names_the_refusal() -> Bool {
-  let ok = serve_text_response(status: 200, content_type: text_plain_utf8, body: "assigned\n")
-  let recorded = serve_attaching_follow_ups(response: ok, enqueues: [
-    BeltObligationStarted { unit: "gunbc-obligation-srv1-live-observe.service" as NonEmptyStr },
-    BeltObligationHeld { unit: "gunbc-obligation-srv1-live-launch.service" as NonEmptyStr },
+  let ok = gunbc.roadmap.roadmap_serve.serve_text_response(status: 200, content_type: extdeps.http.server.text_plain_utf8, body: "assigned\n")
+  let recorded = gunbc.roadmap.roadmap_serve.serve_attaching_follow_ups(response: ok, enqueues: [
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: "gunbc-obligation-srv1-live-observe.service" as std.types.NonEmptyStr },
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationHeld { unit: "gunbc-obligation-srv1-live-launch.service" as std.types.NonEmptyStr },
   ])
-  let refused = serve_attaching_follow_ups(response: ok, enqueues: [
-    BeltObligationEnqueueRefused { unit: "gunbc-obligation-srv1-live-observe.service" as NonEmptyStr, reason: "user manager unread" },
+  let refused = gunbc.roadmap.roadmap_serve.serve_attaching_follow_ups(response: ok, enqueues: [
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueueRefused { unit: "gunbc-obligation-srv1-live-observe.service" as std.types.NonEmptyStr, reason: "user manager unread" },
   ])
   recorded.status == 200 && recorded.body == "assigned\n"
     && refused.status == 200

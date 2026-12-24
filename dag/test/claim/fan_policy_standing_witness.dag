@@ -1,151 +1,31 @@
 module test.claim.fan_policy_standing_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { RevolutionsPerMinute, celsius_count, percent, percent_count, rpm, rpm_count, second, second_count }
-import extdeps.units.iec_61672 { dba_difference_tenths, tenths_dba }
-import extdeps.bmc.endpoint { AmiMegaRac, Ipmi, OpenBmc }
-import extdeps.bmc.phosphor_fan_control {
-  ZoneSensorNonFunctional,
-  ZoneSensorUnavailable,
-  phosphor_fan_failsafe_condition_label,
-  phosphor_fan_failsafe_duty_read_obligation,
-  phosphor_fan_zone_enters_failsafe,
-}
-import extdeps.bmc.megarac_fan_policy {
-  MegaRacSpxRest,
-  megarac_fan_mode_surface,
-  megarac_fan_mode_surface_read_obligation,
-  megarac_fan_mode_surface_write_obligation,
-  megarac_fan_mode_transport,
-  megarac_fan_policy_read_obligation,
-  megarac_fan_sdr_protocol_floor,
-}
-import extdeps.bmc.ipmi_sdr {
-  SdrFanDuty,
-  SdrFanNoReading,
-  SdrFanReadingUnrecognised,
-  SdrFanRpm,
-  SdrLineDecoded,
-  SdrLineUnstructured,
-  SdrTemperatureDegreesC,
-  SdrTemperaturePublication,
-  TemperaturePublished,
-  TemperatureSensorsSilent,
-  TemperatureNoSensorRows,
-  TemperatureUndecodable,
-  sdr_temperature_publication,
-  sdr_decode_line,
-  sdr_decode_lines,
-  sdr_decoded_lines,
-  sdr_fan_reading,
-  sdr_temperature_reading,
-  sdr_unstructured_texts,
-}
-import product.placement_supply { SiteIdentity }
-import product.host_identity { HostIdentity }
-import product.fan_tach { FanTachEndpointIdentity }
-import product.acoustic_ceiling {
-  AcousticCeiling,
-  AcousticOverCeiling,
-  AcousticPositionsIncomparable,
-  AcousticWithinCeiling,
-  FanDatasheetPosition,
-  MeasuredAtPosition,
-  OperatorStatedTolerance,
-  SiteListeningPosition,
-  acoustic_level_against_ceiling,
-}
-import product.fan_policy_standing {
-  FailsafeBeforeHostTelemetry,
-  FailsafeHeldAfterPost,
-  FanDriveDuty,
-  FanDriveTachOnly,
-  FanDutyNotReported,
-  FanDutyExcursionOverCeiling,
-  NoPostTransitionWindow,
-  OutlivedPostTransitionWindow,
-  WithinPostTransitionWindow,
-  FanDutySteadyCurveOverCeiling,
-  FanDutyWithinCeiling,
-  FanPolicyAuthority,
-  FanPolicySample,
-  FanPolicyStanding,
-  FanPolicyUnderdetermined,
-  BelowCatalogMaximum,
-  NearCatalogMaximum,
-  RpmWithoutDutyTelemetry,
-  HostPostState,
-  HostPosted,
-  HostPoweredOff,
-  HostPoweredOnPrePost,
-  HostPostStateUnobserved,
-  PostPostTransition,
-  SteadyCurve,
-  FanPolicyCeilingUnderdetermined,
-  FanPolicyCeilingUnenforceable,
-  FanPolicyFailsafeWindowOverCeiling,
-  FanPolicySteadyCurveOverCeiling,
-  FanPolicyWithinSiteCeiling,
-  FanDutyCeilingVerdict,
-  fan_drive_against_duty_ceiling,
-  fan_policy_against_duty_ceiling,
-  fan_policy_against_ceiling,
-  fan_policy_standing_label,
-  fan_policy_standing_of_sample,
-}
-import extdeps.bmc.ipmi_chassis_control {
-  ChassisPowerRead,
-  ChassisStatusUndecodable,
-  chassis_observation,
-  ChassisUnreadable,
-  ChassisPowerLineAbsent,
-  ChassisPowerLineOff,
-  ChassisPowerLineOn,
-  chassis_power_line,
-}
-import gunbc.machine_intake.bmc_fan_observation {
-  SdrVerboseNotRequired,
-  FanObservationRound,
-  FanSensorObservation,
-  FanSensorsRead,
-  FanSensorsUnreadable,
-  ThermalRead,
-  ThermalUnreadable,
-  round_fan_lines,
-  elapsed_at_round,
-  post_state_of_round,
-  first_posted_round_index,
-  samples_of_round,
-  render_series,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.fleet.fleet_fan_converge_routes { fan_converge_route_for_family }
 
-data witness_host: HostIdentity = "mtcollins1" as HostIdentity
+data witness_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_4a10df
 
-data witness_authority: FanPolicyAuthority = FanPolicyAuthority {
-  declaration: DeclarationRef {
+data witness_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
+  declaration: std.decl_ref.DeclarationRef {
     module_path: "extdeps.bmc.megarac_fan_policy",
     decl_name: "megarac_fan_policy_standing",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 test fn witness_phosphor_failsafe_enters_on_one_condition() -> Bool {
-  phosphor_fan_zone_enters_failsafe(conditions: [ZoneSensorUnavailable])
-    && !phosphor_fan_zone_enters_failsafe(conditions: [])
+  extdeps.bmc.phosphor_fan_control.phosphor_fan_zone_enters_failsafe(conditions: [extdeps.bmc.phosphor_fan_control.ZoneSensorUnavailable])
+    && !extdeps.bmc.phosphor_fan_control.phosphor_fan_zone_enters_failsafe(conditions: [])
 }
 
 test fn witness_phosphor_resumes_only_when_every_condition_clears() -> Bool {
-  phosphor_fan_zone_enters_failsafe(conditions: [ZoneSensorUnavailable, ZoneSensorNonFunctional])
-    && !phosphor_fan_zone_enters_failsafe(conditions: [])
-    && phosphor_fan_failsafe_condition_label(condition: ZoneSensorNonFunctional) == "ZoneSensorNonFunctional"
+  extdeps.bmc.phosphor_fan_control.phosphor_fan_zone_enters_failsafe(conditions: [extdeps.bmc.phosphor_fan_control.ZoneSensorUnavailable, extdeps.bmc.phosphor_fan_control.ZoneSensorNonFunctional])
+    && !extdeps.bmc.phosphor_fan_control.phosphor_fan_zone_enters_failsafe(conditions: [])
+    && extdeps.bmc.phosphor_fan_control.phosphor_fan_failsafe_condition_label(condition: extdeps.bmc.phosphor_fan_control.ZoneSensorNonFunctional) == "ZoneSensorNonFunctional"
 }
 
 test fn witness_neither_family_asserts_a_failsafe_duty() -> Bool {
-  match phosphor_fan_failsafe_duty_read_obligation() {
+  match extdeps.bmc.phosphor_fan_control.phosphor_fan_failsafe_duty_read_obligation() {
     Absent => false
-    Present { value: _ } => match megarac_fan_policy_read_obligation() {
+    Present { value: _ } => match extdeps.bmc.megarac_fan_policy.megarac_fan_policy_read_obligation() {
       Absent => false
       Present { value: _ } => true
     }
@@ -153,16 +33,16 @@ test fn witness_neither_family_asserts_a_failsafe_duty() -> Bool {
 }
 
 test fn witness_megarac_fan_mode_surface_is_reads_cited_spx_rest() -> Bool {
-  match megarac_fan_mode_surface_read_obligation(surface: megarac_fan_mode_surface) {
+  match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface_read_obligation(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
     Present { value: _ } => false
     Absent =>
-      match megarac_fan_mode_surface_write_obligation(surface: megarac_fan_mode_surface) {
+      match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface_write_obligation(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
         Absent => false
         Present { value: _ } =>
-          match megarac_fan_mode_transport(surface: megarac_fan_mode_surface) {
-            Present { value: MegaRacSpxRest {} } =>
-              match megarac_fan_sdr_protocol_floor() {
-                Ipmi => true
+          match extdeps.bmc.megarac_fan_policy.megarac_fan_mode_transport(surface: extdeps.bmc.megarac_fan_policy.megarac_fan_mode_surface) {
+            Present { value: extdeps.bmc.megarac_fan_policy.MegaRacSpxRest {} } =>
+              match extdeps.bmc.megarac_fan_policy.megarac_fan_sdr_protocol_floor() {
+                extdeps.bmc.endpoint.Ipmi => true
                 _ => false
               }
             Absent => false
@@ -178,196 +58,196 @@ data witness_temperature_stdout_posted: String = "CPU0_Temp        | 01h | ok  |
 data witness_temperature_stdout_prepost: String = "CPU0_Temp        | 01h | ns  |  3.1 | No Reading\nDIMM_Temp        | 02h | ns  |  3.2 | No Reading\n"
 
 test fn witness_sdr_line_decodes_five_fields() -> Bool {
-  match sdr_decode_line(text: "FAN1             | 41h | ok  |  7.1 | 8600 RPM") {
-    SdrLineUnstructured { text: _ } => false
-    SdrLineDecoded { line: l } => (l.name as String) == "FAN1"
+  match extdeps.bmc.ipmi_sdr.sdr_decode_line(text: "FAN1             | 41h | ok  |  7.1 | 8600 RPM") {
+    extdeps.bmc.ipmi_sdr.SdrLineUnstructured { text: _ } => false
+    extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: l } => (l.name as String) == "FAN1"
       && (l.status as String) == "ok"
       && (l.reading_text as String) == "8600 RPM"
   }
 }
 
 test fn witness_sdr_non_record_line_is_unstructured_and_counted() -> Bool {
-  match sdr_decode_line(text: "Unable to establish IPMI v2 / RMCP+ session") {
-    SdrLineDecoded { line: _ } => false
-    SdrLineUnstructured { text: t } => t != ""
-  } && sdr_unstructured_texts(results: sdr_decode_lines(stdout: "garbage\nFAN1 | 41h | ok | 7.1 | 8600 RPM\n")) == ["garbage"]
+  match extdeps.bmc.ipmi_sdr.sdr_decode_line(text: "Unable to establish IPMI v2 / RMCP+ session") {
+    extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: _ } => false
+    extdeps.bmc.ipmi_sdr.SdrLineUnstructured { text: t } => t != ""
+  } && extdeps.bmc.ipmi_sdr.sdr_unstructured_texts(results: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: "garbage\nFAN1 | 41h | ok | 7.1 | 8600 RPM\n")) == ["garbage"]
 }
 
 test fn witness_fan_reading_arms_stay_distinct() -> Bool {
-  let lines = sdr_decoded_lines(results: sdr_decode_lines(stdout: witness_fan_stdout))
+  let lines = extdeps.bmc.ipmi_sdr.sdr_decoded_lines(results: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: witness_fan_stdout))
   lines.length() == 3
-    && match sdr_fan_reading(reading_text: "8600 RPM") {
-      SdrFanRpm { speed: s } => rpm_count(r: s) == 8600
+    && match extdeps.bmc.ipmi_sdr.sdr_fan_reading(reading_text: "8600 RPM") {
+      extdeps.bmc.ipmi_sdr.SdrFanRpm { speed: s } => std.measure.rpm_count(r: s) == 8600
       _ => false
     }
-    && match sdr_fan_reading(reading_text: "72 percent") {
-      SdrFanDuty { duty: d } => percent_count(p: d) == 72
+    && match extdeps.bmc.ipmi_sdr.sdr_fan_reading(reading_text: "72 percent") {
+      extdeps.bmc.ipmi_sdr.SdrFanDuty { duty: d } => std.measure.percent_count(p: d) == 72
       _ => false
     }
-    && match sdr_fan_reading(reading_text: "No Reading") {
-      SdrFanNoReading => true
+    && match extdeps.bmc.ipmi_sdr.sdr_fan_reading(reading_text: "No Reading") {
+      extdeps.bmc.ipmi_sdr.SdrFanNoReading => true
       _ => false
     }
-    && match sdr_fan_reading(reading_text: "8600 furlongs") {
-      SdrFanReadingUnrecognised { text: _ } => true
+    && match extdeps.bmc.ipmi_sdr.sdr_fan_reading(reading_text: "8600 furlongs") {
+      extdeps.bmc.ipmi_sdr.SdrFanReadingUnrecognised { text: _ } => true
       _ => false
     }
 }
 
 test fn witness_unparseable_reading_is_a_decoder_gap_not_a_silent_sensor() -> Bool {
-  match sdr_temperature_reading(reading_text: "45.5 degrees C") {
+  match extdeps.bmc.ipmi_sdr.sdr_temperature_reading(reading_text: "45.5 degrees C") {
     SdrTemperatureUnrecognised { text: _ } => true
     _ => false
-  } && match sdr_fan_reading(reading_text: "Device Present") {
-    SdrFanReadingUnrecognised { text: _ } => true
+  } && match extdeps.bmc.ipmi_sdr.sdr_fan_reading(reading_text: "Device Present") {
+    extdeps.bmc.ipmi_sdr.SdrFanReadingUnrecognised { text: _ } => true
     _ => false
-  } && match sdr_temperature_reading(reading_text: "No Reading") {
+  } && match extdeps.bmc.ipmi_sdr.sdr_temperature_reading(reading_text: "No Reading") {
     SdrTemperatureNoReading => true
     _ => false
-  } && match sdr_temperature_publication(results: (sdr_decode_lines(
+  } && match extdeps.bmc.ipmi_sdr.sdr_temperature_publication(results: (extdeps.bmc.ipmi_sdr.sdr_decode_lines(
     stdout: "CPU0_Temp        | 01h | ok  |  3.1 | 45.5 degrees C\n"
   ))) {
-    TemperatureUndecodable => true
+    extdeps.bmc.ipmi_sdr.TemperatureUndecodable => true
     _ => false
-  } && match post_state_of_round(round: witness_round_thermal(
-    publication: sdr_temperature_publication(results: (sdr_decode_lines(
+  } && match gunbc.machine_intake.bmc_fan_observation.post_state_of_round(round: witness_round_thermal(
+    publication: extdeps.bmc.ipmi_sdr.sdr_temperature_publication(results: (extdeps.bmc.ipmi_sdr.sdr_decode_lines(
       stdout: "CPU0_Temp        | 01h | ok  |  3.1 | 45.5 degrees C\n"
     )))
   )) {
-    HostPostStateUnobserved => true
+    product.fan_policy_standing.HostPostStateUnobserved => true
     _ => false
   }
 }
 
 test fn witness_blank_reading_field_is_unstructured_not_a_substituted_word() -> Bool {
-  let results = sdr_decode_lines(stdout: "FAN0_Failure     | 4Ah | ok  |  7.1 | \nFAN1_0_Speed     | 41h | ok  |  7.1 | 5802 RPM\n")
-  sdr_unstructured_texts(results: results) == ["FAN0_Failure     | 4Ah | ok  |  7.1 | "]
-    && sdr_decoded_lines(results: results).length() == 1
+  let results = extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: "FAN0_Failure     | 4Ah | ok  |  7.1 | \nFAN1_0_Speed     | 41h | ok  |  7.1 | 5802 RPM\n")
+  extdeps.bmc.ipmi_sdr.sdr_unstructured_texts(results: results) == ["FAN0_Failure     | 4Ah | ok  |  7.1 | "]
+    && extdeps.bmc.ipmi_sdr.sdr_decoded_lines(results: results).length() == 1
 }
 
 test fn witness_unparsed_chassis_and_undecodable_thermal_are_not_off_and_silent() -> Bool {
-  match chassis_observation(success: true, stdout: "Chassis Intrusion : inactive\nFront Panel Lockout : inactive\n") {
-    ChassisStatusUndecodable { cause: _ } => true
+  match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "Chassis Intrusion : inactive\nFront Panel Lockout : inactive\n") {
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => true
     _ => false
-  } && match chassis_observation(success: true, stdout: "System Power         : off\n") {
-    ChassisPowerRead { power_on: on } => !on
+  } && match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : off\n") {
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => !on
     _ => false
-  } && match chassis_observation(success: true, stdout: "System Power         : unknown\n") {
-    ChassisStatusUndecodable { cause: c } => string_contains(c, "unknown")
+  } && match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : unknown\n") {
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: c } => string_contains(c, "unknown")
     _ => false
-  } && match chassis_observation(success: true, stdout: "System Power         :\n") {
-    ChassisStatusUndecodable { cause: _ } => true
+  } && match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         :\n") {
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => true
     _ => false
-  } && match sdr_temperature_publication(results: sdr_decode_lines(stdout: "garbage\nmore garbage\n")) {
-    TemperatureUndecodable => true
+  } && match extdeps.bmc.ipmi_sdr.sdr_temperature_publication(results: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: "garbage\nmore garbage\n")) {
+    extdeps.bmc.ipmi_sdr.TemperatureUndecodable => true
     _ => false
-  } && match sdr_temperature_publication(results: sdr_decode_lines(stdout: "")) {
-    TemperatureNoSensorRows => true
+  } && match extdeps.bmc.ipmi_sdr.sdr_temperature_publication(results: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: "")) {
+    extdeps.bmc.ipmi_sdr.TemperatureNoSensorRows => true
     _ => false
   }
 }
 
 test fn witness_temperature_publication_discriminates_post() -> Bool {
-  match sdr_temperature_publication(results: sdr_decode_lines(stdout: witness_temperature_stdout_posted)) {
-    TemperaturePublished => true
+  match extdeps.bmc.ipmi_sdr.sdr_temperature_publication(results: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: witness_temperature_stdout_posted)) {
+    extdeps.bmc.ipmi_sdr.TemperaturePublished => true
     _ => false
-  } && match sdr_temperature_publication(results: sdr_decode_lines(stdout: witness_temperature_stdout_prepost)) {
-    TemperatureSensorsSilent => true
+  } && match extdeps.bmc.ipmi_sdr.sdr_temperature_publication(results: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: witness_temperature_stdout_prepost)) {
+    extdeps.bmc.ipmi_sdr.TemperatureSensorsSilent => true
     _ => false
   }
-    && match sdr_temperature_reading(reading_text: "45 degrees C") {
-      SdrTemperatureDegreesC { degrees: d } => celsius_count(c: d) == 45
+    && match extdeps.bmc.ipmi_sdr.sdr_temperature_reading(reading_text: "45 degrees C") {
+      extdeps.bmc.ipmi_sdr.SdrTemperatureDegreesC { degrees: d } => std.measure.celsius_count(c: d) == 45
       _ => false
     }
 }
 
 test fn witness_chassis_power_parses_and_absence_is_not_off() -> Bool {
-  match chassis_power_line(stdout: "System Power         : on\nPower Overload       : false\n") {
-    ChassisPowerLineOn => true
+  match extdeps.bmc.ipmi_chassis_control.chassis_power_line(stdout: "System Power         : on\nPower Overload       : false\n") {
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerLineOn => true
     _ => false
-  } && match chassis_power_line(stdout: "System Power         : off\n") {
-    ChassisPowerLineOff => true
+  } && match extdeps.bmc.ipmi_chassis_control.chassis_power_line(stdout: "System Power         : off\n") {
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerLineOff => true
     _ => false
-  } && match chassis_power_line(stdout: "") {
-    ChassisPowerLineAbsent => true
+  } && match extdeps.bmc.ipmi_chassis_control.chassis_power_line(stdout: "") {
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerLineAbsent => true
     _ => false
   }
 }
 
-fn witness_round(index: Int, power_on: Bool, thermal: Bool) -> FanObservationRound {
+fn witness_round(index: Int, power_on: Bool, thermal: Bool) -> gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
   witness_round_read(index: index, power_on: power_on, thermal: thermal, thermal_readable: true)
 }
 
-fn witness_round_thermal(publication: SdrTemperaturePublication) -> FanObservationRound {
-  FanObservationRound {
-    observed_at: "2026-09-19T00:00:00Z" as NonEmptyStr,
+fn witness_round_thermal(publication: extdeps.bmc.ipmi_sdr.SdrTemperaturePublication) -> gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+  gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+    observed_at: "2026-09-19T00:00:00Z" as std.types.NonEmptyStr,
     round_index: 0,
-    chassis: ChassisPowerRead { power_on: true },
+    chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true },
     chassis_raw: "",
-    thermal: ThermalRead { publication: publication, undecoded_texts: [], unrecognised_readings: [] },
-    fans: FanSensorsRead { lines: [], undecoded_lines: [], failure_rows: [] },
-    verbose: SdrVerboseNotRequired,
+    thermal: gunbc.machine_intake.bmc_fan_observation.ThermalRead { publication: publication, undecoded_texts: [], unrecognised_readings: [] },
+    fans: gunbc.machine_intake.bmc_fan_observation.FanSensorsRead { lines: [], undecoded_lines: [], failure_rows: [] },
+    verbose: gunbc.machine_intake.bmc_fan_observation.SdrVerboseNotRequired,
   }
 }
 
-fn witness_round_read(index: Int, power_on: Bool, thermal: Bool, thermal_readable: Bool) -> FanObservationRound {
-  FanObservationRound {
-    observed_at: "2026-09-18T00:00:00Z" as NonEmptyStr,
+fn witness_round_read(index: Int, power_on: Bool, thermal: Bool, thermal_readable: Bool) -> gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+  gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+    observed_at: "2026-09-18T00:00:00Z" as std.types.NonEmptyStr,
     round_index: index,
-    chassis: ChassisPowerRead { power_on: power_on },
+    chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: power_on },
     chassis_raw: "",
-    thermal: if thermal_readable { ThermalRead { publication: if thermal { TemperaturePublished } else { TemperatureSensorsSilent }, undecoded_texts: [], unrecognised_readings: [] } } else { ThermalUnreadable },
-    fans: FanSensorsRead {
-      lines: sdr_decoded_lines(results: sdr_decode_lines(stdout: witness_fan_stdout)),
+    thermal: if thermal_readable { gunbc.machine_intake.bmc_fan_observation.ThermalRead { publication: if thermal { extdeps.bmc.ipmi_sdr.TemperaturePublished } else { extdeps.bmc.ipmi_sdr.TemperatureSensorsSilent }, undecoded_texts: [], unrecognised_readings: [] } } else { gunbc.machine_intake.bmc_fan_observation.ThermalUnreadable },
+    fans: gunbc.machine_intake.bmc_fan_observation.FanSensorsRead {
+      lines: extdeps.bmc.ipmi_sdr.sdr_decoded_lines(results: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: witness_fan_stdout)),
       undecoded_lines: [],
       failure_rows: [],
     },
-    verbose: SdrVerboseNotRequired,
+    verbose: gunbc.machine_intake.bmc_fan_observation.SdrVerboseNotRequired,
   }
 }
 
 test fn witness_post_state_separates_powered_on_from_posted() -> Bool {
-  match post_state_of_round(round: witness_round(index: 0, power_on: false, thermal: false)) {
-    HostPoweredOff => true
+  match gunbc.machine_intake.bmc_fan_observation.post_state_of_round(round: witness_round(index: 0, power_on: false, thermal: false)) {
+    product.fan_policy_standing.HostPoweredOff => true
     _ => false
-  } && match post_state_of_round(round: witness_round(index: 1, power_on: true, thermal: false)) {
-    HostPoweredOnPrePost => true
+  } && match gunbc.machine_intake.bmc_fan_observation.post_state_of_round(round: witness_round(index: 1, power_on: true, thermal: false)) {
+    product.fan_policy_standing.HostPoweredOnPrePost => true
     _ => false
-  } && match post_state_of_round(round: witness_round(index: 2, power_on: true, thermal: true)) {
-    HostPosted => true
+  } && match gunbc.machine_intake.bmc_fan_observation.post_state_of_round(round: witness_round(index: 2, power_on: true, thermal: true)) {
+    product.fan_policy_standing.HostPosted => true
     _ => false
   }
 }
 
 test fn witness_unreadable_read_is_not_an_observed_absence() -> Bool {
-  match post_state_of_round(round: witness_round_read(index: 0, power_on: true, thermal: false, thermal_readable: false)) {
-    HostPostStateUnobserved => true
+  match gunbc.machine_intake.bmc_fan_observation.post_state_of_round(round: witness_round_read(index: 0, power_on: true, thermal: false, thermal_readable: false)) {
+    product.fan_policy_standing.HostPostStateUnobserved => true
     _ => false
-  } && match post_state_of_round(round: witness_unreadable_chassis_round()) {
-    HostPostStateUnobserved => true
+  } && match gunbc.machine_intake.bmc_fan_observation.post_state_of_round(round: witness_unreadable_chassis_round()) {
+    product.fan_policy_standing.HostPostStateUnobserved => true
     _ => false
-  } && (fan_policy_standing_label(standing: fan_policy_standing_of_sample(
+  } && (product.fan_policy_standing.fan_policy_standing_label(standing: product.fan_policy_standing.fan_policy_standing_of_sample(
     host: witness_host, authority: witness_authority,
-    sample: witness_sample(duty_count: 100, post: HostPostStateUnobserved),
-    failsafe_duty: percent(100), catalog_maximum: Absent, at_maximum_tolerance: percent(95),
-    elapsed_since_post: Present { value: second(count: 90) }, transition_window: second(count: 60),
+    sample: witness_sample(duty_count: 100, post: product.fan_policy_standing.HostPostStateUnobserved),
+    failsafe_duty: std.measure.percent(100), catalog_maximum: Absent, at_maximum_tolerance: std.measure.percent(95),
+    elapsed_since_post: Present { value: std.measure.second(count: 90) }, transition_window: std.measure.second(count: 60),
   )) as String) == "FanPolicyUnderdetermined"
 }
 
-fn witness_unreadable_chassis_round() -> FanObservationRound {
-  FanObservationRound {
-    observed_at: "2026-09-18T00:00:00Z" as NonEmptyStr,
+fn witness_unreadable_chassis_round() -> gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+  gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+    observed_at: "2026-09-18T00:00:00Z" as std.types.NonEmptyStr,
     round_index: 0,
-    chassis: ChassisUnreadable,
+    chassis: extdeps.bmc.ipmi_chassis_control.ChassisUnreadable,
     chassis_raw: "",
-    thermal: ThermalRead { publication: TemperatureSensorsSilent, undecoded_texts: [], unrecognised_readings: [] },
-    fans: FanSensorsRead { lines: [], undecoded_lines: [], failure_rows: [] },
-    verbose: SdrVerboseNotRequired,
+    thermal: gunbc.machine_intake.bmc_fan_observation.ThermalRead { publication: extdeps.bmc.ipmi_sdr.TemperatureSensorsSilent, undecoded_texts: [], unrecognised_readings: [] },
+    fans: gunbc.machine_intake.bmc_fan_observation.FanSensorsRead { lines: [], undecoded_lines: [], failure_rows: [] },
+    verbose: gunbc.machine_intake.bmc_fan_observation.SdrVerboseNotRequired,
   }
 }
 
 test fn witness_samples_are_per_endpoint_and_skip_unreadable() -> Bool {
-  let samples = samples_of_round(host: witness_host, round: witness_round(index: 0, power_on: true, thermal: true))
+  let samples = gunbc.machine_intake.bmc_fan_observation.samples_of_round(host: witness_host, round: witness_round(index: 0, power_on: true, thermal: true))
   samples.length() == 2
     && match samples.first() {
       Absent => false
@@ -378,217 +258,217 @@ test fn witness_samples_are_per_endpoint_and_skip_unreadable() -> Bool {
 test fn witness_elapsed_is_attributed_per_round_not_per_series() -> Bool {
   let never = [witness_round(index: 0, power_on: true, thermal: false), witness_round(index: 1, power_on: true, thermal: false)]
   let posted = map([0, 1, 2, 3, 4, 5, 6, 7], i => witness_round(index: i, power_on: true, thermal: i >= 1))
-  let first = first_posted_round_index(rounds: posted)
-  match first_posted_round_index(rounds: never) {
+  let first = gunbc.machine_intake.bmc_fan_observation.first_posted_round_index(rounds: posted)
+  match gunbc.machine_intake.bmc_fan_observation.first_posted_round_index(rounds: never) {
     Present { value: _ } => false
     Absent => match first {
       Absent => false
       Present { value: f } => f == 1
     }
-  } && match elapsed_at_round(round: witness_round(index: 2, power_on: true, thermal: true), first_posted_index: first, interval: second(count: 10)) {
-    Present { value: e } => second_count(s: e) == 10
+  } && match gunbc.machine_intake.bmc_fan_observation.elapsed_at_round(round: witness_round(index: 2, power_on: true, thermal: true), first_posted_index: first, interval: std.measure.second(count: 10)) {
+    Present { value: e } => std.measure.second_count(s: e) == 10
     Absent => false
-  } && match elapsed_at_round(round: witness_round(index: 7, power_on: true, thermal: true), first_posted_index: first, interval: second(count: 10)) {
-    Present { value: e } => second_count(s: e) == 60
+  } && match gunbc.machine_intake.bmc_fan_observation.elapsed_at_round(round: witness_round(index: 7, power_on: true, thermal: true), first_posted_index: first, interval: std.measure.second(count: 10)) {
+    Present { value: e } => std.measure.second_count(s: e) == 60
     Absent => false
-  } && match elapsed_at_round(round: witness_round(index: 0, power_on: true, thermal: false), first_posted_index: first, interval: second(count: 10)) {
+  } && match gunbc.machine_intake.bmc_fan_observation.elapsed_at_round(round: witness_round(index: 0, power_on: true, thermal: false), first_posted_index: first, interval: std.measure.second(count: 10)) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn witness_render_series_carries_every_round() -> Bool {
-  let text = render_series(rounds: [witness_round(index: 0, power_on: true, thermal: false), witness_round(index: 1, power_on: true, thermal: true)])
+  let text = gunbc.machine_intake.bmc_fan_observation.render_series(rounds: [witness_round(index: 0, power_on: true, thermal: false), witness_round(index: 1, power_on: true, thermal: true)])
   string_contains(text, "round=0") && string_contains(text, "round=1") && string_contains(text, "fan=FAN1")
 }
 
-fn witness_sample(duty_count: Int, post: HostPostState) -> FanPolicySample {
-  FanPolicySample {
-    observed_at: "2026-09-18T00:00:00Z" as NonEmptyStr,
-    endpoint: FanTachEndpointIdentity { host: witness_host, name: "FAN1" },
-    drive: FanDriveDuty { duty: percent(duty_count) },
+fn witness_sample(duty_count: Int, post: product.fan_policy_standing.HostPostState) -> product.fan_policy_standing.FanPolicySample {
+  product.fan_policy_standing.FanPolicySample {
+    observed_at: "2026-09-18T00:00:00Z" as std.types.NonEmptyStr,
+    endpoint: product.fan_tach.FanTachEndpointIdentity { host: witness_host, name: "FAN1" },
+    drive: product.fan_policy_standing.FanDriveDuty { duty: std.measure.percent(duty_count) },
     post_state: post,
   }
 }
 
-fn witness_tach_sample(post: HostPostState) -> FanPolicySample {
-  FanPolicySample {
-    observed_at: "2026-09-18T00:00:00Z" as NonEmptyStr,
-    endpoint: FanTachEndpointIdentity { host: witness_host, name: "FAN1" },
-    drive: FanDriveTachOnly { speed: rpm(8600) },
+fn witness_tach_sample(post: product.fan_policy_standing.HostPostState) -> product.fan_policy_standing.FanPolicySample {
+  product.fan_policy_standing.FanPolicySample {
+    observed_at: "2026-09-18T00:00:00Z" as std.types.NonEmptyStr,
+    endpoint: product.fan_tach.FanTachEndpointIdentity { host: witness_host, name: "FAN1" },
+    drive: product.fan_policy_standing.FanDriveTachOnly { speed: std.measure.rpm(8600) },
     post_state: post,
   }
 }
 
-fn witness_standing_label(sample: FanPolicySample, elapsed: Int) -> NonEmptyStr {
-  fan_policy_standing_label(standing: fan_policy_standing_of_sample(
+fn witness_standing_label(sample: product.fan_policy_standing.FanPolicySample, elapsed: Int) -> std.types.NonEmptyStr {
+  product.fan_policy_standing.fan_policy_standing_label(standing: product.fan_policy_standing.fan_policy_standing_of_sample(
     host: witness_host,
     authority: witness_authority,
     sample: sample,
-    failsafe_duty: percent(100),
+    failsafe_duty: std.measure.percent(100),
     catalog_maximum: Absent,
-    at_maximum_tolerance: percent(95),
-    elapsed_since_post: Present { value: second(count: elapsed) },
-    transition_window: second(count: 60),
+    at_maximum_tolerance: std.measure.percent(95),
+    elapsed_since_post: Present { value: std.measure.second(count: elapsed) },
+    transition_window: std.measure.second(count: 60),
   ))
 }
 
 test fn witness_prepost_full_duty_is_failsafe_not_a_finding() -> Bool {
-  (witness_standing_label(sample: witness_sample(duty_count: 100, post: HostPoweredOnPrePost), elapsed: 0) as String) == "FailsafeBeforeHostTelemetry"
-    && (witness_standing_label(sample: witness_sample(duty_count: 100, post: HostPoweredOff), elapsed: 0) as String) == "FailsafeBeforeHostTelemetry"
+  (witness_standing_label(sample: witness_sample(duty_count: 100, post: product.fan_policy_standing.HostPoweredOnPrePost), elapsed: 0) as String) == "FailsafeBeforeHostTelemetry"
+    && (witness_standing_label(sample: witness_sample(duty_count: 100, post: product.fan_policy_standing.HostPoweredOff), elapsed: 0) as String) == "FailsafeBeforeHostTelemetry"
 }
 
 test fn witness_window_boundary_separates_transition_from_finding() -> Bool {
-  (witness_standing_label(sample: witness_sample(duty_count: 100, post: HostPosted), elapsed: 30) as String) == "PostPostTransition"
-    && (witness_standing_label(sample: witness_sample(duty_count: 100, post: HostPosted), elapsed: 90) as String) == "FailsafeHeldAfterPost"
+  (witness_standing_label(sample: witness_sample(duty_count: 100, post: product.fan_policy_standing.HostPosted), elapsed: 30) as String) == "PostPostTransition"
+    && (witness_standing_label(sample: witness_sample(duty_count: 100, post: product.fan_policy_standing.HostPosted), elapsed: 90) as String) == "FailsafeHeldAfterPost"
 }
 
 test fn witness_posted_below_fixed_output_is_steady_curve() -> Bool {
-  (witness_standing_label(sample: witness_sample(duty_count: 40, post: HostPosted), elapsed: 90) as String) == "SteadyCurve"
+  (witness_standing_label(sample: witness_sample(duty_count: 40, post: product.fan_policy_standing.HostPosted), elapsed: 90) as String) == "SteadyCurve"
 }
 
 test fn witness_posted_tach_is_an_observation_not_a_verdict() -> Bool {
-  (witness_standing_label(sample: witness_tach_sample(post: HostPosted), elapsed: 90) as String) == "RpmWithoutDutyTelemetry"
+  (witness_standing_label(sample: witness_tach_sample(post: product.fan_policy_standing.HostPosted), elapsed: 90) as String) == "RpmWithoutDutyTelemetry"
 }
 
 test fn witness_posted_without_an_observed_transition_refuses() -> Bool {
-  match fan_policy_standing_of_sample(
+  match product.fan_policy_standing.fan_policy_standing_of_sample(
     host: witness_host,
     authority: witness_authority,
-    sample: witness_sample(duty_count: 100, post: HostPosted),
-    failsafe_duty: percent(100),
+    sample: witness_sample(duty_count: 100, post: product.fan_policy_standing.HostPosted),
+    failsafe_duty: std.measure.percent(100),
     catalog_maximum: Absent,
-    at_maximum_tolerance: percent(95),
+    at_maximum_tolerance: std.measure.percent(95),
     elapsed_since_post: Absent,
-    transition_window: second(count: 60),
+    transition_window: std.measure.second(count: 60),
   ) {
-    FanPolicyUnderdetermined { host: h, cause: _ } => (h as String) == "mtcollins1"
+    product.fan_policy_standing.FanPolicyUnderdetermined { host: h, cause: _ } => (h as String) == "mtcollins1"
     _ => false
   }
 }
 
 test fn witness_catalog_maximum_sharpens_but_never_mints_a_verdict() -> Bool {
-  match witness_tach_standing(maximum: rpm(8800)) {
-    RpmWithoutDutyTelemetry { host: _, authority: _, speed: s, catalog_relation: rel } =>
-      rpm_count(r: s) == 8600 && match rel {
-        NearCatalogMaximum { catalog_maximum: m } => rpm_count(r: m) == 8800
+  match witness_tach_standing(maximum: std.measure.rpm(8800)) {
+    product.fan_policy_standing.RpmWithoutDutyTelemetry { host: _, authority: _, speed: s, catalog_relation: rel } =>
+      std.measure.rpm_count(r: s) == 8600 && match rel {
+        product.fan_policy_standing.NearCatalogMaximum { catalog_maximum: m } => std.measure.rpm_count(r: m) == 8800
         _ => false
       }
     _ => false
-  } && match witness_tach_standing(maximum: rpm(20000)) {
-    RpmWithoutDutyTelemetry { host: _, authority: _, speed: _, catalog_relation: rel } => match rel {
-      BelowCatalogMaximum { catalog_maximum: m } => rpm_count(r: m) == 20000
+  } && match witness_tach_standing(maximum: std.measure.rpm(20000)) {
+    product.fan_policy_standing.RpmWithoutDutyTelemetry { host: _, authority: _, speed: _, catalog_relation: rel } => match rel {
+      product.fan_policy_standing.BelowCatalogMaximum { catalog_maximum: m } => std.measure.rpm_count(r: m) == 20000
       _ => false
     }
     _ => false
   }
 }
 
-fn witness_tach_standing(maximum: RevolutionsPerMinute) -> FanPolicyStanding {
-  fan_policy_standing_of_sample(
-    host: witness_host, authority: witness_authority, sample: witness_tach_sample(post: HostPosted),
-    failsafe_duty: percent(100), catalog_maximum: Present { value: maximum }, at_maximum_tolerance: percent(95),
-    elapsed_since_post: Present { value: second(count: 90) }, transition_window: second(count: 60),
+fn witness_tach_standing(maximum: std.measure.RevolutionsPerMinute) -> product.fan_policy_standing.FanPolicyStanding {
+  product.fan_policy_standing.fan_policy_standing_of_sample(
+    host: witness_host, authority: witness_authority, sample: witness_tach_sample(post: product.fan_policy_standing.HostPosted),
+    failsafe_duty: std.measure.percent(100), catalog_maximum: Present { value: maximum }, at_maximum_tolerance: std.measure.percent(95),
+    elapsed_since_post: Present { value: std.measure.second(count: 90) }, transition_window: std.measure.second(count: 60),
   )
 }
 
 test fn witness_no_tach_reading_reaches_a_failsafe_verdict() -> Bool {
   let labels = map(
-    [witness_tach_standing(maximum: rpm(8600)), witness_tach_standing(maximum: rpm(8800)), witness_tach_standing(maximum: rpm(20000))],
-    st => fan_policy_standing_label(standing: st) as String,
+    [witness_tach_standing(maximum: std.measure.rpm(8600)), witness_tach_standing(maximum: std.measure.rpm(8800)), witness_tach_standing(maximum: std.measure.rpm(20000))],
+    st => product.fan_policy_standing.fan_policy_standing_label(standing: st) as String,
   )
   fold(labels, init: true, f: (acc, l) => acc && l != "FailsafeHeldAfterPost" && l != "SteadyCurve" && l != "PostPostTransition")
 }
 
-data witness_datasheet_ceiling: AcousticCeiling = AcousticCeiling {
-  site: "witness-site" as SiteIdentity,
-  level: tenths_dba(450),
-  position: FanDatasheetPosition,
-  basis: MeasuredAtPosition { instrument: "witness fixture: a stated datasheet-grain budget, not a reading of any room" },
+data witness_datasheet_ceiling: product.acoustic_ceiling.AcousticCeiling = product.acoustic_ceiling.AcousticCeiling {
+  site: "witness-site" as product.placement_supply.SiteIdentity,
+  level: extdeps.units.iec_61672.tenths_dba(450),
+  position: product.acoustic_ceiling.FanDatasheetPosition,
+  basis: product.acoustic_ceiling.MeasuredAtPosition { instrument: "witness fixture: a stated datasheet-grain budget, not a reading of any room" },
 }
 
-data witness_listening_ceiling: AcousticCeiling = AcousticCeiling {
-  site: "witness-site" as SiteIdentity,
-  level: tenths_dba(450),
-  position: SiteListeningPosition,
-  basis: OperatorStatedTolerance { statement: "witness fixture" },
+data witness_listening_ceiling: product.acoustic_ceiling.AcousticCeiling = product.acoustic_ceiling.AcousticCeiling {
+  site: "witness-site" as product.placement_supply.SiteIdentity,
+  level: extdeps.units.iec_61672.tenths_dba(450),
+  position: product.acoustic_ceiling.SiteListeningPosition,
+  basis: product.acoustic_ceiling.OperatorStatedTolerance { statement: "witness fixture" },
 }
 
 test fn witness_cross_position_comparison_refuses() -> Bool {
-  match acoustic_level_against_ceiling(level: tenths_dba(400), at: FanDatasheetPosition, ceiling: witness_listening_ceiling) {
-    AcousticPositionsIncomparable => true
+  match product.acoustic_ceiling.acoustic_level_against_ceiling(level: extdeps.units.iec_61672.tenths_dba(400), at: product.acoustic_ceiling.FanDatasheetPosition, ceiling: witness_listening_ceiling) {
+    product.acoustic_ceiling.AcousticPositionsIncomparable => true
     _ => false
-  } && match acoustic_level_against_ceiling(level: tenths_dba(400), at: FanDatasheetPosition, ceiling: witness_datasheet_ceiling) {
-    AcousticWithinCeiling => true
+  } && match product.acoustic_ceiling.acoustic_level_against_ceiling(level: extdeps.units.iec_61672.tenths_dba(400), at: product.acoustic_ceiling.FanDatasheetPosition, ceiling: witness_datasheet_ceiling) {
+    product.acoustic_ceiling.AcousticWithinCeiling => true
     _ => false
-  } && match acoustic_level_against_ceiling(level: tenths_dba(598), at: FanDatasheetPosition, ceiling: witness_datasheet_ceiling) {
-    AcousticOverCeiling { over_by: over } => dba_difference_tenths(d: over) == 148
+  } && match product.acoustic_ceiling.acoustic_level_against_ceiling(level: extdeps.units.iec_61672.tenths_dba(598), at: product.acoustic_ceiling.FanDatasheetPosition, ceiling: witness_datasheet_ceiling) {
+    product.acoustic_ceiling.AcousticOverCeiling { over_by: over } => extdeps.units.iec_61672.dba_difference_tenths(d: over) == 148
     _ => false
   }
 }
 
 test fn witness_supplied_duty_ceiling_verdict_arms_are_reachable() -> Bool {
-  match fan_policy_against_duty_ceiling(standing: fan_policy_standing_of_sample(
+  match product.fan_policy_standing.fan_policy_against_duty_ceiling(standing: product.fan_policy_standing.fan_policy_standing_of_sample(
     host: witness_host, authority: witness_authority,
-    sample: witness_sample(duty_count: 40, post: HostPosted),
-    failsafe_duty: percent(100), catalog_maximum: Absent, at_maximum_tolerance: percent(95),
-    elapsed_since_post: Present { value: second(count: 90) }, transition_window: second(count: 60),
-  ), ceiling: percent(60)) {
-    FanDutyWithinCeiling { duty: d, ceiling: c } => percent_count(p: d) == 40 && percent_count(p: c) == 60
+    sample: witness_sample(duty_count: 40, post: product.fan_policy_standing.HostPosted),
+    failsafe_duty: std.measure.percent(100), catalog_maximum: Absent, at_maximum_tolerance: std.measure.percent(95),
+    elapsed_since_post: Present { value: std.measure.second(count: 90) }, transition_window: std.measure.second(count: 60),
+  ), ceiling: std.measure.percent(60)) {
+    product.fan_policy_standing.FanDutyWithinCeiling { duty: d, ceiling: c } => std.measure.percent_count(p: d) == 40 && std.measure.percent_count(p: c) == 60
     _ => false
-  } && match fan_policy_against_duty_ceiling(standing: fan_policy_standing_of_sample(
+  } && match product.fan_policy_standing.fan_policy_against_duty_ceiling(standing: product.fan_policy_standing.fan_policy_standing_of_sample(
     host: witness_host, authority: witness_authority,
-    sample: witness_sample(duty_count: 80, post: HostPosted),
-    failsafe_duty: percent(100), catalog_maximum: Absent, at_maximum_tolerance: percent(95),
-    elapsed_since_post: Present { value: second(count: 90) }, transition_window: second(count: 60),
-  ), ceiling: percent(60)) {
-    FanDutySteadyCurveOverCeiling { duty: d, ceiling: _ } => percent_count(p: d) == 80
+    sample: witness_sample(duty_count: 80, post: product.fan_policy_standing.HostPosted),
+    failsafe_duty: std.measure.percent(100), catalog_maximum: Absent, at_maximum_tolerance: std.measure.percent(95),
+    elapsed_since_post: Present { value: std.measure.second(count: 90) }, transition_window: std.measure.second(count: 60),
+  ), ceiling: std.measure.percent(60)) {
+    product.fan_policy_standing.FanDutySteadyCurveOverCeiling { duty: d, ceiling: _ } => std.measure.percent_count(p: d) == 80
     _ => false
-  } && match fan_drive_against_duty_ceiling(drive: FanDriveTachOnly { speed: rpm(8600) }, ceiling: percent(60)) {
-    FanDutyNotReported { cause: _ } => true
+  } && match product.fan_policy_standing.fan_drive_against_duty_ceiling(drive: (product.fan_policy_standing.FanDriveTachOnly { speed: std.measure.rpm(8600) }), ceiling: std.measure.percent(60)) {
+    product.fan_policy_standing.FanDutyNotReported { cause: _ } => true
     _ => false
   }
 }
 
-fn witness_standing(duty_count: Int, post: HostPostState, elapsed: Int) -> FanPolicyStanding {
-  fan_policy_standing_of_sample(
+fn witness_standing(duty_count: Int, post: product.fan_policy_standing.HostPostState, elapsed: Int) -> product.fan_policy_standing.FanPolicyStanding {
+  product.fan_policy_standing.fan_policy_standing_of_sample(
     host: witness_host, authority: witness_authority,
     sample: witness_sample(duty_count: duty_count, post: post),
-    failsafe_duty: percent(100), catalog_maximum: Absent, at_maximum_tolerance: percent(95),
-    elapsed_since_post: Present { value: second(count: elapsed) },
-    transition_window: second(count: 60),
+    failsafe_duty: std.measure.percent(100), catalog_maximum: Absent, at_maximum_tolerance: std.measure.percent(95),
+    elapsed_since_post: Present { value: std.measure.second(count: elapsed) },
+    transition_window: std.measure.second(count: 60),
   )
 }
 
 test fn witness_ceiling_is_unenforceable_without_a_converge_route() -> Bool {
-  match fan_policy_against_ceiling(
-    standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90),
+  match product.fan_policy_standing.fan_policy_against_ceiling(
+    standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_datasheet_ceiling,
-    level_at_drive: Present { value: tenths_dba(200) },
-    route: fan_converge_route_for_family(family: AmiMegaRac),
+    level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(200) },
+    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.AmiMegaRac),
   ) {
-    FanPolicyCeilingUnenforceable { cause: c } => string_contains(c as String, "megarac_fan_mode_surface")
+    product.fan_policy_standing.FanPolicyCeilingUnenforceable { cause: c } => string_contains(c as String, "megarac_fan_mode_surface")
     _ => false
   }
 }
 
 test fn witness_ceiling_bounds_curve_and_window_differently() -> Bool {
-  match fan_policy_against_ceiling(
-    standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90),
+  match product.fan_policy_standing.fan_policy_against_ceiling(
+    standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_datasheet_ceiling,
-    level_at_drive: Present { value: tenths_dba(598) },
-    route: fan_converge_route_for_family(family: OpenBmc),
+    level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(598) },
+    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
   ) {
-    FanPolicySteadyCurveOverCeiling { comparison: _ } => true
+    product.fan_policy_standing.FanPolicySteadyCurveOverCeiling { comparison: _ } => true
     _ => false
-  } && match fan_policy_against_ceiling(
-    standing: witness_standing(duty_count: 100, post: HostPoweredOnPrePost, elapsed: 0),
+  } && match product.fan_policy_standing.fan_policy_against_ceiling(
+    standing: witness_standing(duty_count: 100, post: product.fan_policy_standing.HostPoweredOnPrePost, elapsed: 0),
     ceiling: witness_datasheet_ceiling,
-    level_at_drive: Present { value: tenths_dba(598) },
-    route: fan_converge_route_for_family(family: OpenBmc),
+    level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(598) },
+    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
   ) {
-    FanPolicyFailsafeWindowOverCeiling { comparison: _, bound: b } => match b {
-      NoPostTransitionWindow => true
+    product.fan_policy_standing.FanPolicyFailsafeWindowOverCeiling { comparison: _, bound: b } => match b {
+      product.fan_policy_standing.NoPostTransitionWindow => true
       _ => false
     }
     _ => false
@@ -596,116 +476,116 @@ test fn witness_ceiling_bounds_curve_and_window_differently() -> Bool {
 }
 
 test fn witness_unattributable_standing_refuses_below_the_ceiling_too() -> Bool {
-  match fan_policy_against_ceiling(
-    standing: witness_tach_standing(maximum: rpm(8800)),
+  match product.fan_policy_standing.fan_policy_against_ceiling(
+    standing: witness_tach_standing(maximum: std.measure.rpm(8800)),
     ceiling: witness_datasheet_ceiling,
-    level_at_drive: Present { value: tenths_dba(200) },
-    route: fan_converge_route_for_family(family: OpenBmc),
+    level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(200) },
+    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
   ) {
-    FanPolicyCeilingUnderdetermined { cause: c } => string_contains(c as String, "RPM and not in duty")
+    product.fan_policy_standing.FanPolicyCeilingUnderdetermined { cause: c } => string_contains(c as String, "RPM and not in duty")
     _ => false
-  } && match fan_policy_against_ceiling(
-    standing: witness_tach_standing(maximum: rpm(8800)),
+  } && match product.fan_policy_standing.fan_policy_against_ceiling(
+    standing: witness_tach_standing(maximum: std.measure.rpm(8800)),
     ceiling: witness_datasheet_ceiling,
-    level_at_drive: Present { value: tenths_dba(598) },
-    route: fan_converge_route_for_family(family: OpenBmc),
+    level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(598) },
+    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
   ) {
-    FanPolicyCeilingUnderdetermined { cause: c } => string_contains(c as String, "RPM and not in duty")
+    product.fan_policy_standing.FanPolicyCeilingUnderdetermined { cause: c } => string_contains(c as String, "RPM and not in duty")
     _ => false
   }
 }
 
 test fn witness_ceiling_within_and_its_two_refusals() -> Bool {
-  match fan_policy_against_ceiling(
-    standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90),
+  match product.fan_policy_standing.fan_policy_against_ceiling(
+    standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_datasheet_ceiling,
-    level_at_drive: Present { value: tenths_dba(200) },
-    route: fan_converge_route_for_family(family: OpenBmc),
+    level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(200) },
+    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
   ) {
-    FanPolicyWithinSiteCeiling => true
+    product.fan_policy_standing.FanPolicyWithinSiteCeiling => true
     _ => false
-  } && match fan_policy_against_ceiling(
-    standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90),
+  } && match product.fan_policy_standing.fan_policy_against_ceiling(
+    standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_datasheet_ceiling,
     level_at_drive: Absent,
-    route: fan_converge_route_for_family(family: OpenBmc),
+    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
   ) {
-    FanPolicyCeilingUnderdetermined { cause: _ } => true
+    product.fan_policy_standing.FanPolicyCeilingUnderdetermined { cause: _ } => true
     _ => false
-  } && match fan_policy_against_ceiling(
-    standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90),
+  } && match product.fan_policy_standing.fan_policy_against_ceiling(
+    standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90),
     ceiling: witness_listening_ceiling,
-    level_at_drive: Present { value: tenths_dba(598) },
-    route: fan_converge_route_for_family(family: OpenBmc),
+    level_at_drive: Present { value: extdeps.units.iec_61672.tenths_dba(598) },
+    route: gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.OpenBmc),
   ) {
-    FanPolicyCeilingUnderdetermined { cause: _ } => true
+    product.fan_policy_standing.FanPolicyCeilingUnderdetermined { cause: _ } => true
     _ => false
   }
 }
 
-fn witness_duty_verdict(standing: FanPolicyStanding) -> FanDutyCeilingVerdict {
-  fan_policy_against_duty_ceiling(standing: standing, ceiling: percent(60))
+fn witness_duty_verdict(standing: product.fan_policy_standing.FanPolicyStanding) -> product.fan_policy_standing.FanDutyCeilingVerdict {
+  product.fan_policy_standing.fan_policy_against_duty_ceiling(standing: standing, ceiling: std.measure.percent(60))
 }
 
 test fn witness_duty_ceiling_separates_curve_from_excursion() -> Bool {
-  let curve = witness_duty_verdict(standing: witness_standing(duty_count: 80, post: HostPosted, elapsed: 90))
-  let prepost = witness_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPoweredOnPrePost, elapsed: 0))
+  let curve = witness_duty_verdict(standing: witness_standing(duty_count: 80, post: product.fan_policy_standing.HostPosted, elapsed: 90))
+  let prepost = witness_duty_verdict(standing: witness_standing(duty_count: 100, post: product.fan_policy_standing.HostPoweredOnPrePost, elapsed: 0))
   match curve {
-    FanDutySteadyCurveOverCeiling { duty: d, ceiling: c } => percent_count(p: d) == 80 && percent_count(p: c) == 60
+    product.fan_policy_standing.FanDutySteadyCurveOverCeiling { duty: d, ceiling: c } => std.measure.percent_count(p: d) == 80 && std.measure.percent_count(p: c) == 60
     _ => false
   } && match prepost {
-    FanDutyExcursionOverCeiling { duty: _, ceiling: _, bound: b } => match b {
-      NoPostTransitionWindow => true
+    product.fan_policy_standing.FanDutyExcursionOverCeiling { duty: _, ceiling: _, bound: b } => match b {
+      product.fan_policy_standing.NoPostTransitionWindow => true
       _ => false
     }
     _ => false
-  } && match witness_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPosted, elapsed: 90)) {
-      FanDutyExcursionOverCeiling { duty: _, ceiling: _, bound: b } => match b {
-        OutlivedPostTransitionWindow { elapsed: e, window: w } => second_count(s: e) == 90 && second_count(s: w) == 60
+  } && match witness_duty_verdict(standing: witness_standing(duty_count: 100, post: product.fan_policy_standing.HostPosted, elapsed: 90)) {
+      product.fan_policy_standing.FanDutyExcursionOverCeiling { duty: _, ceiling: _, bound: b } => match b {
+        product.fan_policy_standing.OutlivedPostTransitionWindow { elapsed: e, window: w } => std.measure.second_count(s: e) == 90 && std.measure.second_count(s: w) == 60
         _ => false
       }
       _ => false
     }
-    && match witness_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPosted, elapsed: 30)) {
-      FanDutyExcursionOverCeiling { duty: _, ceiling: _, bound: b } => match b {
-        WithinPostTransitionWindow { elapsed: e, window: w } => second_count(s: e) == 30 && second_count(s: w) == 60
+    && match witness_duty_verdict(standing: witness_standing(duty_count: 100, post: product.fan_policy_standing.HostPosted, elapsed: 30)) {
+      product.fan_policy_standing.FanDutyExcursionOverCeiling { duty: _, ceiling: _, bound: b } => match b {
+        product.fan_policy_standing.WithinPostTransitionWindow { elapsed: e, window: w } => std.measure.second_count(s: e) == 30 && std.measure.second_count(s: w) == 60
         _ => false
       }
       _ => false
     }
-    && match witness_duty_verdict(standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90)) {
-      FanDutyWithinCeiling { duty: _, ceiling: _ } => true
+    && match witness_duty_verdict(standing: witness_standing(duty_count: 40, post: product.fan_policy_standing.HostPosted, elapsed: 90)) {
+      product.fan_policy_standing.FanDutyWithinCeiling { duty: _, ceiling: _ } => true
       _ => false
     }
 }
 
 test fn witness_unread_fan_list_is_not_a_fanless_chassis() -> Bool {
-  let unread = witness_round_fans(fans: FanSensorsUnreadable)
-  let empty_read = witness_round_fans(fans: FanSensorsRead { lines: [], undecoded_lines: [], failure_rows: [] })
-  round_fan_lines(round: unread).length() == 0
-    && round_fan_lines(round: empty_read).length() == 0
-    && string_contains(render_series(rounds: [unread]), "fans=UNREAD")
-    && string_contains(render_series(rounds: [empty_read]), "fans=sensors=0")
-    && !string_contains(render_series(rounds: [empty_read]), "UNREAD")
+  let unread = witness_round_fans(fans: gunbc.machine_intake.bmc_fan_observation.FanSensorsUnreadable)
+  let empty_read = witness_round_fans(fans: gunbc.machine_intake.bmc_fan_observation.FanSensorsRead { lines: [], undecoded_lines: [], failure_rows: [] })
+  gunbc.machine_intake.bmc_fan_observation.round_fan_lines(round: unread).length() == 0
+    && gunbc.machine_intake.bmc_fan_observation.round_fan_lines(round: empty_read).length() == 0
+    && string_contains(gunbc.machine_intake.bmc_fan_observation.render_series(rounds: [unread]), "fans=UNREAD")
+    && string_contains(gunbc.machine_intake.bmc_fan_observation.render_series(rounds: [empty_read]), "fans=sensors=0")
+    && !string_contains(gunbc.machine_intake.bmc_fan_observation.render_series(rounds: [empty_read]), "UNREAD")
 }
 
 test fn witness_unstructured_fan_line_text_is_rendered() -> Bool {
-  let one = witness_round_fans(fans: FanSensorsRead { lines: [], undecoded_lines: ["FAN0_Failure | 17h | ok | 29.0 | State Deasserted"], failure_rows: [] })
-  let other = witness_round_fans(fans: FanSensorsRead { lines: [], undecoded_lines: ["FAN0_Failure | 17h | ok | 29.0 | State Asserted"], failure_rows: [] })
-  string_contains(render_series(rounds: [one]), "fan_undecoded_line=[FAN0_Failure | 17h | ok | 29.0 | State Deasserted]")
-    && string_contains(render_series(rounds: [one]), "undecoded=1")
-    && !string_contains(render_series(rounds: [one]), "State Asserted")
-    && string_contains(render_series(rounds: [other]), "State Asserted")
+  let one = witness_round_fans(fans: gunbc.machine_intake.bmc_fan_observation.FanSensorsRead { lines: [], undecoded_lines: ["FAN0_Failure | 17h | ok | 29.0 | State Deasserted"], failure_rows: [] })
+  let other = witness_round_fans(fans: gunbc.machine_intake.bmc_fan_observation.FanSensorsRead { lines: [], undecoded_lines: ["FAN0_Failure | 17h | ok | 29.0 | State Asserted"], failure_rows: [] })
+  string_contains(gunbc.machine_intake.bmc_fan_observation.render_series(rounds: [one]), "fan_undecoded_line=[FAN0_Failure | 17h | ok | 29.0 | State Deasserted]")
+    && string_contains(gunbc.machine_intake.bmc_fan_observation.render_series(rounds: [one]), "undecoded=1")
+    && !string_contains(gunbc.machine_intake.bmc_fan_observation.render_series(rounds: [one]), "State Asserted")
+    && string_contains(gunbc.machine_intake.bmc_fan_observation.render_series(rounds: [other]), "State Asserted")
 }
 
-fn witness_round_fans(fans: FanSensorObservation) -> FanObservationRound {
-  FanObservationRound {
-    observed_at: "2026-09-19T00:00:00Z" as NonEmptyStr,
+fn witness_round_fans(fans: gunbc.machine_intake.bmc_fan_observation.FanSensorObservation) -> gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+  gunbc.machine_intake.bmc_fan_observation.FanObservationRound {
+    observed_at: "2026-09-19T00:00:00Z" as std.types.NonEmptyStr,
     round_index: 0,
-    chassis: ChassisPowerRead { power_on: true },
+    chassis: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true },
     chassis_raw: "",
-    thermal: ThermalRead { publication: TemperaturePublished, undecoded_texts: [], unrecognised_readings: [] },
+    thermal: gunbc.machine_intake.bmc_fan_observation.ThermalRead { publication: extdeps.bmc.ipmi_sdr.TemperaturePublished, undecoded_texts: [], unrecognised_readings: [] },
     fans: fans,
-    verbose: SdrVerboseNotRequired,
+    verbose: gunbc.machine_intake.bmc_fan_observation.SdrVerboseNotRequired,
   }
 }

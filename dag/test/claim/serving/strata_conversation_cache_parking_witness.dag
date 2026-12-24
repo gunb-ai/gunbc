@@ -1,613 +1,570 @@
 module test.claim.serving.strata_conversation_cache_parking_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import std.nat { Nat }
-import std.algebra { string_contains }
-import std.optional { Present, Absent }
-import std.measure {
-  byte_size, mebibyte, mebibyte_to_byte_size, gibibyte, gibibyte_to_byte_size,
-  token_count, positive_slot_count, positive_measure_count, positive_slot_count_value, PositiveSlotCount,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.external_authority { CitedToAuthority, TranscribedUncited }
-import extdeps.strata.serve_flags {
-  StrataServeFlags, StrataLaunchParameters, strata_launch_with_parallel,
-  StrataKvQ4_0, StrataKvFullyResident, StrataSingleStage, StrataExpertsPrivate,
-  StrataConversationCache,
-  StrataConversationCacheBudget, StrataConversationCacheOff, StrataConversationCacheUnset,
-  strata_launch_conversation_cache_words,
-  StrataConversationCacheMebibytesBuilt,
-  StrataConversationCacheMebibytesNonPositive, strata_conversation_cache_mebibytes,
-  strata_conversation_cache_mebibytes_from_int, strata_conversation_cache_mebibytes_value,
-  strata_conversation_cache_words,
-  strata_conversation_cache_unset_standing,
-  strata_conversation_cache_unset_standing_pre_0_2_3, extdeps_external_authority_anchor,
-}
-import gunbc.serving.serving_replica_profile {
-  ReplicaModel, StrataModel, StrataParkingAgreement,
-  ReplicaEngineLaunch, EngineLaunchDerived, EngineLaunchEstimated, EngineLaunchRefused,
-  LaunchParametersUnread, LaunchTurnsZero,
-  ParkedConversationsAgreed, ParkedConversationsRefusedByTheLaunch,
-  ParkedConversationsLeftToTheBuild, ParkedConversationsShortOfTheGrant, ParkingNeedsReading,
-  ParkingNeedsReadingCause, LaunchNeverRead, NotAStrataLaunch,
-  StrataDeployedBuildObservation, strata_deployed_build_precedes_the_auto_size,
-  strata_parking_read_obligation, strata_parking_agreement_sentence,
-  strata_launch_parking_agreement, replica_parking_agreement, replica_parked_conversations,
-  parking_is_left_to_the_build, srv1_vllm_replica_0_profile,
-}
-import gunbc.serving.router_dev_policy { router_dev_host_roster, AnchorStrataProfile }
-import gunbc.serving.serving_capacity_anchor {
-  ServingRetentionGrant, GrantAdmits, GrantUnmodeled, GrantRefused,
-}
-import gunbc.serving.serving_host_memory {
-  ServingMemoryRead, ServingEngineMemory, srv3_strata_engine_memory,
-}
-import gunbc.serving.strata_ada_pair_cell { srv3_iq3_s_artifact }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fx_cache_budget(mib: Nat, slots: Nat) -> StrataConversationCache {
-  StrataConversationCacheBudget {
-    budget: strata_conversation_cache_mebibytes(count: positive_measure_count(predecessor: mib - 1)),
-    slots: positive_slot_count(count: positive_measure_count(predecessor: slots - 1)),
+fn fx_cache_budget(mib: std.nat.Nat, slots: std.nat.Nat) -> extdeps.strata.serve_flags.StrataConversationCache {
+  extdeps.strata.serve_flags.StrataConversationCacheBudget {
+    budget: extdeps.strata.serve_flags.strata_conversation_cache_mebibytes(count: std.measure.positive_measure_count(predecessor: mib - 1)),
+    slots: std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: slots - 1)),
   }
 }
 
-fn fx_cache_off(why: String) -> StrataConversationCache {
-  StrataConversationCacheOff { reason: why as NonEmptyStr }
+fn fx_cache_off(why: String) -> extdeps.strata.serve_flags.StrataConversationCache {
+  extdeps.strata.serve_flags.StrataConversationCacheOff { reason: why as std.types.NonEmptyStr }
 }
 
-fn fx_cache_unset(detail: String) -> StrataConversationCache {
-  StrataConversationCacheUnset { detail: detail as NonEmptyStr }
+fn fx_cache_unset(detail: String) -> extdeps.strata.serve_flags.StrataConversationCache {
+  extdeps.strata.serve_flags.StrataConversationCacheUnset { detail: detail as std.types.NonEmptyStr }
 }
 
-fn fx_strata_model(cache: StrataConversationCache, slots: Nat) -> ReplicaModel {
-  StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: TranscribedUncited { read_obligation: "fixture: the artifact is srv3's real row and plays no part in this judgement" as NonEmptyStr },
-    flags: Present { value: fx_parameters(cache: cache) },
-    flags_standing: Present {
-      value: TranscribedUncited { read_obligation: "fixture argv: this launch has never run, so its standing is a read obligation and not a citation" as NonEmptyStr },
+fn fx_strata_model(cache: extdeps.strata.serve_flags.StrataConversationCache, slots: std.nat.Nat) -> gunbc.serving.serving_replica_profile.ReplicaModel {
+  gunbc.serving.serving_replica_profile.StrataModel {
+    artifact: gunbc.serving.strata_ada_pair_cell.srv3_iq3_s_artifact,
+    artifact_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture: the artifact is srv3's real row and plays no part in this judgement" as std.types.NonEmptyStr },
+    flags: std.optional.Present { value: fx_parameters(cache: cache) },
+    flags_standing: std.optional.Present {
+      value: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture argv: this launch has never run, so its standing is a read obligation and not a citation" as std.types.NonEmptyStr },
     },
   }
 }
 
-fn fx_unread_flags_model(slots: Nat) -> ReplicaModel {
-  StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: TranscribedUncited { read_obligation: "fixture: the artifact plays no part in this judgement" as NonEmptyStr },
-    flags: Absent,
-    flags_standing: Present {
-      value: TranscribedUncited { read_obligation: "read the flags off the unit that runs this engine before asking what its launch parks" as NonEmptyStr },
+fn fx_unread_flags_model(slots: std.nat.Nat) -> gunbc.serving.serving_replica_profile.ReplicaModel {
+  gunbc.serving.serving_replica_profile.StrataModel {
+    artifact: gunbc.serving.strata_ada_pair_cell.srv3_iq3_s_artifact,
+    artifact_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture: the artifact plays no part in this judgement" as std.types.NonEmptyStr },
+    flags: std.optional.Absent,
+    flags_standing: std.optional.Present {
+      value: extdeps.external_authority.TranscribedUncited { read_obligation: "read the flags off the unit that runs this engine before asking what its launch parks" as std.types.NonEmptyStr },
     },
   }
 }
 
-fn fx_strata_model_unread(slots: Nat) -> ReplicaModel {
-  StrataModel {
-    artifact: srv3_iq3_s_artifact,
-    artifact_standing: TranscribedUncited { read_obligation: "fixture: the artifact plays no part in this judgement" as NonEmptyStr },
-    flags: Present { value: fx_parameters_unread() },
-    flags_standing: Present {
-      value: TranscribedUncited { read_obligation: "fixture argv: the pair was never looked for in it" as NonEmptyStr },
+fn fx_strata_model_unread(slots: std.nat.Nat) -> gunbc.serving.serving_replica_profile.ReplicaModel {
+  gunbc.serving.serving_replica_profile.StrataModel {
+    artifact: gunbc.serving.strata_ada_pair_cell.srv3_iq3_s_artifact,
+    artifact_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture: the artifact plays no part in this judgement" as std.types.NonEmptyStr },
+    flags: std.optional.Present { value: fx_parameters_unread() },
+    flags_standing: std.optional.Present {
+      value: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture argv: the pair was never looked for in it" as std.types.NonEmptyStr },
     },
   }
 }
 
-fn fx_grant(conversations: Nat) -> ServingRetentionGrant { GrantAdmits { conversations: conversations } }
+fn fx_grant(conversations: std.nat.Nat) -> gunbc.serving.serving_capacity_anchor.ServingRetentionGrant { gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: conversations } }
 
-fn fx_memory(slots: Nat) -> ServingEngineMemory {
-  ServingEngineMemory {
-    name: "witness-engine" as NonEmptyStr,
-    memory_cap: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 16)), provenance: "witness fixture" as NonEmptyStr },
-    memory_max: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 16)), provenance: "witness fixture" as NonEmptyStr },
-    swap_cap: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "witness fixture" as NonEmptyStr },
-    base: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 1024)), provenance: "witness fixture" as NonEmptyStr },
-    conversation_cache: ServingMemoryRead { bytes: mebibyte_to_byte_size(m: mebibyte(count: 8192)), provenance: "witness fixture" as NonEmptyStr },
-    conversation_slots: Present { value: slots },
+fn fx_memory(slots: std.nat.Nat) -> gunbc.serving.serving_host_memory.ServingEngineMemory {
+  gunbc.serving.serving_host_memory.ServingEngineMemory {
+    name: "witness-engine" as std.types.NonEmptyStr,
+    memory_cap: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)), provenance: "witness fixture" as std.types.NonEmptyStr },
+    memory_max: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)), provenance: "witness fixture" as std.types.NonEmptyStr },
+    swap_cap: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "witness fixture" as std.types.NonEmptyStr },
+    base: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 1024)), provenance: "witness fixture" as std.types.NonEmptyStr },
+    conversation_cache: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 8192)), provenance: "witness fixture" as std.types.NonEmptyStr },
+    conversation_slots: std.optional.Present { value: slots },
   }
 }
 
-fn is_agreed(a: StrataParkingAgreement) -> Bool {
-  match a { ParkedConversationsAgreed { parked: _ } => true, _ => false }
+fn is_agreed(a: gunbc.serving.serving_replica_profile.StrataParkingAgreement) -> Bool {
+  match a { gunbc.serving.serving_replica_profile.ParkedConversationsAgreed { parked: _ } => true, _ => false }
 }
 
-fn agreed_parked(a: StrataParkingAgreement) -> Nat {
-  match a { ParkedConversationsAgreed { parked: n } => n, _ => 0 }
+fn agreed_parked(a: gunbc.serving.serving_replica_profile.StrataParkingAgreement) -> std.nat.Nat {
+  match a { gunbc.serving.serving_replica_profile.ParkedConversationsAgreed { parked: n } => n, _ => 0 }
 }
 
-fn is_refused_by_the_launch(a: StrataParkingAgreement) -> Bool {
+fn is_refused_by_the_launch(a: gunbc.serving.serving_replica_profile.StrataParkingAgreement) -> Bool {
   match a {
-    ParkedConversationsRefusedByTheLaunch { held: _, live: _, beyond: _, reason: _, estimate_is_inflated: _ } => true
+    gunbc.serving.serving_replica_profile.ParkedConversationsRefusedByTheLaunch { held: _, live: _, beyond: _, reason: _, estimate_is_inflated: _ } => true
     _ => false
   }
 }
 
-fn is_needs_reading(a: StrataParkingAgreement) -> Bool {
-  match a { ParkingNeedsReading { cause: _ } => true, _ => false }
+fn is_needs_reading(a: gunbc.serving.serving_replica_profile.StrataParkingAgreement) -> Bool {
+  match a { gunbc.serving.serving_replica_profile.ParkingNeedsReading { cause: _ } => true, _ => false }
 }
 
-fn prose(a: StrataParkingAgreement) -> String {
-  strata_parking_agreement_sentence(agreement: a)
+fn prose(a: gunbc.serving.serving_replica_profile.StrataParkingAgreement) -> String {
+  gunbc.serving.serving_replica_profile.strata_parking_agreement_sentence(agreement: a)
 }
 
 test fn witness_a_budget_renders_the_pair_the_docs_spell() -> Bool {
-  let w = strata_conversation_cache_words(cache: fx_cache_budget(mib: 8192, slots: 4))
+  let w = extdeps.strata.serve_flags.strata_conversation_cache_words(cache: fx_cache_budget(mib: 8192, slots: 4))
   join(w, " ") == "--conversation-cache-mib 8192 --conversation-cache-slots 4"
 }
 
 test fn witness_an_explicit_off_renders_the_docs_off_word() -> Bool {
-  let w = strata_conversation_cache_words(cache: fx_cache_off("the operator's no-park launch for the cold-read measurement"))
+  let w = extdeps.strata.serve_flags.strata_conversation_cache_words(cache: fx_cache_off("the operator's no-park launch for the cold-read measurement"))
   join(w, " ") == "--conversation-cache-mib 0"
 }
 
 test fn witness_a_zero_mebibyte_budget_has_no_constructor() -> Bool {
-  let zero = strata_conversation_cache_mebibytes_from_int(observed: 0)
-  let below = strata_conversation_cache_mebibytes_from_int(observed: -1)
-  let smallest = strata_conversation_cache_mebibytes_from_int(observed: 1)
+  let zero = extdeps.strata.serve_flags.strata_conversation_cache_mebibytes_from_int(observed: 0)
+  let below = extdeps.strata.serve_flags.strata_conversation_cache_mebibytes_from_int(observed: -1)
+  let smallest = extdeps.strata.serve_flags.strata_conversation_cache_mebibytes_from_int(observed: 1)
   let zero_refused = match zero {
-    StrataConversationCacheMebibytesNonPositive { observed: o } => o == 0
-    StrataConversationCacheMebibytesBuilt { budget: _ } => false
+    extdeps.strata.serve_flags.StrataConversationCacheMebibytesNonPositive { observed: o } => o == 0
+    extdeps.strata.serve_flags.StrataConversationCacheMebibytesBuilt { budget: _ } => false
   }
   let below_refused = match below {
-    StrataConversationCacheMebibytesNonPositive { observed: o } => o == -1
-    StrataConversationCacheMebibytesBuilt { budget: _ } => false
+    extdeps.strata.serve_flags.StrataConversationCacheMebibytesNonPositive { observed: o } => o == -1
+    extdeps.strata.serve_flags.StrataConversationCacheMebibytesBuilt { budget: _ } => false
   }
   let smallest_renders_one = match smallest {
-    StrataConversationCacheMebibytesBuilt { budget: b } =>
-      strata_conversation_cache_mebibytes_value(budget: b) == 1
-        && join(strata_conversation_cache_words(cache: StrataConversationCacheBudget {
+    extdeps.strata.serve_flags.StrataConversationCacheMebibytesBuilt { budget: b } =>
+      extdeps.strata.serve_flags.strata_conversation_cache_mebibytes_value(budget: b) == 1
+        && join(extdeps.strata.serve_flags.strata_conversation_cache_words(cache: extdeps.strata.serve_flags.StrataConversationCacheBudget {
               budget: b,
-              slots: positive_slot_count(count: positive_measure_count(predecessor: 0)),
+              slots: std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 0)),
             }), " ") == "--conversation-cache-mib 1 --conversation-cache-slots 1"
-    StrataConversationCacheMebibytesNonPositive { observed: _ } => false
+    extdeps.strata.serve_flags.StrataConversationCacheMebibytesNonPositive { observed: _ } => false
   }
   zero_refused && below_refused && smallest_renders_one
 }
 
 test fn witness_the_read_obligation_follows_the_standings_it_is_given() -> Bool {
   let marker = "read-strata-at-its-own-tag"
-  let open_read = strata_parking_read_obligation(
-    unset_standing: TranscribedUncited { read_obligation: marker as NonEmptyStr },
-    pre_release_standing: TranscribedUncited { read_obligation: marker as NonEmptyStr },
+  let open_read = gunbc.serving.serving_replica_profile.strata_parking_read_obligation(
+    unset_standing: extdeps.external_authority.TranscribedUncited { read_obligation: marker as std.types.NonEmptyStr },
+    pre_release_standing: extdeps.external_authority.TranscribedUncited { read_obligation: marker as std.types.NonEmptyStr },
     deployed: fx_deployment(build: "Strata 0.9.9, witness build"),
   )
-  let cited = strata_parking_read_obligation(
-    unset_standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
-    pre_release_standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  let cited = gunbc.serving.serving_replica_profile.strata_parking_read_obligation(
+    unset_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.strata.serve_flags.extdeps_external_authority_anchor },
+    pre_release_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.strata.serve_flags.extdeps_external_authority_anchor },
     deployed: fx_deployment(build: "Strata 0.9.9, witness build"),
   )
-  let from_the_rows = strata_parking_read_obligation(
-    unset_standing: strata_conversation_cache_unset_standing,
-    pre_release_standing: strata_conversation_cache_unset_standing_pre_0_2_3,
-    deployed: strata_deployed_build_precedes_the_auto_size,
+  let from_the_rows = gunbc.serving.serving_replica_profile.strata_parking_read_obligation(
+    unset_standing: extdeps.strata.serve_flags.strata_conversation_cache_unset_standing,
+    pre_release_standing: extdeps.strata.serve_flags.strata_conversation_cache_unset_standing_pre_0_2_3,
+    deployed: gunbc.serving.serving_replica_profile.strata_deployed_build_precedes_the_auto_size,
   )
-  string_contains(s: open_read, pattern: marker)
-    && string_contains(s: cited, pattern: "nothing may be assumed beyond it")
-    && !string_contains(s: cited, pattern: marker)
-    && string_contains(s: from_the_rows, pattern: "nothing may be assumed beyond it")
-    && string_contains(s: from_the_rows, pattern: "read Strata's own release notes")
-    && string_contains(s: from_the_rows, pattern: "Strata 0.1.38, HIP build")
-    && string_contains(s: from_the_rows, pattern: "h11 (H11SSL, 2x R9700)")
-    && !string_contains(s: from_the_rows, pattern: "Strata 0.9.9, witness build")
-    && string_contains(s: open_read, pattern: "Strata 0.9.9, witness build")
-    && !string_contains(s: open_read, pattern: "h11 (H11SSL, 2x R9700)")
+  std.algebra.string_contains(s: open_read, pattern: marker)
+    && std.algebra.string_contains(s: cited, pattern: "nothing may be assumed beyond it")
+    && !std.algebra.string_contains(s: cited, pattern: marker)
+    && std.algebra.string_contains(s: from_the_rows, pattern: "nothing may be assumed beyond it")
+    && std.algebra.string_contains(s: from_the_rows, pattern: "read Strata's own release notes")
+    && std.algebra.string_contains(s: from_the_rows, pattern: "Strata 0.1.38, HIP build")
+    && std.algebra.string_contains(s: from_the_rows, pattern: "h11 (H11SSL, 2x R9700)")
+    && !std.algebra.string_contains(s: from_the_rows, pattern: "Strata 0.9.9, witness build")
+    && std.algebra.string_contains(s: open_read, pattern: "Strata 0.9.9, witness build")
+    && !std.algebra.string_contains(s: open_read, pattern: "h11 (H11SSL, 2x R9700)")
 }
 
-fn fx_deployment(build: String) -> StrataDeployedBuildObservation {
-  StrataDeployedBuildObservation {
-    host: "witness-host" as NonEmptyStr,
-    build: build as NonEmptyStr,
+fn fx_deployment(build: String) -> gunbc.serving.serving_replica_profile.StrataDeployedBuildObservation {
+  gunbc.serving.serving_replica_profile.StrataDeployedBuildObservation {
+    host: "witness-host" as std.types.NonEmptyStr,
+    build: build as std.types.NonEmptyStr,
     precedes_auto_size: true,
-    provenance: "witness fixture: this repository has not read this build either" as NonEmptyStr,
+    provenance: "witness fixture: this repository has not read this build either" as std.types.NonEmptyStr,
   }
 }
 
 test fn witness_silence_renders_nothing_and_names_nothing() -> Bool {
-  let w = strata_conversation_cache_words(cache: fx_cache_unset("the argv was read and carries neither word"))
-  let u = strata_launch_conversation_cache_words(read: Absent)
+  let w = extdeps.strata.serve_flags.strata_conversation_cache_words(cache: fx_cache_unset("the argv was read and carries neither word"))
+  let u = extdeps.strata.serve_flags.strata_launch_conversation_cache_words(read: std.optional.Absent)
   w.length() == 0 && u.length() == 0
 }
 
-fn fx_slots(n: Nat) -> PositiveSlotCount {
-  positive_slot_count(count: positive_measure_count(predecessor: n - 1))
+fn fx_slots(n: std.nat.Nat) -> std.measure.PositiveSlotCount {
+  std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: n - 1))
 }
 
-fn fx_parameters(cache: StrataConversationCache) -> StrataLaunchParameters {
-  StrataLaunchParameters {
-    kv_format: StrataKvQ4_0,
-    kv_residency: StrataKvFullyResident,
-    max_context: token_count(count: 229376),
-    batch_groups: Absent,
-    pool_workers: Absent,
-    stages: StrataSingleStage,
-    experts: StrataExpertsPrivate,
-    vram_reserve: Absent,
-    conversation_cache: Present { value: cache },
+fn fx_parameters(cache: extdeps.strata.serve_flags.StrataConversationCache) -> extdeps.strata.serve_flags.StrataLaunchParameters {
+  extdeps.strata.serve_flags.StrataLaunchParameters {
+    kv_format: extdeps.strata.serve_flags.StrataKvQ4_0,
+    kv_residency: extdeps.strata.serve_flags.StrataKvFullyResident,
+    max_context: std.measure.token_count(count: 229376),
+    batch_groups: std.optional.Absent,
+    pool_workers: std.optional.Absent,
+    stages: extdeps.strata.serve_flags.StrataSingleStage,
+    experts: extdeps.strata.serve_flags.StrataExpertsPrivate,
+    vram_reserve: std.optional.Absent,
+    conversation_cache: std.optional.Present { value: cache },
   }
 }
 
-fn fx_parameters_unread() -> StrataLaunchParameters {
-  StrataLaunchParameters {
-    kv_format: StrataKvQ4_0,
-    kv_residency: StrataKvFullyResident,
-    max_context: token_count(count: 229376),
-    batch_groups: Absent,
-    pool_workers: Absent,
-    stages: StrataSingleStage,
-    experts: StrataExpertsPrivate,
-    vram_reserve: Absent,
-    conversation_cache: Absent,
+fn fx_parameters_unread() -> extdeps.strata.serve_flags.StrataLaunchParameters {
+  extdeps.strata.serve_flags.StrataLaunchParameters {
+    kv_format: extdeps.strata.serve_flags.StrataKvQ4_0,
+    kv_residency: extdeps.strata.serve_flags.StrataKvFullyResident,
+    max_context: std.measure.token_count(count: 229376),
+    batch_groups: std.optional.Absent,
+    pool_workers: std.optional.Absent,
+    stages: extdeps.strata.serve_flags.StrataSingleStage,
+    experts: extdeps.strata.serve_flags.StrataExpertsPrivate,
+    vram_reserve: std.optional.Absent,
+    conversation_cache: std.optional.Absent,
   }
 }
 
-fn fx_flags(cache: StrataConversationCache, slots: Nat) -> StrataServeFlags {
-  strata_launch_with_parallel(parameters: fx_parameters(cache: cache), parallel: fx_slots(slots))
+fn fx_flags(cache: extdeps.strata.serve_flags.StrataConversationCache, slots: std.nat.Nat) -> extdeps.strata.serve_flags.StrataServeFlags {
+  extdeps.strata.serve_flags.strata_launch_with_parallel(parameters: fx_parameters(cache: cache), parallel: fx_slots(slots))
 }
 
-fn fx_launch(cache: StrataConversationCache, slots: Nat) -> ReplicaEngineLaunch {
-  EngineLaunchDerived { flags: fx_flags(cache: cache, slots: slots), slots: fx_slots(slots) }
+fn fx_launch(cache: extdeps.strata.serve_flags.StrataConversationCache, slots: std.nat.Nat) -> gunbc.serving.serving_replica_profile.ReplicaEngineLaunch {
+  gunbc.serving.serving_replica_profile.EngineLaunchDerived { flags: fx_flags(cache: cache, slots: slots), slots: fx_slots(slots) }
 }
 
-fn fx_launch_unread(slots: Nat) -> ReplicaEngineLaunch {
-  EngineLaunchDerived {
-    flags: strata_launch_with_parallel(parameters: fx_parameters_unread(), parallel: fx_slots(slots)),
+fn fx_launch_unread(slots: std.nat.Nat) -> gunbc.serving.serving_replica_profile.ReplicaEngineLaunch {
+  gunbc.serving.serving_replica_profile.EngineLaunchDerived {
+    flags: extdeps.strata.serve_flags.strata_launch_with_parallel(parameters: fx_parameters_unread(), parallel: fx_slots(slots)),
     slots: fx_slots(slots),
   }
 }
 
-fn fx_unread_record() -> ReplicaEngineLaunch {
-  EngineLaunchRefused {
-    deployment: "witness-strata-replica" as NonEmptyStr,
-    reason: LaunchParametersUnread {
-      obligation: "read the unit's ExecStart for the argv of the engine that runs this replica" as NonEmptyStr,
+fn fx_unread_record() -> gunbc.serving.serving_replica_profile.ReplicaEngineLaunch {
+  gunbc.serving.serving_replica_profile.EngineLaunchRefused {
+    deployment: "witness-strata-replica" as std.types.NonEmptyStr,
+    reason: gunbc.serving.serving_replica_profile.LaunchParametersUnread {
+      obligation: "read the unit's ExecStart for the argv of the engine that runs this replica" as std.types.NonEmptyStr,
     },
   }
 }
 
-fn fx_estimated_launch(cache: StrataConversationCache, slots: Nat) -> ReplicaEngineLaunch {
-  EngineLaunchEstimated {
+fn fx_estimated_launch(cache: extdeps.strata.serve_flags.StrataConversationCache, slots: std.nat.Nat) -> gunbc.serving.serving_replica_profile.ReplicaEngineLaunch {
+  gunbc.serving.serving_replica_profile.EngineLaunchEstimated {
     flags: fx_flags(cache: cache, slots: slots),
     slots: fx_slots(slots),
-    standings: [TranscribedUncited {
-      read_obligation: "fixture: the turns this record's slot count extrapolates from were never measured" as NonEmptyStr,
+    standings: [extdeps.external_authority.TranscribedUncited {
+      read_obligation: "fixture: the turns this record's slot count extrapolates from were never measured" as std.types.NonEmptyStr,
     }],
   }
 }
 
 test fn witness_a_launch_that_names_nothing_is_refused() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_unset("neither flag was in cfg-83.json"), slots: 1), launch: fx_launch(cache: fx_cache_unset("neither flag was in cfg-83.json"), slots: 1),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
-  parking_is_left_to_the_build(a: a)
+  gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: a)
     && match a {
-      ParkedConversationsLeftToTheBuild {
-        held: 2, live: 1, beyond: 1, stated_parked_by_a_row: Absent, estimate_is_inflated: false,
+      gunbc.serving.serving_replica_profile.ParkedConversationsLeftToTheBuild {
+        held: 2, live: 1, beyond: 1, stated_parked_by_a_row: std.optional.Absent, estimate_is_inflated: false,
       } =>
-        string_contains(s: prose(a: a), pattern: "neither --conversation-cache-mib nor --conversation-cache-slots")
-          && string_contains(s: prose(a: a), pattern: "2 conversations")
-          && string_contains(s: prose(a: a), pattern: "nothing may be assumed beyond it")
+        std.algebra.string_contains(s: prose(a: a), pattern: "neither --conversation-cache-mib nor --conversation-cache-slots")
+          && std.algebra.string_contains(s: prose(a: a), pattern: "2 conversations")
+          && std.algebra.string_contains(s: prose(a: a), pattern: "nothing may be assumed beyond it")
       _ => false
     }
 }
 
 test fn witness_an_explicit_off_is_refused_and_says_who_chose_it() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_off("the operator wanted one cold conversation per engine for the token-count read"), slots: 1), launch: fx_launch(cache: fx_cache_off("the operator wanted one cold conversation per engine for the token-count read"), slots: 1),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   is_refused_by_the_launch(a: a)
-    && !parking_is_left_to_the_build(a: a)
+    && !gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: a)
     && match a {
-      ParkedConversationsRefusedByTheLaunch {
+      gunbc.serving.serving_replica_profile.ParkedConversationsRefusedByTheLaunch {
         held: 2, live: 1, beyond: 1, reason: r, estimate_is_inflated: false,
       } =>
-        string_contains(s: r, pattern: "token-count read")
-          && string_contains(s: prose(a: a), pattern: "the engine parks nothing")
+        std.algebra.string_contains(s: r, pattern: "token-count read")
+          && std.algebra.string_contains(s: prose(a: a), pattern: "the engine parks nothing")
       _ => false
     }
 }
 
 test fn witness_the_operator_named_budget_is_accepted() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_budget(mib: 8192, slots: 4), slots: 1), launch: fx_launch(cache: fx_cache_budget(mib: 8192, slots: 4), slots: 1),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   is_agreed(a: a) && agreed_parked(a: a) == 4
 }
 
 test fn witness_a_launch_that_parks_enough_is_accepted_even_beyond_its_slots() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_budget(mib: 65536, slots: 24), slots: 8), launch: fx_launch(cache: fx_cache_budget(mib: 65536, slots: 24), slots: 8),
     grant: fx_grant(conversations: 12),
-    engine_memory: Present { value: srv3_strata_engine_memory },
+    engine_memory: std.optional.Present { value: fx_engine_memory_parking_24 },
   )
   is_agreed(a: a) && agreed_parked(a: a) == 24
 }
 
 test fn witness_read_silence_and_an_unread_argv_are_different_facts() -> Bool {
-  let silent = strata_launch_parking_agreement(
+  let silent = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_unset("read from the unit, neither word present"), slots: 1), launch: fx_launch(cache: fx_cache_unset("read from the unit, neither word present"), slots: 1),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
-  let unread = strata_launch_parking_agreement(
+  let unread = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model_unread(slots: 1), launch: fx_launch_unread(slots: 1),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
-  parking_is_left_to_the_build(a: silent) && is_needs_reading(a: unread)
-    && !parking_is_left_to_the_build(a: unread)
+  gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: silent) && is_needs_reading(a: unread)
+    && !gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: unread)
 }
 
 test fn witness_an_unread_argv_with_known_slots_names_what_has_to_be_parked() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model_unread(slots: 8), launch: fx_launch_unread(slots: 8),
     grant: fx_grant(conversations: 12),
-    engine_memory: Present { value: fx_memory(slots: 24) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 24) },
   )
   match a {
-    ParkingNeedsReading {
-      cause: LaunchNeverRead {
-        held: 12, beyond: Present { value: 4 }, stated_parked_by_a_row: Present { value: 24 },
+    gunbc.serving.serving_replica_profile.ParkingNeedsReading {
+      cause: gunbc.serving.serving_replica_profile.LaunchNeverRead {
+        held: 12, beyond: std.optional.Present { value: 4 }, stated_parked_by_a_row: std.optional.Present { value: 24 },
         estimate_is_inflated: false, why: _,
       },
     } =>
-      string_contains(s: prose(a: a), pattern: "of which 4 can only be warm by being parked")
-        && string_contains(s: prose(a: a), pattern: "states 24 parked slots")
-        && string_contains(s: prose(a: a), pattern: "has never been read")
+      std.algebra.string_contains(s: prose(a: a), pattern: "of which 4 can only be warm by being parked")
+        && std.algebra.string_contains(s: prose(a: a), pattern: "states 24 parked slots")
+        && std.algebra.string_contains(s: prose(a: a), pattern: "has never been read")
     _ => false
   }
 }
 
 test fn witness_a_read_row_does_not_answer_a_launch_that_names_nothing() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_unset("the cell's in-image argv has never run"), slots: 8), launch: fx_launch(cache: fx_cache_unset("the cell's in-image argv has never run"), slots: 8),
     grant: fx_grant(conversations: 12),
-    engine_memory: Present { value: fx_memory(slots: 24) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 24) },
   )
-  parking_is_left_to_the_build(a: a)
-    && string_contains(s: prose(a: a), pattern: "memory row for this engine states 24 parked slots")
-    && string_contains(s: prose(a: a), pattern: "not a policy this launch chose")
-    && string_contains(s: prose(a: a), pattern: "nothing may be assumed beyond it")
+  gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: a)
+    && std.algebra.string_contains(s: prose(a: a), pattern: "memory row for this engine states 24 parked slots")
+    && std.algebra.string_contains(s: prose(a: a), pattern: "not a policy this launch chose")
+    && std.algebra.string_contains(s: prose(a: a), pattern: "nothing may be assumed beyond it")
 }
 
 test fn witness_a_budget_smaller_than_the_grant_needs_is_a_located_shortfall() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_budget(mib: 8192, slots: 2), slots: 1), launch: fx_launch(cache: fx_cache_budget(mib: 8192, slots: 2), slots: 1),
     grant: fx_grant(conversations: 24),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   match a {
-    ParkedConversationsShortOfTheGrant {
+    gunbc.serving.serving_replica_profile.ParkedConversationsShortOfTheGrant {
       parked: 2, beyond: 23, held: 24, live: 1, estimate_is_inflated: false,
     } =>
-      string_contains(s: prose(a: a), pattern: "--conversation-cache-slots 2")
-        && string_contains(s: prose(a: a), pattern: "24 conversations")
+      std.algebra.string_contains(s: prose(a: a), pattern: "--conversation-cache-slots 2")
+        && std.algebra.string_contains(s: prose(a: a), pattern: "24 conversations")
     _ => false
   }
 }
 
 test fn witness_a_small_read_row_is_refused_too_rather_than_called_a_shortfall() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_unset("the unit's argv was never read"), slots: 8), launch: fx_launch(cache: fx_cache_unset("the unit's argv was never read"), slots: 8),
     grant: fx_grant(conversations: 12),
-    engine_memory: Present { value: fx_memory(slots: 2) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 2) },
   )
-  parking_is_left_to_the_build(a: a)
-    && string_contains(s: prose(a: a), pattern: "states 2 parked slots")
+  gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: a)
+    && std.algebra.string_contains(s: prose(a: a), pattern: "states 2 parked slots")
 }
 
 test fn witness_a_budget_exactly_covering_the_beyond_is_accepted() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_budget(mib: 8192, slots: 4), slots: 8), launch: fx_launch(cache: fx_cache_budget(mib: 8192, slots: 4), slots: 8),
     grant: fx_grant(conversations: 12),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   is_agreed(a: a) && agreed_parked(a: a) == 4
 }
 
 test fn witness_nothing_beyond_the_live_slots_needs_no_parking() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_unset("never read"), slots: 1), launch: fx_launch(cache: fx_cache_unset("never read"), slots: 1),
     grant: fx_grant(conversations: 1),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   is_agreed(a: a) && agreed_parked(a: a) == 0
 }
 
 test fn witness_an_unread_argv_asks_rather_than_answering_zero() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_unread_flags_model(slots: 1), launch: fx_unread_record(),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
-  is_needs_reading(a: a) && !parking_is_left_to_the_build(a: a)
+  is_needs_reading(a: a) && !gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: a)
 }
 
 test fn witness_an_unread_argv_with_a_read_memory_row_asks_and_names_the_figure() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_unread_flags_model(slots: 1), launch: fx_unread_record(),
     grant: fx_grant(conversations: 2),
-    engine_memory: Present { value: fx_memory(slots: 6) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 6) },
   )
   match a {
-    ParkingNeedsReading { cause: _ } =>
-      string_contains(s: prose(a: a), pattern: "states 6 parked slots")
-        && string_contains(s: prose(a: a), pattern: "not a policy this launch chose")
-        && string_contains(s: prose(a: a), pattern: "Read the unit's ExecStart")
+    gunbc.serving.serving_replica_profile.ParkingNeedsReading { cause: _ } =>
+      std.algebra.string_contains(s: prose(a: a), pattern: "states 6 parked slots")
+        && std.algebra.string_contains(s: prose(a: a), pattern: "not a policy this launch chose")
+        && std.algebra.string_contains(s: prose(a: a), pattern: "Read the unit's ExecStart")
     _ => false
   }
 }
 
 test fn witness_an_unread_argv_on_a_grant_the_floor_covers_needs_no_reading() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_unread_flags_model(slots: 1), launch: fx_unread_record(),
     grant: fx_grant(conversations: 1),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   is_agreed(a: a) && agreed_parked(a: a) == 0
 }
 
 test fn witness_the_ask_is_built_from_the_standings_the_model_carries() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_unread_flags_model(slots: 1), launch: fx_unread_record(),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   match a {
-    ParkingNeedsReading { cause: _ } =>
-      string_contains(s: prose(a: a), pattern: "nothing may be assumed beyond it")
-        && string_contains(s: prose(a: a), pattern: "Strata 0.1.38")
+    gunbc.serving.serving_replica_profile.ParkingNeedsReading { cause: _ } =>
+      std.algebra.string_contains(s: prose(a: a), pattern: "nothing may be assumed beyond it")
+        && std.algebra.string_contains(s: prose(a: a), pattern: "Strata 0.1.38")
     _ => false
   }
 }
 
 test fn witness_an_unread_argv_asks_rather_than_refusing_a_budget_it_never_named() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_unread_flags_model(slots: 1), launch: fx_unread_record(),
     grant: fx_grant(conversations: 12),
-    engine_memory: Present { value: fx_memory(slots: 6) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 6) },
   )
   match a {
-    ParkingNeedsReading { cause: _ } => string_contains(s: prose(a: a), pattern: "Read the unit's ExecStart")
-      && string_contains(s: prose(a: a), pattern: "12 conversations")
+    gunbc.serving.serving_replica_profile.ParkingNeedsReading { cause: _ } => std.algebra.string_contains(s: prose(a: a), pattern: "Read the unit's ExecStart")
+      && std.algebra.string_contains(s: prose(a: a), pattern: "12 conversations")
     _ => false
   }
 }
 
 test fn witness_an_unmodeled_grant_asks_rather_than_judging_the_argv() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_unset("never read"), slots: 1), launch: fx_launch(cache: fx_cache_unset("never read"), slots: 1),
-    grant: GrantUnmodeled { obligation: "srv1 keeps no serving layout: its host budget is gunbc.fleet.fleet_host_budget's" as NonEmptyStr },
-    engine_memory: Absent,
+    grant: gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: "srv1 keeps no serving layout: its host budget is gunbc.fleet.fleet_host_budget's" as std.types.NonEmptyStr },
+    engine_memory: std.optional.Absent,
   )
   match a {
-    ParkingNeedsReading { cause: _ } => string_contains(s: prose(a: a), pattern: "fleet_host_budget")
+    gunbc.serving.serving_replica_profile.ParkingNeedsReading { cause: _ } => std.algebra.string_contains(s: prose(a: a), pattern: "fleet_host_budget")
     _ => false
   }
 }
 
 test fn witness_a_refused_grant_asks_rather_than_judging_the_argv() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_budget(mib: 8192, slots: 4), slots: 1), launch: fx_launch(cache: fx_cache_budget(mib: 8192, slots: 4), slots: 1),
-    grant: GrantRefused { reason: "the shape's rate is unread at the lower concurrency" as NonEmptyStr },
-    engine_memory: Absent,
+    grant: gunbc.serving.serving_capacity_anchor.GrantRefused { reason: "the shape's rate is unread at the lower concurrency" as std.types.NonEmptyStr },
+    engine_memory: std.optional.Absent,
   )
   is_needs_reading(a: a)
 }
 
 test fn witness_a_lil_launch_is_out_of_this_agreement() -> Bool {
-  let a = strata_launch_parking_agreement(
-    model: srv1_vllm_replica_0_profile.model,
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
+    model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.model,
     launch: fx_unread_record(),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   is_needs_reading(a: a)
 }
 
 test fn witness_the_engines_parked_capacity_is_read_from_the_row_that_owns_it() -> Bool {
-  let budget_over_memory = replica_parked_conversations(
-    parameters: Present { value: fx_parameters(cache: fx_cache_budget(mib: 8192, slots: 4)) },
-    engine_memory: Present { value: fx_memory(slots: 24) },
+  let budget_over_memory = gunbc.serving.serving_replica_profile.replica_parked_conversations(
+    parameters: std.optional.Present { value: fx_parameters(cache: fx_cache_budget(mib: 8192, slots: 4)) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 24) },
   )
-  let memory_answers_when_argv_is_silent = replica_parked_conversations(
-    parameters: Present { value: fx_parameters(cache: fx_cache_unset("never read")) },
-    engine_memory: Present { value: fx_memory(slots: 24) },
+  let memory_answers_when_argv_is_silent = gunbc.serving.serving_replica_profile.replica_parked_conversations(
+    parameters: std.optional.Present { value: fx_parameters(cache: fx_cache_unset("never read")) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 24) },
   )
-  let nothing_says = replica_parked_conversations(
-    parameters: Present { value: fx_parameters(cache: fx_cache_unset("never read")) },
-    engine_memory: Absent,
+  let nothing_says = gunbc.serving.serving_replica_profile.replica_parked_conversations(
+    parameters: std.optional.Present { value: fx_parameters(cache: fx_cache_unset("never read")) },
+    engine_memory: std.optional.Absent,
   )
   match budget_over_memory {
-    Present { value: 4 } => true
+    std.optional.Present { value: 4 } => true
     _ => false
   }
     && match memory_answers_when_argv_is_silent {
-      Present { value: 24 } => true
+      std.optional.Present { value: 24 } => true
       _ => false
     }
-    && match nothing_says { Absent => true, _ => false }
+    && match nothing_says { std.optional.Absent => true, _ => false }
 }
 
 test fn witness_an_explicit_off_states_no_parked_capacity_beside_a_disagreeing_row() -> Bool {
-  let parked = replica_parked_conversations(
-    parameters: Present { value: fx_parameters(cache: fx_cache_off("chosen off")) },
-    engine_memory: Present { value: fx_memory(slots: 24) },
+  let parked = gunbc.serving.serving_replica_profile.replica_parked_conversations(
+    parameters: std.optional.Present { value: fx_parameters(cache: fx_cache_off("chosen off")) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 24) },
   )
-  match parked { Absent => true, _ => false }
+  match parked { std.optional.Absent => true, _ => false }
 }
 
 test fn witness_a_launch_that_admits_no_turn_is_located_rather_than_agreed() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_unset("neither word in the argv"), slots: 1),
-    launch: EngineLaunchRefused {
-      deployment: "witness-strata-replica" as NonEmptyStr,
-      reason: LaunchTurnsZero,
+    launch: gunbc.serving.serving_replica_profile.EngineLaunchRefused {
+      deployment: "witness-strata-replica" as std.types.NonEmptyStr,
+      reason: gunbc.serving.serving_replica_profile.LaunchTurnsZero,
     },
     grant: fx_grant(conversations: 4),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   match a {
-    ParkingNeedsReading { cause: _ } => string_contains(s: prose(a: a), pattern: "zero conversation turns"),
+    gunbc.serving.serving_replica_profile.ParkingNeedsReading { cause: _ } => std.algebra.string_contains(s: prose(a: a), pattern: "zero conversation turns"),
     _ => false,
   }
 }
 
 test fn witness_the_live_slot_count_is_read_from_the_launch_record_and_not_from_a_second_flags_struct() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_budget(mib: 8192, slots: 4), slots: 8),
-    launch: EngineLaunchDerived {
+    launch: gunbc.serving.serving_replica_profile.EngineLaunchDerived {
       flags: fx_flags(cache: fx_cache_budget(mib: 8192, slots: 4), slots: 1),
       slots: fx_slots(8),
     },
     grant: fx_grant(conversations: 12),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
   is_agreed(a: a) && agreed_parked(a: a) == 4
 }
 
 test fn witness_an_estimated_launch_record_says_so_rather_than_quoting_a_derived_number() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_strata_model(cache: fx_cache_unset("neither word in the argv"), slots: 1),
     launch: fx_estimated_launch(cache: fx_cache_unset("neither word in the argv"), slots: 1),
     grant: fx_grant(conversations: 2),
-    engine_memory: Absent,
+    engine_memory: std.optional.Absent,
   )
-  parking_is_left_to_the_build(a: a)
-    && string_contains(s: prose(a: a), pattern: "ESTIMATED")
+  gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: a)
+    && std.algebra.string_contains(s: prose(a: a), pattern: "ESTIMATED")
 }
 
 test fn witness_a_launch_record_that_does_not_exist_yet_is_asked_about_not_refused() -> Bool {
-  let a = strata_launch_parking_agreement(
+  let a = gunbc.serving.serving_replica_profile.strata_launch_parking_agreement(
     model: fx_unread_flags_model(slots: 1),
     launch: fx_unread_record(),
     grant: fx_grant(conversations: 12),
-    engine_memory: Present { value: fx_memory(slots: 6) },
+    engine_memory: std.optional.Present { value: fx_memory(slots: 6) },
   )
   match a {
-    ParkingNeedsReading { cause: _ } =>
-      string_contains(s: prose(a: a), pattern: "6")
-        && string_contains(s: prose(a: a), pattern: "evidence for what to read"),
+    gunbc.serving.serving_replica_profile.ParkingNeedsReading { cause: _ } =>
+      std.algebra.string_contains(s: prose(a: a), pattern: "6")
+        && std.algebra.string_contains(s: prose(a: a), pattern: "evidence for what to read"),
     _ => false,
   }
 }
 
-fn roster_verdict_is_standalone(a: StrataParkingAgreement) -> Bool {
-  !parking_is_left_to_the_build(a: a)
+fn roster_verdict_is_standalone(a: gunbc.serving.serving_replica_profile.StrataParkingAgreement) -> Bool {
+  !gunbc.serving.serving_replica_profile.parking_is_left_to_the_build(a: a)
     && match a {
-      ParkingNeedsReading { cause: _ } => !string_contains(s: prose(a: a), pattern: "is granted by")
+      gunbc.serving.serving_replica_profile.ParkingNeedsReading { cause: _ } => !std.algebra.string_contains(s: prose(a: a), pattern: "is granted by")
       _ => true
     }
 }
 
 test fn witness_no_live_strata_launch_leaves_the_policy_to_the_build() -> Bool {
-  let hosts = router_dev_host_roster()
+  let hosts = gunbc.serving.router_dev_policy.router_dev_host_roster()
   hosts.length() > 0
     && fold(hosts, init: true, f: (acc, r) => if !acc {
       false
@@ -616,11 +573,21 @@ test fn witness_no_live_strata_launch_leaves_the_policy_to_the_build() -> Bool {
         false
       } else {
         match n.anchor {
-          AnchorStrataProfile { profile: p } =>
-            roster_verdict_is_standalone(a: replica_parking_agreement(
-              p: p, layout: r.layout, group: n.group as NonEmptyStr,
+          gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } =>
+            roster_verdict_is_standalone(a: gunbc.serving.serving_replica_profile.replica_parking_agreement(
+              p: p, layout: r.layout, group: n.group as std.types.NonEmptyStr,
             ))
         }
       })
     })
+}
+
+data fx_engine_memory_parking_24: gunbc.serving.serving_host_memory.ServingEngineMemory = gunbc.serving.serving_host_memory.ServingEngineMemory {
+  name: "fixture-strata" as std.types.NonEmptyStr,
+  memory_cap: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 98304)), provenance: "fixture: a 96 GiB cap" as std.types.NonEmptyStr },
+  memory_max: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 114688)), provenance: "fixture: a 112 GiB ceiling" as std.types.NonEmptyStr },
+  swap_cap: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.byte_size(count: 0), reason: "fixture: no swap" as std.types.NonEmptyStr },
+  base: gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 8297)), reason: "fixture: an engine base" as std.types.NonEmptyStr },
+  conversation_cache: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 65536)), provenance: "fixture: a 64 GiB conversation cache" as std.types.NonEmptyStr },
+  conversation_slots: std.optional.Present { value: 24 },
 }

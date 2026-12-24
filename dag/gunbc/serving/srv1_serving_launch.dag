@@ -1,82 +1,54 @@
 module gunbc.serving.srv1_serving_launch
 
-import std.types { String, Bool, NonEmptyStr, Port, List }
-import std.optional { Absent, Optional, Present }
-import std.nat { Nat, Zero, Succ }
-import std.list { first_where }
-import std.measure { token_count_value, basis_point_count, second_count }
-import std.decimal { fixed_point_trimmed_wire }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.algebra { FreeSemigroup }
-import std.content_hash { sha256_hex_of_text }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution, bound_dissolution }
-import gunbc.retained_shell_script { RetainedShellScript }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { UriScheme, Https }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address }
-import extdeps.huggingface.hub { HubCheckpointManifest }
-import extdeps.vllm.lil_serve { LilServeLaunch, LilServeEngineFlags, LilServeApiKeyFromFile, LilServeLauncherFlag, lil_serve_launch_argv, lil_serve_profile_qwen38_flash_next, lil_serve_profile_name, lil_serve_hardware_rtx_pro_6000_pcie, lil_serve_environment_entry, lil_serve_launcher_flag_name, lil_serve_launcher_flag_emergency_evict_for_prefetch, lil_serve_environment_key_checkpoint_protected_share }
-import extdeps.vllm.local_inference_lab_build { VllmServingImage, local_inference_lab_vllm_image }
-import extdeps.local_inference_lab.qwen3_8_flash_next { qwen3_8_flash_next_manifest }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import gunbc.serving.serving_host_memory { srv1_lmcache_l1_gb_value, srv1_lmcache_l2_gb_value, srv1_checkpoint_protected_share, srv1_checkpoint_protection_window }
-import gunbc.host.srv1_serving_startup_receipt { srv1_serving_startup_reading, srv1_serving_startup_ground }
-import gunbc.serving.serving_enrollment { ServingRouteUnresolved }
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import gunbc.fleet.fleet_asset_identity { gpu_board_04 }
-import gunbc.fleet.gpu_device_observation { GpuDeviceEnumerated, GpuDeviceNotEnumerated, current_gpu_device_observations_of }
-import gunbc.serving.gpu_power_state_policy { GpuCapAdmitted, GpuCapOutsideDeviceRange, GpuCapDevicePending, InstalledGpuCapIntent, admit_gpu_cap_against, installed_gpu_cap_intents }
-import extdeps.container.nvidia_container_toolkit { nvidia_cdi_device_selector_of, nvidia_cdi_all_gpu_device }
 
-fn srv1_serving_wrapper_script_for(device_flag: NonEmptyStr) -> RetainedShellScript {
-  RetainedShellScript {
-  body: "#!/bin/bash\n# srv1: serve Qwen3.8-Flash-Next (NVFP4 weights, FP8 K/V) with the lil vLLM image, as the Vast \"flash-next lil v2\" template does:\n# lil-serve --profile qwen38-flash-next --hardware rtx-pro-6000-pcie, LMCache ram-disk session cache, HTTPS with a\n# self-signed key kept across restarts, an API key, restart on crash. Differences from Vast: the linux/arm64 (DGX Spark)\n# build of the image (no arm64 build of the Vast digest exists), GPU through CDI, and the container in srv1-inference.slice\n# (cores 96-127, hard cap 130 GiB, no swap; LMCache RAM tier 100 GiB, which lives in /dev/shm, so 110 GiB shm; no host IPC) so it cannot squeeze the sessions;\n# no automatic restart, so a reboot does not bring it back unattended. /cache/jit (the b12x / FlashInfer kernel\n# tuning, hours for a new batch-shape set) is on the host so a container restart keeps it.\nset -eu\n# EXTRA: more lil / vLLM options after \"--\" (e.g. \"--max-num-seqs 64 --mode off\"); they override the profile.\nEXTRA=\x24\{EXTRA:-}\nIMG=sha256:2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9  # 58d49cac + LMCache read priority + copy-ownership quarantine and recovery (gunbc-private#267 d49433f, recovery1); was: 74b35f46 + LMCache complete-checkpoint generation retention with background reconciliation (gunbc-private#266 5360cb4); 74b35f46 = 236aa2f2 + page-loss attribution (#264); 236aa2f2 = da08aaf9 + lost-retry repair (#263); da08aaf9 = base af14f1a9 + delete-accounting repair (#255)\nB=\x24HOME/lil; mkdir -p \x24B/hf \x24B/kv \x24B/serve \x24B/jit; umask 077\n[ -s \x24B/pool_key ] || head -c 24 /dev/urandom | base64 | tr -d '/+=' > \x24B/pool_key\numask 022\ndocker rm -f lil-flash-next >/dev/null 2>&1 || true\n# Removal is asynchronous; a run issued before the name frees fails with \"Conflict\".\nfor i in \x24(seq 1 60); do docker container inspect lil-flash-next >/dev/null 2>&1 || break; sleep 2; done\ndocker run -d --name lil-flash-next --restart no {device_flag} --cgroup-parent=srv1-inference.slice --memory=130g --memory-swap=130g \\\n  --shm-size 110g -p 18000:18000 -e PORT=18000 -e HF_HOME=/root/.cache/huggingface \\\n  -v \x24B/hf:/root/.cache/huggingface -v \x24B/kv:/cache/kv -v \x24B/jit:/cache/jit -v \x24B/serve:/root/serve -v \x24B/pool_key:/root/.pool_key:ro \\\n  --entrypoint bash \x24IMG -lc '\nD=/root/serve; ev(){ echo \"\x24(date -u +%FT%TZ) \x24*\" >> \x24D/events.log; }\n[ -s \x24D/tls.key ] && [ -s \x24D/tls.crt ] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \\\n  -days 3650 -subj \"/CN=pool-card\" -keyout \x24D/tls.key -out \x24D/tls.crt >> \x24D/events.log 2>&1\nev \"START srv1 (driver \x24(nvidia-smi --query-gpu=driver_version --format=csv,noheader), cache ram-disk, L1 100G, L2 160G, L2 16 workers O_DIRECT, checkpoint retention share 0.5 window 1800s, TLS)\"\nexec /usr/local/bin/lil-serve --profile qwen38-flash-next --hardware rtx-pro-6000-pcie \\\n  --env LMCACHE_MODE=ram-disk --env LMCACHE_L1_GB=100 --env LMCACHE_L2_GB=150 --env LMCACHE_L2_ROOT=/cache/kv --env LMCACHE_L2_WORKERS=16 --env LMCACHE_L2_ODIRECT=1 --env LMCACHE_CHECKPOINT_PROTECTED_SHARE=0.5 --env LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS=1800 \\\n  -- --port 18000 '\"\x24EXTRA\"' --ssl-keyfile \x24D/tls.key --ssl-certfile \x24D/tls.crt --api-key \"\x24(cat /root/.pool_key)\" --max-model-len {to_string(token_count_value(t: serving_fleet_context_cap))} >> \x24D/serve.log 2>&1'\necho started; docker ps --filter name=lil-flash-next --format \"{{.Status}}\"\n",
-  reason: "srv1's serving container entrypoint, the model's own copy of the LEGACY single-container script — no longer installed by anything: the two-replica migration retired the singleton boot installer in gunbc.live_deploy.srv1_serving_engine_unit, and srv1_legacy_launcher_guard_frontier guards this script against invocation while the replica layout is live. Its non-launch semantics — the recovery1 image by digest, LMCACHE_L2_GB=150, TLS self-mint at CN=pool-card, the events.log START record, the API key read at exec time, the context cap (--max-model-len, its value rendered from gunbc.serving.serving_context_cap serving_fleet_context_cap under gunbc.design_ruling one_serving_context_cap) — match the host script the RUNNING container was launched from, EXCEPT the `--device` flag: this installed body passes the declared GPU group's per-device `--device nvidia.com/gpu=<UUID>` (srv1_serving_docker_device_words_of), not the host copy's `nvidia.com/gpu=all`. The host copy, sha256 b8b73d186a43d56c54eae5985ef0b8d1751b06af08dbf7f7013b885ba49e62bd, is retained as OBSERVED history in srv1_serving_wrapper_running_body and pinned by gunbc.host.srv1_serving_startup_receipt srv1_serving_startup_reading (its sha256, the engine reporting 229376); the launch witness re-hashes THAT running body against the receipt, and srv1_serving_wrapper_adoption types this installed-vs-running gap PendingOperatorRelaunch. THE CLAIM OF THIS ROW, narrowed to match its single dissolves_to (gunbc.design_argument::guarantee_ladder): the container launch itself — image by digest, restart no, srv1-inference.slice cgroup, 130g/130g memory-and-swap, 110g shm, device/env/mount flags, published port — retires into extdeps.docker.cli DockerCreateSpec rendered by docker_run_foreground_argv. The OTHER effects the script still performs (TLS self-mint, the events.log START record, the key generation, the key read at exec time) are NOT claimed by this row's trigger; each carries its own keyed trigger row in srv1_serving_unmodeled_frontier_rows below. No secret value appears in this text." as NonEmptyStr,
-  dissolves_to: decl_ref(module_path: "extdeps.docker.cli", decl_name: "docker_run_foreground_argv"),
+fn srv1_serving_wrapper_script_for(device_flag: std.types.NonEmptyStr) -> gunbc.retained_shell_script.RetainedShellScript {
+  gunbc.retained_shell_script.RetainedShellScript {
+  body: "#!/bin/bash\n# srv1: serve Qwen3.8-Flash-Next (NVFP4 weights, FP8 K/V) with the lil vLLM image, as the Vast \"flash-next lil v2\" template does:\n# lil-serve --profile qwen38-flash-next --hardware rtx-pro-6000-pcie, LMCache ram-disk session cache, HTTPS with a\n# self-signed key kept across restarts, an API key, restart on crash. Differences from Vast: the linux/arm64 (DGX Spark)\n# build of the image (no arm64 build of the Vast digest exists), GPU through CDI, and the container in srv1-inference.slice\n# (cores 96-127, hard cap 130 GiB, no swap; LMCache RAM tier 100 GiB, which lives in /dev/shm, so 110 GiB shm; no host IPC) so it cannot squeeze the sessions;\n# no automatic restart, so a reboot does not bring it back unattended. /cache/jit (the b12x / FlashInfer kernel\n# tuning, hours for a new batch-shape set) is on the host so a container restart keeps it.\nset -eu\n# EXTRA: more lil / vLLM options after \"--\" (e.g. \"--max-num-seqs 64 --mode off\"); they override the profile.\nEXTRA=\x24\{EXTRA:-}\nIMG=sha256:2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9  # 58d49cac + LMCache read priority + copy-ownership quarantine and recovery (gunbc-private#267 d49433f, recovery1); was: 74b35f46 + LMCache complete-checkpoint generation retention with background reconciliation (gunbc-private#266 5360cb4); 74b35f46 = 236aa2f2 + page-loss attribution (#264); 236aa2f2 = da08aaf9 + lost-retry repair (#263); da08aaf9 = base af14f1a9 + delete-accounting repair (#255)\nB=\x24HOME/lil; mkdir -p \x24B/hf \x24B/kv \x24B/serve \x24B/jit; umask 077\n[ -s \x24B/pool_key ] || head -c 24 /dev/urandom | base64 | tr -d '/+=' > \x24B/pool_key\numask 022\ndocker rm -f lil-flash-next >/dev/null 2>&1 || true\n# Removal is asynchronous; a run issued before the name frees fails with \"Conflict\".\nfor i in \x24(seq 1 60); do docker container inspect lil-flash-next >/dev/null 2>&1 || break; sleep 2; done\ndocker run -d --name lil-flash-next --restart no {device_flag} --cgroup-parent=srv1-inference.slice --memory=130g --memory-swap=130g \\\n  --shm-size 110g -p 18000:18000 -e PORT=18000 -e HF_HOME=/root/.cache/huggingface \\\n  -v \x24B/hf:/root/.cache/huggingface -v \x24B/kv:/cache/kv -v \x24B/jit:/cache/jit -v \x24B/serve:/root/serve -v \x24B/pool_key:/root/.pool_key:ro \\\n  --entrypoint bash \x24IMG -lc '\nD=/root/serve; ev(){ echo \"\x24(date -u +%FT%TZ) \x24*\" >> \x24D/events.log; }\n[ -s \x24D/tls.key ] && [ -s \x24D/tls.crt ] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \\\n  -days 3650 -subj \"/CN=pool-card\" -keyout \x24D/tls.key -out \x24D/tls.crt >> \x24D/events.log 2>&1\nev \"START srv1 (driver \x24(nvidia-smi --query-gpu=driver_version --format=csv,noheader), cache ram-disk, L1 100G, L2 160G, L2 16 workers O_DIRECT, checkpoint retention share 0.5 window 1800s, TLS)\"\nexec /usr/local/bin/lil-serve --profile qwen38-flash-next --hardware rtx-pro-6000-pcie \\\n  --env LMCACHE_MODE=ram-disk --env LMCACHE_L1_GB=100 --env LMCACHE_L2_GB=150 --env LMCACHE_L2_ROOT=/cache/kv --env LMCACHE_L2_WORKERS=16 --env LMCACHE_L2_ODIRECT=1 --env LMCACHE_CHECKPOINT_PROTECTED_SHARE=0.5 --env LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS=1800 \\\n  -- --port 18000 '\"\x24EXTRA\"' --ssl-keyfile \x24D/tls.key --ssl-certfile \x24D/tls.crt --api-key \"\x24(cat /root/.pool_key)\" --max-model-len {to_string(std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap))} >> \x24D/serve.log 2>&1'\necho started; docker ps --filter name=lil-flash-next --format \"{{.Status}}\"\n",
+  reason: "srv1's serving container entrypoint, the model's own copy of the LEGACY single-container script — no longer installed by anything: the two-replica migration retired the singleton boot installer in gunbc.live_deploy.srv1_serving_engine_unit, and srv1_legacy_launcher_guard_frontier guards this script against invocation while the replica layout is live. Its non-launch semantics — the recovery1 image by digest, LMCACHE_L2_GB=150, TLS self-mint at CN=pool-card, the events.log START record, the API key read at exec time, the context cap (--max-model-len, its value rendered from gunbc.serving.serving_context_cap serving_fleet_context_cap under gunbc.design_ruling one_serving_context_cap) — match the host script the RUNNING container was launched from, EXCEPT the `--device` flag: this installed body passes the declared GPU group's per-device `--device nvidia.com/gpu=<UUID>` (srv1_serving_docker_device_words_of), not the host copy's `nvidia.com/gpu=all`. The host copy, sha256 b8b73d186a43d56c54eae5985ef0b8d1751b06af08dbf7f7013b885ba49e62bd, is retained as OBSERVED history in srv1_serving_wrapper_running_body and pinned by gunbc.host.srv1_serving_startup_receipt srv1_serving_startup_reading (its sha256, the engine reporting 229376); the launch witness re-hashes THAT running body against the receipt, and srv1_serving_wrapper_adoption types this installed-vs-running gap PendingOperatorRelaunch. THE CLAIM OF THIS ROW, narrowed to match its single dissolves_to (gunbc.design_argument::guarantee_ladder): the container launch itself — image by digest, restart no, srv1-inference.slice cgroup, 130g/130g memory-and-swap, 110g shm, device/env/mount flags, published port — retires into extdeps.docker.cli DockerCreateSpec rendered by docker_run_foreground_argv. The OTHER effects the script still performs (TLS self-mint, the events.log START record, the key generation, the key read at exec time) are NOT claimed by this row's trigger; each carries its own keyed trigger row in srv1_serving_unmodeled_frontier_rows below. No secret value appears in this text." as std.types.NonEmptyStr,
+  dissolves_to: std.decl_ref.decl_ref(module_path: "extdeps.docker.cli", decl_name: "docker_run_foreground_argv"),
   }
 }
 
 data srv1_serving_wrapper_running_body: String =
-  srv1_serving_wrapper_script_for(device_flag: join(["--device ", nvidia_cdi_all_gpu_device as String], "") as NonEmptyStr).body
+  srv1_serving_wrapper_script_for(device_flag: join(["--device ", extdeps.container.nvidia_container_toolkit.nvidia_cdi_all_gpu_device as String], "") as std.types.NonEmptyStr).body
 
-fn srv1_serving_ground() -> CitedFigureStanding {
-  srv1_serving_startup_ground()
+fn srv1_serving_ground() -> extdeps.external_authority.CitedFigureStanding {
+  gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_ground()
 }
 
 type Srv1EmergencyEvictDecision
-  = EmergencyEvictPassed { why: NonEmptyStr }
-  | EmergencyEvictDeclined { why: NonEmptyStr, standing: CitedFigureStanding }
-  | EmergencyEvictUnstated { obligation: NonEmptyStr }
+  = EmergencyEvictPassed { why: std.types.NonEmptyStr }
+  | EmergencyEvictDeclined { why: std.types.NonEmptyStr, standing: extdeps.external_authority.CitedFigureStanding }
+  | EmergencyEvictUnstated { obligation: std.types.NonEmptyStr }
 
-data srv1_served_profile_name: NonEmptyStr =
-  lil_serve_profile_name(p: lil_serve_profile_qwen38_flash_next)
+data srv1_served_profile_name: std.types.NonEmptyStr =
+  extdeps.vllm.lil_serve.lil_serve_profile_name(p: extdeps.vllm.lil_serve.lil_serve_profile_qwen38_flash_next)
 
-data srv1_emergency_evict_read_obligation: NonEmptyStr =
-  "Read /opt/lil/runtime/launcher.py (the launcher behind /usr/local/bin/lil-serve), or `lil-serve --help`, in the admitted image digest this repository carries, for --emergency-evict-for-prefetch: what it makes room in, when it fires, and which profiles pass it by default — in particular whether the GLM-only asymmetry the operator observed is the launcher's own rule or a wrapper convention; then re-take srv1_emergency_evict_decision_for against that read. What the rows below hold is the operator's 2026-11-24 reading of the two running engines, relayed in the 2026-11-24 fleet brief — an observation with a standing, never a derivation from the launcher." as NonEmptyStr
+data srv1_emergency_evict_read_obligation: std.types.NonEmptyStr =
+  "Read /opt/lil/runtime/launcher.py (the launcher behind /usr/local/bin/lil-serve), or `lil-serve --help`, in the admitted image digest this repository carries, for --emergency-evict-for-prefetch: what it makes room in, when it fires, and which profiles pass it by default — in particular whether the GLM-only asymmetry the operator observed is the launcher's own rule or a wrapper convention; then re-take srv1_emergency_evict_decision_for against that read. What the rows below hold is the operator's 2026-11-24 reading of the two running engines, relayed in the 2026-11-24 fleet brief — an observation with a standing, never a derivation from the launcher." as std.types.NonEmptyStr
 
-fn srv1_emergency_evict_decision_for(profile: NonEmptyStr) -> Srv1EmergencyEvictDecision {
+fn srv1_emergency_evict_decision_for(profile: std.types.NonEmptyStr) -> Srv1EmergencyEvictDecision {
   let is_served_profile = profile == srv1_served_profile_name
   if is_served_profile {
     EmergencyEvictDeclined {
       why: "srv1's qwen38-flash-next replicas run WITHOUT the valve. Observed: the lab launcher is passed --emergency-evict-for-prefetch for GLM models only (operator's 2026-11-24 reading, relayed in the fleet brief). FINDING, recorded and not repaired: under checkpoint_on_evict the RAM tier is the only path to disk, so this replica has no emergency relief for a checkpoint arriving from disk, and the staging floor is the only mitigation it carries.",
-      standing: TranscribedUncited { read_obligation: srv1_emergency_evict_read_obligation },
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: srv1_emergency_evict_read_obligation },
     }
   } else {
     EmergencyEvictUnstated { obligation: srv1_emergency_evict_read_obligation }
   }
 }
 
-fn srv1_emergency_evict_launcher_flags(d: Srv1EmergencyEvictDecision) -> List<LilServeLauncherFlag> {
+fn srv1_emergency_evict_launcher_flags(d: Srv1EmergencyEvictDecision) -> std.types.List<extdeps.vllm.lil_serve.LilServeLauncherFlag> {
   match d {
-    EmergencyEvictPassed { why: _ } => [lil_serve_launcher_flag_emergency_evict_for_prefetch]
+    EmergencyEvictPassed { why: _ } => [extdeps.vllm.lil_serve.lil_serve_launcher_flag_emergency_evict_for_prefetch]
     EmergencyEvictDeclined { why: _, standing: _ } => []
     EmergencyEvictUnstated { obligation: _ } => []
   }
 }
 
-fn srv1_emergency_evict_launcher_tokens(d: Srv1EmergencyEvictDecision) -> List<NonEmptyStr> {
-  map(xs: srv1_emergency_evict_launcher_flags(d: d), f: x => lil_serve_launcher_flag_name(f: x))
+fn srv1_emergency_evict_launcher_tokens(d: Srv1EmergencyEvictDecision) -> std.types.List<std.types.NonEmptyStr> {
+  map(xs: srv1_emergency_evict_launcher_flags(d: d), f: x => extdeps.vllm.lil_serve.lil_serve_launcher_flag_name(f: x))
 }
 
 fn srv1_emergency_evict_decision_is_stated(d: Srv1EmergencyEvictDecision) -> Bool {
@@ -87,54 +59,54 @@ fn srv1_emergency_evict_decision_is_stated(d: Srv1EmergencyEvictDecision) -> Boo
   }
 }
 
-fn srv1_emergency_evict_decision_standing(d: Srv1EmergencyEvictDecision) -> Optional<CitedFigureStanding> {
+fn srv1_emergency_evict_decision_standing(d: Srv1EmergencyEvictDecision) -> std.optional.Optional<extdeps.external_authority.CitedFigureStanding> {
   match d {
-    EmergencyEvictPassed { why: _ } => Absent
-    EmergencyEvictDeclined { why: _, standing: st } => Present { value: st }
-    EmergencyEvictUnstated { obligation: _ } => Absent
+    EmergencyEvictPassed { why: _ } => std.optional.Absent
+    EmergencyEvictDeclined { why: _, standing: st } => std.optional.Present { value: st }
+    EmergencyEvictUnstated { obligation: _ } => std.optional.Absent
   }
 }
 
-data srv1_serving_launch: LilServeLaunch = LilServeLaunch {
-  profile: lil_serve_profile_qwen38_flash_next,
-  hardware: lil_serve_hardware_rtx_pro_6000_pcie,
+data srv1_serving_launch: extdeps.vllm.lil_serve.LilServeLaunch = extdeps.vllm.lil_serve.LilServeLaunch {
+  profile: extdeps.vllm.lil_serve.lil_serve_profile_qwen38_flash_next,
+  hardware: extdeps.vllm.lil_serve.lil_serve_hardware_rtx_pro_6000_pcie,
   environment: [
-    lil_serve_environment_entry(key: "LMCACHE_MODE" as NonEmptyStr, value: "ram-disk" as NonEmptyStr),
-    lil_serve_environment_entry(key: "LMCACHE_L1_GB" as NonEmptyStr, value: srv1_lmcache_l1_gb_value()),
-    lil_serve_environment_entry(key: "LMCACHE_L2_GB" as NonEmptyStr, value: srv1_lmcache_l2_gb_value()),
-    lil_serve_environment_entry(key: "LMCACHE_L2_ROOT" as NonEmptyStr, value: "/cache/kv" as NonEmptyStr),
-    lil_serve_environment_entry(key: "LMCACHE_L2_WORKERS" as NonEmptyStr, value: "16" as NonEmptyStr),
-    lil_serve_environment_entry(key: "LMCACHE_L2_ODIRECT" as NonEmptyStr, value: "1" as NonEmptyStr),
-    lil_serve_environment_entry(
-      key: lil_serve_environment_key_checkpoint_protected_share,
-      value: fixed_point_trimmed_wire(value: basis_point_count(bp: srv1_checkpoint_protected_share) as Int, decimals: 4) as NonEmptyStr
+    extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_MODE" as std.types.NonEmptyStr, value: "ram-disk" as std.types.NonEmptyStr),
+    extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L1_GB" as std.types.NonEmptyStr, value: gunbc.serving.serving_host_memory.srv1_lmcache_l1_gb_value()),
+    extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L2_GB" as std.types.NonEmptyStr, value: gunbc.serving.serving_host_memory.srv1_lmcache_l2_gb_value()),
+    extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L2_ROOT" as std.types.NonEmptyStr, value: "/cache/kv" as std.types.NonEmptyStr),
+    extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L2_WORKERS" as std.types.NonEmptyStr, value: "16" as std.types.NonEmptyStr),
+    extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L2_ODIRECT" as std.types.NonEmptyStr, value: "1" as std.types.NonEmptyStr),
+    extdeps.vllm.lil_serve.lil_serve_environment_entry(
+      key: extdeps.vllm.lil_serve.lil_serve_environment_key_checkpoint_protected_share,
+      value: std.decimal.fixed_point_trimmed_wire(value: std.measure.basis_point_count(bp: gunbc.serving.serving_host_memory.srv1_checkpoint_protected_share) as Int, decimals: 4) as std.types.NonEmptyStr
     ),
-    lil_serve_environment_entry(
-      key: "LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS" as NonEmptyStr,
-      value: to_string(second_count(s: srv1_checkpoint_protection_window)) as NonEmptyStr
+    extdeps.vllm.lil_serve.lil_serve_environment_entry(
+      key: "LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS" as std.types.NonEmptyStr,
+      value: to_string(std.measure.second_count(s: gunbc.serving.serving_host_memory.srv1_checkpoint_protection_window)) as std.types.NonEmptyStr
     ),
   ],
   launcher_flags: srv1_emergency_evict_launcher_flags(d: srv1_emergency_evict_decision_for(profile: srv1_served_profile_name)),
-  engine: LilServeEngineFlags {
-    served_model_name: Absent,
-    kv_cache_dtype: Absent,
-    memory: Absent,
-    max_model_len: Present { value: serving_fleet_context_cap },
-    max_num_seqs: Absent,
-    max_num_batched_tokens: Absent,
-    chunked_prefill: Absent,
-    prefix_caching: Absent,
+  engine: extdeps.vllm.lil_serve.LilServeEngineFlags {
+    served_model_name: std.optional.Absent,
+    kv_cache_dtype: std.optional.Absent,
+    memory: std.optional.Absent,
+    max_model_len: std.optional.Present { value: gunbc.serving.serving_context_cap.serving_fleet_context_cap },
+    max_num_seqs: std.optional.Absent,
+    max_num_batched_tokens: std.optional.Absent,
+    chunked_prefill: std.optional.Absent,
+    prefix_caching: std.optional.Absent,
     unmodeled_tail: [],
   },
-  ssl_keyfile: "/root/serve/tls.key" as NonEmptyStr,
-  ssl_certfile: "/root/serve/tls.crt" as NonEmptyStr,
-  api_key: LilServeApiKeyFromFile { path: "/root/.pool_key" as NonEmptyStr },
+  ssl_keyfile: "/root/serve/tls.key" as std.types.NonEmptyStr,
+  ssl_certfile: "/root/serve/tls.crt" as std.types.NonEmptyStr,
+  api_key: extdeps.vllm.lil_serve.LilServeApiKeyFromFile { path: "/root/.pool_key" as std.types.NonEmptyStr },
   listen_port: 18000,
   standing: srv1_serving_ground(),
 }
 
-fn srv1_serving_launch_for_port(port: Port) -> LilServeLaunch {
-  LilServeLaunch {
+fn srv1_serving_launch_for_port(port: std.types.Port) -> extdeps.vllm.lil_serve.LilServeLaunch {
+  extdeps.vllm.lil_serve.LilServeLaunch {
     profile: srv1_serving_launch.profile,
     hardware: srv1_serving_launch.hardware,
     environment: srv1_serving_launch.environment,
@@ -148,172 +120,172 @@ fn srv1_serving_launch_for_port(port: Port) -> LilServeLaunch {
   }
 }
 
-fn srv1_serving_launch_argv(api_key_wire: NonEmptyStr) -> List<String> {
-  lil_serve_launch_argv(launch: srv1_serving_launch, api_key_wire: api_key_wire)
+fn srv1_serving_launch_argv(api_key_wire: std.types.NonEmptyStr) -> std.types.List<String> {
+  extdeps.vllm.lil_serve.lil_serve_launch_argv(launch: srv1_serving_launch, api_key_wire: api_key_wire)
 }
 
 type Srv1ServingImageDerivation {
-  repository: NonEmptyStr
-  tag: NonEmptyStr
-  digest_sha256: NonEmptyStr
-  standing: CitedFigureStanding
-  base: VllmServingImage
-  changes: FreeSemigroup<Srv1ImageFileChange>
+  repository: std.types.NonEmptyStr
+  tag: std.types.NonEmptyStr
+  digest_sha256: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
+  base: extdeps.vllm.local_inference_lab_build.VllmServingImage
+  changes: std.algebra.FreeSemigroup<Srv1ImageFileChange>
 }
 
 type Srv1ImageFileChange
-  = Srv1ImageFileReplaced { path: NonEmptyStr, base_file_sha256_hex: NonEmptyStr, replaced_file_sha256_hex: NonEmptyStr }
-  | Srv1ImageFileAdded { path: NonEmptyStr, added_file_sha256_hex: NonEmptyStr }
+  = Srv1ImageFileReplaced { path: std.types.NonEmptyStr, base_file_sha256_hex: std.types.NonEmptyStr, replaced_file_sha256_hex: std.types.NonEmptyStr }
+  | Srv1ImageFileAdded { path: std.types.NonEmptyStr, added_file_sha256_hex: std.types.NonEmptyStr }
 
-fn srv1_image_file_replaced(path: NonEmptyStr, base: NonEmptyStr, replaced: NonEmptyStr) -> Srv1ImageFileChange {
+fn srv1_image_file_replaced(path: std.types.NonEmptyStr, base: std.types.NonEmptyStr, replaced: std.types.NonEmptyStr) -> Srv1ImageFileChange {
   Srv1ImageFileReplaced { path: path, base_file_sha256_hex: base, replaced_file_sha256_hex: replaced }
 }
 
-fn srv1_image_file_added(path: NonEmptyStr, added: NonEmptyStr) -> Srv1ImageFileChange {
+fn srv1_image_file_added(path: std.types.NonEmptyStr, added: std.types.NonEmptyStr) -> Srv1ImageFileChange {
   Srv1ImageFileAdded { path: path, added_file_sha256_hex: added }
 }
 
 data srv1_serving_image_derivation: Srv1ServingImageDerivation = Srv1ServingImageDerivation {
-  repository: "local/eager-checkpoint-read-priority" as NonEmptyStr,
-  tag: "recovery1" as NonEmptyStr,
-  digest_sha256: "2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "A local build with no registry manifest: this repository read the running container's image ID and diffed the full lmcache and lil-runtime file trees of this image against the upstream base on srv1 (2026-10-29 20:3x for 58d49cac; re-taken 2026-10-30 for recovery1). The build recipes (each FROM its predecessor by digest, a sha256 -c or test ! -e guard on every base file it changes, then a guarded copy and, for #266, a regenerated lil image-contract) are read from gunbc-private#255, #263, #264 and #266's Dockerfiles, not from a modeled realization; #267's (recovery1) was not read by this repository, only its image's file trees; retiring this needs the build as a keyed realization under gunbc.spark.vllm_image_identity's derived-key pattern." as NonEmptyStr,
+  repository: "local/eager-checkpoint-read-priority" as std.types.NonEmptyStr,
+  tag: "recovery1" as std.types.NonEmptyStr,
+  digest_sha256: "2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "A local build with no registry manifest: this repository read the running container's image ID and diffed the full lmcache and lil-runtime file trees of this image against the upstream base on srv1 (2026-10-29 20:3x for 58d49cac; re-taken 2026-10-30 for recovery1). The build recipes (each FROM its predecessor by digest, a sha256 -c or test ! -e guard on every base file it changes, then a guarded copy and, for #266, a regenerated lil image-contract) are read from gunbc-private#255, #263, #264 and #266's Dockerfiles, not from a modeled realization; #267's (recovery1) was not read by this repository, only its image's file trees; retiring this needs the build as a keyed realization under gunbc.spark.vllm_image_identity's derived-key pattern." as std.types.NonEmptyStr,
   },
-  base: local_inference_lab_vllm_image,
-  changes: FreeSemigroup {
+  base: extdeps.vllm.local_inference_lab_build.local_inference_lab_vllm_image,
+  changes: std.algebra.FreeSemigroup {
     head: srv1_image_file_replaced(
-      path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/l2_adapters/native_connector_l2_adapter.py" as NonEmptyStr,
-      base: "b6e87817a179a58b239e5dfecf8df4280ea048b01d1ee5b1c2027a57580a4f93" as NonEmptyStr,
-      replaced: "1acfb3ede59aed43c64c77570a916ef056700cc3cf70776932059cf55d7e8266" as NonEmptyStr,
+      path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/l2_adapters/native_connector_l2_adapter.py" as std.types.NonEmptyStr,
+      base: "b6e87817a179a58b239e5dfecf8df4280ea048b01d1ee5b1c2027a57580a4f93" as std.types.NonEmptyStr,
+      replaced: "1acfb3ede59aed43c64c77570a916ef056700cc3cf70776932059cf55d7e8266" as std.types.NonEmptyStr,
     ),
     tail: [
       srv1_image_file_replaced(
-        path: "/opt/lil/runtime/cache.py" as NonEmptyStr,
-        base: "2936c460cc9e86ff01b5afb12300e23329cfee528258514cffaab7b94d6c6dba" as NonEmptyStr,
-        replaced: "c7cca8b4c8449be4e7515ad18966576e53a6f966e5f338f7a5c9311f939a875a" as NonEmptyStr,
+        path: "/opt/lil/runtime/cache.py" as std.types.NonEmptyStr,
+        base: "2936c460cc9e86ff01b5afb12300e23329cfee528258514cffaab7b94d6c6dba" as std.types.NonEmptyStr,
+        replaced: "c7cca8b4c8449be4e7515ad18966576e53a6f966e5f338f7a5c9311f939a875a" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/lil/runtime/image-contract.json" as NonEmptyStr,
-        base: "49513e40f2da5b9e88856ef1bf6b705c60e0bf726b48a00f4449ccda864027ce" as NonEmptyStr,
-        replaced: "2b19450dc2fc30166c5825a951397a3866ff2c7101206b6962a56c674f54d869" as NonEmptyStr,
+        path: "/opt/lil/runtime/image-contract.json" as std.types.NonEmptyStr,
+        base: "49513e40f2da5b9e88856ef1bf6b705c60e0bf726b48a00f4449ccda864027ce" as std.types.NonEmptyStr,
+        replaced: "2b19450dc2fc30166c5825a951397a3866ff2c7101206b6962a56c674f54d869" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/lil/runtime/options.yaml" as NonEmptyStr,
-        base: "1ca23ef1768b2184d2b00338f1141d2a62c468b060c6fb1b33ab56bea6a6c62a" as NonEmptyStr,
-        replaced: "22351668741f12df30ac0466f3c6e333d6b208fad9b86f6431effd8b783f18c7" as NonEmptyStr,
+        path: "/opt/lil/runtime/options.yaml" as std.types.NonEmptyStr,
+        base: "1ca23ef1768b2184d2b00338f1141d2a62c468b060c6fb1b33ab56bea6a6c62a" as std.types.NonEmptyStr,
+        replaced: "22351668741f12df30ac0466f3c6e333d6b208fad9b86f6431effd8b783f18c7" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/integration/vllm/checkpoint_scheduler.py" as NonEmptyStr,
-        base: "30b75927c0b1f432be1ed2238e48e778b77bffd0a8dfed48af0d4ca93fcd944f" as NonEmptyStr,
-        replaced: "707d10c5b8f63fcabb651fa89b1b7ee24f47d4e45c7f8cd244ab68f14d6a1f14" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/integration/vllm/checkpoint_scheduler.py" as std.types.NonEmptyStr,
+        base: "30b75927c0b1f432be1ed2238e48e778b77bffd0a8dfed48af0d4ca93fcd944f" as std.types.NonEmptyStr,
+        replaced: "707d10c5b8f63fcabb651fa89b1b7ee24f47d4e45c7f8cd244ab68f14d6a1f14" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/integration/vllm/recurrent_checkpoint_connector.py" as NonEmptyStr,
-        base: "5fc0db6c8ab6a33455ee7db357e6f545610a208adc041ff333295681a9071bc8" as NonEmptyStr,
-        replaced: "5a6ea870e852c2ec82fda8f0614d6fe6521a40d213b721c8d4712214e09c5bfa" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/integration/vllm/recurrent_checkpoint_connector.py" as std.types.NonEmptyStr,
+        base: "5fc0db6c8ab6a33455ee7db357e6f545610a208adc041ff333295681a9071bc8" as std.types.NonEmptyStr,
+        replaced: "5a6ea870e852c2ec82fda8f0614d6fe6521a40d213b721c8d4712214e09c5bfa" as std.types.NonEmptyStr,
       ),
       srv1_image_file_added(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/checkpoint_loss.py" as NonEmptyStr,
-        added: "ce95b5cd6986b62d39860e79978b2553efcfa7dc179c87c9edfbcb51796737c1" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/checkpoint_loss.py" as std.types.NonEmptyStr,
+        added: "ce95b5cd6986b62d39860e79978b2553efcfa7dc179c87c9edfbcb51796737c1" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/checkpoint_retention.py" as NonEmptyStr,
-        base: "bef7ab06f0f4d09b9646a89f6b8f7cd28d5f51bcb0cc9103c8f605781e12294e" as NonEmptyStr,
-        replaced: "0805bb3b1ee003673590279980022328a7a01a12e2ba3ffff94501362e04b23b" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/checkpoint_retention.py" as std.types.NonEmptyStr,
+        base: "bef7ab06f0f4d09b9646a89f6b8f7cd28d5f51bcb0cc9103c8f605781e12294e" as std.types.NonEmptyStr,
+        replaced: "0805bb3b1ee003673590279980022328a7a01a12e2ba3ffff94501362e04b23b" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/config.py" as NonEmptyStr,
-        base: "e791315a1e3bb004970b55583ce9dd1ee95c8104619526da2c6823d6a7c013fc" as NonEmptyStr,
-        replaced: "37de65df0a9ff492e869c092ddd6c69cb62b166dee17130c97cb722a89eebff1" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/config.py" as std.types.NonEmptyStr,
+        base: "e791315a1e3bb004970b55583ce9dd1ee95c8104619526da2c6823d6a7c013fc" as std.types.NonEmptyStr,
+        replaced: "37de65df0a9ff492e869c092ddd6c69cb62b166dee17130c97cb722a89eebff1" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/l2_adapters/base.py" as NonEmptyStr,
-        base: "736f962f1cfbd272972f684c040a9fb7c570926f1cda96a115199b50f03d4526" as NonEmptyStr,
-        replaced: "0386f0fb6977126851fea6810e9d6d280fb9a431def6cf495f26a4b9292806bb" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/l2_adapters/base.py" as std.types.NonEmptyStr,
+        base: "736f962f1cfbd272972f684c040a9fb7c570926f1cda96a115199b50f03d4526" as std.types.NonEmptyStr,
+        replaced: "0386f0fb6977126851fea6810e9d6d280fb9a431def6cf495f26a4b9292806bb" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/l2_adapters/fs_native_l2_adapter.py" as NonEmptyStr,
-        base: "344585d7dc9fa6dadf4be73e8b163538e3746b93d6212cf40542776525fcf41c" as NonEmptyStr,
-        replaced: "7f2544c1c835cfdac53599184845d3d6387ecdad0219e8831577fbd4845bedc6" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/l2_adapters/fs_native_l2_adapter.py" as std.types.NonEmptyStr,
+        base: "344585d7dc9fa6dadf4be73e8b163538e3746b93d6212cf40542776525fcf41c" as std.types.NonEmptyStr,
+        replaced: "7f2544c1c835cfdac53599184845d3d6387ecdad0219e8831577fbd4845bedc6" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/storage_controllers/eviction_controller.py" as NonEmptyStr,
-        base: "f4f921edb872faa9db7b8c120154adfef88415af7912217d4f0f3f39de1d2f80" as NonEmptyStr,
-        replaced: "a6ccf78fa1854928aabda8a0e25e3aa7515733fae2bdcfcba3a2fcd333d787ad" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/storage_controllers/eviction_controller.py" as std.types.NonEmptyStr,
+        base: "f4f921edb872faa9db7b8c120154adfef88415af7912217d4f0f3f39de1d2f80" as std.types.NonEmptyStr,
+        replaced: "a6ccf78fa1854928aabda8a0e25e3aa7515733fae2bdcfcba3a2fcd333d787ad" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/storage_controllers/store_controller.py" as NonEmptyStr,
-        base: "f77b7a148fcfd1b20ac53fcc12412b74048fd0c802a40cc9021e3864476c3f2f" as NonEmptyStr,
-        replaced: "cbc612b142a5f87716d36b966794ab4664f938bb664de9f4c22e0b14fe92d364" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/storage_controllers/store_controller.py" as std.types.NonEmptyStr,
+        base: "f77b7a148fcfd1b20ac53fcc12412b74048fd0c802a40cc9021e3864476c3f2f" as std.types.NonEmptyStr,
+        replaced: "cbc612b142a5f87716d36b966794ab4664f938bb664de9f4c22e0b14fe92d364" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/storage_manager.py" as NonEmptyStr,
-        base: "5cd022eefc259c64a069e470d1621dcd6f7d4d84490b1951e59359aad7a7d22b" as NonEmptyStr,
-        replaced: "d3c068f7e2e743d015b9524749328a2b56c6eef4b8a98a09acbfedb2082c0b06" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/storage_manager.py" as std.types.NonEmptyStr,
+        base: "5cd022eefc259c64a069e470d1621dcd6f7d4d84490b1951e59359aad7a7d22b" as std.types.NonEmptyStr,
+        replaced: "d3c068f7e2e743d015b9524749328a2b56c6eef4b8a98a09acbfedb2082c0b06" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_index.py" as NonEmptyStr,
-        base: "6f59b9aa7149f9b50ed8752c99ac1fb8ef11d28229d27574d50a19705df78ae3" as NonEmptyStr,
-        replaced: "8b994711b16043ac9493a0a03215f1d3fecb53ee54e2fc4c62f518e83128f0d6" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_index.py" as std.types.NonEmptyStr,
+        base: "6f59b9aa7149f9b50ed8752c99ac1fb8ef11d28229d27574d50a19705df78ae3" as std.types.NonEmptyStr,
+        replaced: "8b994711b16043ac9493a0a03215f1d3fecb53ee54e2fc4c62f518e83128f0d6" as std.types.NonEmptyStr,
       ),
       srv1_image_file_added(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_policy.py" as NonEmptyStr,
-        added: "a8cb888be41ad34ad65539d41a23bfabeee8745d8f488b14ae4ef3eb031b5407" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_policy.py" as std.types.NonEmptyStr,
+        added: "a8cb888be41ad34ad65539d41a23bfabeee8745d8f488b14ae4ef3eb031b5407" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_storage.py" as NonEmptyStr,
-        base: "cb11b2a5384677b8c96a5e85347c63036218c6bb1b50ed7e06742d5d75227187" as NonEmptyStr,
-        replaced: "be224cd40e9f5436a4f4a5136c73eb52bf8c822b16779cb71152a845488f7748" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_storage.py" as std.types.NonEmptyStr,
+        base: "cb11b2a5384677b8c96a5e85347c63036218c6bb1b50ed7e06742d5d75227187" as std.types.NonEmptyStr,
+        replaced: "be224cd40e9f5436a4f4a5136c73eb52bf8c822b16779cb71152a845488f7748" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/modules/checkpoint.py" as NonEmptyStr,
-        base: "4e7d3a26d9bf97b82e2deda375deb696926bb8327bf60c4f35b081d5456e74eb" as NonEmptyStr,
-        replaced: "1466ec7c91969ee4514940777671ab810e993915c26c2f7a2353761c1f61244d" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/modules/checkpoint.py" as std.types.NonEmptyStr,
+        base: "4e7d3a26d9bf97b82e2deda375deb696926bb8327bf60c4f35b081d5456e74eb" as std.types.NonEmptyStr,
+        replaced: "1466ec7c91969ee4514940777671ab810e993915c26c2f7a2353761c1f61244d" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/protocols/base.py" as NonEmptyStr,
-        base: "3883a672edd7af3413e338e7068130fbae44a6b3531bfa1c705644ee573d6bc4" as NonEmptyStr,
-        replaced: "b3bd3c6ff9528a94980e3f3272ad1de313a1df878dcd8a2448340803af24b6ad" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/protocols/base.py" as std.types.NonEmptyStr,
+        base: "3883a672edd7af3413e338e7068130fbae44a6b3531bfa1c705644ee573d6bc4" as std.types.NonEmptyStr,
+        replaced: "b3bd3c6ff9528a94980e3f3272ad1de313a1df878dcd8a2448340803af24b6ad" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/protocols/checkpoint.py" as NonEmptyStr,
-        base: "2906641f2bf5e377b84b2343f6c2e15888d5fc2f1f467cb641769c53cc68092a" as NonEmptyStr,
-        replaced: "0cd5b62b177c7525c202cf7ca267bd449d42ea550f796a68a7d67560f50e67d2" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/protocols/checkpoint.py" as std.types.NonEmptyStr,
+        base: "2906641f2bf5e377b84b2343f6c2e15888d5fc2f1f467cb641769c53cc68092a" as std.types.NonEmptyStr,
+        replaced: "0cd5b62b177c7525c202cf7ca267bd449d42ea550f796a68a7d67560f50e67d2" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/server.py" as NonEmptyStr,
-        base: "c45e6aa52dda870bf2802ed1250c78d29d4ef0b8a54ef9a415e3167edf4262d6" as NonEmptyStr,
-        replaced: "52b97760a8da613da3ee68fc0a0f2f24f02c62b5d1245a4a257c6bbcc85a2484" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/server.py" as std.types.NonEmptyStr,
+        base: "c45e6aa52dda870bf2802ed1250c78d29d4ef0b8a54ef9a415e3167edf4262d6" as std.types.NonEmptyStr,
+        replaced: "52b97760a8da613da3ee68fc0a0f2f24f02c62b5d1245a4a257c6bbcc85a2484" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/integration/vllm/checkpoint_copy.py" as NonEmptyStr,
-        base: "28f26051cc5812245e2d721cf83e062e43de512d93c837fa544a5a27094c1727" as NonEmptyStr,
-        replaced: "984cd1040b1d09737e06ed350714d374f4441a26ec9a0f2a0045b0c737102f58" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/integration/vllm/checkpoint_copy.py" as std.types.NonEmptyStr,
+        base: "28f26051cc5812245e2d721cf83e062e43de512d93c837fa544a5a27094c1727" as std.types.NonEmptyStr,
+        replaced: "984cd1040b1d09737e06ed350714d374f4441a26ec9a0f2a0045b0c737102f58" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/lmcache_fs.cpython-312-aarch64-linux-gnu.so" as NonEmptyStr,
-        base: "624a3e55a0f4b36ad2d157b0dbcdcbfaa32c8e10aa2b1fe07a2d435006442a5f" as NonEmptyStr,
-        replaced: "b7a5afa4f7154e097a8907b78dc1b725aa22f230af7bc2381ea5aee187529e11" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/lmcache_fs.cpython-312-aarch64-linux-gnu.so" as std.types.NonEmptyStr,
+        base: "624a3e55a0f4b36ad2d157b0dbcdcbfaa32c8e10aa2b1fe07a2d435006442a5f" as std.types.NonEmptyStr,
+        replaced: "b7a5afa4f7154e097a8907b78dc1b725aa22f230af7bc2381ea5aee187529e11" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/l1_manager.py" as NonEmptyStr,
-        base: "0803bdba9e1442e8dff5b61f159509cbf0b7bb044e1151e5e5d12174b206ae88" as NonEmptyStr,
-        replaced: "5d234dabd3a4da51eb907b1deadbdecc47b102310cc1b2389d71f80eede72d48" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/distributed/l1_manager.py" as std.types.NonEmptyStr,
+        base: "0803bdba9e1442e8dff5b61f159509cbf0b7bb044e1151e5e5d12174b206ae88" as std.types.NonEmptyStr,
+        replaced: "5d234dabd3a4da51eb907b1deadbdecc47b102310cc1b2389d71f80eede72d48" as std.types.NonEmptyStr,
       ),
       srv1_image_file_added(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_restore.py" as NonEmptyStr,
-        added: "81066b43493f017d0e680cfa690f702b2f748f63c047700c21410657ed45d7fe" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_restore.py" as std.types.NonEmptyStr,
+        added: "81066b43493f017d0e680cfa690f702b2f748f63c047700c21410657ed45d7fe" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_transfer.py" as NonEmptyStr,
-        base: "0fa27b4ac498597533d2605a1167f1794fa7a2c3422ad00acf1491693828b779" as NonEmptyStr,
-        replaced: "865e7ec1292b726c583a2ffc590cb84d3663b931c9fd4b1cb9e6ee1494a3ecec" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/checkpoint_transfer.py" as std.types.NonEmptyStr,
+        base: "0fa27b4ac498597533d2605a1167f1794fa7a2c3422ad00acf1491693828b779" as std.types.NonEmptyStr,
+        replaced: "865e7ec1292b726c583a2ffc590cb84d3663b931c9fd4b1cb9e6ee1494a3ecec" as std.types.NonEmptyStr,
       ),
       srv1_image_file_replaced(
-        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/engine_module.py" as NonEmptyStr,
-        base: "4cfb044e3f59d0fc9c7783b22a49fa8719f319327e9517726c916dfae9408279" as NonEmptyStr,
-        replaced: "e6755e2de53ad538e7a987996deb7870087afbe72221651a0ddc77f5f40d9728" as NonEmptyStr,
+        path: "/opt/venv/lib/python3.12/site-packages/lmcache/v1/multiprocess/engine_module.py" as std.types.NonEmptyStr,
+        base: "4cfb044e3f59d0fc9c7783b22a49fa8719f319327e9517726c916dfae9408279" as std.types.NonEmptyStr,
+        replaced: "e6755e2de53ad538e7a987996deb7870087afbe72221651a0ddc77f5f40d9728" as std.types.NonEmptyStr,
       ),
     ],
   },
@@ -323,78 +295,86 @@ fn srv1_serving_image() -> Srv1ServingImageDerivation {
   srv1_serving_image_derivation
 }
 
-fn srv1_serving_pinned_checkpoint() -> HubCheckpointManifest {
-  qwen3_8_flash_next_manifest
+fn srv1_serving_pinned_checkpoint() -> extdeps.huggingface.hub.HubCheckpointManifest {
+  extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_manifest
 }
 
-data srv1_serving_launch_recipe: DeclarationRef = decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_flash_next_lab_vllm")
+data srv1_serving_pinned_checkpoint_relocations: std.types.List<gunbc.hub_pin_advance.HubPinAdvance> = [
+  gunbc.hub_pin_advance.HubPinRelocated {
+    pinned_revision: "dc5b8ab2fa14bc4fecd6886273b7ebc6095662e2" as std.types.NonEmptyStr,
+    observed_revision: "f7b4ecb36df6dc9f90dbf7faf164fcb663ecb7dc" as std.types.NonEmptyStr,
+    pinned_revision_resolves: false,
+  },
+]
+
+data srv1_serving_launch_recipe: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_flash_next_lab_vllm")
 
 type Srv1RouterUpstreamLaunchFacts {
-  name: NonEmptyStr
-  scheme: UriScheme
-  host: Ipv4Address
-  port: Port
-  tls_name: NonEmptyStr
-  model: NonEmptyStr
+  name: std.types.NonEmptyStr
+  scheme: extdeps.uri.UriScheme
+  host: extdeps.network.ipv4.Ipv4Address
+  port: std.types.Port
+  tls_name: std.types.NonEmptyStr
+  model: std.types.NonEmptyStr
 }
 
-data srv1_serving_listen_address: Ipv4Address = ipv4_address(octet1: 127, octet2: 0, octet3: 0, octet4: 1)
+data srv1_serving_listen_address: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 127, octet2: 0, octet3: 0, octet4: 1)
 
 data srv1_router_upstream_launch_facts: Srv1RouterUpstreamLaunchFacts = Srv1RouterUpstreamLaunchFacts {
-  name: "srv1-vllm" as NonEmptyStr,
-  scheme: Https,
+  name: "srv1-vllm" as std.types.NonEmptyStr,
+  scheme: extdeps.uri.Https,
   host: srv1_serving_listen_address,
   port: srv1_serving_launch.listen_port,
-  tls_name: "pool-card" as NonEmptyStr,
-  model: srv1_serving_startup_reading.served_model_name,
+  tls_name: "pool-card" as std.types.NonEmptyStr,
+  model: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.served_model_name,
 }
 
 type Srv1ServingGpuGroup {
-  decider: NonEmptyStr
-  decided_on: NonEmptyStr
-  basis: NonEmptyStr
-  served_board: PhysicalAssetIdentity
-  further_boards: List<PhysicalAssetIdentity>
+  decider: std.types.NonEmptyStr
+  decided_on: std.types.NonEmptyStr
+  basis: std.types.NonEmptyStr
+  served_board: product.placement_supply.PhysicalAssetIdentity
+  further_boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>
 }
 
 data srv1_serving_gpu_group: Srv1ServingGpuGroup = Srv1ServingGpuGroup {
-  decider: "operator" as NonEmptyStr,
-  decided_on: "2026-11-07" as NonEmptyStr,
-  basis: "srv1 serves flash-next on the one powered card, the Max-Q (gpu_board_04). The RTX PRO 6000 Workstation (gpu_board_01) is installed WITHOUT POWER and is NOT a member: it does not join the served configuration by being physically present. Admitting it is a NEW declaration that raises the tensor-parallel degree to two and then requires BOTH members to resolve and qualify — fleet hardware-fact consumption #16045." as NonEmptyStr,
-  served_board: gpu_board_04,
+  decider: "operator" as std.types.NonEmptyStr,
+  decided_on: "2026-11-07" as std.types.NonEmptyStr,
+  basis: "srv1 serves flash-next on the one powered card, the Max-Q (gpu_board_04). The RTX PRO 6000 Workstation (gpu_board_01) is installed WITHOUT POWER and is NOT a member: it does not join the served configuration by being physically present. Admitting it is a NEW declaration that raises the tensor-parallel degree to two and then requires BOTH members to resolve and qualify — fleet hardware-fact consumption #16045." as std.types.NonEmptyStr,
+  served_board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
   further_boards: [],
 }
 
 type Srv1ServingDeviceMember
-  = Srv1ServingDeviceSelected { board: PhysicalAssetIdentity, gpu_uuid: NonEmptyStr, rank: Nat }
-  | Srv1ServingDevicePending { board: PhysicalAssetIdentity, rank: Nat, pending: NonEmptyStr }
+  = Srv1ServingDeviceSelected { board: product.placement_supply.PhysicalAssetIdentity, gpu_uuid: std.types.NonEmptyStr, rank: std.nat.Nat }
+  | Srv1ServingDevicePending { board: product.placement_supply.PhysicalAssetIdentity, rank: std.nat.Nat, pending: std.types.NonEmptyStr }
 
 type Srv1ServingDeviceSelection
-  = Srv1ServingDevicesSelected { tensor_parallel: Nat, members: List<Srv1ServingDeviceMember> }
-  | Srv1ServingDevicesRefused { tensor_parallel: Nat, pending: List<NonEmptyStr> }
+  = Srv1ServingDevicesSelected { tensor_parallel: std.nat.Nat, members: std.types.List<Srv1ServingDeviceMember> }
+  | Srv1ServingDevicesRefused { tensor_parallel: std.nat.Nat, pending: std.types.List<std.types.NonEmptyStr> }
 
-type Srv1ServingRankedMembers { rank: Nat, members: List<Srv1ServingDeviceMember> }
+type Srv1ServingRankedMembers { rank: std.nat.Nat, members: std.types.List<Srv1ServingDeviceMember> }
 
-fn srv1_serving_nat_count(xs: List<Srv1ServingDeviceMember>) -> Nat {
-  fold(xs, init: Zero, f: (n, _) => Succ { prev: n })
+fn srv1_serving_nat_count(xs: std.types.List<Srv1ServingDeviceMember>) -> std.nat.Nat {
+  fold(xs, init: std.nat.Zero, f: (n, _) => std.nat.Succ { prev: n })
 }
 
-fn srv1_serving_member(board: PhysicalAssetIdentity, rank: Nat) -> Srv1ServingDeviceMember {
-  let observation = current_gpu_device_observations_of(board: board).first()
-  match first_where(installed_gpu_cap_intents, i => physical_asset_identity_eq(a: i.board, b: board)) {
-    Absent => Srv1ServingDevicePending { board: board, rank: rank, pending: "the board carries no GPU power-cap intent, so it has no admitted device to launch on" as NonEmptyStr }
-    Present { value: intent } => match observation {
-      Absent => Srv1ServingDevicePending { board: board, rank: rank, pending: "no device observation exists for the board: read its GPU UUID and power-limit range" as NonEmptyStr }
-      Present { value: o } => match o {
-        GpuDeviceNotEnumerated { host: _, board: _, cause: c, read_on: _ } =>
+fn srv1_serving_member(board: product.placement_supply.PhysicalAssetIdentity, rank: std.nat.Nat) -> Srv1ServingDeviceMember {
+  let observation = gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board).first()
+  match std.list.first_where(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i => product.placement_supply.physical_asset_identity_eq(a: i.board, b: board)) {
+    std.optional.Absent => Srv1ServingDevicePending { board: board, rank: rank, pending: "the board carries no GPU power-cap intent, so it has no admitted device to launch on" as std.types.NonEmptyStr }
+    std.optional.Present { value: intent } => match observation {
+      std.optional.Absent => Srv1ServingDevicePending { board: board, rank: rank, pending: "no device observation exists for the board: read its GPU UUID and power-limit range" as std.types.NonEmptyStr }
+      std.optional.Present { value: o } => match o {
+        gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: c, read_on: _ } =>
           Srv1ServingDevicePending { board: board, rank: rank, pending: c }
-        GpuDeviceEnumerated { host: _, board: _, gpu_uuid: uuid_opt, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
+        gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: uuid_opt, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
           match uuid_opt {
-            Absent => Srv1ServingDevicePending { board: board, rank: rank, pending: "the device enumerates but its GPU UUID was not read; a device is admitted by UUID, never by an index or slot that can change" as NonEmptyStr }
-            Present { value: uuid } => match admit_gpu_cap_against(intent: intent, observation: observation) {
-              GpuCapAdmitted { host: _, board: _, gpu_uuid: _, cap: _ } => Srv1ServingDeviceSelected { board: board, gpu_uuid: uuid, rank: rank }
-              GpuCapOutsideDeviceRange { board: _, cap: _, minimum: _, maximum: _ } => Srv1ServingDevicePending { board: board, rank: rank, pending: "the decided cap is outside the device's power.limit range" as NonEmptyStr }
-              GpuCapDevicePending { board: _, cap: _, read_obligation: r } => Srv1ServingDevicePending { board: board, rank: rank, pending: r }
+            std.optional.Absent => Srv1ServingDevicePending { board: board, rank: rank, pending: "the device enumerates but its GPU UUID was not read; a device is admitted by UUID, never by an index or slot that can change" as std.types.NonEmptyStr }
+            std.optional.Present { value: uuid } => match gunbc.serving.gpu_power_state_policy.admit_gpu_cap_against(intent: intent, observation: observation) {
+              gunbc.serving.gpu_power_state_policy.GpuCapAdmitted { host: _, board: _, gpu_uuid: _, cap: _ } => Srv1ServingDeviceSelected { board: board, gpu_uuid: uuid, rank: rank }
+              gunbc.serving.gpu_power_state_policy.GpuCapOutsideDeviceRange { board: _, cap: _, minimum: _, maximum: _ } => Srv1ServingDevicePending { board: board, rank: rank, pending: "the decided cap is outside the device's power.limit range" as std.types.NonEmptyStr }
+              gunbc.serving.gpu_power_state_policy.GpuCapDevicePending { board: _, cap: _, read_obligation: r } => Srv1ServingDevicePending { board: board, rank: rank, pending: r }
             }
           }
       }
@@ -403,17 +383,17 @@ fn srv1_serving_member(board: PhysicalAssetIdentity, rank: Nat) -> Srv1ServingDe
 }
 
 fn srv1_serving_served_member(group: Srv1ServingGpuGroup) -> Srv1ServingDeviceMember {
-  srv1_serving_member(board: group.served_board, rank: Zero)
+  srv1_serving_member(board: group.served_board, rank: std.nat.Zero)
 }
 
-fn srv1_serving_group_members(group: Srv1ServingGpuGroup) -> List<Srv1ServingDeviceMember> {
-  concat([srv1_serving_served_member(group: group)], srv1_serving_ranked_members(boards: group.further_boards, from: Succ { prev: Zero }))
+fn srv1_serving_group_members(group: Srv1ServingGpuGroup) -> std.types.List<Srv1ServingDeviceMember> {
+  concat([srv1_serving_served_member(group: group)], srv1_serving_ranked_members(boards: group.further_boards, from: std.nat.Succ { prev: std.nat.Zero }))
 }
 
-fn srv1_serving_ranked_members(boards: List<PhysicalAssetIdentity>, from: Nat) -> List<Srv1ServingDeviceMember> {
+fn srv1_serving_ranked_members(boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>, from: std.nat.Nat) -> std.types.List<Srv1ServingDeviceMember> {
   fold(boards, init: Srv1ServingRankedMembers { rank: from, members: [] }, f: (acc, b) =>
     Srv1ServingRankedMembers {
-      rank: Succ { prev: acc.rank },
+      rank: std.nat.Succ { prev: acc.rank },
       members: concat(acc.members, [srv1_serving_member(board: b, rank: acc.rank)]),
     }
   ).members
@@ -426,33 +406,33 @@ fn srv1_serving_group_selection(group: Srv1ServingGpuGroup) -> Srv1ServingDevice
     Srv1ServingDeviceSelected { board: _, gpu_uuid: _, rank: _ } => false
   })
   match srv1_serving_nat_count(xs: pending) {
-    Zero => Srv1ServingDevicesSelected { tensor_parallel: srv1_serving_nat_count(xs: members), members: members }
-    Succ { prev: _ } => Srv1ServingDevicesRefused {
+    std.nat.Zero => Srv1ServingDevicesSelected { tensor_parallel: srv1_serving_nat_count(xs: members), members: members }
+    std.nat.Succ { prev: _ } => Srv1ServingDevicesRefused {
       tensor_parallel: srv1_serving_nat_count(xs: members),
       pending: map(pending, p => match p {
-        Srv1ServingDevicePending { board: b, rank: _, pending: r } => join([b as String, ": ", r as String], "") as NonEmptyStr
-        Srv1ServingDeviceSelected { board: _, gpu_uuid: _, rank: _ } => "resolved" as NonEmptyStr
+        Srv1ServingDevicePending { board: b, rank: _, pending: r } => join([b as String, ": ", r as String], "") as std.types.NonEmptyStr
+        Srv1ServingDeviceSelected { board: _, gpu_uuid: _, rank: _ } => "resolved" as std.types.NonEmptyStr
       }),
     }
   }
 }
 
-fn srv1_serving_docker_device_words_of(members: List<Srv1ServingDeviceMember>) -> List<NonEmptyStr> {
+fn srv1_serving_docker_device_words_of(members: std.types.List<Srv1ServingDeviceMember>) -> std.types.List<std.types.NonEmptyStr> {
   members.flat_map(m => match m {
-    Srv1ServingDeviceSelected { board: _, gpu_uuid: u, rank: _ } => ["--device" as NonEmptyStr, nvidia_cdi_device_selector_of(uuid: u)]
+    Srv1ServingDeviceSelected { board: _, gpu_uuid: u, rank: _ } => ["--device" as std.types.NonEmptyStr, extdeps.container.nvidia_container_toolkit.nvidia_cdi_device_selector_of(uuid: u)]
     Srv1ServingDevicePending { board: _, rank: _, pending: _ } => []
   })
 }
 
 type Srv1ServingWrapper
-  = Srv1ServingWrapperInstallable { script: RetainedShellScript, device_words: List<NonEmptyStr> }
-  | Srv1ServingWrapperRefused { reason: NonEmptyStr }
+  = Srv1ServingWrapperInstallable { script: gunbc.retained_shell_script.RetainedShellScript, device_words: std.types.List<std.types.NonEmptyStr> }
+  | Srv1ServingWrapperRefused { reason: std.types.NonEmptyStr }
 
-fn srv1_serving_wrapper_refusal(pending: List<NonEmptyStr>) -> NonEmptyStr {
+fn srv1_serving_wrapper_refusal(pending: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   join(
     ["the declared GPU group does not resolve to a fully admitted device set (pending: ", join(map(pending, p => p as String), "; "), ") — there is no engine wrapper to install: the wrapper that would start the served model against devices the group did not admit is never built (gunbc.design_argument::fail_closed: refuse, never widen)"],
     "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn srv1_serving_wrapper_of(selection: Srv1ServingDeviceSelection) -> Srv1ServingWrapper {
@@ -461,9 +441,9 @@ fn srv1_serving_wrapper_of(selection: Srv1ServingDeviceSelection) -> Srv1Serving
     Srv1ServingDevicesSelected { tensor_parallel: _, members: ms } =>
       let words = srv1_serving_docker_device_words_of(members: ms)
       match words.first() {
-        Absent => Srv1ServingWrapperRefused { reason: srv1_serving_wrapper_refusal(pending: ["the resolved group rendered no device" as NonEmptyStr]) }
-        Present { value: _ } => Srv1ServingWrapperInstallable {
-          script: srv1_serving_wrapper_script_for(device_flag: join(map(words, w => w as String), " ") as NonEmptyStr),
+        std.optional.Absent => Srv1ServingWrapperRefused { reason: srv1_serving_wrapper_refusal(pending: ["the resolved group rendered no device" as std.types.NonEmptyStr]) }
+        std.optional.Present { value: _ } => Srv1ServingWrapperInstallable {
+          script: srv1_serving_wrapper_script_for(device_flag: join(map(words, w => w as String), " ") as std.types.NonEmptyStr),
           device_words: words,
         }
       }
@@ -473,67 +453,67 @@ fn srv1_serving_wrapper_of(selection: Srv1ServingDeviceSelection) -> Srv1Serving
 data srv1_serving_wrapper: Srv1ServingWrapper = srv1_serving_wrapper_of(selection: srv1_serving_group_selection(group: srv1_serving_gpu_group))
 
 type Srv1ServingWrapperAdoption
-  = Srv1ServingWrapperNotInstallable { reason: NonEmptyStr }
-  | Srv1ServingWrapperAdopted { wrapper_sha256_hex: NonEmptyStr }
-  | Srv1ServingWrapperPendingOperatorRelaunch { running_sha256_hex: NonEmptyStr, installed_sha256_hex: NonEmptyStr, obligation: NonEmptyStr }
+  = Srv1ServingWrapperNotInstallable { reason: std.types.NonEmptyStr }
+  | Srv1ServingWrapperAdopted { wrapper_sha256_hex: std.types.NonEmptyStr }
+  | Srv1ServingWrapperPendingOperatorRelaunch { running_sha256_hex: std.types.NonEmptyStr, installed_sha256_hex: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
 
-fn srv1_serving_wrapper_installed_vs_running(installed: NonEmptyStr, running: NonEmptyStr) -> Srv1ServingWrapperAdoption {
+fn srv1_serving_wrapper_installed_vs_running(installed: std.types.NonEmptyStr, running: std.types.NonEmptyStr) -> Srv1ServingWrapperAdoption {
   if installed == (running as String) {
     Srv1ServingWrapperAdopted { wrapper_sha256_hex: running }
   } else {
     Srv1ServingWrapperPendingOperatorRelaunch {
       running_sha256_hex: running,
       installed_sha256_hex: installed,
-      obligation: "the wrapper the boot unit installs carries the declared group's per-device --device, which the RUNNING container's wrapper does not yet: relaunch srv1's engine from the installed wrapper to adopt it (operator maintenance; the boot unit installs it and never starts it, so the next boot adopts it too)" as NonEmptyStr,
+      obligation: "the wrapper the boot unit installs carries the declared group's per-device --device, which the RUNNING container's wrapper does not yet: relaunch srv1's engine from the installed wrapper to adopt it (operator maintenance; the boot unit installs it and never starts it, so the next boot adopts it too)" as std.types.NonEmptyStr,
     }
   }
 }
 
 fn srv1_serving_wrapper_adoption() -> Srv1ServingWrapperAdoption {
-  let running = srv1_serving_startup_reading.wrapper_sha256_hex
+  let running = gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.wrapper_sha256_hex
   match srv1_serving_wrapper {
     Srv1ServingWrapperRefused { reason: r } => Srv1ServingWrapperNotInstallable { reason: r }
     Srv1ServingWrapperInstallable { script: w, device_words: _ } =>
-      srv1_serving_wrapper_installed_vs_running(installed: sha256_hex_of_text(text: w.body) as NonEmptyStr, running: running)
+      srv1_serving_wrapper_installed_vs_running(installed: std.content_hash.sha256_hex_of_text(text: w.body) as std.types.NonEmptyStr, running: running)
   }
 }
 
 data srv1_serving_device_flag_adoption_node: Srv1ServingWrapperAdoption = srv1_serving_wrapper_adoption()
 
-data srv1_serving_unmodeled_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_launch"),
+data srv1_serving_unmodeled_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_launch"),
     reason: "the launcher's qwen38-flash-next PROFILE supplies the engine settings the startup receipt records as observed (batched 6019, utilization 0.96, fp8 KV, MTP 3 with acceptance 2.778, gdn_auto, LMCache connector): they are in the engine's log but NOT in the wrapper's argv, so no module models them and the launch row cannot contradict them either way. srv1_router_upstream_launch_facts also has no production consumer yet: gunbc.serving.router_dev_policy (#15113) holds a literal srv1 row until that PR lands and imports this export.",
-    dissolution: unbound_dissolution(description: "(1) an extdeps module for the lil-serve launcher profiles (or extdeps.lmcache) citing the profile's engine settings, after which LilServeEngineFlags carries them and the receipt restates less; (2) gunbc.serving.router_dev_policy importing srv1_router_upstream_launch_facts in place of its literal. SUFFICIENT for retiring the half of this row each closes."),
+    dissolution: std.dissolution.unbound_dissolution(description: "(1) an extdeps module for the lil-serve launcher profiles (or extdeps.lmcache) citing the profile's engine settings, after which LilServeEngineFlags carries them and the receipt restates less; (2) gunbc.serving.router_dev_policy importing srv1_router_upstream_launch_facts in place of its literal. SUFFICIENT for retiring the half of this row each closes."),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
     reason: "the relaunch route for a RUNNING engine is unmodeled and deliberately unexecutable from here: srv1 carries live bound sessions through the router and is the CI runner and approval/ntfy host, so stopping or relaunching a RUNNING engine happens only in an operator-granted maintenance window (router cap 0, drain, --restart no inside srv1-inference.slice, exact-flag restore with readback — relayed by merry-fox-82 2026-10-25). Nothing in this module converges the container WHILE RUNNING. The START AT BOOT is now converged by gunbc.serving.srv1_serving_replica_layout srv1_replica_unit_contract (operator 2026-11-08: lil-replica@.service, enabled @0 and @1, Restart=on-failure, docker wait lifecycle), which SUPERSEDES the boot role previously assigned to gunbc.live_deploy.srv1_serving_engine_unit (retired/masked; see srv1_serving_replica_layout's boot path guard frontier row). The gpu.sh launcher (srv1_serving_gpu_launcher in srv1_serving_replica_layout) is the manual-relaunch route: an operator invokes it with 0 or 1 in a maintenance window to converge one replica onto its card. Durability (boot and crash) is UNVERIFIED: neither a boot test nor a crash test has been run.",
-    dissolution: unbound_dissolution(description: "(1) a host-convergence step executes gunbc.serving.serving_provision_derivation serving_provision_derive's vllm arm on srv1 for each replica and reads the running container's inspect and engine banner back against it; (2) the window procedure lands as a fleet procedure; (3) a boot test and a crash test pass (see srv1_serving_replica_layout's unit contract frontier for the test procedure). SUFFICIENT for deleting this row, at which point the wrapper dissolves per its dissolves_to."),
+    dissolution: std.dissolution.unbound_dissolution(description: "(1) a host-convergence step executes gunbc.serving.serving_provision_derivation serving_provision_derive's vllm arm on srv1 for each replica and reads the running container's inspect and engine banner back against it; (2) the window procedure lands as a fleet procedure; (3) a boot test and a crash test pass (see srv1_serving_replica_layout's unit contract frontier for the test procedure). SUFFICIENT for deleting this row, at which point the wrapper dissolves per its dissolves_to."),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
     reason: "the TLS self-mint (openssl req -x509, EC prime256v1, CN=pool-card, kept across restarts at /root/serve/tls.key|.crt) is performed by script shell; no effect row models minting a self-signed serving certificate, though the router's verification of CN=pool-card is a modeled launch fact.",
-    dissolution: unbound_dissolution(description: "an exec/openssl effect row (gunbc.host host_effect_realize vocabulary or extdeps.openssl) models generating and idempotently reusing a self-signed cert at a path, after which the wrapper's [ -s tls.key ] || openssl block is a realization of that row. SUFFICIENT for retiring this trigger row."),
+    dissolution: std.dissolution.unbound_dissolution(description: "an exec/openssl effect row (gunbc.host host_effect_realize vocabulary or extdeps.openssl) models generating and idempotently reusing a self-signed cert at a path, after which the wrapper's [ -s tls.key ] || openssl block is a realization of that row. SUFFICIENT for retiring this trigger row."),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
     reason: "the events.log START record (timestamped host-event line with driver version and cache shape) is shell echo into a file; no host-event receipt row models it.",
-    dissolution: unbound_dissolution(description: "a host-event receipt row (gunbc.host) models append-with-timestamp serving-lifecycle events, consumed by whatever reads events.log. SUFFICIENT for retiring this trigger row."),
+    dissolution: std.dissolution.unbound_dissolution(description: "a host-event receipt row (gunbc.host) models append-with-timestamp serving-lifecycle events, consumed by whatever reads events.log. SUFFICIENT for retiring this trigger row."),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
     reason: "the pool-key generation (head -c 24 /dev/urandom | base64, idempotent, umask 077) is shell; no secret-reference row models generating-and-holding a serving API key at a path.",
-    dissolution: unbound_dissolution(description: "a secret-reference row (the vault/secret vocabulary gunbc uses for deploy-time secrets) models an idempotently generated key file at a path, which is also the row LilServeApiKeyFromFile's path should point at. SUFFICIENT for retiring this trigger row and narrowing the wrapper to nothing but the docker run."),
+    dissolution: std.dissolution.unbound_dissolution(description: "a secret-reference row (the vault/secret vocabulary gunbc uses for deploy-time secrets) models an idempotently generated key file at a path, which is also the row LilServeApiKeyFromFile's path should point at. SUFFICIENT for retiring this trigger row and narrowing the wrapper to nothing but the docker run."),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
     reason: "the key READ at exec time is the bash command substitution inside the retained wrapper body (the cat-substitution on --api-key in the docker run argument) — shell inside the sanctioned retained script, the ONLY place this repository spells it; the model carries the typed file source only (no shell in the interface, no shell-building fn).",
-    dissolution: bound_dissolution(ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_api_key_substitution_node")),
+    dissolution: std.dissolution.bound_dissolution(ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_api_key_substitution_node")),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_wrapper"),
     reason: "THE DEVICE FLAG THE WRAPPER PASSES. The launch's device selection is the declared GPU group srv1_serving_gpu_group; the installed wrapper's `--device` is CONSTRUCTED from it (one home for the UUID: gunbc.fleet.gpu_device_observation, admitted through gunbc.fleet.gpu_power_state_policy, rendered by srv1_serving_docker_device_words_of) and passed to srv1_serving_wrapper_script_for only inside srv1_serving_wrapper's Installable arm — so neither the `nvidia.com/gpu=all` wildcard nor a body with no device is writable: a group that does not resolve to a fully admitted set is Srv1ServingWrapperRefused and has no body to install or hash (a pending member or a TP=2 declaration missing a member keeps the one-card config running and refuses the widening; DESIGN 5: refuse, never widen). The retained wrapper is no longer installed by anything — the two-replica migration retired the singleton boot installer (its wrapper-text leg is gone from gunbc.live_deploy.srv1_serving_engine_unit) — so its single authority is the MODEL copy retained here, guarded by srv1_legacy_launcher_guard_frontier. What this row still owes is the RUNTIME half: the RUNNING container was launched from the pre-change `all` wrapper (gunbc.host.srv1_serving_startup_receipt wrapper_sha256_hex), so the installed model body is ahead of the host — srv1_serving_wrapper_adoption types that divergence PendingOperatorRelaunch. Relaunching srv1's engine to adopt it is operator maintenance this module never performs (the boot unit no longer installs the wrapper; gunbc.recurring_failure_mode a_relaunch_from_the_retained_wrapper_reverts_an_image_applied_outside_it). The row closes when a startup receipt reads the running wrapper's sha equal to the installed body's, which fires srv1_serving_device_flag_adoption_node.",
-    dissolution: bound_dissolution(ref: decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_device_flag_adoption_node")),
+    dissolution: std.dissolution.bound_dissolution(ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.srv1_serving_launch", decl_name: "srv1_serving_device_flag_adoption_node")),
   ),
 ]

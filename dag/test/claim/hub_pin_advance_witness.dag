@@ -1,0 +1,118 @@
+module test.claim.hub_pin_advance_witness
+
+
+data squashed_away_revision: std.types.NonEmptyStr = "dc5b8ab2fa14bc4fecd6886273b7ebc6095662e2" as std.types.NonEmptyStr
+
+data subject: std.types.NonEmptyStr = "qwen3_8_flash_next" as std.types.NonEmptyStr
+
+fn pin_at(revision: std.types.NonEmptyStr) -> std.types.List<extdeps.huggingface.hub.HubFileDigest> {
+  map(extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pin_roster(), d => extdeps.huggingface.hub.hub_file_digest(path_in_repo: d.path_in_repo, revision: revision, bytes: d.bytes, sha256_hex: d.sha256_hex, lfs_stored: d.lfs_stored))
+}
+
+fn observed_files() -> std.types.List<gunbc.hub_pin_advance.HubObservedFile> {
+  map(extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pin_roster(), d => gunbc.hub_pin_advance.HubObservedFile { path_in_repo: d.path_in_repo, bytes: d.bytes, sha256_hex: d.sha256_hex })
+}
+
+fn observed_with_last_shard_changed() -> std.types.List<gunbc.hub_pin_advance.HubObservedFile> {
+  map(observed_files(), o =>
+    if (o.path_in_repo as String) == "tensors/model-00021-of-00021.safetensors" {
+      gunbc.hub_pin_advance.HubObservedFile { path_in_repo: o.path_in_repo, bytes: o.bytes, sha256_hex: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr }
+    } else { o })
+}
+
+fn at_head(files: std.types.List<gunbc.hub_pin_advance.HubObservedFile>, resolves: Bool) -> gunbc.hub_pin_advance.HubTreeObservation {
+  gunbc.hub_pin_advance.HubTreeObservation { revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision, files: files, pinned_revision_resolves: resolves }
+}
+
+test fn the_2026_12_15_squash_is_a_relocation_bumped_automatically() -> Bool {
+  let a = gunbc.hub_pin_advance.hub_pin_advance(pin: pin_at(revision: squashed_away_revision), observation: at_head(files: observed_files(), resolves: false))
+  let relocated = match a {
+    gunbc.hub_pin_advance.HubPinRelocated { pinned_revision: p, observed_revision: o, pinned_revision_resolves: rs } =>
+      ((p as String) == (squashed_away_revision as String)) && ((o as String) == (extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision as String)) && !rs
+    _ => false
+  }
+  relocated
+    && (match gunbc.hub_pin_advance.hub_pin_bump_tier(advance: a) { gunbc.hub_pin_advance.HubPinBumpAutomatically => true  _ => false })
+    && gunbc.hub_pin_advance.hub_pin_advance_line(subject: subject, advance: a) == "qwen3_8_flash_next bump-automatically relocated dc5b8ab2fa14bc4fecd6886273b7ebc6095662e2->f7b4ecb36df6dc9f90dbf7faf164fcb663ecb7dc content-identical pinned-revision-gone"
+}
+
+test fn the_live_pin_observed_at_its_own_revision_is_current() -> Bool {
+  let a = gunbc.hub_pin_advance.hub_pin_advance(pin: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pin_roster(), observation: at_head(files: observed_files(), resolves: true))
+  (match a { gunbc.hub_pin_advance.HubPinCurrent { revision: r } => (r as String) == (extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision as String)  _ => false })
+    && (match gunbc.hub_pin_advance.hub_pin_bump_tier(advance: a) { gunbc.hub_pin_advance.HubPinNoBump => true  _ => false })
+}
+
+test fn a_changed_shard_at_a_new_revision_waits_for_admission() -> Bool {
+  let a = gunbc.hub_pin_advance.hub_pin_advance(pin: pin_at(revision: squashed_away_revision), observation: at_head(files: observed_with_last_shard_changed(), resolves: true))
+  let changed = match a {
+    gunbc.hub_pin_advance.HubPinContentChanged { pinned_revision: _, observed_revision: _, deviations: ds, pinned_revision_resolves: rs } =>
+      rs && (count(ds) == 1) && any(ds, d => match d { gunbc.hub_pin_advance.HubPinFileChanged { path_in_repo: p } => (p as String) == "tensors/model-00021-of-00021.safetensors"  _ => false })
+    _ => false
+  }
+  changed
+    && (match gunbc.hub_pin_advance.hub_pin_bump_tier(advance: a) { gunbc.hub_pin_advance.HubPinBumpAfterAdmission => true  _ => false })
+    && gunbc.hub_pin_advance.hub_pin_advance_line(subject: subject, advance: a).contains("bump-after-admission content-changed")
+    && !gunbc.hub_pin_advance.hub_pin_advance_line(subject: subject, advance: a).contains("pinned-revision-gone")
+}
+
+test fn an_added_and_a_removed_file_are_both_named() -> Bool {
+  let files = concat(
+    filter(observed_files(), o => (o.path_in_repo as String) != "README.md"),
+    [gunbc.hub_pin_advance.HubObservedFile { path_in_repo: "hf_quant_config.json" as std.types.NonEmptyStr, bytes: std.measure.byte_size(count: 10), sha256_hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.types.NonEmptyStr }],
+  )
+  let a = gunbc.hub_pin_advance.hub_pin_advance(pin: pin_at(revision: squashed_away_revision), observation: at_head(files: files, resolves: false))
+  match a {
+    gunbc.hub_pin_advance.HubPinContentChanged { pinned_revision: _, observed_revision: _, deviations: ds, pinned_revision_resolves: _ } =>
+      (count(ds) == 2)
+        && any(ds, d => match d { gunbc.hub_pin_advance.HubPinFileRemoved { path_in_repo: p } => (p as String) == "README.md"  _ => false })
+        && any(ds, d => match d { gunbc.hub_pin_advance.HubPinFileAdded { path_in_repo: p } => (p as String) == "hf_quant_config.json"  _ => false })
+        && gunbc.hub_pin_advance.hub_pin_advance_line(subject: subject, advance: a).contains("pinned-revision-gone")
+    _ => false
+  }
+}
+
+test fn one_revision_with_two_contents_refuses() -> Bool {
+  let a = gunbc.hub_pin_advance.hub_pin_advance(pin: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pin_roster(), observation: at_head(files: observed_with_last_shard_changed(), resolves: true))
+  (match a { gunbc.hub_pin_advance.HubPinObservationRefused { cause: _ } => true  _ => false })
+    && (match gunbc.hub_pin_advance.hub_pin_bump_tier(advance: a) { gunbc.hub_pin_advance.HubPinBumpRefused => true  _ => false })
+}
+
+test fn the_pinned_revision_observed_as_gone_refuses() -> Bool {
+  match gunbc.hub_pin_advance.hub_pin_advance(pin: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pin_roster(), observation: at_head(files: observed_files(), resolves: false)) {
+    gunbc.hub_pin_advance.HubPinObservationRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+test fn a_path_listed_twice_refuses() -> Bool {
+  let files = concat(observed_files(), observed_files())
+  match gunbc.hub_pin_advance.hub_pin_advance(pin: pin_at(revision: squashed_away_revision), observation: at_head(files: files, resolves: true)) {
+    gunbc.hub_pin_advance.HubPinObservationRefused { cause: c } => c.contains("observation lists a path twice")
+    _ => false
+  }
+}
+
+test fn a_pin_spanning_two_revisions_refuses() -> Bool {
+  let mixed = concat(pin_at(revision: squashed_away_revision), [extdeps.huggingface.hub.hub_file_digest(path_in_repo: "extra.json" as std.types.NonEmptyStr, revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision, bytes: std.measure.byte_size(count: 1), sha256_hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr, lfs_stored: false)])
+  match gunbc.hub_pin_advance.hub_pin_advance(pin: mixed, observation: at_head(files: observed_files(), resolves: true)) {
+    gunbc.hub_pin_advance.HubPinObservationRefused { cause: c } => c.contains("more than one revision")
+    _ => false
+  }
+}
+
+test fn an_empty_observation_refuses() -> Bool {
+  match gunbc.hub_pin_advance.hub_pin_advance(pin: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pin_roster(), observation: at_head(files: [], resolves: true)) {
+    gunbc.hub_pin_advance.HubPinObservationRefused { cause: c } => c.contains("lists no files")
+    _ => false
+  }
+}
+
+test fn a_reading_at_a_relocated_revision_names_the_pin_only_through_a_content_identical_relocation() -> Bool {
+  let relocation = gunbc.hub_pin_advance.hub_pin_advance(pin: pin_at(revision: squashed_away_revision), observation: at_head(files: observed_files(), resolves: false))
+  let changed = gunbc.hub_pin_advance.hub_pin_advance(pin: pin_at(revision: squashed_away_revision), observation: at_head(files: observed_with_last_shard_changed(), resolves: false))
+  gunbc.hub_pin_advance.hub_pin_reading_names_pinned_content(read_revision: squashed_away_revision, pinned_revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision, relocations: [relocation])
+    && gunbc.hub_pin_advance.hub_pin_reading_names_pinned_content(read_revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision, pinned_revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision, relocations: [])
+    && !gunbc.hub_pin_advance.hub_pin_reading_names_pinned_content(read_revision: squashed_away_revision, pinned_revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision, relocations: [])
+    && !gunbc.hub_pin_advance.hub_pin_reading_names_pinned_content(read_revision: squashed_away_revision, pinned_revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision, relocations: [changed])
+    && !gunbc.hub_pin_advance.hub_pin_reading_names_pinned_content(read_revision: extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision, pinned_revision: squashed_away_revision, relocations: [relocation])
+}

@@ -1,0 +1,72 @@
+module test.claim.fleet.machine_rename_rehearsal_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn reading(os: std.types.NonEmptyStr, tail: std.types.NonEmptyStr, dns: std.types.NonEmptyStr, lease: std.types.NonEmptyStr) -> gunbc.fleet.machine_rename_steps.RenameReading {
+  gunbc.fleet.machine_rename_steps.RenameReading {
+    machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    os: os as String, tail: tail, dns: std.optional.Present { value: concat(dns as String, ".") },
+    lease: std.optional.Present { value: extdeps.dhcp.v4.DynamicDhcpLease {
+      client_hostname: std.optional.Present { value: extdeps.dns.domain_name.HostName {
+        name: extdeps.dns.domain_name.DomainName { labels: [lease as extdeps.dns.domain_name.DnsLabel] }, qualification: extdeps.dns.domain_name.PartiallyQualified,
+      } },
+      lease_time_remaining: extdeps.dhcp.v4.dhcp_lease_remaining_from_cited_minutes(minutes: 120),
+      status: extdeps.dhcp.v4.Active,
+    } },
+  }
+}
+
+fn window_steps(source: gunbc.fleet.machine_name_projection.MachineNameProjection, target: gunbc.fleet.machine_name_projection.MachineNameProjection) -> Bool {
+  let old = source.hostname
+  let next = target.hostname
+  let source_dns = source.tailnet
+  let target_dns = target.tailnet
+  let start = reading(os: old, tail: old, dns: source_dns, lease: old)
+  let partial = reading(os: next, tail: old, dns: source_dns, lease: old)
+  let dns_lags = reading(os: next, tail: next, dns: source_dns, lease: old)
+  let lease_lags = reading(os: next, tail: next, dns: target_dns, lease: old)
+  let complete = reading(os: next, tail: next, dns: target_dns, lease: next)
+  gunbc.fleet.machine_rename_steps.rehearse_rename_step(source: source, target: target, observed: start)
+    == gunbc.fleet.machine_rename_steps.RehearseHostnameChange { guard: old, settle: next }
+    && gunbc.fleet.machine_rename_steps.rehearse_rename_step(source: source, target: target, observed: partial)
+      == gunbc.fleet.machine_rename_steps.RehearseTailnetChange { guard: old, settle: next }
+    && gunbc.fleet.machine_rename_steps.rehearse_rename_step(source: source, target: target, observed: dns_lags)
+      == gunbc.fleet.machine_rename_steps.AwaitMagicDns { expected: target_dns }
+    && gunbc.fleet.machine_rename_steps.rehearse_rename_step(source: source, target: target, observed: lease_lags)
+      == gunbc.fleet.machine_rename_steps.AwaitLeaseReadBack { expected: next }
+    && gunbc.fleet.machine_rename_steps.rehearse_rename_step(source: source, target: target, observed: complete)
+      == gunbc.fleet.machine_rename_steps.NetworkNamesConfirmed { projection: target }
+}
+
+test fn rehearse_both_directions_of_the_pending_draw() -> Bool {
+  match gunbc.hostname_allocation.fleet_machine_srv4.next_name {
+    std.optional.Absent => false
+    std.optional.Present { value: pending } =>
+      let old = gunbc.fleet.machine_name_projection.projected_name_derivations(machine: gunbc.hostname_allocation.fleet_machine_srv4)
+      let next = gunbc.fleet.machine_name_projection.projected_name_derivations(machine: gunbc.hostname_allocation.HostnameAllocation {
+        fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: pending, next_name: std.optional.Absent,
+      })
+      window_steps(source: old, target: next) && window_steps(source: next, target: old)
+  }
+}
+
+test fn a_different_machine_or_a_third_name_blocks_the_window() -> Bool {
+  match gunbc.hostname_allocation.fleet_machine_srv4.next_name {
+    std.optional.Absent => false
+    std.optional.Present { value: pending } =>
+      let old = gunbc.fleet.machine_name_projection.projected_name_derivations(machine: gunbc.hostname_allocation.fleet_machine_srv4)
+      let next = gunbc.fleet.machine_name_projection.projected_name_derivations(machine: gunbc.hostname_allocation.HostnameAllocation {
+        fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: pending, next_name: std.optional.Absent,
+      })
+      all([
+        gunbc.fleet.machine_rename_steps.RenameReading { machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a, os: old.hostname as String, tail: old.hostname, dns: std.optional.Absent, lease: std.optional.Absent },
+        reading(os: "other", tail: old.hostname, dns: "unused", lease: "unused"),
+        reading(os: old.hostname, tail: "other", dns: "unused", lease: "unused"),
+      ], observed =>
+        match gunbc.fleet.machine_rename_steps.rehearse_rename_step(source: old, target: next, observed: observed) {
+          gunbc.fleet.machine_rename_steps.RehearsalRefused { reason: _ } => true
+          _ => false
+        })
+  }
+}

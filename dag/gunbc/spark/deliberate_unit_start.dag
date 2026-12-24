@@ -1,33 +1,27 @@
 module gunbc.spark.deliberate_unit_start
 
-import std.types { String, List, NonEmptyStr }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import gunbc.host.host_operation_exec { HostOperation, SystemctlShowLoadState, SystemctlResetFailed, SystemctlRestart }
-import gunbc.compute.host_occupancy { host_operation_leg, HostOperationLegRead, HostOperationLegUnread }
-import gunbc.spark.host_effect_quiescence { ArgvRun }
 
-fn deliberate_start_load_state(unit: NonEmptyStr) -> HostOperation { SystemctlShowLoadState { unit: unit } }
-fn deliberate_start_reset(unit: NonEmptyStr) -> HostOperation { SystemctlResetFailed { unit: unit } }
-fn deliberate_start_restart(unit: NonEmptyStr) -> HostOperation { SystemctlRestart { unit: unit } }
+fn deliberate_start_load_state(unit: std.types.NonEmptyStr) -> gunbc.host.host_operation_exec.HostOperation { gunbc.host.host_operation_exec.SystemctlShowLoadState { unit: unit } }
+fn deliberate_start_reset(unit: std.types.NonEmptyStr) -> gunbc.host.host_operation_exec.HostOperation { gunbc.host.host_operation_exec.SystemctlResetFailed { unit: unit } }
+fn deliberate_start_restart(unit: std.types.NonEmptyStr) -> gunbc.host.host_operation_exec.HostOperation { gunbc.host.host_operation_exec.SystemctlRestart { unit: unit } }
 
 data deliberate_start_loaded_word: String = "loaded"
 
-fn deliberate_unit_start_leg(run: fn(List<String>) -> ArgvRun, unit: NonEmptyStr) -> String? {
-  match host_operation_leg(run: run, operation: deliberate_start_load_state(unit: unit), accepted_exits: [0]) {
-    HostOperationLegUnread { cause: c } => Present { value: join([unit as String, ": the load state could not be read before its deliberate start: ", c], "") }
-    HostOperationLegRead { stdout: state } => {
-      let reset = if trim(s: state) == deliberate_start_loaded_word {
-        match host_operation_leg(run: run, operation: deliberate_start_reset(unit: unit), accepted_exits: [0]) {
-          HostOperationLegUnread { cause: c } => [join([unit as String, ": its start-limit counter could not be cleared: ", c], "")]
-          HostOperationLegRead { stdout: _ } => [] as List<String>
+fn deliberate_unit_start_leg(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, unit: std.types.NonEmptyStr) -> String? {
+  match gunbc.compute.host_occupancy.host_operation_leg(run: run, operation: deliberate_start_load_state(unit: unit), accepted_exits: [0]) {
+    gunbc.compute.host_occupancy.HostOperationLegUnread { cause: c } => std.optional.Present { value: join([unit as String, ": the load state could not be read before its deliberate start: ", c], "") }
+    gunbc.compute.host_occupancy.HostOperationLegRead { stdout: state } => {
+      let reset = if std.algebra.trim(s: state) == deliberate_start_loaded_word {
+        match gunbc.compute.host_occupancy.host_operation_leg(run: run, operation: deliberate_start_reset(unit: unit), accepted_exits: [0]) {
+          gunbc.compute.host_occupancy.HostOperationLegUnread { cause: c } => [join([unit as String, ": its start-limit counter could not be cleared: ", c], "")]
+          gunbc.compute.host_occupancy.HostOperationLegRead { stdout: _ } => [] as std.types.List<String>
         }
-      } else { [] as List<String> }
-      if count(reset) > 0 { Present { value: join(reset, "; ") } }
+      } else { [] as std.types.List<String> }
+      if count(reset) > 0 { std.optional.Present { value: join(reset, "; ") } }
       else {
-        match host_operation_leg(run: run, operation: deliberate_start_restart(unit: unit), accepted_exits: [0]) {
-          HostOperationLegUnread { cause: c } => Present { value: join([unit as String, ": ", c], "") }
-          HostOperationLegRead { stdout: _ } => none
+        match gunbc.compute.host_occupancy.host_operation_leg(run: run, operation: deliberate_start_restart(unit: unit), accepted_exits: [0]) {
+          gunbc.compute.host_occupancy.HostOperationLegUnread { cause: c } => std.optional.Present { value: join([unit as String, ": ", c], "") }
+          gunbc.compute.host_occupancy.HostOperationLegRead { stdout: _ } => none
         }
       }
     }

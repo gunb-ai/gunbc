@@ -1,86 +1,6 @@
 module gunbc.roadmap.roadmap_session_placement
 
-import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, Seconds }
-import std.nat { Nat }
-import std.measure { Kibibyte, kibibyte, kibibyte_count, millicore }
-import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count, cas_generation_first }
-import product.capacity.lease { LeaseGrant }
-import product.capacity.event_chain { PartitionId }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey }
-import product.fabric.execution { Attempt, InitialAttempt }
-import gunbc.roadmap.roadmap_session_attempt_slots_root { SessionAttemptSlotsStore, session_attempt_slots_store, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
-import gunbc.compute.attempt_lifecycle {
-  AttemptRecord, AttemptOwner, DispatchOwned, DirectInvocation, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptRecovered,
-  AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
-  AttemptSlotLegacyReading, LegacySlotAbsent, LegacySlotHeld, LegacySlotNotLegacy, legacy_attempt_record_at, attempt_legacy_identity, attempt_legacy_reference,
-  attempt_slot_keys, AttemptSlotKeysListed, AttemptSlotKeysAbsent, AttemptSlotKeysRefused,
-  AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
-  attempt_open, attempt_begin_launch, attempt_terminate, attempt_record_with_state, attempt_transition_wire, attempt_state_wire,
-  attempt_record_reference, attempt_record_identity,
-  compute_pre_launch_ceiling_seconds,
-  UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
-  unit_lifecycle_wire,
-  RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease,
-  recovery_trigger, recovery_trigger_wire,
-}
-import gunbc.compute.host_capacity { TermSeconds,
-  HostCapacityPool, AgentSessionPool, host_capacity_reserve, host_capacity_subject,
-  ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, compute_reservation_wire,
-  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, compute_release_on, agent_session_release_law,
-  ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved, compute_capacity_store,
-  ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
-  host_capacity_session_seat_ceiling,
-}
-import gunbc.compute.work_class_grant {
-  WorkClassAgentSession, WorkClassGrant, work_class_grant, work_class_grant_rows, work_class_grant_amount, work_class_grant_wire,
-}
-import gunbc.compute.unit_bounds { UnitProcessBounds }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root }
-import extdeps.linux.kernel_random { kernel_boot_id_path }
-import extdeps.linux.proc_stat { proc_stat_path }
-import gunbc.systemd_unit_invocation_liveness {
-  UnitInvocationObservation, UnitInvocationAbsent, UnitInvocationPresent, UnitInvocationUnreadable,
-  UnitBootObservation, BootObserved, BootUnreadable, unit_boot_observation,
-  unit_invocation_observation, unit_reboot_holder_liveness, SystemManager,
-}
-import std.durable_exclusive_hold { HolderObservedDead, HolderObservedLive, HolderLivenessUnobservable }
-import gunbc.compute.host_capacity {
-  compute_seat_acquisition_at, SeatAcquisitionRead, SeatAcquisitionNotHeld, SeatAcquisitionRefused,
-  compute_seat_charge_scans, seat_charge_of_scan, ComputeSeatCharge, SeatChargeReturned, ChargeReturnCause, compute_seat_charge_wire, charge_return_cause_wire,
-}
-import extdeps.systemd {
-  systemd_unit_name_wire, systemd_unit_name_refusal_detail, InvocationIDProperty,
-  SystemdUnitNameAdmission, SystemdUnitNameAdmitted, SystemdUnitNameStemEmpty,
-  SystemdUnitNameDisallowedCharacter, SystemdUnitNameOverlong,
-}
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, AttemptUnitUnreadable, attempt_unit_observation, attempt_unit_property,
-  attempt_unit_route,
-  AttemptUnitStartStanding, AttemptUnitStartRecorded, AttemptUnitNeverStarted, AttemptUnitStartUnread,
-  attempt_worker_unit_observation_of, attempt_unit_from_exit_record,
-}
-import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager }
-import gunbc.spool_queue { SpoolListing }
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  AttemptExitRecordObservation, AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordUnreadable,
-  attempt_exit_record_observe, attempt_exit_record_matching, attempt_worker_role_of, attempt_exit_stage_listings,
-  AttemptExitEntrySubject, RoadmapEntrySubject, ComputeEntrySubject, OtherEntrySubject,
-  attempt_unit_role_token, AttemptUnitRole, AttemptWorkerResumedRole,
-  attempt_unit_role_of, AttemptUnitRoleDecoded,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem, FilesystemFileObservation, FilesystemReadOutcome,
-  FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate, FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-  filesystem_listing_observation, filesystem_read_outcome, filesystem_file_observation,
-}
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_string, json_int, json_array, json_object, json_kv, serialize_json }
-import extdeps.languages.json.parse {
-  JsonDocumentParse, JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document, json_document_gap_text,
-  JsonFieldRead, FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string, json_field_nat, json_field_int, json_field_string_list,
-}
-import gunbc.systemd_unit_names { dispatch_attempt_unit_name, dispatch_attempt_unit_name_resumed, dispatch_attempt_unit_stem }
+
 
 
 
@@ -88,42 +8,42 @@ data session_worker_role: String = "worker"
 
 data session_placement_schema: String = "gunbc.session-placement/v1"
 
-data session_placement_term_seconds: Nat = 14400
+data session_placement_term_seconds: std.nat.Nat = 14400
 
-fn session_placement_pool(instance: HostDashboardInstance) -> HostCapacityPool {
-  AgentSessionPool { slots: instance.belt_max_concurrent }
+fn session_placement_pool(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.compute.host_capacity.HostCapacityPool {
+  gunbc.compute.host_capacity.AgentSessionPool { slots: instance.belt_max_concurrent }
 }
 
-fn session_attempt_identity(node_id: String, attempt_key: String) -> String {
-  join([node_id, ":", attempt_key], "")
+fn session_attempt_identity(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  join([node_id as String, ":", attempt_key], "")
 }
 
-fn session_unit(node_id: String, attempt_key: String, ordinal: Int) -> SystemdUnitNameAdmission {
+fn session_unit(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> extdeps.systemd.SystemdUnitNameAdmission {
   if ordinal <= 0 {
-    dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key)
+    gunbc.systemd_unit_names.dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key)
   } else {
-    dispatch_attempt_unit_name_resumed(
+    gunbc.systemd_unit_names.dispatch_attempt_unit_name_resumed(
       node_id: node_id,
       attempt_key: attempt_key,
-      resume_segment: attempt_unit_role_token(role: AttemptWorkerResumedRole { ordinal: ordinal }),
+      resume_segment: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_token(role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal: ordinal }),
     )
   }
 }
 
-fn session_unit_wire(node_id: String, attempt_key: String, ordinal: Int) -> NonEmptyStr? {
+fn session_unit_wire(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> std.types.NonEmptyStr? {
   match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    SystemdUnitNameAdmitted { name } => Present { value: systemd_unit_name_wire(name: name) }
-    SystemdUnitNameStemEmpty => none
-    SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => none
-    SystemdUnitNameOverlong { length: _ } => none
+    extdeps.systemd.SystemdUnitNameAdmitted { name } => Present { value: extdeps.systemd.systemd_unit_name_wire(name: name) }
+    extdeps.systemd.SystemdUnitNameStemEmpty => none
+    extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => none
+    extdeps.systemd.SystemdUnitNameOverlong { length: _ } => none
   }
 }
 
-fn session_unit_unnameable_detail(node_id: String, attempt_key: String, ordinal: Int) -> String {
-  systemd_unit_name_refusal_detail(admission: session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
+fn session_unit_unnameable_detail(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> String {
+  extdeps.systemd.systemd_unit_name_refusal_detail(admission: session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal))
 }
 
-fn session_reference_ordinal(reference: String, node_id: String, attempt_key: String) -> Int? {
+fn session_reference_ordinal(reference: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Int? {
   let base_wire = match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: 0) {
     Present { value: base } => base as String
     Absent => ""
@@ -131,13 +51,13 @@ fn session_reference_ordinal(reference: String, node_id: String, attempt_key: St
   if reference == base_wire {
     Present { value: 0 }
   } else {
-    let stem_prefix = join([dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key), "-"], "")
+    let stem_prefix = join([gunbc.systemd_unit_names.dispatch_attempt_unit_stem(node_id: node_id, attempt_key: attempt_key), "-"], "")
     if !starts_with(s: reference, prefix: stem_prefix) || !ends_with(s: reference, suffix: ".service") {
       Absent
     } else {
       let token = substring(s: reference, start: string_length(s: stem_prefix), end: string_length(s: reference) - string_length(s: ".service"))
-      match attempt_unit_role_of(token: token) {
-        AttemptUnitRoleDecoded { role: AttemptWorkerResumedRole { ordinal } } =>
+      match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_of(token: token) {
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptUnitRoleDecoded { role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal } } =>
           match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
             Present { value: re_render } => if (re_render as String) == reference { Present { value: ordinal } } else { Absent }
             Absent => Absent
@@ -148,7 +68,7 @@ fn session_reference_ordinal(reference: String, node_id: String, attempt_key: St
   }
 }
 
-fn session_reference_is_this_attempt_unit(reference: String, node_id: String, attempt_key: String) -> Bool {
+fn session_reference_is_this_attempt_unit(reference: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Bool {
   match session_reference_ordinal(reference: reference, node_id: node_id, attempt_key: attempt_key) {
     Present { value: _ } => true
     Absent => false
@@ -156,21 +76,21 @@ fn session_reference_is_this_attempt_unit(reference: String, node_id: String, at
 }
 
 type SessionWorkerOrdinalReading
-  = SessionWorkerOrdinals { ordinals: List<Int> }
+  = SessionWorkerOrdinals { ordinals: std.types.List<Int> }
   | SessionWorkerOrdinalsUnobservable { detail: String }
 
-fn session_worker_ordinals_for_attempt(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> SessionWorkerOrdinalReading {
+fn session_worker_ordinals_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> SessionWorkerOrdinalReading {
   match session_placement_stores(instance: instance) {
     SessionStoresUnresolved { detail } => SessionWorkerOrdinalsUnobservable { detail: detail }
     SessionStoresResolved { stores } => session_worker_ordinals_in_store(stores: stores, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
-fn session_worker_ordinals_in_store(stores: SessionPlacementStores, node_id: String, attempt_key: String) -> SessionWorkerOrdinalReading {
-  match attempt_slot_keys(store: stores.slots.slots) {
-    AttemptSlotKeysRefused { detail } => SessionWorkerOrdinalsUnobservable { detail: detail }
-    AttemptSlotKeysAbsent { store: _ } => SessionWorkerOrdinals { ordinals: [] }
-    AttemptSlotKeysListed { keys } => {
+fn session_worker_ordinals_in_store(stores: SessionPlacementStores, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> SessionWorkerOrdinalReading {
+  match gunbc.compute.attempt_lifecycle.attempt_slot_keys(store: stores.slots.slots) {
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysRefused { detail } => SessionWorkerOrdinalsUnobservable { detail: detail }
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysAbsent { store: _ } => SessionWorkerOrdinals { ordinals: [] }
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysListed { keys } => {
       let acc = fold(
         keys,
         init: SessionWorkerOrdinalsFold { unobservable: false, detail: "", ordinals: [] },
@@ -190,38 +110,48 @@ fn session_worker_ordinals_in_store(stores: SessionPlacementStores, node_id: Str
 type SessionWorkerOrdinalsFold {
   unobservable: Bool
   detail: String
-  ordinals: List<Int>
+  ordinals: std.types.List<Int>
 }
 
 fn session_worker_ordinals_step(
   stores: SessionPlacementStores,
-  node_id: String,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
   acc: SessionWorkerOrdinalsFold,
-  key: NonEmptyStr,
+  key: std.types.NonEmptyStr,
 ) -> SessionWorkerOrdinalsFold {
   if acc.unobservable {
     acc
   } else {
-    match attempt_slot_read(store: stores.slots.slots, reference: key) {
-      AttemptSlotUnreadable { detail } =>
-        match legacy_attempt_record_at(store: stores.slots.slots, reference: key) {
-          LegacySlotHeld { legacy: legacy, generation: _ } =>
-            session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_legacy_reference(r: legacy), identity: attempt_legacy_identity(r: legacy))
-          LegacySlotAbsent => acc
-          LegacySlotNotLegacy { detail: _ } =>
-            SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
-        }
-      AttemptSlotAbsent => acc
-      AttemptSlotHeld { record: rec, generation: _ } =>
-        session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: attempt_record_reference(r: rec), identity: attempt_record_identity(r: rec))
+    session_worker_ordinals_add(
+      node_id: node_id, attempt_key: attempt_key, acc: acc,
+      observed: session_slot_observed(stores: stores, key: key),
+    )
+  }
+}
+
+fn session_worker_ordinals_add(
+  node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, acc: SessionWorkerOrdinalsFold, observed: SessionSlotObserved,
+) -> SessionWorkerOrdinalsFold {
+  if acc.unobservable { acc } else {
+    match observed {
+      SessionSlotObservedUnreadable { key, detail, legacy } => match legacy {
+        gunbc.compute.attempt_lifecycle.LegacySlotHeld { legacy: prior, generation: _ } =>
+          session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: gunbc.compute.attempt_lifecycle.attempt_legacy_reference(r: prior), identity: gunbc.compute.attempt_lifecycle.attempt_legacy_identity(r: prior))
+        gunbc.compute.attempt_lifecycle.LegacySlotAbsent => acc
+        gunbc.compute.attempt_lifecycle.LegacySlotNotLegacy { detail: _ } =>
+          SessionWorkerOrdinalsFold { unobservable: true, detail: join(["the held slot ", key as String, " could not be read: ", detail], ""), ordinals: acc.ordinals }
+      }
+      SessionSlotObservedAbsent => acc
+      SessionSlotObservedHeld { record: rec } =>
+        session_ordinals_fold_by_keys(acc: acc, node_id: node_id, attempt_key: attempt_key, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec), identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec))
     }
   }
 }
 
 fn session_ordinals_fold_by_keys(
   acc: SessionWorkerOrdinalsFold,
-  node_id: String,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
   reference: String,
   identity: String,
@@ -250,21 +180,21 @@ fn session_worker_ordinal_max(reading: SessionWorkerOrdinalReading) -> Int? {
   }
 }
 
-fn session_current_worker_ordinal(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> Int? {
+fn session_current_worker_ordinal(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Int? {
   match session_placement_stores(instance: instance) {
     SessionStoresUnresolved { detail: _ } => Absent
     SessionStoresResolved { stores } => session_current_worker_ordinal_in_store(stores: stores, host: instance.host_identity as String, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
-fn session_current_worker_ordinal_in_store(stores: SessionPlacementStores, host: String, node_id: String, attempt_key: String) -> Int? {
+fn session_current_worker_ordinal_in_store(stores: SessionPlacementStores, host: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Int? {
   session_current_worker_ordinal_over(
     reading: session_worker_ordinals_in_store(stores: stores, node_id: node_id, attempt_key: attempt_key),
     start_of: o => session_worker_start_standing(observation: session_placement_observe_at(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: o)),
   )
 }
 
-fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, start_of: fn(Int) -> AttemptUnitStartStanding) -> Int? {
+fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, start_of: fn(Int) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding) -> Int? {
   match reading {
     SessionWorkerOrdinalsUnobservable { detail: _ } => Absent
     SessionWorkerOrdinals { ordinals } => {
@@ -273,9 +203,9 @@ fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, sta
           Present { value: _ } => acc
           Absent =>
             match start_of(o) {
-              AttemptUnitNeverStarted => none
-              AttemptUnitStartRecorded => Present { value: o }
-              AttemptUnitStartUnread { reason: _ } => Present { value: o }
+              gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted => none
+              gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded => Present { value: o }
+              gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartUnread { reason: _ } => Present { value: o }
             }
         }
       })
@@ -287,12 +217,12 @@ fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, sta
   }
 }
 
-fn session_slot_binding_mismatch(record: AttemptRecord, node_id: String, attempt_key: String) -> String {
-  let expected = attempt_record_reference(r: record)
+fn session_slot_binding_mismatch(record: gunbc.compute.attempt_lifecycle.AttemptRecord, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
+  let expected = gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record)
   if record.unit != expected {
     join(["the slot's unit is ", record.unit, " and this attempt's reference is ", expected], "")
-  } else if attempt_record_identity(r: record) != session_attempt_identity(node_id: node_id, attempt_key: attempt_key) {
-    join(["the slot binds ", attempt_record_identity(r: record), " and this attempt is ", session_attempt_identity(node_id: node_id, attempt_key: attempt_key)], "")
+  } else if gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record) != session_attempt_identity(node_id: node_id, attempt_key: attempt_key) {
+    join(["the slot binds ", gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record), " and this attempt is ", session_attempt_identity(node_id: node_id, attempt_key: attempt_key)], "")
   } else if !session_reference_is_this_attempt_unit(reference: expected, node_id: node_id, attempt_key: attempt_key) {
     join(["the slot's reference ", expected, " is not a unit this attempt's own naming can produce (nor its first placement, nor any resumed worker)"], "")
   } else {
@@ -301,46 +231,51 @@ fn session_slot_binding_mismatch(record: AttemptRecord, node_id: String, attempt
 }
 
 type SessionAttemptName {
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
 }
 
 fn session_attempt_name_of(identity: String) -> SessionAttemptName? {
-  let parts: List<String> = identity.split(delimiter: ":")
+  let parts: std.types.List<String> = identity.split(delimiter: ":")
   if count(parts) < 2 { none } else {
     let key = match first(skip(parts, count(parts) - 1)) { Absent => ""  Present { value: p } => p }
     let node = join(parts |> take(count(parts) - 1), ":")
-    if key == "" || node == "" { none } else { Present { value: SessionAttemptName { node_id: node, attempt_key: key } } }
+    if key == "" || node == "" { none } else {
+      match gunbc.roadmap.roadmap_attempt_key.attempt_subject_minted_of_key(key: node) {
+        Absent => none
+        Present { value: identity } => Present { value: SessionAttemptName { node_id: identity, attempt_key: key } }
+      }
+    }
   }
 }
 
 type SessionPlacementStores {
-  slots: SessionAttemptSlotsStore
+  slots: gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStore
   records_dir: String
-  store: FabricStorageBinding
-  partition: PartitionId
-  writers: Nat
+  store: gunbc.fabric.fabric_storage_client.FabricStorageBinding
+  partition: product.capacity.event_chain.PartitionId
+  writers: std.nat.Nat
 }
 
 type SessionStoresResolution
   = SessionStoresResolved { stores: SessionPlacementStores }
   | SessionStoresUnresolved { detail: String }
 
-fn session_placement_records_dir(instance: HostDashboardInstance) -> String {
-  dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
+fn session_placement_records_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String
 }
 
-fn session_placement_stores(instance: HostDashboardInstance) -> SessionStoresResolution {
+fn session_placement_stores(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> SessionStoresResolution {
   let pool = session_placement_pool(instance: instance)
-  match host_capacity_subject(instance: instance, pool: pool) {
-        ComputeSubjectHostUnresolved { host } => SessionStoresUnresolved { detail: join(["no dashboard instance is declared for host ", host as String, ", so it has no session ledger"], "") }
-        ComputeSubjectResolved { subject, appropriation: _ } =>
-          match session_attempt_slots_store(instance: instance) {
-            SessionAttemptSlotsStoreUnready { detail } => SessionStoresUnresolved { detail: detail }
-            SessionAttemptSlotsStoreReady { store: slots } =>
-              match compute_capacity_store(subject: subject) {
-                ComputeCapacityStoreUnready { area: area, detail: detail } => SessionStoresUnresolved { detail: join(["the capacity ledger is not standing at ", area, ": ", detail], "") }
-                ComputeCapacityStoreReady { store: ledger } => SessionStoresResolved { stores: SessionPlacementStores {
+  match gunbc.compute.host_capacity.host_capacity_subject(instance: instance, pool: pool) {
+        gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host } => SessionStoresUnresolved { detail: join(["no dashboard instance is declared for host ", host as String, ", so it has no session ledger"], "") }
+        gunbc.compute.host_capacity.ComputeSubjectResolved { subject, appropriation: _ } =>
+          match gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_store(instance: instance) {
+            gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreUnready { detail } => SessionStoresUnresolved { detail: detail }
+            gunbc.roadmap.roadmap_session_attempt_slots_root.SessionAttemptSlotsStoreReady { store: slots } =>
+              match gunbc.compute.host_capacity.compute_capacity_store(subject: subject) {
+                gunbc.compute.host_capacity.ComputeCapacityStoreUnready { area: area, detail: detail } => SessionStoresUnresolved { detail: join(["the capacity ledger is not standing at ", area, ": ", detail], "") }
+                gunbc.compute.host_capacity.ComputeCapacityStoreReady { store: ledger } => SessionStoresResolved { stores: SessionPlacementStores {
                   slots: slots,
                   records_dir: session_placement_records_dir(instance: instance),
                   store: ledger,
@@ -353,73 +288,73 @@ fn session_placement_stores(instance: HostDashboardInstance) -> SessionStoresRes
 }
 
 type SessionPlacementGrant {
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
   ordinal: Int
-  unit: NonEmptyStr
-  lease: LeaseGrant
-  partition: PartitionId
-  amount: Kibibyte
-  class_grant: WorkClassGrant
-  slot: AttemptRecord
-  slot_generation: CasGeneration
+  unit: std.types.NonEmptyStr
+  lease: product.capacity.lease.LeaseGrant
+  partition: product.capacity.event_chain.PartitionId
+  amount: std.measure.Kibibyte
+  class_grant: gunbc.compute.work_class_grant.WorkClassGrant
+  slot: gunbc.compute.attempt_lifecycle.AttemptRecord
+  slot_generation: std.durable_compare_and_set.CasGeneration
 }
 
 type SessionPlacementAcquisition
   = SessionPlacementGranted { grant: SessionPlacementGrant }
   | SessionPlacementRefused { detail: String }
 
-fn session_attempt_record(node_id: String, attempt_key: String, unit: NonEmptyStr, granted: Kibibyte, now: EpochSecs) -> AttemptRecord {
-  let principal = node_id as NonEmptyStr
-  let work_key = session_attempt_identity(node_id: node_id, attempt_key: attempt_key) as NonEmptyStr
-  AttemptRecord {
-    attempt: Attempt {
-      id: FabricIdentity { principal: principal, key: unit as ExecutionAttemptKey },
-      work: FabricIdentity { principal: principal, key: work_key as WorkKey },
-      lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: principal, key: work_key as DemandKey } },
+fn session_attempt_record(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, unit: std.types.NonEmptyStr, granted: std.measure.Kibibyte, now: std.types.EpochSecs) -> gunbc.compute.attempt_lifecycle.AttemptRecord {
+  let principal = node_id as std.types.NonEmptyStr
+  let work_key = session_attempt_identity(node_id: node_id, attempt_key: attempt_key) as std.types.NonEmptyStr
+  gunbc.compute.attempt_lifecycle.AttemptRecord {
+    attempt: product.fabric.execution.Attempt {
+      id: product.fabric.identity.FabricIdentity { principal: principal, key: unit as product.fabric.identity.ExecutionAttemptKey },
+      work: product.fabric.identity.FabricIdentity { principal: principal, key: work_key as product.fabric.identity.WorkKey },
+      lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: principal, key: work_key as product.fabric.identity.DemandKey } },
       created_at: to_string(value: now),
     },
     unit: unit as String,
     granted: granted,
     opened_at: now,
-    launch_deadline: now + compute_pre_launch_ceiling_seconds,
-    state: AttemptReserved,
-    owner: DispatchOwned { node_id: node_id, attempt_key: attempt_key },
+    launch_deadline: now + gunbc.compute.attempt_lifecycle.compute_pre_launch_ceiling_seconds,
+    state: gunbc.compute.attempt_lifecycle.AttemptReserved,
+    owner: gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: node_id, attempt_key: attempt_key },
   }
 }
 
-fn session_placement_acquire(instance: HostDashboardInstance, stores: SessionPlacementStores, node_id: String, attempt_key: String, ordinal: Int) -> SessionPlacementAcquisition {
+fn session_placement_acquire(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, stores: SessionPlacementStores, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementAcquisition {
   match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    SystemdUnitNameStemEmpty =>
-      SessionPlacementRefused { detail: systemd_unit_name_refusal_detail(admission: SystemdUnitNameStemEmpty) }
-    SystemdUnitNameDisallowedCharacter { stem: s, character: ch } =>
-      SessionPlacementRefused { detail: systemd_unit_name_refusal_detail(admission: SystemdUnitNameDisallowedCharacter { stem: s, character: ch }) }
-    SystemdUnitNameOverlong { length: n } =>
-      SessionPlacementRefused { detail: systemd_unit_name_refusal_detail(admission: SystemdUnitNameOverlong { length: n }) }
-    SystemdUnitNameAdmitted { name } =>
+    extdeps.systemd.SystemdUnitNameStemEmpty =>
+      SessionPlacementRefused { detail: extdeps.systemd.systemd_unit_name_refusal_detail(admission: extdeps.systemd.SystemdUnitNameStemEmpty) }
+    extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: s, character: ch } =>
+      SessionPlacementRefused { detail: extdeps.systemd.systemd_unit_name_refusal_detail(admission: extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: s, character: ch }) }
+    extdeps.systemd.SystemdUnitNameOverlong { length: n } =>
+      SessionPlacementRefused { detail: extdeps.systemd.systemd_unit_name_refusal_detail(admission: extdeps.systemd.SystemdUnitNameOverlong { length: n }) }
+    extdeps.systemd.SystemdUnitNameAdmitted { name } =>
   {
     let pool = session_placement_pool(instance: instance)
     {
-      let class_grant = work_class_grant(class: WorkClassAgentSession, rows: work_class_grant_rows, ceiling: host_capacity_session_seat_ceiling(instance: instance))
-      match now_epoch_seconds() {
+      let class_grant = gunbc.compute.work_class_grant.work_class_grant(class: gunbc.compute.work_class_grant.WorkClassAgentSession, rows: gunbc.compute.work_class_grant.work_class_grant_rows, ceiling: gunbc.compute.host_capacity.host_capacity_session_seat_ceiling(instance: instance))
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
         Absent => SessionPlacementRefused { detail: "the host clock could not be read as epoch seconds, and the session's slot carries a launch deadline" }
         Present { value: now } => {
-          let record = session_attempt_record(node_id: node_id, attempt_key: attempt_key, unit: systemd_unit_name_wire(name: name), granted: work_class_grant_amount(g: class_grant), now: now)
-          match attempt_open(store: stores.slots.slots, record: record) {
-            AttemptLostRace { expected: e, observed: o } =>
+          let record = session_attempt_record(node_id: node_id, attempt_key: attempt_key, unit: extdeps.systemd.systemd_unit_name_wire(name: name), granted: gunbc.compute.work_class_grant.work_class_grant_amount(g: class_grant), now: now)
+          match gunbc.compute.attempt_lifecycle.attempt_open(store: stores.slots.slots, record: record) {
+            gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: e, observed: o } =>
               SessionPlacementRefused { detail: join(["a session slot already exists for ", record.unit, " (expected ", e, ", found ", o, "); one attempt holds at most one placement"], "") }
-            AttemptTransitionRefused { detail: d } =>
+            gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: d } =>
               SessionPlacementRefused { detail: join(["the session slot could not be opened, so nothing was reserved: ", d], "") }
-            AttemptAdvanced { state: _, generation: g } =>
-              match host_capacity_reserve(instance: instance, pool: pool, reference: record.unit as NonEmptyStr, term: TermSeconds { seconds: session_placement_term_seconds }, request: record.granted) {
-                ComputeReserved { grant: lease, partition: p, amount: a, store: _, writers: _ } =>
+            gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: g } =>
+              match gunbc.compute.host_capacity.host_capacity_reserve(instance: instance, pool: pool, reference: record.unit as std.types.NonEmptyStr, term: (gunbc.compute.host_capacity.TermSeconds { seconds: session_placement_term_seconds }), request: record.granted) {
+                gunbc.compute.host_capacity.ComputeReserved { grant: lease, partition: p, amount: a, store: _, writers: _ } =>
                   SessionPlacementGranted { grant: SessionPlacementGrant {
-                    node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, unit: record.unit as NonEmptyStr,
+                    node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, unit: record.unit as std.types.NonEmptyStr,
                     lease: lease, partition: p, amount: a, class_grant: class_grant, slot: record, slot_generation: g,
                   } }
-                ComputeCapacityFull { wire: w } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: compute_reservation_wire(r: ComputeCapacityFull { wire: w }))
-                ComputeHostBelowFloor { requested: rq, available: av } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: compute_reservation_wire(r: ComputeHostBelowFloor { requested: rq, available: av }))
-                ComputeReservationRefused { detail: d } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: compute_reservation_wire(r: ComputeReservationRefused { detail: d }))
+                gunbc.compute.host_capacity.ComputeCapacityFull { wire: w } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: gunbc.compute.host_capacity.compute_reservation_wire(r: gunbc.compute.host_capacity.ComputeCapacityFull { wire: w }))
+                gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: rq, available: av } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: gunbc.compute.host_capacity.compute_reservation_wire(r: gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: rq, available: av }))
+                gunbc.compute.host_capacity.ComputeReservationRefused { detail: d } => session_refused_after_open(stores: stores, record: record, generation: g, refusal: gunbc.compute.host_capacity.compute_reservation_wire(r: gunbc.compute.host_capacity.ComputeReservationRefused { detail: d }))
               }
           }
         }
@@ -429,11 +364,11 @@ fn session_placement_acquire(instance: HostDashboardInstance, stores: SessionPla
   }
 }
 
-fn session_refused_after_open(stores: SessionPlacementStores, record: AttemptRecord, generation: CasGeneration, refusal: String) -> SessionPlacementAcquisition {
+fn session_refused_after_open(stores: SessionPlacementStores, record: gunbc.compute.attempt_lifecycle.AttemptRecord, generation: std.durable_compare_and_set.CasGeneration, refusal: String) -> SessionPlacementAcquisition {
   SessionPlacementRefused {
     detail: join([
       refusal, "; session slot ",
-      attempt_transition_wire(t: attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join(["reservation refused: ", refusal], ""))),
+      gunbc.compute.attempt_lifecycle.attempt_transition_wire(t: gunbc.compute.attempt_lifecycle.attempt_terminate(store: stores.slots.slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation, verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: join(["reservation refused: ", refusal], ""))),
     ], ""),
   }
 }
@@ -443,26 +378,26 @@ type SessionLaunchGate
   | SessionLaunchRefused { detail: String }
 
 fn session_placement_begin_launch(stores: SessionPlacementStores, grant: SessionPlacementGrant) -> SessionLaunchGate {
-  match attempt_begin_launch(store: stores.slots.slots, reference: attempt_record_reference(grant.slot) as NonEmptyStr, expected: grant.slot_generation) {
-    AttemptAdvanced { state: s, generation: g } =>
+  match gunbc.compute.attempt_lifecycle.attempt_begin_launch(store: stores.slots.slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(grant.slot) as std.types.NonEmptyStr, expected: grant.slot_generation) {
+    gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: s, generation: g } =>
       SessionLaunchAdmitted { grant: SessionPlacementGrant {
         node_id: grant.node_id, attempt_key: grant.attempt_key, ordinal: grant.ordinal, unit: grant.unit, lease: grant.lease, partition: grant.partition,
         amount: grant.amount, class_grant: grant.class_grant,
-        slot: attempt_record_with_state(r: grant.slot, state: s),
+        slot: gunbc.compute.attempt_lifecycle.attempt_record_with_state(r: grant.slot, state: s),
         slot_generation: g,
       } }
-    AttemptLostRace { expected: e, observed: o } => SessionLaunchRefused { detail: join(["the session slot moved before launch (expected ", e, ", found ", o, "); settlement ended this attempt, so its unit is not started"], "") }
-    AttemptTransitionRefused { detail: d } => SessionLaunchRefused { detail: join(["the session slot would not take the launch generation: ", d], "") }
+    gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: e, observed: o } => SessionLaunchRefused { detail: join(["the session slot moved before launch (expected ", e, ", found ", o, "); settlement ended this attempt, so its unit is not started"], "") }
+    gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: d } => SessionLaunchRefused { detail: join(["the session slot would not take the launch generation: ", d], "") }
   }
 }
 
 type SessionAbandonment {
-  freed: ComputeRelease?
+  freed: gunbc.compute.host_capacity.ComputeRelease?
   detail: String
 }
 
-fn session_abandon_release(stores: SessionPlacementStores, grant: SessionPlacementGrant, reason: NonEmptyStr, closed: String) -> SessionAbandonment {
-  let freed = compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, writers: stores.writers, reference: grant.lease.reference, reason: reason)
+fn session_abandon_release(stores: SessionPlacementStores, grant: SessionPlacementGrant, reason: std.types.NonEmptyStr, closed: String) -> SessionAbandonment {
+  let freed = gunbc.compute.host_capacity.compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, release_law: gunbc.compute.host_capacity.agent_session_release_law, writers: stores.writers, reference: grant.lease.reference, reason: reason)
   let write = session_placement_release_write(
     records_dir: stores.records_dir, node_id: grant.node_id, attempt_key: grant.attempt_key, ordinal: grant.ordinal,
     grant_binding: Present { value: SessionGrantBinding { grant_identity: grant.lease.fence.resource as String, fence_generation: grant.lease.fence.generation } },
@@ -477,38 +412,38 @@ fn session_abandon_kept(why: String) -> SessionAbandonment {
   SessionAbandonment { freed: none, detail: join(["session placement KEPT: ", why], "") }
 }
 
-fn session_abandon_terminate_then_release(stores: SessionPlacementStores, grant: SessionPlacementGrant, record: AttemptRecord, generation: CasGeneration, reason: NonEmptyStr, why: String) -> SessionAbandonment {
-  match attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join([reason as String, "; ", why], "")) {
-    AttemptAdvanced { state: s, generation: _ } => session_abandon_release(stores: stores, grant: grant, reason: reason, closed: join(["closed (", attempt_state_wire(s: s), ") after re-reading: ", why], ""))
-    AttemptLostRace { expected: e, observed: o } => session_abandon_kept(why: join(["the slot moved again (expected ", e, ", found ", o, "); the settlement pass decides it from the store"], ""))
-    AttemptTransitionRefused { detail: d } => session_abandon_kept(why: join(["the slot would not take the terminal generation: ", d], ""))
+fn session_abandon_terminate_then_release(stores: SessionPlacementStores, grant: SessionPlacementGrant, record: gunbc.compute.attempt_lifecycle.AttemptRecord, generation: std.durable_compare_and_set.CasGeneration, reason: std.types.NonEmptyStr, why: String) -> SessionAbandonment {
+  match gunbc.compute.attempt_lifecycle.attempt_terminate(store: stores.slots.slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation, verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: join([reason as String, "; ", why], "")) {
+    gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: s, generation: _ } => session_abandon_release(stores: stores, grant: grant, reason: reason, closed: join(["closed (", gunbc.compute.attempt_lifecycle.attempt_state_wire(s: s), ") after re-reading: ", why], ""))
+    gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: e, observed: o } => session_abandon_kept(why: join(["the slot moved again (expected ", e, ", found ", o, "); the settlement pass decides it from the store"], ""))
+    gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: d } => session_abandon_kept(why: join(["the slot would not take the terminal generation: ", d], ""))
   }
 }
 
-fn session_placement_abandon_at(stores: SessionPlacementStores, grant: SessionPlacementGrant, reason: NonEmptyStr, lifecycle_of: fn(NonEmptyStr) -> UnitLifecycle) -> SessionAbandonment {
-  match attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(grant.slot) as NonEmptyStr, expected: grant.slot_generation, verdict: AttemptRecovered, detail: reason as String) {
-    AttemptAdvanced { state: s, generation: _ } => session_abandon_release(stores: stores, grant: grant, reason: reason, closed: join(["closed (", attempt_state_wire(s: s), ")"], ""))
-    AttemptTransitionRefused { detail: d } => session_abandon_kept(why: join(["the slot would not take the terminal generation (", d, "); the settlement pass decides it from the store"], ""))
-    AttemptLostRace { expected: _, observed: _ } =>
-      match attempt_slot_read(store: stores.slots.slots, reference: grant.unit) {
-        AttemptSlotUnreadable { detail } => session_abandon_kept(why: join(["the slot close lost and the slot is now unreadable: ", detail], ""))
-        AttemptSlotAbsent => session_abandon_kept(why: "the slot close lost and no slot is held under this unit")
-        AttemptSlotHeld { record: rec, generation: g } => {
+fn session_placement_abandon_at(stores: SessionPlacementStores, grant: SessionPlacementGrant, reason: std.types.NonEmptyStr, lifecycle_of: fn(std.types.NonEmptyStr) -> gunbc.compute.attempt_lifecycle.UnitLifecycle) -> SessionAbandonment {
+  match gunbc.compute.attempt_lifecycle.attempt_terminate(store: stores.slots.slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(grant.slot) as std.types.NonEmptyStr, expected: grant.slot_generation, verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: reason as String) {
+    gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: s, generation: _ } => session_abandon_release(stores: stores, grant: grant, reason: reason, closed: join(["closed (", gunbc.compute.attempt_lifecycle.attempt_state_wire(s: s), ")"], ""))
+    gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: d } => session_abandon_kept(why: join(["the slot would not take the terminal generation (", d, "); the settlement pass decides it from the store"], ""))
+    gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: _, observed: _ } =>
+      match gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: grant.unit) {
+        gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } => session_abandon_kept(why: join(["the slot close lost and the slot is now unreadable: ", detail], ""))
+        gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => session_abandon_kept(why: "the slot close lost and no slot is held under this unit")
+        gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: g } => {
           let mismatch = session_slot_binding_mismatch(record: rec, node_id: grant.node_id, attempt_key: grant.attempt_key)
           if mismatch != "" {
             session_abandon_kept(why: join(["the slot re-read is not this attempt's (", mismatch, ")"], ""))
           } else {
             match rec.state {
-              AttemptTerminal { verdict: _, detail: d } => session_abandon_release(stores: stores, grant: grant, reason: reason, closed: join(["already closed (", d, ")"], ""))
-              AttemptReserved => session_abandon_terminate_then_release(stores: stores, grant: grant, record: rec, generation: g, reason: reason, why: "the slot is still Reserved")
-              AttemptLaunching => {
+              gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: _, detail: d } => session_abandon_release(stores: stores, grant: grant, reason: reason, closed: join(["already closed (", d, ")"], ""))
+              gunbc.compute.attempt_lifecycle.AttemptReserved => session_abandon_terminate_then_release(stores: stores, grant: grant, record: rec, generation: g, reason: reason, why: "the slot is still Reserved")
+              gunbc.compute.attempt_lifecycle.AttemptLaunching => {
                 let lifecycle = lifecycle_of(grant.unit)
                 match lifecycle {
-                  UnitTerminatedSuccess { detail: _ } => session_abandon_terminate_then_release(stores: stores, grant: grant, record: rec, generation: g, reason: reason, why: join(["the unit is ", unit_lifecycle_wire(u: lifecycle)], ""))
-                  UnitTerminatedFailure { detail: _ } => session_abandon_terminate_then_release(stores: stores, grant: grant, record: rec, generation: g, reason: reason, why: join(["the unit is ", unit_lifecycle_wire(u: lifecycle)], ""))
-                  UnitTerminatedCauseUnknown { detail: _ } => session_abandon_terminate_then_release(stores: stores, grant: grant, record: rec, generation: g, reason: reason, why: join(["the unit is ", unit_lifecycle_wire(u: lifecycle)], ""))
-                  UnitStillRunning { detail: _ } => session_abandon_kept(why: join(["the slot is Launching and the unit is ", unit_lifecycle_wire(u: lifecycle), "; the settlement pass releases it once the unit is observed ended"], ""))
-                  UnitLifecycleUnknown { detail: _ } => session_abandon_kept(why: join(["the slot is Launching and the unit is ", unit_lifecycle_wire(u: lifecycle), "; the settlement pass releases it once the unit is observed ended"], ""))
+                  gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: _ } => session_abandon_terminate_then_release(stores: stores, grant: grant, record: rec, generation: g, reason: reason, why: join(["the unit is ", gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: lifecycle)], ""))
+                  gunbc.compute.attempt_lifecycle.UnitTerminatedFailure { detail: _ } => session_abandon_terminate_then_release(stores: stores, grant: grant, record: rec, generation: g, reason: reason, why: join(["the unit is ", gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: lifecycle)], ""))
+                  gunbc.compute.attempt_lifecycle.UnitTerminatedCauseUnknown { detail: _ } => session_abandon_terminate_then_release(stores: stores, grant: grant, record: rec, generation: g, reason: reason, why: join(["the unit is ", gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: lifecycle)], ""))
+                  gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: _ } => session_abandon_kept(why: join(["the slot is Launching and the unit is ", gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: lifecycle), "; the settlement pass releases it once the unit is observed ended"], ""))
+                  gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: _ } => session_abandon_kept(why: join(["the slot is Launching and the unit is ", gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: lifecycle), "; the settlement pass releases it once the unit is observed ended"], ""))
                 }
               }
             }
@@ -518,7 +453,7 @@ fn session_placement_abandon_at(stores: SessionPlacementStores, grant: SessionPl
   }
 }
 
-fn session_placement_abandon(stores: SessionPlacementStores, grant: SessionPlacementGrant, reason: NonEmptyStr) -> String {
+fn session_placement_abandon(stores: SessionPlacementStores, grant: SessionPlacementGrant, reason: std.types.NonEmptyStr) -> String {
   (session_placement_abandon_at(
     stores: stores,
     grant: grant,
@@ -532,14 +467,14 @@ fn session_placement_abandon(stores: SessionPlacementStores, grant: SessionPlace
 }
 
 fn session_placement_role(ordinal: Int) -> String {
-  if ordinal <= 0 { session_worker_role } else { attempt_unit_role_token(role: AttemptWorkerResumedRole { ordinal: ordinal }) }
+  if ordinal <= 0 { session_worker_role } else { gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_token(role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerResumedRole { ordinal: ordinal }) }
 }
 
-fn session_placement_record_basename(node_id: String, attempt_key: String, ordinal: Int) -> String {
+fn session_placement_record_basename(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> String {
   join(["session-placement-", node_id, "-a", attempt_key, "-", session_placement_role(ordinal: ordinal), ".json"], "")
 }
 
-fn session_placement_release_basename(node_id: String, attempt_key: String, ordinal: Int) -> String {
+fn session_placement_release_basename(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> String {
   join(["session-placement-", node_id, "-a", attempt_key, "-", session_placement_role(ordinal: ordinal), ".release.json"], "")
 }
 
@@ -549,23 +484,23 @@ fn session_placement_note_basename(unit: String) -> String {
 
 type SessionPlacementRecord {
   schema: String
-  node_id: String
+  node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
   host: String
   unit: String
   reference: String
   grant_identity: String
-  fence_generation: CasGeneration
-  granted_at: EpochSecs
-  expires_at: EpochSecs
+  fence_generation: std.durable_compare_and_set.CasGeneration
+  granted_at: std.types.EpochSecs
+  expires_at: std.types.EpochSecs
   partition: String
-  amount: Kibibyte
+  amount: std.measure.Kibibyte
   class_grant: String
-  launch_manager: UnitLaunchManagerRoute?
-  unit_properties: List<String>
+  launch_manager: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute?
+  unit_properties: std.types.List<String>
 }
 
-fn session_placement_record_of(host: String, grant: SessionPlacementGrant, launch_manager: UnitLaunchManagerRoute, unit_properties: List<String>) -> SessionPlacementRecord {
+fn session_placement_record_of(host: String, grant: SessionPlacementGrant, launch_manager: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute, unit_properties: std.types.List<String>) -> SessionPlacementRecord {
   SessionPlacementRecord {
     schema: session_placement_schema,
     node_id: grant.node_id,
@@ -579,36 +514,36 @@ fn session_placement_record_of(host: String, grant: SessionPlacementGrant, launc
     expires_at: grant.lease.expires_at,
     partition: grant.partition as String,
     amount: grant.amount,
-    class_grant: work_class_grant_wire(g: grant.class_grant),
+    class_grant: gunbc.compute.work_class_grant.work_class_grant_wire(g: grant.class_grant),
     launch_manager: Present { value: launch_manager },
     unit_properties: unit_properties,
   }
 }
 
-fn session_launch_manager_record_member(manager: UnitLaunchManagerRoute?) -> List<JsonKeyValue> {
+fn session_launch_manager_record_member(manager: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match manager {
-    Present { value: route } => [json_kv(key: "launch_manager", value: json_string(s: session_launch_manager_wire(route: route)))]
+    Present { value: route } => [extdeps.languages.json.emit.json_kv(key: "launch_manager", value: extdeps.languages.json.emit.json_string(s: session_launch_manager_wire(route: route)))]
     Absent => []
   }
 }
 
-fn session_placement_record_json(r: SessionPlacementRecord) -> JsonValue {
-  json_object(members: concat([
-    json_kv(key: "schema", value: json_string(s: r.schema)),
-    json_kv(key: "node_id", value: json_string(s: r.node_id)),
-    json_kv(key: "attempt_key", value: json_string(s: r.attempt_key)),
-    json_kv(key: "host", value: json_string(s: r.host)),
-    json_kv(key: "unit", value: json_string(s: r.unit)),
-    json_kv(key: "reference", value: json_string(s: r.reference)),
-    json_kv(key: "grant_identity", value: json_string(s: r.grant_identity)),
-    json_kv(key: "fence_generation", value: json_int(n: cas_generation_count(g: r.fence_generation))),
-    json_kv(key: "granted_at", value: json_int(n: r.granted_at)),
-    json_kv(key: "expires_at", value: json_int(n: r.expires_at)),
-    json_kv(key: "partition", value: json_string(s: r.partition)),
-    json_kv(key: "amount_kib", value: json_int(n: kibibyte_count(k: r.amount))),
-    json_kv(key: "class_grant", value: json_string(s: r.class_grant)),
+fn session_placement_record_json(r: SessionPlacementRecord) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: r.schema)),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: r.node_id)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: r.attempt_key)),
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: r.host)),
+    extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: r.unit)),
+    extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: r.reference)),
+    extdeps.languages.json.emit.json_kv(key: "grant_identity", value: extdeps.languages.json.emit.json_string(s: r.grant_identity)),
+    extdeps.languages.json.emit.json_kv(key: "fence_generation", value: extdeps.languages.json.emit.json_int(n: std.durable_compare_and_set.cas_generation_count(g: r.fence_generation))),
+    extdeps.languages.json.emit.json_kv(key: "granted_at", value: extdeps.languages.json.emit.json_int(n: r.granted_at)),
+    extdeps.languages.json.emit.json_kv(key: "expires_at", value: extdeps.languages.json.emit.json_int(n: r.expires_at)),
+    extdeps.languages.json.emit.json_kv(key: "partition", value: extdeps.languages.json.emit.json_string(s: r.partition)),
+    extdeps.languages.json.emit.json_kv(key: "amount_kib", value: extdeps.languages.json.emit.json_int(n: std.measure.kibibyte_count(k: r.amount))),
+    extdeps.languages.json.emit.json_kv(key: "class_grant", value: extdeps.languages.json.emit.json_string(s: r.class_grant)),
   ], concat(session_launch_manager_record_member(manager: r.launch_manager), [
-    json_kv(key: "unit_properties", value: json_array(elements: map(r.unit_properties, p => json_string(s: p)))),
+    extdeps.languages.json.emit.json_kv(key: "unit_properties", value: extdeps.languages.json.emit.json_array(elements: map(r.unit_properties, p => extdeps.languages.json.emit.json_string(s: p)))),
   ])))
 }
 
@@ -623,53 +558,53 @@ fn session_write_note(w: SessionPlacementWrite) -> String {
   }
 }
 
-fn session_placement_record_write(stores: SessionPlacementStores, host: String, grant: SessionPlacementGrant, launch_manager: UnitLaunchManagerRoute, unit_properties: List<String>) -> SessionPlacementWrite {
+fn session_placement_record_write(stores: SessionPlacementStores, host: String, grant: SessionPlacementGrant, launch_manager: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute, unit_properties: std.types.List<String>) -> SessionPlacementWrite {
   let path = join([stores.records_dir, "/", session_placement_record_basename(node_id: grant.node_id, attempt_key: grant.attempt_key, ordinal: grant.ordinal)], "")
-  let w = Filesystem.Write(path: path, content: serialize_json(v: session_placement_record_json(r: session_placement_record_of(host: host, grant: grant, launch_manager: launch_manager, unit_properties: unit_properties))))
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: extdeps.languages.json.emit.serialize_json(v: session_placement_record_json(r: session_placement_record_of(host: host, grant: grant, launch_manager: launch_manager, unit_properties: unit_properties))))
   if w.success { SessionPlacementWritten { path: path } } else { SessionPlacementWriteFailed { path: path, error: w.error } }
 }
 
 type SessionGrantBinding {
   grant_identity: String
-  fence_generation: CasGeneration
+  fence_generation: std.durable_compare_and_set.CasGeneration
 }
 
-fn session_release_outcome_wire(r: ComputeRelease) -> String {
+fn session_release_outcome_wire(r: gunbc.compute.host_capacity.ComputeRelease) -> String {
   match r {
-    ComputeReleased { partition: _, reference: _, reason: _ } => "released"
-    ComputeNothingToRelease { detail: _ } => "nothing-to-release"
-    ComputeReleaseContended { attempts: _, detail: _ } => "contended"
-    ComputeReleaseRefused { detail: _ } => "refused"
+    gunbc.compute.host_capacity.ComputeReleased { partition: _, reference: _, reason: _ } => "released"
+    gunbc.compute.host_capacity.ComputeNothingToRelease { detail: _ } => "nothing-to-release"
+    gunbc.compute.host_capacity.ComputeReleaseContended { attempts: _, detail: _ } => "contended"
+    gunbc.compute.host_capacity.ComputeReleaseRefused { detail: _ } => "refused"
   }
 }
 
-fn session_release_detail(r: ComputeRelease) -> String {
+fn session_release_detail(r: gunbc.compute.host_capacity.ComputeRelease) -> String {
   match r {
-    ComputeReleased { partition: p, reference: rf, reason: rs } => join(["released ", rf as String, " on ", p as String, " (", rs as String, ")"], "")
-    ComputeNothingToRelease { detail: d } => d
-    ComputeReleaseContended { attempts: _, detail: d } => d
-    ComputeReleaseRefused { detail: d } => d
+    gunbc.compute.host_capacity.ComputeReleased { partition: p, reference: rf, reason: rs } => join(["released ", rf as String, " on ", p as String, " (", rs as String, ")"], "")
+    gunbc.compute.host_capacity.ComputeNothingToRelease { detail: d } => d
+    gunbc.compute.host_capacity.ComputeReleaseContended { attempts: _, detail: d } => d
+    gunbc.compute.host_capacity.ComputeReleaseRefused { detail: d } => d
   }
 }
 
-fn session_placement_release_write(records_dir: String, node_id: String, attempt_key: String, ordinal: Int, grant_binding: SessionGrantBinding?, reason: NonEmptyStr, freed: ComputeRelease) -> SessionPlacementWrite {
+fn session_placement_release_write(records_dir: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int, grant_binding: SessionGrantBinding?, reason: std.types.NonEmptyStr, freed: gunbc.compute.host_capacity.ComputeRelease) -> SessionPlacementWrite {
   let path = join([records_dir, "/", session_placement_release_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)], "")
   match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementWriteFailed { path: path, error: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) }
     Present { value: unit } => {
-  let w = Filesystem.Write(path: path, content: serialize_json(v: json_object(members: concat([
-    json_kv(key: "schema", value: json_string(s: session_placement_schema)),
-    json_kv(key: "node_id", value: json_string(s: node_id)),
-    json_kv(key: "attempt_key", value: json_string(s: attempt_key)),
-    json_kv(key: "reference", value: json_string(s: unit as String)),
-    json_kv(key: "outcome", value: json_string(s: session_release_outcome_wire(r: freed))),
-    json_kv(key: "reason", value: json_string(s: reason as String)),
-    json_kv(key: "detail", value: json_string(s: session_release_detail(r: freed))),
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: session_placement_schema)),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: node_id)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: attempt_key)),
+    extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: unit as String)),
+    extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: session_release_outcome_wire(r: freed))),
+    extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason as String)),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: session_release_detail(r: freed))),
   ], match grant_binding {
     Absent => []
-    Present { value: b } => [json_kv(key: "grant", value: json_object(members: [
-      json_kv(key: "grant_identity", value: json_string(s: b.grant_identity)),
-      json_kv(key: "fence_generation", value: json_int(n: cas_generation_count(g: b.fence_generation))),
+    Present { value: b } => [extdeps.languages.json.emit.json_kv(key: "grant", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "grant_identity", value: extdeps.languages.json.emit.json_string(s: b.grant_identity)),
+      extdeps.languages.json.emit.json_kv(key: "fence_generation", value: extdeps.languages.json.emit.json_int(n: std.durable_compare_and_set.cas_generation_count(g: b.fence_generation))),
     ]))]
   }))))
   if w.success { SessionPlacementWritten { path: path } } else { SessionPlacementWriteFailed { path: path, error: w.error } }
@@ -682,75 +617,84 @@ type SessionFieldsAcc {
   cause: String
 }
 
-fn session_field_cause<T>(key: String, r: JsonFieldRead<T>) -> String {
+fn session_field_cause<T>(key: String, r: extdeps.languages.json.parse.JsonFieldRead<T>) -> String {
   match r {
-    FieldAbsent => join([key, " is missing"], "")
-    FieldMalformed { cause } => cause
-    FieldRead { value: _ } => ""
+    extdeps.languages.json.parse.FieldAbsent => join([key, " is missing"], "")
+    extdeps.languages.json.parse.FieldMalformed { cause } => cause
+    extdeps.languages.json.parse.FieldRead { value: _ } => ""
   }
 }
 
-fn session_string_or(r: JsonFieldRead<String>) -> String {
-  match r { FieldRead { value } => value  FieldAbsent => ""  FieldMalformed { cause: _ } => "" }
-}
-
-fn session_int_or(r: JsonFieldRead<Int>) -> Int {
-  match r { FieldRead { value } => value  FieldAbsent => 0  FieldMalformed { cause: _ } => 0 }
-}
-
-fn session_epoch_cause(key: String, r: JsonFieldRead<Int>) -> String {
+fn session_subject_cause(r: extdeps.languages.json.parse.JsonFieldRead<String>) -> String {
   match r {
-    FieldRead { value } => if value < 0 { join([key, " is ", to_string(value: value), ", which is not an epoch second"], "") } else { "" }
-    FieldAbsent => join([key, " is missing"], "")
-    FieldMalformed { cause } => cause
+    extdeps.languages.json.parse.FieldAbsent => ""
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => ""
+    extdeps.languages.json.parse.FieldRead { value } => gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: value), located: "the record's node_id")
   }
 }
 
-fn session_nat_or(r: JsonFieldRead<Nat>) -> Nat {
-  match r { FieldRead { value } => value  FieldAbsent => 0  FieldMalformed { cause: _ } => 0 }
+fn session_string_or(r: extdeps.languages.json.parse.JsonFieldRead<String>) -> String {
+  match r { extdeps.languages.json.parse.FieldRead { value } => value  extdeps.languages.json.parse.FieldAbsent => ""  extdeps.languages.json.parse.FieldMalformed { cause: _ } => "" }
 }
 
-fn session_launch_manager_cause(r: JsonFieldRead<String>) -> String {
+fn session_int_or(r: extdeps.languages.json.parse.JsonFieldRead<Int>) -> Int {
+  match r { extdeps.languages.json.parse.FieldRead { value } => value  extdeps.languages.json.parse.FieldAbsent => 0  extdeps.languages.json.parse.FieldMalformed { cause: _ } => 0 }
+}
+
+fn session_epoch_cause(key: String, r: extdeps.languages.json.parse.JsonFieldRead<Int>) -> String {
   match r {
-    FieldAbsent => ""
-    FieldRead { value: raw } =>
+    extdeps.languages.json.parse.FieldRead { value } => if value < 0 { join([key, " is ", to_string(value: value), ", which is not an epoch second"], "") } else { "" }
+    extdeps.languages.json.parse.FieldAbsent => join([key, " is missing"], "")
+    extdeps.languages.json.parse.FieldMalformed { cause } => cause
+  }
+}
+
+fn session_nat_or(r: extdeps.languages.json.parse.JsonFieldRead<std.nat.Nat>) -> std.nat.Nat {
+  match r { extdeps.languages.json.parse.FieldRead { value } => value  extdeps.languages.json.parse.FieldAbsent => 0  extdeps.languages.json.parse.FieldMalformed { cause: _ } => 0 }
+}
+
+fn session_launch_manager_cause(r: extdeps.languages.json.parse.JsonFieldRead<String>) -> String {
+  match r {
+    extdeps.languages.json.parse.FieldAbsent => ""
+    extdeps.languages.json.parse.FieldRead { value: raw } =>
       if raw == session_launch_manager_wire_system || raw == session_launch_manager_wire_user {
         ""
       } else {
         join(["launch_manager names ", raw, ", which is neither declared manager"], "")
       }
-    FieldMalformed { cause: c } => c
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => c
   }
 }
 
-fn session_launch_manager_or(r: JsonFieldRead<String>) -> UnitLaunchManagerRoute? {
+fn session_launch_manager_or(r: extdeps.languages.json.parse.JsonFieldRead<String>) -> gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute? {
   match r {
-    FieldRead { value: raw } =>
-      if raw == session_launch_manager_wire_user { Present { value: UnitRunOnUserManager } } else { Present { value: UnitRunOnSystemManager } }
-    FieldAbsent => Absent
-    FieldMalformed { cause: _ } => Absent
+    extdeps.languages.json.parse.FieldRead { value: raw } =>
+      if raw == session_launch_manager_wire_user { Present { value: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager } } else { Present { value: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager } }
+    extdeps.languages.json.parse.FieldAbsent => Absent
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => Absent
   }
 }
 
-fn session_placement_record_decode(doc: JsonValue) -> SessionFieldsAcc {
-  let schema = json_field_string(obj: doc, key: "schema")
-  let node_id = json_field_string(obj: doc, key: "node_id")
-  let attempt_key = json_field_string(obj: doc, key: "attempt_key")
-  let host = json_field_string(obj: doc, key: "host")
-  let unit = json_field_string(obj: doc, key: "unit")
-  let reference = json_field_string(obj: doc, key: "reference")
-  let grant_identity = json_field_string(obj: doc, key: "grant_identity")
-  let fence_generation = json_field_nat(obj: doc, key: "fence_generation")
-  let granted_at = json_field_int(obj: doc, key: "granted_at")
-  let expires_at = json_field_int(obj: doc, key: "expires_at")
-  let partition = json_field_string(obj: doc, key: "partition")
-  let amount_kib = json_field_nat(obj: doc, key: "amount_kib")
-  let class_grant = json_field_string(obj: doc, key: "class_grant")
-  let launch_manager = json_field_string(obj: doc, key: "launch_manager")
-  let unit_properties = json_field_string_list(obj: doc, key: "unit_properties")
+fn session_placement_record_decode(doc: extdeps.languages.json.emit.JsonValue) -> SessionFieldsAcc {
+  let schema = extdeps.languages.json.parse.json_field_string(obj: doc, key: "schema")
+  let node_id = extdeps.languages.json.parse.json_field_string(obj: doc, key: "node_id")
+  let attempt_key = extdeps.languages.json.parse.json_field_string(obj: doc, key: "attempt_key")
+  let host = extdeps.languages.json.parse.json_field_string(obj: doc, key: "host")
+  let unit = extdeps.languages.json.parse.json_field_string(obj: doc, key: "unit")
+  let reference = extdeps.languages.json.parse.json_field_string(obj: doc, key: "reference")
+  let grant_identity = extdeps.languages.json.parse.json_field_string(obj: doc, key: "grant_identity")
+  let fence_generation = extdeps.languages.json.parse.json_field_nat(obj: doc, key: "fence_generation")
+  let granted_at = extdeps.languages.json.parse.json_field_int(obj: doc, key: "granted_at")
+  let expires_at = extdeps.languages.json.parse.json_field_int(obj: doc, key: "expires_at")
+  let partition = extdeps.languages.json.parse.json_field_string(obj: doc, key: "partition")
+  let amount_kib = extdeps.languages.json.parse.json_field_nat(obj: doc, key: "amount_kib")
+  let class_grant = extdeps.languages.json.parse.json_field_string(obj: doc, key: "class_grant")
+  let launch_manager = extdeps.languages.json.parse.json_field_string(obj: doc, key: "launch_manager")
+  let unit_properties = extdeps.languages.json.parse.json_field_string_list(obj: doc, key: "unit_properties")
   let causes = filter([
     session_field_cause(key: "schema", r: schema),
     session_field_cause(key: "node_id", r: node_id),
+    session_subject_cause(r: node_id),
     session_field_cause(key: "attempt_key", r: attempt_key),
     session_field_cause(key: "host", r: host),
     session_field_cause(key: "unit", r: unit),
@@ -758,9 +702,9 @@ fn session_placement_record_decode(doc: JsonValue) -> SessionFieldsAcc {
     session_field_cause(key: "grant_identity", r: grant_identity),
     session_field_cause(key: "fence_generation", r: fence_generation),
     match fence_generation {
-      FieldRead { value: n } => match cas_generation(n: n as Int) { Absent => "fence_generation is not a granted fence"  Present { value: _ } => "" }
-      FieldAbsent => ""
-      FieldMalformed { cause: _ } => ""
+      extdeps.languages.json.parse.FieldRead { value: n } => match std.durable_compare_and_set.cas_generation(n: n as Int) { Absent => "fence_generation is not a granted fence"  Present { value: _ } => "" }
+      extdeps.languages.json.parse.FieldAbsent => ""
+      extdeps.languages.json.parse.FieldMalformed { cause: _ } => ""
     },
     session_epoch_cause(key: "granted_at", r: granted_at),
     session_epoch_cause(key: "expires_at", r: expires_at),
@@ -783,24 +727,24 @@ fn session_placement_record_decode(doc: JsonValue) -> SessionFieldsAcc {
           reference: session_string_or(r: reference),
           grant_identity: session_string_or(r: grant_identity),
           fence_generation: match fence_generation {
-            FieldRead { value: n } => match cas_generation(n: n as Int) { Present { value: g } => g  Absent => cas_generation_first() }
-            FieldAbsent => cas_generation_first()
-            FieldMalformed { cause: _ } => cas_generation_first()
+            extdeps.languages.json.parse.FieldRead { value: n } => match std.durable_compare_and_set.cas_generation(n: n as Int) { Present { value: g } => g  Absent => std.durable_compare_and_set.cas_generation_first() }
+            extdeps.languages.json.parse.FieldAbsent => std.durable_compare_and_set.cas_generation_first()
+            extdeps.languages.json.parse.FieldMalformed { cause: _ } => std.durable_compare_and_set.cas_generation_first()
           },
           granted_at: session_int_or(r: granted_at),
           expires_at: session_int_or(r: expires_at),
           partition: session_string_or(r: partition),
-          amount: kibibyte(count: session_nat_or(r: amount_kib)),
+          amount: std.measure.kibibyte(count: session_nat_or(r: amount_kib)),
           class_grant: session_string_or(r: class_grant),
           launch_manager: session_launch_manager_or(r: launch_manager),
-          unit_properties: match unit_properties { FieldRead { value } => value  FieldAbsent => []  FieldMalformed { cause: _ } => [] },
+          unit_properties: match unit_properties { extdeps.languages.json.parse.FieldRead { value } => value  extdeps.languages.json.parse.FieldAbsent => []  extdeps.languages.json.parse.FieldMalformed { cause: _ } => [] },
         } },
         cause: "",
       }
   }
 }
 
-fn session_record_binding_mismatch(r: SessionPlacementRecord, node_id: String, attempt_key: String, host: String) -> String {
+fn session_record_binding_mismatch(r: SessionPlacementRecord, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, host: String) -> String {
   if r.schema != session_placement_schema {
     join(["the placement record's schema is ", r.schema, ", not ", session_placement_schema], "")
   } else if r.node_id != node_id || r.attempt_key != attempt_key {
@@ -816,13 +760,13 @@ fn session_record_binding_mismatch(r: SessionPlacementRecord, node_id: String, a
   }
 }
 
-fn session_file_observation_cause(o: FilesystemFileObservation) -> String {
+fn session_file_observation_cause(o: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> String {
   match o {
-    FilesystemFileAbsent(_) => "absent"
-    FilesystemFileRead { path: _, content: _ } => ""
-    FilesystemFileIndeterminate { cause } => cause
-    FilesystemFileObservationsDisagree { path: _, cause } => cause
-    FilesystemFileSubjectRefused { directory: _, name: _, cause } => cause
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => "absent"
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => cause
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => cause
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => cause
   }
 }
 
@@ -832,13 +776,13 @@ type SessionGrantReading
   | SessionGrantUnreadable { path: String, detail: String }
   | SessionGrantForeign { path: String, detail: String }
 
-fn session_grant_reading_of(path: String, obs: FilesystemFileObservation, node_id: String, attempt_key: String, host: String) -> SessionGrantReading {
+fn session_grant_reading_of(path: String, obs: extdeps.filesystem.filesystem_io.FilesystemFileObservation, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, host: String) -> SessionGrantReading {
   match obs {
-    FilesystemFileAbsent(_) => SessionGrantNotRecorded { path: path }
-    FilesystemFileRead { path: _, content } =>
-      match parse_json_document(s: content) {
-        JsonDocumentUnreadable { gap } => SessionGrantUnreadable { path: path, detail: json_document_gap_text(gap: gap) }
-        JsonDocumentParsed { value: doc } => {
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => SessionGrantNotRecorded { path: path }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } =>
+      match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => SessionGrantUnreadable { path: path, detail: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => {
           let decoded = session_placement_record_decode(doc: doc)
           match decoded.record {
             Absent => SessionGrantUnreadable { path: path, detail: decoded.cause }
@@ -849,9 +793,9 @@ fn session_grant_reading_of(path: String, obs: FilesystemFileObservation, node_i
           }
         }
       }
-    FilesystemFileIndeterminate { cause: _ } => SessionGrantUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
-    FilesystemFileObservationsDisagree { path: _, cause: _ } => SessionGrantUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => SessionGrantUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: _ } => SessionGrantUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: _ } => SessionGrantUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => SessionGrantUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
   }
 }
 
@@ -862,27 +806,27 @@ type SessionReleaseObservation
   | SessionReleaseRefused { reason: String, detail: String }
   | SessionReleaseUnreadable { path: String, detail: String }
 
-fn session_release_grant_mismatch(doc: JsonValue, grant: SessionGrantReading) -> String {
-  match json_field(obj: doc, key: "grant") {
-    FieldMalformed { cause } => cause
-    FieldAbsent =>
+fn session_release_grant_mismatch(doc: extdeps.languages.json.emit.JsonValue, grant: SessionGrantReading) -> String {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: "grant") {
+    extdeps.languages.json.parse.FieldMalformed { cause } => cause
+    extdeps.languages.json.parse.FieldAbsent =>
       match grant {
         SessionGrantRecorded { record } => join(["the release names no grant, and this attempt's placement holds grant ", record.grant_identity], "")
         SessionGrantNotRecorded { path: _ } => ""
         SessionGrantUnreadable { path: _, detail: _ } => ""
         SessionGrantForeign { path: _, detail: d } => d
       }
-    FieldRead { value: g } => {
-      let identity = session_string_or(r: json_field_string(obj: g, key: "grant_identity"))
+    extdeps.languages.json.parse.FieldRead { value: g } => {
+      let identity = session_string_or(r: extdeps.languages.json.parse.json_field_string(obj: g, key: "grant_identity"))
       match grant {
         SessionGrantRecorded { record } =>
-          match json_field_nat(obj: g, key: "fence_generation") {
-            FieldRead { value: f } =>
-              if identity != record.grant_identity || (f as Int) != cas_generation_count(g: record.fence_generation) {
-                join(["the release returned grant ", identity, " at fence ", to_string(value: f), ", and this attempt's placement holds ", record.grant_identity, " at fence ", to_string(value: cas_generation_count(g: record.fence_generation))], "")
+          match extdeps.languages.json.parse.json_field_nat(obj: g, key: "fence_generation") {
+            extdeps.languages.json.parse.FieldRead { value: f } =>
+              if identity != record.grant_identity || (f as Int) != std.durable_compare_and_set.cas_generation_count(g: record.fence_generation) {
+                join(["the release returned grant ", identity, " at fence ", to_string(value: f), ", and this attempt's placement holds ", record.grant_identity, " at fence ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: record.fence_generation))], "")
               } else { "" }
-            FieldAbsent => "the release's grant carries no fence generation"
-            FieldMalformed { cause } => cause
+            extdeps.languages.json.parse.FieldAbsent => "the release's grant carries no fence generation"
+            extdeps.languages.json.parse.FieldMalformed { cause } => cause
           }
         SessionGrantNotRecorded { path: _ } => ""
         SessionGrantUnreadable { path: _, detail: _ } => ""
@@ -892,21 +836,21 @@ fn session_release_grant_mismatch(doc: JsonValue, grant: SessionGrantReading) ->
   }
 }
 
-fn session_release_observation_of(path: String, obs: FilesystemFileObservation, node_id: String, attempt_key: String, grant: SessionGrantReading) -> SessionReleaseObservation {
+fn session_release_observation_of(path: String, obs: extdeps.filesystem.filesystem_io.FilesystemFileObservation, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, grant: SessionGrantReading) -> SessionReleaseObservation {
   match obs {
-    FilesystemFileAbsent(_) => SessionReleaseNotRecorded { path: path }
-    FilesystemFileRead { path: _, content } =>
-      match parse_json_document(s: content) {
-        JsonDocumentUnreadable { gap } => SessionReleaseUnreadable { path: path, detail: json_document_gap_text(gap: gap) }
-        JsonDocumentParsed { value: doc } => {
-          let nd = json_field_string(obj: doc, key: "node_id")
-          let ak = json_field_string(obj: doc, key: "attempt_key")
-          let rf = json_field_string(obj: doc, key: "reference")
-          let outcome = json_field_string(obj: doc, key: "outcome")
-          let reason = json_field_string(obj: doc, key: "reason")
-          let detail = json_field_string(obj: doc, key: "detail")
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => SessionReleaseNotRecorded { path: path }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } =>
+      match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => SessionReleaseUnreadable { path: path, detail: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => {
+          let nd = extdeps.languages.json.parse.json_field_string(obj: doc, key: "node_id")
+          let ak = extdeps.languages.json.parse.json_field_string(obj: doc, key: "attempt_key")
+          let rf = extdeps.languages.json.parse.json_field_string(obj: doc, key: "reference")
+          let outcome = extdeps.languages.json.parse.json_field_string(obj: doc, key: "outcome")
+          let reason = extdeps.languages.json.parse.json_field_string(obj: doc, key: "reason")
+          let detail = extdeps.languages.json.parse.json_field_string(obj: doc, key: "detail")
           let causes = filter([
-            session_field_cause(key: "node_id", r: nd), session_field_cause(key: "attempt_key", r: ak),
+            session_field_cause(key: "node_id", r: nd), session_subject_cause(r: nd), session_field_cause(key: "attempt_key", r: ak),
             session_field_cause(key: "reference", r: rf), session_field_cause(key: "outcome", r: outcome),
             session_field_cause(key: "reason", r: reason), session_field_cause(key: "detail", r: detail),
           ], c => c != "")
@@ -935,9 +879,9 @@ fn session_release_observation_of(path: String, obs: FilesystemFileObservation, 
           }
         }
       }
-    FilesystemFileIndeterminate { cause: _ } => SessionReleaseUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
-    FilesystemFileObservationsDisagree { path: _, cause: _ } => SessionReleaseUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => SessionReleaseUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: _ } => SessionReleaseUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: _ } => SessionReleaseUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => SessionReleaseUnreadable { path: path, detail: session_file_observation_cause(o: obs) }
   }
 }
 
@@ -952,17 +896,17 @@ fn session_release_settled(r: SessionReleaseObservation) -> Bool {
 }
 
 type SessionPlacementObservation
-  = SessionPlacementObserved { slot: AttemptRecord, grant: SessionGrantReading, returned: SessionReleaseObservation }
+  = SessionPlacementObserved { slot: gunbc.compute.attempt_lifecycle.AttemptRecord, grant: SessionGrantReading, returned: SessionReleaseObservation }
   | SessionPlacementAbsent { unit: String }
   | SessionPlacementUnreadable { unit: String, detail: String }
   | SessionPlacementForeign { unit: String, detail: String }
   | SessionPlacementUnnameable { detail: String }
 
 fn session_placement_observation_of(
-  node_id: String, attempt_key: String, host: String, ordinal: Int,
-  slot: AttemptSlotReading,
-  record_path: String, record: FilesystemFileObservation,
-  release_path: String, released: FilesystemFileObservation,
+  node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, host: String, ordinal: Int,
+  slot: gunbc.compute.attempt_lifecycle.AttemptSlotReading,
+  record_path: String, record: extdeps.filesystem.filesystem_io.FilesystemFileObservation,
+  release_path: String, released: extdeps.filesystem.filesystem_io.FilesystemFileObservation,
 ) -> SessionPlacementObservation {
   match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementUnnameable {
@@ -971,9 +915,9 @@ fn session_placement_observation_of(
     Present { value: named } => {
   let unit = named as String
   match slot {
-    AttemptSlotAbsent => SessionPlacementAbsent { unit: unit }
-    AttemptSlotUnreadable { detail } => SessionPlacementUnreadable { unit: unit, detail: detail }
-    AttemptSlotHeld { record: rec, generation: _ } => {
+    gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => SessionPlacementAbsent { unit: unit }
+    gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } => SessionPlacementUnreadable { unit: unit, detail: detail }
+    gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } => {
       let mismatch = session_slot_binding_mismatch(record: rec, node_id: node_id, attempt_key: attempt_key)
       if mismatch != "" {
         SessionPlacementForeign { unit: unit, detail: mismatch }
@@ -992,19 +936,19 @@ fn session_placement_observation_of(
   }
 }
 
-fn session_placement_file(dir: String, name: String) -> FilesystemFileObservation {
+fn session_placement_file(dir: String, name: String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
   let path = join([dir, "/", name], "")
-  let listing = Filesystem.List(path: dir)
-  let read = Filesystem.Read(path: path)
-  filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error),
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error),
     name: name,
     path: path,
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   )
 }
 
-fn session_placement_observe_at(stores: SessionPlacementStores, host: String, node_id: String, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
+fn session_placement_observe_at(stores: SessionPlacementStores, host: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
   match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementUnnameable {
       detail: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
@@ -1014,7 +958,7 @@ fn session_placement_observe_at(stores: SessionPlacementStores, host: String, no
   let release_name = session_placement_release_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)
   session_placement_observation_of(
     node_id: node_id, attempt_key: attempt_key, host: host, ordinal: ordinal,
-    slot: attempt_slot_read(store: stores.slots.slots, reference: unit),
+    slot: gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: unit),
     record_path: join([stores.records_dir, "/", record_name], ""), record: session_placement_file(dir: stores.records_dir, name: record_name),
     release_path: join([stores.records_dir, "/", release_name], ""), released: session_placement_file(dir: stores.records_dir, name: release_name),
   )
@@ -1022,7 +966,7 @@ fn session_placement_observe_at(stores: SessionPlacementStores, host: String, no
   }
 }
 
-fn session_placement_observe_for_attempt(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
+fn session_placement_observe_for_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> SessionPlacementObservation {
   match session_unit_wire(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     Absent => SessionPlacementUnnameable {
       detail: session_unit_unnameable_detail(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal),
@@ -1035,17 +979,17 @@ fn session_placement_observe_for_attempt(instance: HostDashboardInstance, node_i
   }
 }
 
-data session_holder_boot_skew_bound_seconds: Seconds = 120
+data session_holder_boot_skew_bound_seconds: std.types.Seconds = 120
 
 
 type SessionLaunchManagerReading
-  = LaunchManagerRead { manager: UnitLaunchManagerRoute? }
+  = LaunchManagerRead { manager: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute? }
   | LaunchManagerUnreadable { detail: String }
 
 data session_launch_manager_wire_system: String = "system"
 data session_launch_manager_wire_user: String = "user"
 
-data session_legacy_recorded_manager_absent_references: List<String> = [
+data session_legacy_recorded_manager_absent_references: std.types.List<String> = [
   "gunbc-attempt-debt-exclusion-frontier-excludes-nothing-6ea61c671002a6d4.service",
   "gunbc-attempt-v1-interpreter-primitive-dispatch-authority-25de491353dd507f.service",
   "gunbc-attempt-cc-path-census-closing-contract-ea7c045854f19f00.service",
@@ -1073,21 +1017,21 @@ data session_legacy_recorded_manager_absent_references: List<String> = [
 ]
 
 type SessionManagerAdmission
-  = ManagerAdmissionGranted { manager: UnitLaunchManagerRoute }
-  | ManagerAdmissionLegacy { reference: NonEmptyStr }
+  = ManagerAdmissionGranted { manager: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute }
+  | ManagerAdmissionLegacy { reference: std.types.NonEmptyStr }
   | ManagerAdmissionRefused { detail: String }
 
-fn session_launch_manager_wire(route: UnitLaunchManagerRoute) -> String {
+fn session_launch_manager_wire(route: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute) -> String {
   match route {
-    UnitRunOnSystemManager => session_launch_manager_wire_system
-    UnitRunOnUserManager => session_launch_manager_wire_user
+    gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager => session_launch_manager_wire_system
+    gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager => session_launch_manager_wire_user
   }
 }
 
 fn session_launch_manager_admissible(
   reading: SessionLaunchManagerReading,
-  route: UnitLaunchManagerRoute?,
-  reference: NonEmptyStr,
+  route: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute?,
+  reference: std.types.NonEmptyStr,
 ) -> SessionManagerAdmission {
   match route {
     Absent => ManagerAdmissionRefused {
@@ -1119,16 +1063,16 @@ fn session_launch_manager_admissible(
 
 fn session_launch_manager_reading_of(
   path: String,
-  obs: FilesystemFileObservation,
-  node_id: String,
+  obs: extdeps.filesystem.filesystem_io.FilesystemFileObservation,
+  node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
 ) -> SessionLaunchManagerReading {
   match obs {
-    FilesystemFileAbsent(_) => LaunchManagerUnreadable { detail: join(["the placement record ", path, " is not present"], "") }
-    FilesystemFileRead { path: _, content } =>
-      match parse_json_document(s: content) {
-        JsonDocumentUnreadable { gap } => LaunchManagerUnreadable { detail: json_document_gap_text(gap: gap) }
-        JsonDocumentParsed { value: doc } => {
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => LaunchManagerUnreadable { detail: join(["the placement record ", path, " is not present"], "") }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } =>
+      match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => LaunchManagerUnreadable { detail: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => {
           let decoded = session_placement_record_decode(doc: doc)
           match decoded.record {
             Absent => LaunchManagerUnreadable { detail: decoded.cause }
@@ -1143,13 +1087,13 @@ fn session_launch_manager_reading_of(
           }
         }
       }
-    FilesystemFileIndeterminate { cause } => LaunchManagerUnreadable { detail: cause }
-    FilesystemFileObservationsDisagree { path: _, cause: c } => LaunchManagerUnreadable { detail: c }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => LaunchManagerUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => LaunchManagerUnreadable { detail: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => LaunchManagerUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => LaunchManagerUnreadable { detail: c }
   }
 }
 
-fn session_recorded_launch_manager(stores: SessionPlacementStores, node_id: String, attempt_key: String, ordinal: Int) -> SessionLaunchManagerReading {
+fn session_recorded_launch_manager(stores: SessionPlacementStores, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> SessionLaunchManagerReading {
   let name = session_placement_record_basename(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)
   let path = join([stores.records_dir, "/", name], "")
   session_launch_manager_reading_of(
@@ -1160,41 +1104,41 @@ fn session_recorded_launch_manager(stores: SessionPlacementStores, node_id: Stri
   )
 }
 
-fn session_recorded_launch_manager_for_unit(stores: SessionPlacementStores, unit: NonEmptyStr) -> SessionLaunchManagerReading {
-  match attempt_slot_read(store: stores.slots.slots, reference: unit) {
-    AttemptSlotHeld { record: rec, generation: _ } =>
-      match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
-        Absent => LaunchManagerUnreadable { detail: join(["the slot for ", unit as String, " carries the identity ", attempt_record_identity(r: rec), ", which names no node and attempt key"], "") }
+fn session_recorded_launch_manager_for_unit(stores: SessionPlacementStores, unit: std.types.NonEmptyStr) -> SessionLaunchManagerReading {
+  match gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: unit) {
+    gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } =>
+      match session_attempt_name_of(identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec)) {
+        Absent => LaunchManagerUnreadable { detail: join(["the slot for ", unit as String, " carries the identity ", gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec), ", which names no node and attempt key"], "") }
         Present { value: named } =>
           match session_reference_ordinal(reference: unit as String, node_id: named.node_id, attempt_key: named.attempt_key) {
-            Absent => LaunchManagerUnreadable { detail: join(["the slot's reference ", unit as String, " is not a unit the identity ", attempt_record_identity(r: rec), "'s own naming can produce"], "") }
+            Absent => LaunchManagerUnreadable { detail: join(["the slot's reference ", unit as String, " is not a unit the identity ", gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec), "'s own naming can produce"], "") }
             Present { value: ordinal } => session_recorded_launch_manager(stores: stores, node_id: named.node_id, attempt_key: named.attempt_key, ordinal: ordinal)
           }
       }
-    AttemptSlotAbsent => LaunchManagerUnreadable { detail: join(["the slot store holds no slot named ", unit as String, ", so no identity names a placement record to read"], "") }
-    AttemptSlotUnreadable { detail: d } => LaunchManagerUnreadable { detail: d }
+    gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => LaunchManagerUnreadable { detail: join(["the slot store holds no slot named ", unit as String, ", so no identity names a placement record to read"], "") }
+    gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: d } => LaunchManagerUnreadable { detail: d }
   }
 }
 
-data session_ledger_fold_ceiling: Kibibyte = kibibyte(count: 0)
+data session_ledger_fold_ceiling: std.measure.Kibibyte = std.measure.kibibyte(count: 0)
 
 type SessionHolderEvidence {
-  standing: UnitInvocationObservation
-  boot: UnitBootObservation
-  acquired_at: EpochSecs
+  standing: gunbc.systemd_unit_invocation_liveness.UnitInvocationObservation
+  boot: gunbc.systemd_unit_invocation_liveness.UnitBootObservation
+  acquired_at: std.types.EpochSecs
 }
 
 type SessionHolderEvidenceReading
   = SessionHolderEvidenceRead { evidence: SessionHolderEvidence }
   | SessionHolderEvidenceRefused { detail: String }
 
-fn session_read_host_text(path: NonEmptyStr) -> FilesystemReadOutcome {
-  let read = Filesystem.Read(path: path)
-  filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
+fn session_read_host_text(path: std.types.NonEmptyStr) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
 }
 
-fn session_holder_evidence(stores: SessionPlacementStores, unit: NonEmptyStr, recorded: SessionLaunchManagerReading) -> SessionHolderEvidenceReading {
-  let route = attempt_unit_route(unit: unit)
+fn session_holder_evidence(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, recorded: SessionLaunchManagerReading) -> SessionHolderEvidenceReading {
+  let route = gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_route(unit: unit)
   match session_launch_manager_admissible(reading: recorded, route: route, reference: unit) {
     ManagerAdmissionRefused { detail } => SessionHolderEvidenceRefused { detail: detail }
     ManagerAdmissionGranted { manager: _ } => session_holder_evidence_from_manager(stores: stores, unit: unit, route: route)
@@ -1202,36 +1146,36 @@ fn session_holder_evidence(stores: SessionPlacementStores, unit: NonEmptyStr, re
   }
 }
 
-fn session_holder_evidence_from_manager(stores: SessionPlacementStores, unit: NonEmptyStr, route: UnitLaunchManagerRoute?) -> SessionHolderEvidenceReading {
+fn session_holder_evidence_from_manager(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, route: gunbc.roadmap.roadmap_attempt_occurrence.UnitLaunchManagerRoute?) -> SessionHolderEvidenceReading {
   match route {
     Absent =>
       SessionHolderEvidenceRefused { detail: join(["no launcher in the corpus claims a unit named ", unit as String, ", so no manager is declared for it; guessing one would manufacture a death reading taken from the wrong manager"], "") }
-    Present { value: UnitRunOnUserManager } =>
+    Present { value: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnUserManager } =>
       SessionHolderEvidenceRefused { detail: join(["this reader takes and stamps the SYSTEM manager's standing, and ", unit as String, " is claimed by a user-manager launcher: the system manager's silence about a unit that lives on a user manager is not that unit's death"], "") }
-    Present { value: UnitRunOnSystemManager } =>
-      match compute_seat_acquisition_at(store: stores.store, partition: stores.partition, ceiling: session_ledger_fold_ceiling, release_law: agent_session_release_law, reference: unit) {
-        SeatAcquisitionNotHeld { reference: r } =>
+    Present { value: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager } =>
+      match gunbc.compute.host_capacity.compute_seat_acquisition_at(store: stores.store, partition: stores.partition, ceiling: session_ledger_fold_ceiling, release_law: gunbc.compute.host_capacity.agent_session_release_law, reference: unit) {
+        gunbc.compute.host_capacity.SeatAcquisitionNotHeld { reference: r } =>
           SessionHolderEvidenceRefused { detail: join(["the ledger holds no acquisition for ", r as String, ": its acquisition instant cannot be read, and a missing instant is not an old one"], "") }
-        SeatAcquisitionRefused { detail: d } => SessionHolderEvidenceRefused { detail: d }
-        SeatAcquisitionRead { reference: _, acquired_at: at, generation: _ } => session_holder_evidence_bound(stores: stores, unit: unit, acquired_at: at)
+        gunbc.compute.host_capacity.SeatAcquisitionRefused { detail: d } => SessionHolderEvidenceRefused { detail: d }
+        gunbc.compute.host_capacity.SeatAcquisitionRead { reference: _, acquired_at: at, generation: _ } => session_holder_evidence_bound(stores: stores, unit: unit, acquired_at: at)
       }
   }
 }
 
-fn session_holder_evidence_bound(stores: SessionPlacementStores, unit: NonEmptyStr, acquired_at: EpochSecs) -> SessionHolderEvidenceReading {
-  match attempt_unit_property(unit: unit, property: InvocationIDProperty) {
-    AttemptUnitUnreadable { reason } => SessionHolderEvidenceRefused { detail: join(["the unit's InvocationID standing could not be read: ", reason], "") }
-    AttemptUnitAbsent => SessionHolderEvidenceRefused { detail: "a property read does not answer whether a unit is absent, so the standing is not established" }
-    AttemptUnitActive => SessionHolderEvidenceRefused { detail: "a property read does not answer whether a unit is active, so the standing is not established" }
-    AttemptUnitFinished { exit_status: invocation } =>
-      match session_read_host_text(path: kernel_boot_id_path) {
+fn session_holder_evidence_bound(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, acquired_at: std.types.EpochSecs) -> SessionHolderEvidenceReading {
+  match gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_property(unit: unit, property: extdeps.systemd.InvocationIDProperty) {
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason } => SessionHolderEvidenceRefused { detail: join(["the unit's InvocationID standing could not be read: ", reason], "") }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent => SessionHolderEvidenceRefused { detail: "a property read does not answer whether a unit is absent, so the standing is not established" }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => SessionHolderEvidenceRefused { detail: "a property read does not answer whether a unit is active, so the standing is not established" }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: invocation } =>
+      match session_read_host_text(path: extdeps.linux.kernel_random.kernel_boot_id_path) {
         FilesystemReadRefused { error } => SessionHolderEvidenceRefused { detail: join(["the host boot id could not be read: ", error], "") }
         FilesystemReadSucceeded { content: boot_text } =>
-          match session_read_host_text(path: proc_stat_path) {
+          match session_read_host_text(path: extdeps.linux.proc_stat.proc_stat_path) {
             FilesystemReadRefused { error } => SessionHolderEvidenceRefused { detail: join(["the host boot instant could not be read: ", error], "") }
             FilesystemReadSucceeded { content: stat_text } => SessionHolderEvidenceRead { evidence: SessionHolderEvidence {
-              standing: unit_invocation_observation(manager: SystemManager, unit: unit, boot_id_text: boot_text, proc_stat_text: stat_text, invocation_text: invocation),
-              boot: unit_boot_observation(boot_id_text: boot_text, proc_stat_text: stat_text),
+              standing: gunbc.systemd_unit_invocation_liveness.unit_invocation_observation(manager: gunbc.systemd_unit_invocation_liveness.SystemManager, unit: unit, boot_id_text: boot_text, proc_stat_text: stat_text, invocation_text: invocation),
+              boot: gunbc.systemd_unit_invocation_liveness.unit_boot_observation(boot_id_text: boot_text, proc_stat_text: stat_text),
               acquired_at: acquired_at,
             } }
           }
@@ -1239,122 +1183,122 @@ fn session_holder_evidence_bound(stores: SessionPlacementStores, unit: NonEmptyS
   }
 }
 
-fn session_absent_unit_lifecycle(evidence: SessionHolderEvidenceReading, holder_unit: NonEmptyStr, artifact_note: String) -> UnitLifecycle {
+fn session_absent_unit_lifecycle(evidence: SessionHolderEvidenceReading, holder_unit: std.types.NonEmptyStr, artifact_note: String) -> gunbc.compute.attempt_lifecycle.UnitLifecycle {
   match evidence {
-    SessionHolderEvidenceRefused { detail } => UnitLifecycleUnknown { detail: join(["the unit is not in the manager, and its holder identity is not established: ", detail], "") }
+    SessionHolderEvidenceRefused { detail } => gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: join(["the unit is not in the manager, and its holder identity is not established: ", detail], "") }
     SessionHolderEvidenceRead { evidence: e } =>
       match session_holder_evidence_read_liveness(e: e, holder_unit: holder_unit) {
-        HolderObservedDead { evidence: proof } => UnitTerminatedCauseUnknown { detail: join([proof, artifact_note], "") }
-        HolderObservedLive { evidence: proof } => UnitStillRunning { detail: join([proof, artifact_note], "") }
-        HolderLivenessUnobservable { cause } => UnitLifecycleUnknown { detail: join(["the holder's death is not observable: ", cause, artifact_note], "") }
+        std.durable_exclusive_hold.HolderObservedDead { evidence: proof } => gunbc.compute.attempt_lifecycle.UnitTerminatedCauseUnknown { detail: join([proof, artifact_note], "") }
+        std.durable_exclusive_hold.HolderObservedLive { evidence: proof } => gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: join([proof, artifact_note], "") }
+        std.durable_exclusive_hold.HolderLivenessUnobservable { cause } => gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: join(["the holder's death is not observable: ", cause, artifact_note], "") }
       }
   }
 }
 
-fn session_holder_evidence_read_liveness(e: SessionHolderEvidence, holder_unit: NonEmptyStr) -> DurableHoldHolderLiveness {
-  unit_reboot_holder_liveness(standing: e.standing, holder_unit: holder_unit, holder_manager: SystemManager, boot: e.boot, acquired_at: e.acquired_at, skew_bound_seconds: session_holder_boot_skew_bound_seconds)
+fn session_holder_evidence_read_liveness(e: SessionHolderEvidence, holder_unit: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
+  gunbc.systemd_unit_invocation_liveness.unit_reboot_holder_liveness(standing: e.standing, holder_unit: holder_unit, holder_manager: gunbc.systemd_unit_invocation_liveness.SystemManager, boot: e.boot, acquired_at: e.acquired_at, skew_bound_seconds: session_holder_boot_skew_bound_seconds)
 }
 
-fn session_unit_lifecycle(o: AttemptUnitObservation) -> UnitLifecycle {
+fn session_unit_lifecycle(o: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation) -> gunbc.compute.attempt_lifecycle.UnitLifecycle {
   match o {
-    AttemptUnitAbsent => UnitLifecycleUnknown { detail: "the manager has no unit by this name; that standing is bound to the holder's identity by session_absent_unit_lifecycle, never here" }
-    AttemptUnitActive => UnitStillRunning { detail: "the unit is active" }
-    AttemptUnitFinished { exit_status } =>
-      if exit_status == "0" { UnitTerminatedSuccess { detail: "ExecMainStatus=0" } } else { UnitTerminatedFailure { detail: join(["ExecMainStatus=", exit_status], "") } }
-    AttemptUnitUnreadable { reason } => UnitLifecycleUnknown { detail: reason }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent => gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: "the manager has no unit by this name; that standing is bound to the holder's identity by session_absent_unit_lifecycle, never here" }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: "the unit is active" }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status } =>
+      if exit_status == "0" { gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: "ExecMainStatus=0" } } else { gunbc.compute.attempt_lifecycle.UnitTerminatedFailure { detail: join(["ExecMainStatus=", exit_status], "") } }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason } => gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: reason }
   }
 }
 
-fn session_observe_unit_lifecycle(stores: SessionPlacementStores, unit: NonEmptyStr, recorded: SessionLaunchManagerReading) -> UnitLifecycle {
-  let observed = attempt_unit_observation(unit: unit)
+fn session_observe_unit_lifecycle(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, recorded: SessionLaunchManagerReading) -> gunbc.compute.attempt_lifecycle.UnitLifecycle {
+  let observed = gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_observation(unit: unit)
   match observed {
-    AttemptUnitAbsent => session_absent_unit_lifecycle(
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent => session_absent_unit_lifecycle(
       evidence: session_holder_evidence(stores: stores, unit: unit, recorded: recorded),
       holder_unit: unit,
       artifact_note: " (read on the abandonment route, which consults no exit spool)",
     )
-    AttemptUnitActive => session_unit_lifecycle(o: observed)
-    AttemptUnitFinished { exit_status: _ } => session_unit_lifecycle(o: observed)
-    AttemptUnitUnreadable { reason: _ } => session_unit_lifecycle(o: observed)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => session_unit_lifecycle(o: observed)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: _ } => session_unit_lifecycle(o: observed)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: _ } => session_unit_lifecycle(o: observed)
   }
 }
 
-fn session_worker_unit_lifecycle(unit: NonEmptyStr, loaded: AttemptUnitObservation, record: AttemptExitRecordObservation, evidence: SessionHolderEvidenceReading) -> UnitLifecycle {
+fn session_worker_unit_lifecycle(unit: std.types.NonEmptyStr, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordObservation, evidence: SessionHolderEvidenceReading) -> gunbc.compute.attempt_lifecycle.UnitLifecycle {
   match loaded {
-    AttemptUnitAbsent =>
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent =>
       match record {
-        AttemptExitRecordNone =>
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone =>
           session_absent_unit_lifecycle(evidence: evidence, holder_unit: unit, artifact_note: " (the spool holds no exit record for this unit)")
-        AttemptExitRecordFound { record: _ } => session_unit_lifecycle(o: attempt_unit_from_exit_record(unit: unit, record: record, start: AttemptUnitStartRecorded))
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordFound { record: _ } => session_unit_lifecycle(o: gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_from_exit_record(unit: unit, record: record, start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded))
         AttemptExitRecordWriterUnsubstituted { entries, variables } =>
           session_absent_unit_lifecycle(
             evidence: evidence,
             holder_unit: unit,
             artifact_note: join([" (its only exit artifact names the stop variables unexpanded (", join(variables, ", "), "): a defective writer, which is not evidence either way: ", join(entries, ", ")], ""),
           )
-        AttemptExitRecordUnreadable { reason } => UnitLifecycleUnknown { detail: reason }
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordUnreadable { reason } => gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: reason }
       }
-    AttemptUnitActive => session_unit_lifecycle(o: loaded)
-    AttemptUnitFinished { exit_status: _ } => session_unit_lifecycle(o: loaded)
-    AttemptUnitUnreadable { reason: _ } => session_unit_lifecycle(o: loaded)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => session_unit_lifecycle(o: loaded)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: _ } => session_unit_lifecycle(o: loaded)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: _ } => session_unit_lifecycle(o: loaded)
   }
 }
 
-fn session_unit_exit_record(unit: String, listings: List<SpoolListing>) -> AttemptExitRecordObservation {
-  attempt_exit_record_matching(
+fn session_unit_exit_record(unit: String, listings: std.types.List<gunbc.spool_queue.SpoolListing>) -> gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordObservation {
+  gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_matching(
     matches: s => session_exit_subject_is_unit(unit: unit, subject: s),
     listings: listings,
   )
 }
 
-fn session_exit_subject_is_unit(unit: String, subject: AttemptExitEntrySubject) -> Bool {
+fn session_exit_subject_is_unit(unit: String, subject: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitEntrySubject) -> Bool {
   match subject {
-    RoadmapEntrySubject { node_id: n, attempt_key: a, role: token, invocation_id: _ } =>
+    gunbc.roadmap.roadmap_attempt_exit_spool.RoadmapEntrySubject { node_id: n, attempt_key: a, role: token, invocation_id: _ } =>
       match session_reference_ordinal(reference: unit, node_id: n, attempt_key: a) {
         Absent => false
         Present { value: ordinal } =>
-          match attempt_worker_role_of(invocation: ordinal) {
+          match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_worker_role_of(invocation: ordinal) {
             Absent => false
-            Present { value: role } => attempt_unit_role_token(role: role) == token
+            Present { value: role } => gunbc.roadmap.roadmap_attempt_exit_spool.attempt_unit_role_token(role: role) == token
           }
       }
-    ComputeEntrySubject { identity: _, attempt: _, invocation_id: _ } => false
-    OtherEntrySubject { parts: _ } => false
+    gunbc.roadmap.roadmap_attempt_exit_spool.ComputeEntrySubject { identity: _, attempt: _, invocation_id: _ } => false
+    gunbc.roadmap.roadmap_attempt_exit_spool.OtherEntrySubject { parts: _ } => false
   }
 }
 
-fn session_worker_unit_lifecycle_with_standing(instance: HostDashboardInstance, unit: NonEmptyStr, loaded: AttemptUnitObservation, evidence: SessionHolderEvidenceReading) -> UnitLifecycle {
+fn session_worker_unit_lifecycle_with_standing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, evidence: SessionHolderEvidenceReading) -> gunbc.compute.attempt_lifecycle.UnitLifecycle {
   match loaded {
-    AttemptUnitAbsent =>
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent =>
       session_worker_unit_lifecycle(
         unit: unit,
         loaded: loaded,
         evidence: evidence,
         record: session_unit_exit_record(
           unit: unit as String,
-          listings: attempt_exit_stage_listings(instance_root: instance.instance_root as String),
+          listings: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_stage_listings(instance_root: instance.instance_root as String),
         ),
       )
-    AttemptUnitActive => session_unit_lifecycle(o: loaded)
-    AttemptUnitFinished { exit_status: _ } => session_unit_lifecycle(o: loaded)
-    AttemptUnitUnreadable { reason: _ } => session_unit_lifecycle(o: loaded)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => session_unit_lifecycle(o: loaded)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: _ } => session_unit_lifecycle(o: loaded)
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: _ } => session_unit_lifecycle(o: loaded)
   }
 }
 
-fn session_worker_unit_lifecycle_for_instance(instance: HostDashboardInstance, unit: NonEmptyStr) -> UnitLifecycle {
+fn session_worker_unit_lifecycle_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> gunbc.compute.attempt_lifecycle.UnitLifecycle {
   match session_placement_stores(instance: instance) {
     SessionStoresUnresolved { detail } =>
       session_worker_unit_lifecycle_with_standing(
         instance: instance,
         unit: unit,
-        loaded: attempt_unit_observation(unit: unit),
+        loaded: gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_observation(unit: unit),
         evidence: SessionHolderEvidenceRefused { detail: join(["the session ledger is not resolvable, so the instant this hold was acquired cannot be read: ", detail], "") },
       )
     SessionStoresResolved { stores } =>
       session_worker_unit_lifecycle_with_standing(
         instance: instance,
         unit: unit,
-        loaded: attempt_unit_observation(unit: unit),
+        loaded: gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_observation(unit: unit),
         evidence: session_holder_evidence(
           stores: stores,
           unit: unit,
@@ -1364,143 +1308,143 @@ fn session_worker_unit_lifecycle_for_instance(instance: HostDashboardInstance, u
   }
 }
 
-fn session_worker_unit_reboot_liveness_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, unit: NonEmptyStr) -> DurableHoldHolderLiveness {
-  match attempt_unit_observation(unit: unit) {
-    AttemptUnitAbsent =>
+fn session_worker_unit_reboot_liveness_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, unit: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
+  match gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_observation(unit: unit) {
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent =>
       match session_placement_stores(instance: instance) {
         SessionStoresUnresolved { detail } =>
-          HolderLivenessUnobservable { cause: join(["the session ledger is not resolvable, so the instant this hold was acquired cannot be read: ", detail], "") as NonEmptyStr }
+          std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the session ledger is not resolvable, so the instant this hold was acquired cannot be read: ", detail], "") as std.types.NonEmptyStr }
         SessionStoresResolved { stores } => {
           let recorded = session_recorded_launch_manager_for_unit(stores: stores, unit: unit)
           match session_holder_evidence(stores: stores, unit: unit, recorded: recorded) {
             SessionHolderEvidenceRead { evidence: e } => session_holder_evidence_read_liveness(e: e, holder_unit: unit)
             SessionHolderEvidenceRefused { detail: _ } =>
               match session_reference_ordinal(reference: unit as String, node_id: node_id, attempt_key: attempt_key) {
-                Absent => HolderLivenessUnobservable { cause: "the unit is not a name this attempt's placement family can produce, so no placement record of this attempt binds its hold instant" as NonEmptyStr }
+                Absent => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the unit is not a name this attempt's placement family can produce, so no placement record of this attempt binds its hold instant" as std.types.NonEmptyStr }
                 Present { value: placement_ordinal } =>
                   match session_placement_observe_at(stores: stores, host: instance.host_identity as String, node_id: node_id, attempt_key: attempt_key, ordinal: placement_ordinal) {
                     SessionPlacementObserved { slot: _, grant: grant, returned: _ } => session_durable_hold_reboot_liveness(stores: stores, unit: unit, recorded: recorded, grant: grant)
-                    SessionPlacementAbsent { unit: u } => HolderLivenessUnobservable { cause: join(["the unit is not in the manager and no placement record is held for ", u, "; the instant its hold was acquired cannot be read, and a missing instant is not an old one"], "") as NonEmptyStr }
-                    SessionPlacementUnreadable { unit: _, detail: d } => HolderLivenessUnobservable { cause: join(["the placement record could not be read, so the durable acquisition instant cannot be established: ", d], "") as NonEmptyStr }
-                    SessionPlacementForeign { unit: _, detail: d } => HolderLivenessUnobservable { cause: join(["the placement record is foreign to this attempt, so its instant binds no hold here: ", d], "") as NonEmptyStr }
-                    SessionPlacementUnnameable { detail: d } => HolderLivenessUnobservable { cause: join(["the attempt names no unit, so no placement record can be read: ", d], "") as NonEmptyStr }
+                    SessionPlacementAbsent { unit: u } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the unit is not in the manager and no placement record is held for ", u, "; the instant its hold was acquired cannot be read, and a missing instant is not an old one"], "") as std.types.NonEmptyStr }
+                    SessionPlacementUnreadable { unit: _, detail: d } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the placement record could not be read, so the durable acquisition instant cannot be established: ", d], "") as std.types.NonEmptyStr }
+                    SessionPlacementForeign { unit: _, detail: d } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the placement record is foreign to this attempt, so its instant binds no hold here: ", d], "") as std.types.NonEmptyStr }
+                    SessionPlacementUnnameable { detail: d } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the attempt names no unit, so no placement record can be read: ", d], "") as std.types.NonEmptyStr }
                   }
               }
           }
         }
       }
-    AttemptUnitActive => HolderLivenessUnobservable { cause: "the unit is present in the manager on this boot; the boot-after-hold reboot-absence proof does not apply" as NonEmptyStr }
-    AttemptUnitFinished { exit_status } => HolderLivenessUnobservable { cause: join(["the unit is present in the manager on this boot (ExecMainStatus=", exit_status, "); the boot-after-hold reboot-absence proof does not apply -- a finished worker is the exit-record reader's verdict"], "") as NonEmptyStr }
-    AttemptUnitUnreadable { reason } => HolderLivenessUnobservable { cause: reason }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the unit is present in the manager on this boot; the boot-after-hold reboot-absence proof does not apply" as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the unit is present in the manager on this boot (ExecMainStatus=", exit_status, "); the boot-after-hold reboot-absence proof does not apply -- a finished worker is the exit-record reader's verdict"], "") as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: reason }
   }
 }
 
-fn session_durable_hold_reboot_liveness(stores: SessionPlacementStores, unit: NonEmptyStr, recorded: SessionLaunchManagerReading, grant: SessionGrantReading) -> DurableHoldHolderLiveness {
-  let route = attempt_unit_route(unit: unit)
+fn session_durable_hold_reboot_liveness(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, recorded: SessionLaunchManagerReading, grant: SessionGrantReading) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
+  let route = gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_route(unit: unit)
   match session_durable_admission_verdict(admitted: session_launch_manager_admissible(reading: recorded, route: route, reference: unit)) {
     Present { value: verdict } => verdict
     Absent => session_durable_granted_at_liveness(stores: stores, unit: unit, grant: grant)
   }
 }
 
-fn session_durable_admission_verdict(admitted: SessionManagerAdmission) -> DurableHoldHolderLiveness? {
+fn session_durable_admission_verdict(admitted: SessionManagerAdmission) -> std.durable_exclusive_hold.DurableHoldHolderLiveness? {
   match admitted {
-    ManagerAdmissionRefused { detail } => Present { value: HolderLivenessUnobservable { cause: detail as NonEmptyStr } }
+    ManagerAdmissionRefused { detail } => Present { value: std.durable_exclusive_hold.HolderLivenessUnobservable { cause: detail as std.types.NonEmptyStr } }
     ManagerAdmissionGranted { manager: _ } => Absent
     ManagerAdmissionLegacy { reference: _ } => Absent
   }
 }
 
-fn session_durable_granted_at_liveness(stores: SessionPlacementStores, unit: NonEmptyStr, grant: SessionGrantReading) -> DurableHoldHolderLiveness {
+fn session_durable_granted_at_liveness(stores: SessionPlacementStores, unit: std.types.NonEmptyStr, grant: SessionGrantReading) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match session_durable_hold_instant(grant: grant) {
-    SessionDurableInstantRefused { cause } => HolderLivenessUnobservable { cause: cause }
+    SessionDurableInstantRefused { cause } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: cause }
     SessionDurableInstantRead { at: at } =>
       session_durable_from_bound(bound: session_holder_evidence_bound(stores: stores, unit: unit, acquired_at: at), holder_unit: unit)
   }
 }
 
-fn session_durable_from_bound(bound: SessionHolderEvidenceReading, holder_unit: NonEmptyStr) -> DurableHoldHolderLiveness {
+fn session_durable_from_bound(bound: SessionHolderEvidenceReading, holder_unit: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match bound {
     SessionHolderEvidenceRead { evidence: e } => session_holder_evidence_read_liveness(e: e, holder_unit: holder_unit)
-    SessionHolderEvidenceRefused { detail } => HolderLivenessUnobservable { cause: join(["the boot-after-hold reading could not be bound to this holder: ", detail], "") as NonEmptyStr }
+    SessionHolderEvidenceRefused { detail } => std.durable_exclusive_hold.HolderLivenessUnobservable { cause: join(["the boot-after-hold reading could not be bound to this holder: ", detail], "") as std.types.NonEmptyStr }
   }
 }
 
 type SessionDurableHoldInstant
-  = SessionDurableInstantRead { at: EpochSecs }
-  | SessionDurableInstantRefused { cause: NonEmptyStr }
+  = SessionDurableInstantRead { at: std.types.EpochSecs }
+  | SessionDurableInstantRefused { cause: std.types.NonEmptyStr }
 
 fn session_durable_hold_instant(grant: SessionGrantReading) -> SessionDurableHoldInstant {
   match grant {
     SessionGrantRecorded { record } => SessionDurableInstantRead { at: record.granted_at }
-    SessionGrantNotRecorded { path } => SessionDurableInstantRefused { cause: join(["no placement record is recorded for this unit at ", path, "; the instant its hold was acquired cannot be read, and a missing instant is not an old one"], "") as NonEmptyStr }
-    SessionGrantUnreadable { path: _, detail: d } => SessionDurableInstantRefused { cause: join(["the placement record could not be read, so the durable acquisition instant cannot be established: ", d], "") as NonEmptyStr }
-    SessionGrantForeign { path: _, detail: d } => SessionDurableInstantRefused { cause: join(["the placement record is foreign to this attempt, so its instant binds no hold here: ", d], "") as NonEmptyStr }
+    SessionGrantNotRecorded { path } => SessionDurableInstantRefused { cause: join(["no placement record is recorded for this unit at ", path, "; the instant its hold was acquired cannot be read, and a missing instant is not an old one"], "") as std.types.NonEmptyStr }
+    SessionGrantUnreadable { path: _, detail: d } => SessionDurableInstantRefused { cause: join(["the placement record could not be read, so the durable acquisition instant cannot be established: ", d], "") as std.types.NonEmptyStr }
+    SessionGrantForeign { path: _, detail: d } => SessionDurableInstantRefused { cause: join(["the placement record is foreign to this attempt, so its instant binds no hold here: ", d], "") as std.types.NonEmptyStr }
   }
 }
 
-fn session_worker_start_standing(observation: SessionPlacementObservation) -> AttemptUnitStartStanding {
+fn session_worker_start_standing(observation: SessionPlacementObservation) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding {
   match observation {
     SessionPlacementObserved { slot, grant, returned: _ } => session_worker_start_standing_of_slot(slot: slot, grant: grant)
-    SessionPlacementAbsent { unit: _ } => AttemptUnitNeverStarted
-    SessionPlacementUnreadable { unit: _, detail } => AttemptUnitStartUnread { reason: detail }
-    SessionPlacementForeign { unit: _, detail } => AttemptUnitStartUnread { reason: detail }
-    SessionPlacementUnnameable { detail } => AttemptUnitStartUnread { reason: detail }
+    SessionPlacementAbsent { unit: _ } => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted
+    SessionPlacementUnreadable { unit: _, detail } => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartUnread { reason: detail }
+    SessionPlacementForeign { unit: _, detail } => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartUnread { reason: detail }
+    SessionPlacementUnnameable { detail } => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartUnread { reason: detail }
   }
 }
 
-fn session_worker_start_standing_of_slot(slot: AttemptRecord, grant: SessionGrantReading) -> AttemptUnitStartStanding {
+fn session_worker_start_standing_of_slot(slot: gunbc.compute.attempt_lifecycle.AttemptRecord, grant: SessionGrantReading) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding {
   match grant {
-    SessionGrantRecorded { record: _ } => AttemptUnitStartRecorded
-    SessionGrantUnreadable { path: _, detail: _ } => AttemptUnitStartRecorded
-    SessionGrantForeign { path: _, detail: _ } => AttemptUnitStartRecorded
+    SessionGrantRecorded { record: _ } => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded
+    SessionGrantUnreadable { path: _, detail: _ } => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded
+    SessionGrantForeign { path: _, detail: _ } => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded
     SessionGrantNotRecorded { path: _ } =>
       match slot.state {
-        AttemptTerminal { verdict: _, detail: _ } => AttemptUnitNeverStarted
-        AttemptReserved => AttemptUnitStartRecorded
-        AttemptLaunching => AttemptUnitStartRecorded
+        gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: _, detail: _ } => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted
+        gunbc.compute.attempt_lifecycle.AttemptReserved => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded
+        gunbc.compute.attempt_lifecycle.AttemptLaunching => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded
       }
   }
 }
 
-fn attempt_worker_unit_observe_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int) -> AttemptUnitObservation {
-  attempt_worker_unit_observe_with_manager(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, loaded_of: u => attempt_unit_observation(unit: u))
+fn attempt_worker_unit_observe_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation {
+  attempt_worker_unit_observe_with_manager(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, loaded_of: u => gunbc.roadmap.roadmap_dispatch_actuator.attempt_unit_observation(unit: u))
 }
 
-fn attempt_worker_unit_observe_with_manager(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int, loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation) -> AttemptUnitObservation {
+fn attempt_worker_unit_observe_with_manager(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, ordinal: Int, loaded_of: fn(std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation {
   match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
-    SystemdUnitNameStemEmpty =>
-      AttemptUnitUnreadable { reason: systemd_unit_name_refusal_detail(admission: SystemdUnitNameStemEmpty) }
-    SystemdUnitNameDisallowedCharacter { stem: s, character: ch } =>
-      AttemptUnitUnreadable { reason: systemd_unit_name_refusal_detail(admission: SystemdUnitNameDisallowedCharacter { stem: s, character: ch }) }
-    SystemdUnitNameOverlong { length: n } =>
-      AttemptUnitUnreadable { reason: systemd_unit_name_refusal_detail(admission: SystemdUnitNameOverlong { length: n }) }
-    SystemdUnitNameAdmitted { name } => {
-  let unit = systemd_unit_name_wire(name: name)
+    extdeps.systemd.SystemdUnitNameStemEmpty =>
+      gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: extdeps.systemd.systemd_unit_name_refusal_detail(admission: extdeps.systemd.SystemdUnitNameStemEmpty) }
+    extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: s, character: ch } =>
+      gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: extdeps.systemd.systemd_unit_name_refusal_detail(admission: extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: s, character: ch }) }
+    extdeps.systemd.SystemdUnitNameOverlong { length: n } =>
+      gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: extdeps.systemd.systemd_unit_name_refusal_detail(admission: extdeps.systemd.SystemdUnitNameOverlong { length: n }) }
+    extdeps.systemd.SystemdUnitNameAdmitted { name } => {
+  let unit = extdeps.systemd.systemd_unit_name_wire(name: name)
   let loaded = loaded_of(unit)
   match loaded {
-    AttemptUnitAbsent => {
-      let record = session_unit_exit_record(unit: unit as String, listings: attempt_exit_stage_listings(instance_root: instance.instance_root as String))
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent => {
+      let record = session_unit_exit_record(unit: unit as String, listings: gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_stage_listings(instance_root: instance.instance_root as String))
       match record {
-        AttemptExitRecordNone =>
-          attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: session_worker_start_standing(observation: session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)))
-        AttemptExitRecordFound { record: _ } => attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: AttemptUnitStartRecorded)
-        AttemptExitRecordUnreadable { reason: _ } => attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: AttemptUnitStartRecorded)
-        AttemptExitRecordWriterUnsubstituted { entries: _, variables: _ } => attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: session_worker_start_standing(observation: session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)))
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone =>
+          gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: session_worker_start_standing(observation: session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)))
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordFound { record: _ } => gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded)
+        gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordUnreadable { reason: _ } => gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded)
+        AttemptExitRecordWriterUnsubstituted { entries: _, variables: _ } => gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: session_worker_start_standing(observation: session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)))
       }
     }
-    AttemptUnitActive => loaded
-    AttemptUnitFinished { exit_status: _ } => loaded
-    AttemptUnitUnreadable { reason: _ } => loaded
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive => loaded
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: _ } => loaded
+    gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: _ } => loaded
   }
     }
   }
 }
 
 type SessionSettleDecision
-  = SettleTerminateAndRelease { record: AttemptRecord, generation: CasGeneration, attempt: SessionAttemptName, reason: String }
-  | SettleRetireUncharged { record: AttemptRecord, generation: CasGeneration, attempt: SessionAttemptName, returned_at: EpochSecs, by: ChargeReturnCause, ledger_generation: Nat, trigger_reading: String }
-  | SettleReleaseOnly { record: AttemptRecord, attempt: SessionAttemptName, reason: String }
+  = SettleTerminateAndRelease { record: gunbc.compute.attempt_lifecycle.AttemptRecord, generation: std.durable_compare_and_set.CasGeneration, attempt: SessionAttemptName, reason: String }
+  | SettleRetireUncharged { record: gunbc.compute.attempt_lifecycle.AttemptRecord, generation: std.durable_compare_and_set.CasGeneration, attempt: SessionAttemptName, returned_at: std.types.EpochSecs, by: gunbc.compute.host_capacity.ChargeReturnCause, ledger_generation: std.nat.Nat, trigger_reading: String }
+  | SettleReleaseOnly { record: gunbc.compute.attempt_lifecycle.AttemptRecord, attempt: SessionAttemptName, reason: String }
   | SettleKeep { why: String, explain: Bool }
   | SettleDone { why: String }
 
@@ -1509,36 +1453,36 @@ type SlotSettlementAdmission
   | SlotAdmissionUnreadable { detail: String }
   | SlotAdmissionUnbindable { identity: String }
   | SlotAdmissionForeign { mismatch: String }
-  | SlotAdmissionAdmitted { record: AttemptRecord, generation: CasGeneration, attempt: SessionAttemptName }
+  | SlotAdmissionAdmitted { record: gunbc.compute.attempt_lifecycle.AttemptRecord, generation: std.durable_compare_and_set.CasGeneration, attempt: SessionAttemptName }
 
-fn session_slot_settlement_admission(key: NonEmptyStr, slot: AttemptSlotReading) -> SlotSettlementAdmission {
+fn session_slot_settlement_admission(key: std.types.NonEmptyStr, slot: gunbc.compute.attempt_lifecycle.AttemptSlotReading) -> SlotSettlementAdmission {
   match slot {
-    AttemptSlotAbsent => SlotAdmissionAbsent
-    AttemptSlotUnreadable { detail } => SlotAdmissionUnreadable { detail: detail }
-    AttemptSlotHeld { record: rec, generation: g } =>
-      match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
-        Absent => SlotAdmissionUnbindable { identity: attempt_record_identity(r: rec) }
+    gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => SlotAdmissionAbsent
+    gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } => SlotAdmissionUnreadable { detail: detail }
+    gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: g } =>
+      match session_attempt_name_of(identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec)) {
+        Absent => SlotAdmissionUnbindable { identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec) }
         Present { value: name } => {
-          let mismatch = if (key as String) != attempt_record_reference(r: rec) { join(["the slot keyed ", key as String, " names reference ", attempt_record_reference(r: rec)], "") } else { session_slot_binding_mismatch(record: rec, node_id: name.node_id, attempt_key: name.attempt_key) }
+          let mismatch = if (key as String) != gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec) { join(["the slot keyed ", key as String, " names reference ", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec)], "") } else { session_slot_binding_mismatch(record: rec, node_id: name.node_id, attempt_key: name.attempt_key) }
           if mismatch != "" { SlotAdmissionForeign { mismatch: mismatch } } else { SlotAdmissionAdmitted { record: rec, generation: g, attempt: name } }
         }
       }
   }
 }
 
-fn session_slot_unreadable_keep(key: NonEmptyStr, detail: String) -> SessionSettleDecision {
+fn session_slot_unreadable_keep(key: std.types.NonEmptyStr, detail: String) -> SessionSettleDecision {
   SettleKeep { why: join(["the session slot for ", key as String, " is unreadable, and an unreadable slot is not an absent one, so its seat is kept: ", detail], ""), explain: true }
 }
 
-fn session_slot_unbindable_keep(key: NonEmptyStr, identity: String) -> SessionSettleDecision {
+fn session_slot_unbindable_keep(key: std.types.NonEmptyStr, identity: String) -> SessionSettleDecision {
   SettleKeep { why: join(["the session slot ", key as String, " binds identity ", identity, ", which names no node and attempt, so its seat is kept"], ""), explain: true }
 }
 
-fn session_slot_foreign_keep(key: NonEmptyStr, mismatch: String) -> SessionSettleDecision {
+fn session_slot_foreign_keep(key: std.types.NonEmptyStr, mismatch: String) -> SessionSettleDecision {
   SettleKeep { why: join(["the session slot ", key as String, " is not bound consistently (", mismatch, "), so it is never released under this name"], ""), explain: true }
 }
 
-fn session_settle_decide(key: NonEmptyStr, slot: AttemptSlotReading, lifecycle: UnitLifecycle, now: EpochSecs, release_settled: Bool, charge: ComputeSeatCharge) -> SessionSettleDecision {
+fn session_settle_decide(key: std.types.NonEmptyStr, slot: gunbc.compute.attempt_lifecycle.AttemptSlotReading, lifecycle: gunbc.compute.attempt_lifecycle.UnitLifecycle, now: std.types.EpochSecs, release_settled: Bool, charge: gunbc.compute.host_capacity.ComputeSeatCharge) -> SessionSettleDecision {
   match session_slot_settlement_admission(key: key, slot: slot) {
     SlotAdmissionAbsent => SettleDone { why: join(["no slot is held for ", key as String], "") }
     SlotAdmissionUnreadable { detail } => session_slot_unreadable_keep(key: key, detail: detail)
@@ -1546,41 +1490,41 @@ fn session_settle_decide(key: NonEmptyStr, slot: AttemptSlotReading, lifecycle: 
     SlotAdmissionForeign { mismatch } => session_slot_foreign_keep(key: key, mismatch: mismatch)
     SlotAdmissionAdmitted { record: rec, generation: g, attempt: name } =>
       match rec.state {
-        AttemptTerminal { verdict: _, detail: d } =>
+        gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: _, detail: d } =>
           if release_settled {
             SettleDone { why: "closed and released" }
           } else {
             match charge {
-              SeatChargeReturned { returned_at: back, by: cause, reference: _ } =>
-                SettleDone { why: join(["closed, and its charge is already back in the ledger (returned at ", to_string(value: back), ", ", charge_return_cause_wire(c: cause), ") while the settled-release record for this slot is missing; there is nothing left to settle and no second release is issued"], "") }
+              gunbc.compute.host_capacity.SeatChargeReturned { returned_at: back, by: cause, reference: _ } =>
+                SettleDone { why: join(["closed, and its charge is already back in the ledger (returned at ", to_string(value: back), ", ", gunbc.compute.host_capacity.charge_return_cause_wire(c: cause), ") while the settled-release record for this slot is missing; there is nothing left to settle and no second release is issued"], "") }
               other => SettleReleaseOnly { record: rec, attempt: name, reason: join(["the slot is closed (", d, ") and no settled release is recorded"], "") }
             }
           }
-        AttemptReserved => session_settle_by_trigger(record: rec, generation: g, attempt: name, trigger: recovery_trigger(record: rec, lifecycle: lifecycle, now: now))
-        AttemptLaunching => session_launching_settlement(rec: rec, generation: g, attempt: name, lifecycle: lifecycle, now: now, charge: charge)
+        gunbc.compute.attempt_lifecycle.AttemptReserved => session_settle_by_trigger(record: rec, generation: g, attempt: name, trigger: gunbc.compute.attempt_lifecycle.recovery_trigger(record: rec, lifecycle: lifecycle, now: now))
+        gunbc.compute.attempt_lifecycle.AttemptLaunching => session_launching_settlement(rec: rec, generation: g, attempt: name, lifecycle: lifecycle, now: now, charge: charge)
       }
   }
 }
 
-fn session_launching_settlement(rec: AttemptRecord, generation: CasGeneration, attempt: SessionAttemptName, lifecycle: UnitLifecycle, now: EpochSecs, charge: ComputeSeatCharge) -> SessionSettleDecision {
-  let trigger = recovery_trigger(record: rec, lifecycle: lifecycle, now: now)
+fn session_launching_settlement(rec: gunbc.compute.attempt_lifecycle.AttemptRecord, generation: std.durable_compare_and_set.CasGeneration, attempt: SessionAttemptName, lifecycle: gunbc.compute.attempt_lifecycle.UnitLifecycle, now: std.types.EpochSecs, charge: gunbc.compute.host_capacity.ComputeSeatCharge) -> SessionSettleDecision {
+  let trigger = gunbc.compute.attempt_lifecycle.recovery_trigger(record: rec, lifecycle: lifecycle, now: now)
   match lifecycle {
-    UnitStillRunning { detail: live } =>
+    gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: live } =>
       SettleKeep { why: join(["the unit still reports itself running (", live, "), so the recovery trigger does not fire; and because the holder is OBSERVED ALIVE, a charge the ledger already returned is a different defect: the release was issued while the holder lived, and closing this slot would drop the only handle on its seat"], ""), explain: true }
     _ =>
       match charge {
-        SeatChargeReturned { returned_at: back, by: cause, generation: lg, acquired_at: _, reference: _ } =>
-          SettleRetireUncharged { record: rec, generation: generation, attempt: attempt, returned_at: back, by: cause, ledger_generation: lg, trigger_reading: recovery_trigger_wire(t: trigger) }
+        gunbc.compute.host_capacity.SeatChargeReturned { returned_at: back, by: cause, generation: lg, acquired_at: _, reference: _ } =>
+          SettleRetireUncharged { record: rec, generation: generation, attempt: attempt, returned_at: back, by: cause, ledger_generation: lg, trigger_reading: gunbc.compute.attempt_lifecycle.recovery_trigger_wire(t: trigger) }
         other =>
           match session_settle_by_trigger(record: rec, generation: generation, attempt: attempt, trigger: trigger) {
-            SettleKeep { why: keep, explain: explain } => SettleKeep { why: join([keep, "; and the ledger does not positively show this charge as returned: ", compute_seat_charge_wire(c: other)], ""), explain: explain }
+            SettleKeep { why: keep, explain: explain } => SettleKeep { why: join([keep, "; and the ledger does not positively show this charge as returned: ", gunbc.compute.host_capacity.compute_seat_charge_wire(c: other)], ""), explain: explain }
             settled => settled
           }
       }
   }
 }
 
-fn session_operator_settle_decide(key: NonEmptyStr, slot: AttemptSlotReading, reason: NonEmptyStr, release_settled: Bool) -> SessionSettleDecision {
+fn session_operator_settle_decide(key: std.types.NonEmptyStr, slot: gunbc.compute.attempt_lifecycle.AttemptSlotReading, reason: std.types.NonEmptyStr, release_settled: Bool) -> SessionSettleDecision {
   let directed = join(["operator-directed: ", reason as String], "")
   match session_slot_settlement_admission(key: key, slot: slot) {
     SlotAdmissionAbsent => SettleKeep { why: join(["no slot for ", key as String, " is in the current store, so nothing is released: a ledger-only release would erase the acquisition instant the settle pass needs to prove the holder died; carry the slot into the current store first"], ""), explain: false }
@@ -1589,32 +1533,32 @@ fn session_operator_settle_decide(key: NonEmptyStr, slot: AttemptSlotReading, re
     SlotAdmissionForeign { mismatch } => session_slot_foreign_keep(key: key, mismatch: mismatch)
     SlotAdmissionAdmitted { record: rec, generation: g, attempt: name } =>
       match rec.state {
-        AttemptTerminal { verdict: _, detail: d } =>
+        gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: _, detail: d } =>
           if release_settled { SettleDone { why: "closed and released" } } else { SettleReleaseOnly { record: rec, attempt: name, reason: join([directed, "; the slot is closed (", d, ") and no settled release is recorded"], "") } }
-        AttemptReserved => SettleTerminateAndRelease { record: rec, generation: g, attempt: name, reason: directed }
-        AttemptLaunching => SettleTerminateAndRelease { record: rec, generation: g, attempt: name, reason: directed }
+        gunbc.compute.attempt_lifecycle.AttemptReserved => SettleTerminateAndRelease { record: rec, generation: g, attempt: name, reason: directed }
+        gunbc.compute.attempt_lifecycle.AttemptLaunching => SettleTerminateAndRelease { record: rec, generation: g, attempt: name, reason: directed }
       }
   }
 }
 
-fn session_settle_by_trigger(record: AttemptRecord, generation: CasGeneration, attempt: SessionAttemptName, trigger: RecoveryTrigger) -> SessionSettleDecision {
+fn session_settle_by_trigger(record: gunbc.compute.attempt_lifecycle.AttemptRecord, generation: std.durable_compare_and_set.CasGeneration, attempt: SessionAttemptName, trigger: gunbc.compute.attempt_lifecycle.RecoveryTrigger) -> SessionSettleDecision {
   match trigger {
-    RecoveryMayTerminate { reason } => SettleTerminateAndRelease { record: record, generation: generation, attempt: attempt, reason: reason }
-    RecoveryTooEarly { deadline: d, now: n } => SettleKeep { why: recovery_trigger_wire(t: RecoveryTooEarly { deadline: d, now: n }), explain: false }
-    RecoveryUnitNotEnded { lifecycle: u } => SettleKeep { why: recovery_trigger_wire(t: RecoveryUnitNotEnded { lifecycle: u }), explain: false }
-    RecoveryTerminalRecordMayRelease { state: s } => SettleDone { why: recovery_trigger_wire(t: RecoveryTerminalRecordMayRelease { state: s }) }
+    gunbc.compute.attempt_lifecycle.RecoveryMayTerminate { reason } => SettleTerminateAndRelease { record: record, generation: generation, attempt: attempt, reason: reason }
+    gunbc.compute.attempt_lifecycle.RecoveryTooEarly { deadline: d, now: n } => SettleKeep { why: gunbc.compute.attempt_lifecycle.recovery_trigger_wire(t: gunbc.compute.attempt_lifecycle.RecoveryTooEarly { deadline: d, now: n }), explain: false }
+    gunbc.compute.attempt_lifecycle.RecoveryUnitNotEnded { lifecycle: u } => SettleKeep { why: gunbc.compute.attempt_lifecycle.recovery_trigger_wire(t: gunbc.compute.attempt_lifecycle.RecoveryUnitNotEnded { lifecycle: u }), explain: false }
+    gunbc.compute.attempt_lifecycle.RecoveryTerminalRecordMayRelease { state: s } => SettleDone { why: gunbc.compute.attempt_lifecycle.recovery_trigger_wire(t: gunbc.compute.attempt_lifecycle.RecoveryTerminalRecordMayRelease { state: s }) }
   }
 }
 
 type SessionSettlement
-  = SessionSettlementReleaseAttempted { unit: String, freed: ComputeRelease, detail: String }
+  = SessionSettlementReleaseAttempted { unit: String, freed: gunbc.compute.host_capacity.ComputeRelease, detail: String }
   | SessionSettlementKept { unit: String, why: String }
   | SessionSettlementDone { unit: String, why: String }
   | SessionSettlementRefused { unit: String, detail: String }
   | SessionSettlementRetiredUncharged { unit: String, attempt: SessionAttemptName, detail: String }
 
 type SessionSettlePass
-  = SessionSettlePassRan { settlements: List<SessionSettlement> }
+  = SessionSettlePassRan { settlements: std.types.List<SessionSettlement> }
   | SessionSettlePassRefused { detail: String }
 
 fn session_settlement_wire(s: SessionSettlement) -> String {
@@ -1636,17 +1580,17 @@ fn session_settle_pass_wire(p: SessionSettlePass) -> String {
 
 fn session_settle_note(stores: SessionPlacementStores, unit: String, why: String) -> String {
   let path = join([stores.records_dir, "/", session_placement_note_basename(unit: unit)], "")
-  let w = Filesystem.Write(path: path, content: why)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: why)
   if w.success { why } else { join([why, " (note not written at ", path, ": ", w.error, ")"], "") }
 }
 
-fn session_release_settled_for_slot(stores: SessionPlacementStores, host: String, slot: AttemptSlotReading) -> Bool {
+fn session_release_settled_for_slot(stores: SessionPlacementStores, host: String, slot: gunbc.compute.attempt_lifecycle.AttemptSlotReading) -> Bool {
   match slot {
-    AttemptSlotHeld { record: rec, generation: _ } =>
-      match session_attempt_name_of(identity: attempt_record_identity(r: rec)) {
+    gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } =>
+      match session_attempt_name_of(identity: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: rec)) {
         Absent => false
         Present { value: n } =>
-          match session_reference_ordinal(reference: attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
+          match session_reference_ordinal(reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: rec), node_id: n.node_id, attempt_key: n.attempt_key) {
             Absent => false
             Present { value: ordinal } =>
               match session_placement_observe_at(stores: stores, host: host, node_id: n.node_id, attempt_key: n.attempt_key, ordinal: ordinal) {
@@ -1658,12 +1602,12 @@ fn session_release_settled_for_slot(stores: SessionPlacementStores, host: String
               }
           }
       }
-    AttemptSlotAbsent => false
-    AttemptSlotUnreadable { detail: _ } => false
+    gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => false
+    gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: _ } => false
   }
 }
 
-fn session_settle_execute(stores: SessionPlacementStores, host: String, key: NonEmptyStr, decision: SessionSettleDecision, closing: fn(String) -> String) -> SessionSettlement {
+fn session_settle_execute(stores: SessionPlacementStores, host: String, key: std.types.NonEmptyStr, decision: SessionSettleDecision, closing: fn(String) -> String) -> SessionSettlement {
   match decision {
     SettleDone { why } => SessionSettlementDone { unit: key as String, why: why }
     SettleKeep { why, explain } =>
@@ -1671,38 +1615,38 @@ fn session_settle_execute(stores: SessionPlacementStores, host: String, key: Non
     SettleReleaseOnly { record: _, attempt, reason } =>
       session_settle_release(stores: stores, host: host, unit: key, attempt: attempt, reason: reason)
     SettleTerminateAndRelease { record, generation, attempt, reason } =>
-      match attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: closing(reason)) {
-        AttemptLostRace { expected: e, observed: o } =>
+      match gunbc.compute.attempt_lifecycle.attempt_terminate(store: stores.slots.slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation, verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: closing(reason)) {
+        gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: e, observed: o } =>
           SessionSettlementRefused { unit: key as String, detail: join(["the slot moved while settlement was deciding (expected ", e, ", found ", o, "); the observation is stale, so nothing is released"], "") }
-        AttemptTransitionRefused { detail: d } => SessionSettlementRefused { unit: key as String, detail: join(["the slot would not take the terminal generation: ", d], "") }
-        AttemptAdvanced { state: _, generation: _ } => session_settle_release(stores: stores, host: host, unit: key, attempt: attempt, reason: reason)
+        gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: d } => SessionSettlementRefused { unit: key as String, detail: join(["the slot would not take the terminal generation: ", d], "") }
+        gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } => session_settle_release(stores: stores, host: host, unit: key, attempt: attempt, reason: reason)
       }
     SettleRetireUncharged { record, generation, attempt: name, returned_at, by: cause, ledger_generation, trigger_reading } =>
-      match attempt_terminate(store: stores.slots.slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation, verdict: AttemptRecovered, detail: join(["charge returned at ledger generation ", to_string(value: ledger_generation), " at ", to_string(value: returned_at), " (", charge_return_cause_wire(c: cause), "); the slot is retired as bookkeeping: no release is issued and no holder-death claim is made. What would otherwise have kept it: ", trigger_reading], "")) {
-        AttemptLostRace { expected: e, observed: o } =>
+      match gunbc.compute.attempt_lifecycle.attempt_terminate(store: stores.slots.slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation, verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: join(["charge returned at ledger generation ", to_string(value: ledger_generation), " at ", to_string(value: returned_at), " (", gunbc.compute.host_capacity.charge_return_cause_wire(c: cause), "); the slot is retired as bookkeeping: no release is issued and no holder-death claim is made. What would otherwise have kept it: ", trigger_reading], "")) {
+        gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: e, observed: o } =>
           SessionSettlementRefused { unit: key as String, detail: join(["the slot moved while settlement was deciding (expected ", e, ", found ", o, "); the observation is stale, so nothing is retired"], "") }
-        AttemptTransitionRefused { detail: d } => SessionSettlementRefused { unit: key as String, detail: join(["the slot would not take the terminal generation: ", d], "") }
-        AttemptAdvanced { state: st, generation: g } =>
+        gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: d } => SessionSettlementRefused { unit: key as String, detail: join(["the slot would not take the terminal generation: ", d], "") }
+        gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: st, generation: g } =>
           SessionSettlementRetiredUncharged {
             unit: key as String,
             attempt: name,
-            detail: join(["slot closed at generation ", to_string(value: cas_generation_count(g: g)), " (state ", attempt_state_wire(s: st), "); charge was already returned at ledger generation ", to_string(value: ledger_generation), ", so no release was issued"], ""),
+            detail: join(["slot closed at generation ", to_string(value: std.durable_compare_and_set.cas_generation_count(g: g)), " (state ", gunbc.compute.attempt_lifecycle.attempt_state_wire(s: st), "); charge was already returned at ledger generation ", to_string(value: ledger_generation), ", so no release was issued"], ""),
           }
       }
   }
 }
 
-fn session_settle_one(stores: SessionPlacementStores, host: String, key: NonEmptyStr, lifecycle: UnitLifecycle, now: EpochSecs, charge: ComputeSeatCharge) -> SessionSettlement {
-  let slot = attempt_slot_read(store: stores.slots.slots, reference: key)
+fn session_settle_one(stores: SessionPlacementStores, host: String, key: std.types.NonEmptyStr, lifecycle: gunbc.compute.attempt_lifecycle.UnitLifecycle, now: std.types.EpochSecs, charge: gunbc.compute.host_capacity.ComputeSeatCharge) -> SessionSettlement {
+  let slot = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: key)
   session_settle_execute(
     stores: stores, host: host, key: key,
     decision: session_settle_decide(key: key, slot: slot, lifecycle: lifecycle, now: now, release_settled: session_release_settled_for_slot(stores: stores, host: host, slot: slot), charge: charge),
-    closing: r => join([r, "; unit ", unit_lifecycle_wire(u: lifecycle)], ""),
+    closing: r => join([r, "; unit ", gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: lifecycle)], ""),
   )
 }
 
-fn session_operator_settle_one(stores: SessionPlacementStores, host: String, key: NonEmptyStr, reason: NonEmptyStr) -> SessionSettlement {
-  let slot = attempt_slot_read(store: stores.slots.slots, reference: key)
+fn session_operator_settle_one(stores: SessionPlacementStores, host: String, key: std.types.NonEmptyStr, reason: std.types.NonEmptyStr) -> SessionSettlement {
+  let slot = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: key)
   session_settle_execute(
     stores: stores, host: host, key: key,
     decision: session_operator_settle_decide(key: key, slot: slot, reason: reason, release_settled: session_release_settled_for_slot(stores: stores, host: host, slot: slot)),
@@ -1710,7 +1654,7 @@ fn session_operator_settle_one(stores: SessionPlacementStores, host: String, key
   )
 }
 
-fn session_settle_release(stores: SessionPlacementStores, host: String, unit: NonEmptyStr, attempt: SessionAttemptName, reason: String) -> SessionSettlement {
+fn session_settle_release(stores: SessionPlacementStores, host: String, unit: std.types.NonEmptyStr, attempt: SessionAttemptName, reason: String) -> SessionSettlement {
   match session_reference_ordinal(reference: unit as String, node_id: attempt.node_id, attempt_key: attempt.attempt_key) {
     Absent => SessionSettlementRefused { unit: unit as String, detail: join(["the slot's reference ", unit as String, " is not a unit ", attempt.node_id, ":", attempt.attempt_key, "'s own naming can produce; it is not released"], "") }
     Present { value: ordinal } => {
@@ -1727,8 +1671,8 @@ fn session_settle_release(stores: SessionPlacementStores, host: String, unit: No
     SessionPlacementForeign { unit: _, detail: _ } => none
     SessionPlacementUnnameable { detail: _ } => none
   }
-  let why = join(["settled: ", reason], "") as NonEmptyStr
-  let freed = compute_release_on(store: stores.store, partition: stores.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, writers: stores.writers, reference: unit, reason: why)
+  let why = join(["settled: ", reason], "") as std.types.NonEmptyStr
+  let freed = gunbc.compute.host_capacity.compute_release_on(store: stores.store, partition: stores.partition, appropriation: session_ledger_fold_ceiling, release_law: gunbc.compute.host_capacity.agent_session_release_law, writers: stores.writers, reference: unit, reason: why)
   let write = session_placement_release_write(records_dir: stores.records_dir, node_id: attempt.node_id, attempt_key: attempt.attempt_key, ordinal: ordinal, grant_binding: binding, reason: why, freed: freed)
   SessionSettlementReleaseAttempted { unit: unit as String, freed: freed, detail: join([reason, session_write_note(w: write)], "") }
     }
@@ -1736,55 +1680,98 @@ fn session_settle_release(stores: SessionPlacementStores, host: String, unit: No
 }
 
 type SessionSlotRecords
-  = SessionSlotRecordsRead { records: List<AttemptRecord>, unreadable: List<String> }
+  = SessionSlotRecordsRead { records: std.types.List<gunbc.compute.attempt_lifecycle.AttemptRecord>, unreadable: std.types.List<String> }
   | SessionSlotRecordsRefused { detail: String }
 
 type SessionSlotObserved
-  = SessionSlotObservedHeld { record: AttemptRecord }
-  | SessionSlotObservedUnreadable { line: String }
+  = SessionSlotObservedHeld { record: gunbc.compute.attempt_lifecycle.AttemptRecord }
+  | SessionSlotObservedUnreadable { key: std.types.NonEmptyStr, detail: String, legacy: gunbc.compute.attempt_lifecycle.AttemptSlotLegacyReading }
   | SessionSlotObservedAbsent
 
-fn session_placement_slot_records(stores: SessionPlacementStores) -> SessionSlotRecords {
-  match attempt_slot_keys(store: stores.slots.slots) {
-    AttemptSlotKeysListed { keys } => {
-      let observed = map(keys, k => match attempt_slot_read(store: stores.slots.slots, reference: k) {
-        AttemptSlotHeld { record: r, generation: _ } => SessionSlotObservedHeld { record: r }
-        AttemptSlotAbsent => SessionSlotObservedAbsent
-        AttemptSlotUnreadable { detail: d } => SessionSlotObservedUnreadable { line: join([k as String, ": ", d], "") }
-      })
-      SessionSlotRecordsRead {
-        records: flat_map(observed, o => match o {
-          SessionSlotObservedHeld { record: r } => [r]
-          SessionSlotObservedUnreadable { line: _ } => []
-          SessionSlotObservedAbsent => []
-        }),
-        unreadable: flat_map(observed, o => match o {
-          SessionSlotObservedUnreadable { line: l } => [l]
-          SessionSlotObservedHeld { record: _ } => []
-          SessionSlotObservedAbsent => []
-        }),
-      }
+fn session_slot_observed(stores: SessionPlacementStores, key: std.types.NonEmptyStr) -> SessionSlotObserved {
+  match gunbc.compute.attempt_lifecycle.attempt_slot_read(store: stores.slots.slots, reference: key) {
+    gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record, generation: _ } => SessionSlotObservedHeld { record: record }
+    gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => SessionSlotObservedAbsent
+    gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail } => SessionSlotObservedUnreadable {
+      key: key, detail: detail, legacy: gunbc.compute.attempt_lifecycle.legacy_attempt_record_at(store: stores.slots.slots, reference: key),
     }
-    AttemptSlotKeysRefused { detail: d } => SessionSlotRecordsRefused { detail: join(["the session slot store: ", d], "") }
-    AttemptSlotKeysAbsent { store: _ } => SessionSlotRecordsRefused { detail: "the session slot store's own directory was never created; the census proves there is no attempt-slot key to read, and no record is claimed" }
   }
 }
 
-fn session_placement_settle_pass_at(stores: SessionPlacementStores, host: String, lifecycle_of: fn(NonEmptyStr) -> UnitLifecycle, now: EpochSecs) -> SessionSettlePass {
-  match attempt_slot_keys(store: stores.slots.slots) {
-    AttemptSlotKeysListed { keys } => session_settle_keys(stores: stores, host: host, keys: keys, lifecycle_of: lifecycle_of, now: now)
-    AttemptSlotKeysRefused { detail: d } => SessionSettlePassRefused { detail: join(["the session slot store: ", d], "") }
-    AttemptSlotKeysAbsent { store: _ } => SessionSettlePassRefused { detail: "the session slot store's own directory was never created; a census answer is never a settlement pass, so nothing is settled and nothing is released" }
+type SessionSlotSnapshot
+  = SessionSlotsCaptured { stores: SessionPlacementStores, observed: std.types.List<SessionSlotObserved> }
+  | SessionSlotsAbsent
+  | SessionSlotsRefused { detail: String }
+
+fn session_slot_snapshot_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> SessionSlotSnapshot {
+  match session_placement_stores(instance: instance) {
+    SessionStoresUnresolved { detail } => SessionSlotsRefused { detail: detail }
+    SessionStoresResolved { stores } => session_slot_snapshot_in_store(stores: stores)
   }
 }
 
-fn session_settle_keys(stores: SessionPlacementStores, host: String, keys: List<NonEmptyStr>, lifecycle_of: fn(NonEmptyStr) -> UnitLifecycle, now: EpochSecs) -> SessionSettlePass {
-  let charges = compute_seat_charge_scans(store: stores.store, partition: stores.partition)
-  SessionSettlePassRan { settlements: map(keys, k => session_settle_one(stores: stores, host: host, key: k, lifecycle: lifecycle_of(k), now: now, charge: seat_charge_of_scan(reading: charges, reference: k))) }
+fn session_slot_snapshot_in_store(stores: SessionPlacementStores) -> SessionSlotSnapshot {
+  match gunbc.compute.attempt_lifecycle.attempt_slot_keys(store: stores.slots.slots) {
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysListed { keys } => SessionSlotsCaptured {
+      stores: stores, observed: map(keys, k => session_slot_observed(stores: stores, key: k)),
+    }
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysRefused { detail } => SessionSlotsRefused { detail: join(["the session slot store: ", detail], "") }
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysAbsent { store: _ } => SessionSlotsAbsent
+  }
 }
 
-fn session_placement_settle_pass(instance: HostDashboardInstance, stores: SessionPlacementStores) -> SessionSettlePass {
-  match now_epoch_seconds() {
+fn session_slot_snapshot_records(snapshot: SessionSlotSnapshot) -> SessionSlotRecords {
+  match snapshot {
+    SessionSlotsCaptured { stores: _, observed } => SessionSlotRecordsRead {
+      records: flat_map(observed, o => match o {
+        SessionSlotObservedHeld { record: r } => [r]
+        _ => []
+      }),
+      unreadable: flat_map(observed, o => match o {
+        SessionSlotObservedUnreadable { key, detail, legacy: _ } => [join([key as String, ": ", detail], "")]
+        _ => []
+      }),
+    }
+    SessionSlotsRefused { detail } => SessionSlotRecordsRefused { detail: detail }
+    SessionSlotsAbsent => SessionSlotRecordsRefused { detail: "the session slot store's own directory was never created; the census proves there is no attempt-slot key to read, and no record is claimed" }
+  }
+}
+
+fn session_snapshot_worker_ordinals(observed: std.types.List<SessionSlotObserved>, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> SessionWorkerOrdinalReading {
+  let acc = fold(observed, init: SessionWorkerOrdinalsFold { unobservable: false, detail: "", ordinals: [] },
+    f: fn(acc, row) { session_worker_ordinals_add(node_id: node_id, attempt_key: attempt_key, acc: acc, observed: row) })
+  if acc.unobservable { SessionWorkerOrdinalsUnobservable { detail: acc.detail } }
+  else { SessionWorkerOrdinals { ordinals: acc.ordinals } }
+}
+
+fn session_snapshot_worker_ordinal(snapshot: SessionSlotSnapshot, host: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> Int? {
+  match snapshot {
+    SessionSlotsRefused { detail: _ } => none
+    SessionSlotsAbsent => session_worker_ordinal_max(reading: SessionWorkerOrdinals { ordinals: [] })
+    SessionSlotsCaptured { stores, observed } => session_current_worker_ordinal_over(
+      reading: session_snapshot_worker_ordinals(observed: observed, node_id: node_id, attempt_key: attempt_key),
+      start_of: o => session_worker_start_standing(observation: session_placement_observe_at(
+        stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: o,
+      )),
+    )
+  }
+}
+
+fn session_placement_settle_pass_at(stores: SessionPlacementStores, host: String, lifecycle_of: fn(std.types.NonEmptyStr) -> gunbc.compute.attempt_lifecycle.UnitLifecycle, now: std.types.EpochSecs) -> SessionSettlePass {
+  match gunbc.compute.attempt_lifecycle.attempt_slot_keys(store: stores.slots.slots) {
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysListed { keys } => session_settle_keys(stores: stores, host: host, keys: keys, lifecycle_of: lifecycle_of, now: now)
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysRefused { detail: d } => SessionSettlePassRefused { detail: join(["the session slot store: ", d], "") }
+    gunbc.compute.attempt_lifecycle.AttemptSlotKeysAbsent { store: _ } => SessionSettlePassRefused { detail: "the session slot store's own directory was never created; a census answer is never a settlement pass, so nothing is settled and nothing is released" }
+  }
+}
+
+fn session_settle_keys(stores: SessionPlacementStores, host: String, keys: std.types.List<std.types.NonEmptyStr>, lifecycle_of: fn(std.types.NonEmptyStr) -> gunbc.compute.attempt_lifecycle.UnitLifecycle, now: std.types.EpochSecs) -> SessionSettlePass {
+  let charges = gunbc.compute.host_capacity.compute_seat_charge_scans(store: stores.store, partition: stores.partition)
+  SessionSettlePassRan { settlements: map(keys, k => session_settle_one(stores: stores, host: host, key: k, lifecycle: lifecycle_of(k), now: now, charge: gunbc.compute.host_capacity.seat_charge_of_scan(reading: charges, reference: k))) }
+}
+
+fn session_placement_settle_pass(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, stores: SessionPlacementStores) -> SessionSettlePass {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
     Absent => SessionSettlePassRefused { detail: "the host clock could not be read as epoch seconds, and the reserved-state trigger compares against a deadline" }
     Present { value: now } => session_placement_settle_pass_at(stores: stores, host: instance.host_identity as String, lifecycle_of: u => session_worker_unit_lifecycle_for_instance(instance: instance, unit: u), now: now)
   }

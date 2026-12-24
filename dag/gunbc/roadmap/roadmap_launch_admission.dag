@@ -1,70 +1,29 @@
 module gunbc.roadmap.roadmap_launch_admission
 
-import std.types { String, Int, List, Bool, NonEmptyStr }
-import extdeps.posix.signal { linux_standard_signal_render }
-import std.content_hash { Fnv1a64Structural, Sha1Digest, Sha1DigestHex, content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapEdge }
-import gunbc.roadmap.roadmap_document { RoadmapDocument }
-import gunbc.roadmap.roadmap_spawner { doc_all_nodes, doc_all_edges, ReadinessGraph, readiness_graph, node_readiness_in_graph }
-import gunbc.roadmap.roadmap_lineage { lineage_lookup }
-import gunbc.roadmap.roadmap_readiness {
-  ReadinessGap, GapDispatch, NodeReadiness, ReadyToDispatch, NotReady,
-  node_readiness, readiness_text, readiness_reason_text,
-}
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { DashboardActuationPosture, DashboardObserveOnly, DashboardActuating }
-import gunbc.roadmap.roadmap_attempt_occurrence {
-  DispatchAttemptOccurrence, AttemptOccurrenceObserved, AttemptOccurrenceUnclassified,
-  AttemptOccurrenceForeign, AttemptOccurrenceMalformed, attempt_container_name,
-}
-import gunbc.deploy_transition { ActuationAdmission, ActuationAdmitted, ActuationRefused }
-import gunbc.fleet.origin_main_revision_observe {
-  LocalTreeRevision, LocalTreeRevisionObserved, LocalTreeRevisionUnobserved,
-  LandedOnAdmittedStanding, TreeLandedOnAdmitted, TreeNotLandedOnAdmitted, TreeLandedUnobserved,
-}
-import extdeps.git.object_store { GitObjectId, GitSha1ObjectId, git_object_id_wire_hex, git_object_id_from_untagged_hex }
-import gunbc.worker_lifecycle {
-  WorkerProcessEvidence, WorkerProcessRunning, WorkerProcessExited, WorkerProcessSignaled, WorkerProcessAbsent, WorkerProcessUnobserved,
-}
-import gunbc.roadmap.roadmap_belt { BeltCapacity, belt_free_slots_int }
-import gunbc.roadmap.roadmap_spawn_mode {
-  SpawnMode, Paused, ManualReady, AutomaticReady, spawn_mode_label, spawn_mode_of_label,
-  LaunchCause, Operator, Timer, OperatorOrder, launch_cause_label, launch_cause_of_label, launch_cause_kind_label,
-  WorkGateStanding, WorkStart, Launch, WorkPassed, WorkWithheldBy, WorkWithheldCause, WithheldByMode, WithheldOrderRefused,
-  work_gate, work_withheld_cause_text,
-}
-import gunbc.roadmap.roadmap_operator_order { OperatorOrderEvidence, FirstAttemptNotObserved, OrderAbsent }
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonKeyValue, json_string, json_object, json_kv }
-import extdeps.languages.json.parse {
-  json_object_unique_member,
-  JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
 
 type LaunchIdentity {
-  node_id: RoadmapNodeId
-  cause: LaunchCause
-  mode: SpawnMode
-  instance_id: NonEmptyStr
-  revision: GitObjectId
+  node_id: gunbc.planning.piece.MintedIdentity
+  cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause
+  mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode
+  instance_id: std.types.NonEmptyStr
+  revision: extdeps.git.object_store.GitObjectId
 }
 
 fn launch_identity_node_id_text(id: LaunchIdentity) -> String { id.node_id as String }
 fn launch_identity_instance_text(id: LaunchIdentity) -> String { id.instance_id as String }
-fn launch_identity_revision_hex(id: LaunchIdentity) -> String { git_object_id_wire_hex(oid: id.revision) as String }
+fn launch_identity_revision_hex(id: LaunchIdentity) -> String { extdeps.git.object_store.git_object_id_wire_hex(oid: id.revision) as String }
 
-fn launch_identity_json(id: LaunchIdentity) -> JsonValue {
-  json_object(members: launch_identity_json_members(id: id))
+fn launch_identity_json(id: LaunchIdentity) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: launch_identity_json_members(id: id))
 }
 
-fn launch_identity_json_members(id: LaunchIdentity) -> List<JsonKeyValue> {
+fn launch_identity_json_members(id: LaunchIdentity) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "node_id", value: json_string(s: launch_identity_node_id_text(id: id))),
-    json_kv(key: "cause", value: json_string(s: launch_cause_label(c: id.cause))),
-    json_kv(key: "mode", value: json_string(s: spawn_mode_label(m: id.mode))),
-    json_kv(key: "instance_id", value: json_string(s: launch_identity_instance_text(id: id))),
-    json_kv(key: "revision", value: json_string(s: launch_identity_revision_hex(id: id))),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: launch_identity_node_id_text(id: id))),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_spawn_mode.launch_cause_label(c: id.cause))),
+    extdeps.languages.json.emit.json_kv(key: "mode", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: id.mode))),
+    extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: launch_identity_instance_text(id: id))),
+    extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: launch_identity_revision_hex(id: id))),
   ]
 }
 
@@ -76,13 +35,13 @@ type LaunchIdentityMemberRead
   = LaunchIdentityMemberString { value: String }
   | LaunchIdentityMemberRefused { reason: String }
 
-fn launch_identity_member_string(doc: JsonValue, key: String) -> LaunchIdentityMemberRead {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: v } } => LaunchIdentityMemberString { value: v }
-    JsonMemberFound { value: _ } => LaunchIdentityMemberRefused { reason: join(["launch identity ", key, " is not a string"], "") }
-    JsonMemberAbsent => LaunchIdentityMemberRefused { reason: join(["launch identity ", key, " is missing"], "") }
-    JsonMemberDuplicated { count } => LaunchIdentityMemberRefused { reason: join(["launch identity ", key, " appears ", to_string(count), " times"], "") }
-    JsonMemberNotAnObject => LaunchIdentityMemberRefused { reason: "launch identity document is not an object" }
+fn launch_identity_member_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> LaunchIdentityMemberRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: v } } => LaunchIdentityMemberString { value: v }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => LaunchIdentityMemberRefused { reason: join(["launch identity ", key, " is not a string"], "") }
+    extdeps.languages.json.parse.JsonMemberAbsent => LaunchIdentityMemberRefused { reason: join(["launch identity ", key, " is missing"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count } => LaunchIdentityMemberRefused { reason: join(["launch identity ", key, " appears ", to_string(count), " times"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => LaunchIdentityMemberRefused { reason: "launch identity document is not an object" }
   }
 }
 
@@ -94,23 +53,37 @@ fn launch_identity_non_empty(key: String, value: String) -> LaunchIdentityMember
   }
 }
 
-fn launch_identity_of_json(doc: JsonValue) -> LaunchIdentityDecode {
+fn launch_identity_subject(value: String) -> LaunchIdentityMemberRead {
+  match launch_identity_non_empty(key: "node_id", value: value) {
+    LaunchIdentityMemberRefused { reason } => LaunchIdentityMemberRefused { reason: reason }
+    LaunchIdentityMemberString { value: key } => {
+      let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: key)
+      match subject {
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: _ } => LaunchIdentityMemberString { value: key }
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => LaunchIdentityMemberRefused { reason: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: "launch identity node_id") }
+        gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => LaunchIdentityMemberRefused { reason: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: "launch identity node_id") }
+      }
+    }
+  }
+}
+
+fn launch_identity_of_json(doc: extdeps.languages.json.emit.JsonValue) -> LaunchIdentityDecode {
   match launch_identity_member_string(doc: doc, key: "node_id") {
     LaunchIdentityMemberRefused { reason } => LaunchIdentityUnreadable { reason: reason }
     LaunchIdentityMemberString { value: node_id_text } =>
-      match launch_identity_non_empty(key: "node_id", value: node_id_text) {
+      match launch_identity_subject(value: node_id_text) {
         LaunchIdentityMemberRefused { reason } => LaunchIdentityUnreadable { reason: reason }
         LaunchIdentityMemberString { value: node_id } =>
       match launch_identity_member_string(doc: doc, key: "cause") {
         LaunchIdentityMemberRefused { reason } => LaunchIdentityUnreadable { reason: reason }
         LaunchIdentityMemberString { value: cause_label } =>
-          match launch_cause_of_label(label: cause_label) {
+          match gunbc.roadmap.roadmap_spawn_mode.launch_cause_of_label(label: cause_label) {
             Absent => LaunchIdentityUnreadable { reason: join(["launch identity cause is not in the closed vocabulary: ", cause_label], "") }
             Present { value: cause } =>
               match launch_identity_member_string(doc: doc, key: "mode") {
                 LaunchIdentityMemberRefused { reason } => LaunchIdentityUnreadable { reason: reason }
                 LaunchIdentityMemberString { value: mode_label } =>
-                  match spawn_mode_of_label(label: mode_label) {
+                  match gunbc.roadmap.roadmap_spawn_mode.spawn_mode_of_label(label: mode_label) {
                     Absent => LaunchIdentityUnreadable { reason: join(["launch identity mode is not in the closed vocabulary: ", mode_label], "") }
                     Present { value: mode } =>
                       match launch_identity_member_string(doc: doc, key: "instance_id") {
@@ -122,14 +95,14 @@ fn launch_identity_of_json(doc: JsonValue) -> LaunchIdentityDecode {
                           match launch_identity_member_string(doc: doc, key: "revision") {
                             LaunchIdentityMemberRefused { reason } => LaunchIdentityUnreadable { reason: reason }
                             LaunchIdentityMemberString { value: revision_hex } =>
-                              match git_object_id_from_untagged_hex(hex: revision_hex) {
+                              match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: revision_hex) {
                                 Absent => LaunchIdentityUnreadable { reason: join(["launch identity revision is not a git object id: ", revision_hex], "") }
                                 Present { value: revision } =>
                                   LaunchIdentityDecoded { identity: LaunchIdentity {
-                                    node_id: node_id as NonEmptyStr as RoadmapNodeId,
+                                    node_id: node_id as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
                                     cause: cause,
                                     mode: mode,
-                                    instance_id: instance_id as NonEmptyStr,
+                                    instance_id: instance_id as std.types.NonEmptyStr,
                                     revision: revision,
                                   } }
                               }
@@ -145,50 +118,50 @@ fn launch_identity_of_json(doc: JsonValue) -> LaunchIdentityDecode {
 }
 
 type AttemptLaunchRecordDecode
-  = AttemptLaunchBound { identity: LaunchIdentity, attempt_key: NonEmptyStr }
+  = AttemptLaunchBound { identity: LaunchIdentity, attempt_key: std.types.NonEmptyStr }
   | AttemptLaunchUnbound { identity: LaunchIdentity }
   | AttemptLaunchUnreadable { reason: String }
 
-fn attempt_launch_record_json(id: LaunchIdentity, attempt_key: NonEmptyStr) -> JsonValue {
-  json_object(members: concat(launch_identity_json_members(id: id), [
-    json_kv(key: "attempt_key", value: json_string(s: attempt_key as String)),
+fn attempt_launch_record_json(id: LaunchIdentity, attempt_key: std.types.NonEmptyStr) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(launch_identity_json_members(id: id), [
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: attempt_key as String)),
   ]))
 }
 
-fn attempt_launch_record_bound(doc: JsonValue, identity: LaunchIdentity) -> AttemptLaunchRecordDecode {
+fn attempt_launch_record_bound(doc: extdeps.languages.json.emit.JsonValue, identity: LaunchIdentity) -> AttemptLaunchRecordDecode {
   match launch_identity_member_string(doc: doc, key: "attempt_key") {
     LaunchIdentityMemberRefused { reason } => AttemptLaunchUnreadable { reason: reason }
     LaunchIdentityMemberString { value: k } =>
       match launch_identity_non_empty(key: "attempt_key", value: k) {
         LaunchIdentityMemberRefused { reason } => AttemptLaunchUnreadable { reason: reason }
-        LaunchIdentityMemberString { value: key } => AttemptLaunchBound { identity: identity, attempt_key: key as NonEmptyStr }
+        LaunchIdentityMemberString { value: key } => AttemptLaunchBound { identity: identity, attempt_key: key as std.types.NonEmptyStr }
       }
   }
 }
 
-fn attempt_launch_record_of_json(doc: JsonValue) -> AttemptLaunchRecordDecode {
+fn attempt_launch_record_of_json(doc: extdeps.languages.json.emit.JsonValue) -> AttemptLaunchRecordDecode {
   match launch_identity_of_json(doc: doc) {
     LaunchIdentityUnreadable { reason } => AttemptLaunchUnreadable { reason: reason }
     LaunchIdentityDecoded { identity } =>
-      match json_object_unique_member(v: doc, key: "attempt_key") {
-        JsonMemberAbsent => AttemptLaunchUnbound { identity: identity }
-        JsonMemberFound { value: _ } => attempt_launch_record_bound(doc: doc, identity: identity)
-        JsonMemberDuplicated { count: _ } => attempt_launch_record_bound(doc: doc, identity: identity)
-        JsonMemberNotAnObject => attempt_launch_record_bound(doc: doc, identity: identity)
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "attempt_key") {
+        extdeps.languages.json.parse.JsonMemberAbsent => AttemptLaunchUnbound { identity: identity }
+        extdeps.languages.json.parse.JsonMemberFound { value: _ } => attempt_launch_record_bound(doc: doc, identity: identity)
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => attempt_launch_record_bound(doc: doc, identity: identity)
+        extdeps.languages.json.parse.JsonMemberNotAnObject => attempt_launch_record_bound(doc: doc, identity: identity)
       }
   }
 }
 
-fn launch_identity_null_revision() -> GitObjectId {
-  GitSha1ObjectId { digest: Sha1Digest { hex: "0000000000000000000000000000000000000000" as Sha1DigestHex } }
+fn launch_identity_null_revision() -> extdeps.git.object_store.GitObjectId {
+  extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "0000000000000000000000000000000000000000" as std.content_hash.Sha1DigestHex } }
 }
 
 fn launch_identity_exemplar() -> LaunchIdentity {
   LaunchIdentity {
-    node_id: "x" as NonEmptyStr as RoadmapNodeId,
-    cause: Operator,
-    mode: ManualReady,
-    instance_id: "exemplar-instance" as NonEmptyStr,
+    node_id: "x" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    cause: gunbc.roadmap.roadmap_spawn_mode.Operator,
+    mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
+    instance_id: "exemplar-instance" as std.types.NonEmptyStr,
     revision: launch_identity_null_revision(),
   }
 }
@@ -201,15 +174,15 @@ type LaunchRefusal
   | LaunchRevisionNotLanded { local: String, admitted: String }
   | LaunchAuthorityUnobserved { detail: String }
   | LaunchNodeUnknown
-  | LaunchNotReady { missing: List<ReadinessGap> }
+  | LaunchNotReady { missing: std.types.List<gunbc.roadmap.roadmap_readiness.ReadinessGap> }
   | LaunchSessionsUnobservable { reason: String }
   | LaunchAlreadyLive { session_name: String }
   | LaunchStaleSession { session_name: String, detail: String }
   | LaunchLivenessUnobserved { session_name: String, reason: String }
-  | LaunchSessionMultiplicityConflict { session_names: List<String>, session_count: Int }
+  | LaunchSessionMultiplicityConflict { session_names: std.types.List<String>, session_count: Int }
   | LaunchNoCapacity { occupied: Int, max_concurrent: Int }
-  | LaunchCauseNotPermitted { cause: LaunchCause, mode: SpawnMode }
-  | LaunchOrderRefused { cause: WorkWithheldCause }
+  | LaunchCauseNotPermitted { cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode }
+  | LaunchOrderRefused { cause: gunbc.roadmap.roadmap_spawn_mode.WorkWithheldCause }
   | LaunchGateNotEvaluated { gate: String }
   | LaunchNoPlacementGrant { detail: String }
   | LaunchNodeRetired { by: String, reason: String }
@@ -253,22 +226,22 @@ fn launch_refusal_reason(r: LaunchRefusal) -> String {
       join(["dispatch tree ", local, " has not landed on the admitted revision ", admitted], "")
     LaunchAuthorityUnobserved { detail } => join(["roadmap authority projection refused: ", detail], "")
     LaunchNodeUnknown => "node is not in the roadmap authority"
-    LaunchNotReady { missing } => join([readiness_text(r: NotReady { missing: missing }), " -- ", readiness_reason_text(r: NotReady { missing: missing })], "")
+    LaunchNotReady { missing } => join([gunbc.roadmap.roadmap_readiness.readiness_text(r: gunbc.roadmap.roadmap_readiness.NotReady { missing: missing }), " -- ", gunbc.roadmap.roadmap_readiness.readiness_reason_text(r: gunbc.roadmap.roadmap_readiness.NotReady { missing: missing })], "")
     LaunchSessionsUnobservable { reason } => join(["live session set could not be observed: ", reason], "")
     LaunchAlreadyLive { session_name } => join(["attempt already live in ", session_name], "")
     LaunchStaleSession { session_name, detail } => join([session_name, ": ", detail], "")
     LaunchLivenessUnobserved { session_name, reason } => join([session_name, ": ", reason], "")
     LaunchSessionMultiplicityConflict { session_names, session_count } => join([to_string(session_count), " sessions claim this node: ", join(session_names, ", ")], "")
     LaunchNoCapacity { occupied, max_concurrent } => join(["belt at capacity: ", to_string(occupied), " of ", to_string(max_concurrent), " slots occupied"], "")
-    LaunchCauseNotPermitted { cause, mode } => join(["cause ", launch_cause_label(c: cause), " may not start new work in spawn mode ", spawn_mode_label(m: mode)], "")
-    LaunchOrderRefused { cause } => join(["the operator order does not admit this launch: ", work_withheld_cause_text(c: cause)], "")
+    LaunchCauseNotPermitted { cause, mode } => join(["cause ", gunbc.roadmap.roadmap_spawn_mode.launch_cause_label(c: cause), " may not start new work in spawn mode ", gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: mode)], "")
+    LaunchOrderRefused { cause } => join(["the operator order does not admit this launch: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_cause_text(c: cause)], "")
     LaunchGateNotEvaluated { gate } => join(["gate ", gate, " was not evaluated; fail-closed"], "")
     LaunchNoPlacementGrant { detail } => join(["the agent session holds no placement grant, so it is not spawned: ", detail], "")
     LaunchNodeRetired { by, reason } => join(["the node's lineage was retired by ", by, ": ", reason], "")
   }
 }
 
-fn launch_refusal_exemplars() -> List<LaunchRefusal> {
+fn launch_refusal_exemplars() -> std.types.List<LaunchRefusal> {
   [
     LaunchNoActuatingInstance { reason: "r" },
     LaunchInstanceActuationRefused { instance_id: "i", reason: "r" },
@@ -277,15 +250,15 @@ fn launch_refusal_exemplars() -> List<LaunchRefusal> {
     LaunchRevisionNotLanded { local: "l", admitted: "a" },
     LaunchAuthorityUnobserved { detail: "d" },
     LaunchNodeUnknown,
-    LaunchNotReady { missing: [GapDispatch] },
+    LaunchNotReady { missing: [gunbc.roadmap.roadmap_readiness.GapDispatch] },
     LaunchSessionsUnobservable { reason: "r" },
     LaunchAlreadyLive { session_name: "s" },
     LaunchStaleSession { session_name: "s", detail: "d" },
     LaunchLivenessUnobserved { session_name: "s", reason: "r" },
     LaunchSessionMultiplicityConflict { session_names: ["s1", "s2"], session_count: 2 },
     LaunchNoCapacity { occupied: 3, max_concurrent: 3 },
-    LaunchCauseNotPermitted { cause: Timer, mode: ManualReady },
-    LaunchOrderRefused { cause: WithheldOrderRefused { refusal: OrderAbsent { order_id: "o" as NonEmptyStr } } },
+    LaunchCauseNotPermitted { cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    LaunchOrderRefused { cause: gunbc.roadmap.roadmap_spawn_mode.WithheldOrderRefused { refusal: gunbc.roadmap.roadmap_operator_order.OrderAbsent { order_id: "o" as std.types.NonEmptyStr } } },
     LaunchGateNotEvaluated { gate: "g" },
     LaunchNoPlacementGrant { detail: "d" },
     LaunchNodeRetired { by: "op", reason: "operator ended the lineage" },
@@ -295,27 +268,27 @@ fn launch_refusal_exemplars() -> List<LaunchRefusal> {
 type LaunchCensusRow {
   session_name: String
   node_id: String
-  process: WorkerProcessEvidence
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence
 }
 
-fn occurrence_census_row(o: DispatchAttemptOccurrence) -> LaunchCensusRow? {
+fn occurrence_census_row(o: gunbc.roadmap.roadmap_attempt_occurrence.DispatchAttemptOccurrence) -> LaunchCensusRow? {
   match o {
-    AttemptOccurrenceObserved { node, attempt: _, container, process, spawn_identity: _ } =>
+    gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceObserved { node, attempt: _, container, process, spawn_identity: _ } =>
       match container {
         Absent => none
         Present { value: c } =>
-          Present { value: LaunchCensusRow { session_name: attempt_container_name(c: c), node_id: node, process: process } }
+          Present { value: LaunchCensusRow { session_name: gunbc.roadmap.roadmap_attempt_occurrence.attempt_container_name(c: c), node_id: node, process: process } }
       }
-    AttemptOccurrenceUnclassified { observed_container, process, node_hint, cause: _ } =>
+    gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceUnclassified { observed_container, process, node_hint, cause: _ } =>
       Present { value: LaunchCensusRow {
-        session_name: attempt_container_name(c: observed_container),
+        session_name: gunbc.roadmap.roadmap_attempt_occurrence.attempt_container_name(c: observed_container),
         node_id: match node_hint { Present { value: n } => n  Absent => "" },
         process: process,
       } }
-    AttemptOccurrenceForeign { observed_container: _ } => none
-    AttemptOccurrenceMalformed { observed_container, process, cause: _ } =>
+    gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceForeign { observed_container: _ } => none
+    gunbc.roadmap.roadmap_attempt_occurrence.AttemptOccurrenceMalformed { observed_container, process, cause: _ } =>
       Present { value: LaunchCensusRow {
-        session_name: attempt_container_name(c: observed_container),
+        session_name: gunbc.roadmap.roadmap_attempt_occurrence.attempt_container_name(c: observed_container),
         node_id: "",
         process: process,
       } }
@@ -324,19 +297,19 @@ fn occurrence_census_row(o: DispatchAttemptOccurrence) -> LaunchCensusRow? {
 
 type LaunchSessionsStanding
   = LaunchSessionsPending
-  | LaunchSessionsObserved { live: List<LaunchCensusRow> }
+  | LaunchSessionsObserved { live: std.types.List<LaunchCensusRow> }
   | LaunchSessionsUnobserved { reason: String }
 
 type LaunchHostStanding
   = LaunchHostObserved {
-      instance_id: NonEmptyStr,
-      actuation: DashboardActuationPosture,
-      transition: ActuationAdmission,
-      revision: LocalTreeRevision,
+      instance_id: std.types.NonEmptyStr,
+      actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuationPosture,
+      transition: gunbc.deploy_transition.ActuationAdmission,
+      revision: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision,
       sessions: LaunchSessionsStanding,
-      capacity: BeltCapacity,
-      mode: SpawnMode,
-      orders: OperatorOrderEvidence,
+      capacity: gunbc.roadmap.roadmap_belt.BeltCapacity,
+      mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode,
+      orders: gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence,
     }
   | LaunchHostObserveOnly { instance_id: String }
   | LaunchHostHalted { instance_id: String, gate: LaunchHostGate, refusal: LaunchRefusal }
@@ -351,10 +324,10 @@ fn launch_host_halt_transition(instance_id: String, reason: String) -> LaunchHos
 }
 
 type LaunchHostRevisionStage
-  = HostRevisionObserved { revision: LocalTreeRevision }
+  = HostRevisionObserved { revision: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision }
   | HostRevisionHalted { standing: LaunchHostStanding }
 
-fn launch_host_stage_revision(instance_id: String, revision: LocalTreeRevision) -> LaunchHostRevisionStage {
+fn launch_host_stage_revision(instance_id: String, revision: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision) -> LaunchHostRevisionStage {
   match launch_gate_revision(revision: revision) {
     GatePassed => HostRevisionObserved { revision: revision }
     GateRefused { refusal } =>
@@ -400,28 +373,28 @@ fn launch_host_unobserved_static_render() -> LaunchHostStanding {
 }
 
 type LaunchGraphStanding
-  = LaunchGraphProjected { nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, readiness: ReadinessGraph }
+  = LaunchGraphProjected { nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>, readiness: gunbc.roadmap.roadmap_spawner.ReadinessGraph }
   | LaunchGraphUnobserved { detail: String }
 
 fn launch_graph_of_document(
-  doc: RoadmapDocument,
-  accepted: List<RoadmapNodeId>,
-  withheld: List<RoadmapNodeId>,
-  receipt_mismatched: List<RoadmapNodeId>,
+  doc: gunbc.roadmap.roadmap_document.RoadmapDocument,
+  accepted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  receipt_mismatched: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> LaunchGraphStanding {
-  let nodes = doc_all_nodes(doc: doc)
-  let edges = doc_all_edges(doc: doc)
+  let nodes = gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc)
+  let edges = gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc)
   LaunchGraphProjected {
     nodes: nodes,
     edges: edges,
-    readiness: readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
+    readiness: gunbc.roadmap.roadmap_spawner.readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
   }
 }
 
-fn launch_graph_of_projection(proj: RoadmapAuthorityProjection) -> LaunchGraphStanding {
+fn launch_graph_of_projection(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> LaunchGraphStanding {
   match proj {
-    RoadmapAuthorityProjectionRefused { detail } => LaunchGraphUnobserved { detail: detail }
-    RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } =>
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } => LaunchGraphUnobserved { detail: detail }
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } =>
       launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
   }
 }
@@ -451,7 +424,7 @@ type LaunchDecisionFacts {
   identity: LaunchIdentityStanding
 }
 
-fn launch_gate_template() -> List<LaunchGateRow> {
+fn launch_gate_template() -> std.types.List<LaunchGateRow> {
   launch_ledger_rows(l: LaunchGateLedger {
     instance: GateNotReached,
     transition: GateNotReached,
@@ -464,24 +437,24 @@ fn launch_gate_template() -> List<LaunchGateRow> {
   })
 }
 
-fn launch_gate_names() -> List<String> {
+fn launch_gate_names() -> std.types.List<String> {
   launch_gate_template() |> map(row => row.gate)
 }
 
-fn launch_rows_stages(rows: List<LaunchGateRow>) -> LaunchLedgerStages {
+fn launch_rows_stages(rows: std.types.List<LaunchGateRow>) -> LaunchLedgerStages {
   fold(rows, init: LaunchLedgerStages { pre_session: [], session: [] }, f: (acc, row) => match row.stage {
     PreSessionGate => LaunchLedgerStages { pre_session: concat(acc.pre_session, [row]), session: acc.session }
     SessionGate => LaunchLedgerStages { pre_session: acc.pre_session, session: concat(acc.session, [row]) }
   })
 }
 
-fn launch_contract_text_of_rows(rows: List<LaunchGateRow>) -> String {
+fn launch_contract_text_of_rows(rows: std.types.List<LaunchGateRow>) -> String {
   let stages = launch_rows_stages(rows: rows)
   join([
     "gates=", join(rows |> map(row => row.gate), ">"),
     ";refusals=", join(map(launch_refusal_exemplars(), r => launch_refusal_label(r: r)), ","),
-    ";modes=", join(map([Paused, ManualReady, AutomaticReady], m => spawn_mode_label(m: m)), ","),
-    ";causes=", join(map([Operator, Timer, OperatorOrder { order_id: "o" as NonEmptyStr }], c => launch_cause_kind_label(c: c)), ","),
+    ";modes=", join(map([gunbc.roadmap.roadmap_spawn_mode.Paused, gunbc.roadmap.roadmap_spawn_mode.ManualReady, gunbc.roadmap.roadmap_spawn_mode.AutomaticReady], m => gunbc.roadmap.roadmap_spawn_mode.spawn_mode_label(m: m)), ","),
+    ";causes=", join(map([gunbc.roadmap.roadmap_spawn_mode.Operator, gunbc.roadmap.roadmap_spawn_mode.Timer, gunbc.roadmap.roadmap_spawn_mode.OperatorOrder { order_id: "o" as std.types.NonEmptyStr }], c => gunbc.roadmap.roadmap_spawn_mode.launch_cause_kind_label(c: c)), ","),
     ";identity=node_id,cause,mode,instance_id,revision",
     ";occupancy=running+unobserved",
     ";pre_session=", join(stages.pre_session |> map(row => row.gate), ","),
@@ -499,7 +472,7 @@ type LaunchGateRow {
   verdict: LaunchGateVerdict
 }
 
-fn launch_ledger_rows(l: LaunchGateLedger) -> List<LaunchGateRow> {
+fn launch_ledger_rows(l: LaunchGateLedger) -> std.types.List<LaunchGateRow> {
   [
     LaunchGateRow { gate: "instance", stage: PreSessionGate, verdict: l.instance },
     LaunchGateRow { gate: "transition", stage: PreSessionGate, verdict: l.transition },
@@ -544,10 +517,10 @@ type LaunchInstanceOutcome
   = LaunchInstanceActuating
   | LaunchInstanceRefused { refusal: LaunchRefusal }
 
-fn launch_instance_outcome(instance_id: NonEmptyStr, actuation: DashboardActuationPosture) -> LaunchInstanceOutcome {
+fn launch_instance_outcome(instance_id: std.types.NonEmptyStr, actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuationPosture) -> LaunchInstanceOutcome {
   match actuation {
-    DashboardActuating => LaunchInstanceActuating
-    DashboardObserveOnly =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating => LaunchInstanceActuating
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly =>
       LaunchInstanceRefused { refusal: LaunchInstanceActuationRefused {
         instance_id: instance_id as String,
         reason: "dashboard instance is observe-only; launch refused before observation, provider preflight, or worktree creation",
@@ -555,7 +528,7 @@ fn launch_instance_outcome(instance_id: NonEmptyStr, actuation: DashboardActuati
   }
 }
 
-fn launch_gate_instance(instance_id: NonEmptyStr, actuation: DashboardActuationPosture) -> LaunchGateVerdict {
+fn launch_gate_instance(instance_id: std.types.NonEmptyStr, actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuationPosture) -> LaunchGateVerdict {
   match launch_instance_outcome(instance_id: instance_id, actuation: actuation) {
     LaunchInstanceActuating => GatePassed
     LaunchInstanceRefused { refusal } => GateRefused { refusal: refusal }
@@ -566,14 +539,14 @@ type LaunchTransitionOutcome
   = LaunchTransitionClear
   | LaunchTransitionRefused { refusal: LaunchRefusal }
 
-fn launch_transition_outcome(transition: ActuationAdmission) -> LaunchTransitionOutcome {
+fn launch_transition_outcome(transition: gunbc.deploy_transition.ActuationAdmission) -> LaunchTransitionOutcome {
   match transition {
-    ActuationAdmitted => LaunchTransitionClear
-    ActuationRefused { reason } => LaunchTransitionRefused { refusal: LaunchTransitionInhibited { reason: reason } }
+    gunbc.deploy_transition.ActuationAdmitted => LaunchTransitionClear
+    gunbc.deploy_transition.ActuationRefused { reason } => LaunchTransitionRefused { refusal: LaunchTransitionInhibited { reason: reason } }
   }
 }
 
-fn launch_gate_transition(transition: ActuationAdmission) -> LaunchGateVerdict {
+fn launch_gate_transition(transition: gunbc.deploy_transition.ActuationAdmission) -> LaunchGateVerdict {
   match launch_transition_outcome(transition: transition) {
     LaunchTransitionClear => GatePassed
     LaunchTransitionRefused { refusal } => GateRefused { refusal: refusal }
@@ -581,40 +554,40 @@ fn launch_gate_transition(transition: ActuationAdmission) -> LaunchGateVerdict {
 }
 
 type LaunchRevisionOutcome
-  = LaunchRevisionBound { oid: GitObjectId }
+  = LaunchRevisionBound { oid: extdeps.git.object_store.GitObjectId }
   | LaunchRevisionRefused { refusal: LaunchRefusal }
 
-fn launch_revision_outcome(revision: LocalTreeRevision) -> LaunchRevisionOutcome {
+fn launch_revision_outcome(revision: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision) -> LaunchRevisionOutcome {
   match revision {
-    LocalTreeRevisionObserved { revision: oid } => LaunchRevisionBound { oid: oid }
-    LocalTreeRevisionUnobserved { cause } => LaunchRevisionRefused { refusal: LaunchRevisionUnobserved { cause: cause } }
+    gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionObserved { revision: oid } => LaunchRevisionBound { oid: oid }
+    gunbc.fleet.origin_main_revision_observe.LocalTreeRevisionUnobserved { cause } => LaunchRevisionRefused { refusal: LaunchRevisionUnobserved { cause: cause } }
   }
 }
 
-fn launch_gate_revision(revision: LocalTreeRevision) -> LaunchGateVerdict {
+fn launch_gate_revision(revision: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision) -> LaunchGateVerdict {
   match launch_revision_outcome(revision: revision) {
     LaunchRevisionBound { oid: _ } => GatePassed
     LaunchRevisionRefused { refusal } => GateRefused { refusal: refusal }
   }
 }
 
-fn launch_gate_landed(standing: LandedOnAdmittedStanding) -> LaunchGateVerdict {
+fn launch_gate_landed(standing: gunbc.fleet.origin_main_revision_observe.LandedOnAdmittedStanding) -> LaunchGateVerdict {
   match standing {
-    TreeLandedOnAdmitted { local: _, admitted: _ } => GatePassed
-    TreeNotLandedOnAdmitted { local, admitted } =>
+    gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: _ } => GatePassed
+    gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local, admitted } =>
       GateRefused {
         refusal: LaunchRevisionNotLanded {
-          local: git_object_id_wire_hex(oid: local) as String,
-          admitted: git_object_id_wire_hex(oid: admitted) as String,
+          local: extdeps.git.object_store.git_object_id_wire_hex(oid: local) as String,
+          admitted: extdeps.git.object_store.git_object_id_wire_hex(oid: admitted) as String,
         },
       }
-    TreeLandedUnobserved { cause } =>
+    gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause } =>
       GateRefused { refusal: LaunchRevisionUnobserved { cause: cause } }
   }
 }
 
 type LaunchNodeLookup
-  = LaunchNodeFound { node: RoadmapNode, readiness: ReadinessGraph }
+  = LaunchNodeFound { node: gunbc.roadmap.roadmap_model.RoadmapNode, readiness: gunbc.roadmap.roadmap_spawner.ReadinessGraph }
   | LaunchNodeLookupRefused { refusal: LaunchRefusal }
 
 fn launch_lookup_node(graph: LaunchGraphStanding, node_id: String) -> LaunchNodeLookup {
@@ -622,54 +595,54 @@ fn launch_lookup_node(graph: LaunchGraphStanding, node_id: String) -> LaunchNode
     LaunchGraphUnobserved { detail } =>
       LaunchNodeLookupRefused { refusal: LaunchAuthorityUnobserved { detail: detail } }
     LaunchGraphProjected { nodes: _, edges: _, readiness } =>
-      match lineage_lookup(index: readiness.lineage, id: node_id) {
+      match gunbc.roadmap.roadmap_lineage.lineage_lookup(index: readiness.lineage, id: node_id) {
         Absent => LaunchNodeLookupRefused { refusal: LaunchNodeUnknown }
         Present { value: n } => LaunchNodeFound { node: n, readiness: readiness }
       }
   }
 }
 
-fn launch_node_readiness(node: RoadmapNode, readiness: ReadinessGraph, merged: List<Int>) -> NodeReadiness {
-  node_readiness_in_graph(node: node, graph: readiness, merged: merged)
+fn launch_node_readiness(node: gunbc.roadmap.roadmap_model.RoadmapNode, readiness: gunbc.roadmap.roadmap_spawner.ReadinessGraph, merged: std.types.List<Int>) -> gunbc.roadmap.roadmap_readiness.NodeReadiness {
+  gunbc.roadmap.roadmap_spawner.node_readiness_in_graph(node: node, graph: readiness, merged: merged)
 }
 
-fn launch_gate_readiness(node: RoadmapNode, readiness: ReadinessGraph, merged: List<Int>) -> LaunchGateVerdict {
+fn launch_gate_readiness(node: gunbc.roadmap.roadmap_model.RoadmapNode, readiness: gunbc.roadmap.roadmap_spawner.ReadinessGraph, merged: std.types.List<Int>) -> LaunchGateVerdict {
   match launch_node_readiness(node: node, readiness: readiness, merged: merged) {
-    ReadyToDispatch => GatePassed
-    NotReady { missing } => GateRefused { refusal: LaunchNotReady { missing: missing } }
+    gunbc.roadmap.roadmap_readiness.ReadyToDispatch => GatePassed
+    gunbc.roadmap.roadmap_readiness.NotReady { missing } => GateRefused { refusal: LaunchNotReady { missing: missing } }
   }
 }
 
-fn launch_session_liveness(session_name: String, process: WorkerProcessEvidence) -> LaunchGateVerdict {
+fn launch_session_liveness(session_name: String, process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> LaunchGateVerdict {
   match process {
-    WorkerProcessRunning { command: _ } =>
+    gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } =>
       GateRefused { refusal: LaunchAlreadyLive { session_name: session_name } }
-    WorkerProcessExited { exit_code, last_command } =>
+    gunbc.worker_lifecycle.WorkerProcessExited { exit_code, last_command } =>
       GateRefused { refusal: LaunchStaleSession {
         session_name: session_name,
         detail: join(["retained pane: process exited with status ", to_string(exit_code), "; last command ", last_command], ""),
       } }
-    WorkerProcessSignaled { signal, last_command } =>
+    gunbc.worker_lifecycle.WorkerProcessSignaled { signal, last_command } =>
       GateRefused { refusal: LaunchStaleSession {
         session_name: session_name,
-        detail: join(["retained pane: process killed by ", linux_standard_signal_render(n: signal), "; last command ", last_command], ""),
+        detail: join(["retained pane: process killed by ", extdeps.posix.signal.linux_standard_signal_render(n: signal), "; last command ", last_command], ""),
       } }
-    WorkerProcessAbsent =>
+    gunbc.worker_lifecycle.WorkerProcessAbsent =>
       GateRefused { refusal: LaunchStaleSession {
         session_name: session_name,
         detail: "session container is present but no provider process is attached",
       } }
-    WorkerProcessUnobserved { reason } =>
+    gunbc.worker_lifecycle.WorkerProcessUnobserved { reason } =>
       GateRefused { refusal: LaunchLivenessUnobserved { session_name: session_name, reason: reason as String } }
   }
 }
 
-fn launch_gate_live(sessions: LaunchSessionsStanding, node_id: String) -> LaunchGateVerdict {
+fn launch_gate_live(sessions: LaunchSessionsStanding, node_id: gunbc.planning.piece.MintedIdentity) -> LaunchGateVerdict {
   match sessions {
     LaunchSessionsPending => GateNotReached
     LaunchSessionsUnobserved { reason } => GateRefused { refusal: LaunchSessionsUnobservable { reason: reason } }
     LaunchSessionsObserved { live } => {
-      let matched = live |> filter(s => s.node_id == node_id)
+      let matched = live |> filter(s => s.node_id == (node_id as String))
       let n = count(matched)
       if n > 1 {
         GateRefused { refusal: LaunchSessionMultiplicityConflict {
@@ -686,13 +659,13 @@ fn launch_gate_live(sessions: LaunchSessionsStanding, node_id: String) -> Launch
   }
 }
 
-fn launch_occupying_count(live: List<LaunchCensusRow>) -> Int {
+fn launch_occupying_count(live: std.types.List<LaunchCensusRow>) -> Int {
   count(filter(live, s => match s.process {
-    WorkerProcessRunning { command: _ } => true
-    WorkerProcessUnobserved { reason: _ } => true
-    WorkerProcessExited { exit_code: _, last_command: _ } => false
-    WorkerProcessSignaled { signal: _, last_command: _ } => false
-    WorkerProcessAbsent => false
+    gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => true
+    gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: _ } => true
+    gunbc.worker_lifecycle.WorkerProcessExited { exit_code: _, last_command: _ } => false
+    gunbc.worker_lifecycle.WorkerProcessSignaled { signal: _, last_command: _ } => false
+    gunbc.worker_lifecycle.WorkerProcessAbsent => false
   }))
 }
 
@@ -704,21 +677,21 @@ fn launch_running_count(sessions: LaunchSessionsStanding) -> Int {
   }
 }
 
-fn launch_gate_capacity(sessions: LaunchSessionsStanding, capacity: BeltCapacity, reserved: Int) -> LaunchGateVerdict {
+fn launch_gate_capacity(sessions: LaunchSessionsStanding, capacity: gunbc.roadmap.roadmap_belt.BeltCapacity, reserved: Int) -> LaunchGateVerdict {
   let occupied = launch_running_count(sessions: sessions) + reserved
-  if belt_free_slots_int(cap: capacity, occupied_count: occupied) == 0 {
+  if gunbc.roadmap.roadmap_belt.belt_free_slots_int(cap: capacity, occupied_count: occupied) == 0 {
     GateRefused { refusal: LaunchNoCapacity { occupied: occupied, max_concurrent: capacity.max_concurrent } }
   } else {
     GatePassed
   }
 }
 
-fn launch_gate_cause(node_id: RoadmapNodeId, cause: LaunchCause, mode: SpawnMode, instance_id: NonEmptyStr, orders: OperatorOrderEvidence) -> LaunchGateVerdict {
-  match work_gate(mode: mode, work: Launch { node_id: node_id, cause: cause }, standing: WorkGateStanding { instance_id: instance_id, orders: orders, first_attempt: FirstAttemptNotObserved }) {
-    WorkPassed => GatePassed
-    WorkWithheldBy { withheld } =>
+fn launch_gate_cause(node_id: gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause, mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode, instance_id: std.types.NonEmptyStr, orders: gunbc.roadmap.roadmap_operator_order.OperatorOrderEvidence) -> LaunchGateVerdict {
+  match gunbc.roadmap.roadmap_spawn_mode.work_gate(mode: mode, work: (gunbc.roadmap.roadmap_spawn_mode.Launch { node_id: node_id, cause: cause }), standing: (gunbc.roadmap.roadmap_spawn_mode.WorkGateStanding { instance_id: instance_id, orders: orders, first_attempt: gunbc.roadmap.roadmap_operator_order.FirstAttemptNotObserved })) {
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => GatePassed
+    gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } =>
       match withheld.cause {
-        WithheldByMode { mode: m } => GateRefused { refusal: LaunchCauseNotPermitted { cause: cause, mode: m } }
+        gunbc.roadmap.roadmap_spawn_mode.WithheldByMode { mode: m } => GateRefused { refusal: LaunchCauseNotPermitted { cause: cause, mode: m } }
         other => GateRefused { refusal: LaunchOrderRefused { cause: other } }
       }
   }
@@ -741,12 +714,12 @@ fn launch_facts_unreached_after_instance(refusal: LaunchRefusal) -> LaunchDecisi
 }
 
 fn launch_identity_of_observed(
-  cause: LaunchCause,
-  mode: SpawnMode,
-  instance_id: NonEmptyStr,
-  actuation: DashboardActuationPosture,
-  transition: ActuationAdmission,
-  revision: LocalTreeRevision,
+  cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause,
+  mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode,
+  instance_id: std.types.NonEmptyStr,
+  actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuationPosture,
+  transition: gunbc.deploy_transition.ActuationAdmission,
+  revision: gunbc.fleet.origin_main_revision_observe.LocalTreeRevision,
   lookup: LaunchNodeLookup,
 ) -> LaunchIdentityStanding {
   match launch_instance_outcome(instance_id: instance_id, actuation: actuation) {
@@ -762,7 +735,7 @@ fn launch_identity_of_observed(
                 LaunchNodeLookupRefused { refusal } => LaunchIdentityWithheld { refusal: refusal }
                 LaunchNodeFound { node, readiness: _ } =>
                   LaunchIdentityBound { identity: LaunchIdentity {
-                    node_id: node.node,
+                    node_id: node.identity,
                     cause: cause,
                     mode: mode,
                     instance_id: instance_id,
@@ -775,10 +748,10 @@ fn launch_identity_of_observed(
 }
 
 fn launch_decision_facts(
-  cause: LaunchCause,
+  cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause,
   standing: LaunchHostStanding,
   graph: LaunchGraphStanding,
-  merged: List<Int>,
+  merged: std.types.List<Int>,
   node_id: String,
   reserved: Int,
 ) -> LaunchDecisionFacts {
@@ -848,9 +821,9 @@ fn launch_decision_facts(
               revision: launch_gate_revision(revision: revision),
               node: GatePassed,
               readiness: launch_gate_readiness(node: node, readiness: readiness, merged: merged),
-              live: launch_gate_live(sessions: sessions, node_id: node_id),
+              live: launch_gate_live(sessions: sessions, node_id: node.identity),
               capacity: launch_gate_capacity(sessions: sessions, capacity: capacity, reserved: reserved),
-              cause: launch_gate_cause(node_id: node.node, cause: cause, mode: mode, instance_id: instance_id, orders: orders),
+              cause: launch_gate_cause(node_id: node.identity, cause: cause, mode: mode, instance_id: instance_id, orders: orders),
             },
             identity: identity,
           }
@@ -860,10 +833,10 @@ fn launch_decision_facts(
 }
 
 fn launch_admission(
-  cause: LaunchCause,
+  cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause,
   standing: LaunchHostStanding,
   graph: LaunchGraphStanding,
-  merged: List<Int>,
+  merged: std.types.List<Int>,
   node_id: String,
   reserved: Int,
 ) -> LaunchAdmission {
@@ -901,8 +874,8 @@ type LaunchStagedAdmission
   | LaunchStageNeedsSessions
 
 type LaunchLedgerStages {
-  pre_session: List<LaunchGateRow>
-  session: List<LaunchGateRow>
+  pre_session: std.types.List<LaunchGateRow>
+  session: std.types.List<LaunchGateRow>
 }
 
 fn launch_ledger_stages(l: LaunchGateLedger) -> LaunchLedgerStages {
@@ -910,10 +883,10 @@ fn launch_ledger_stages(l: LaunchGateLedger) -> LaunchLedgerStages {
 }
 
 fn launch_admission_staged(
-  cause: LaunchCause,
+  cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause,
   standing: LaunchHostStanding,
   graph: LaunchGraphStanding,
-  merged: List<Int>,
+  merged: std.types.List<Int>,
   node_id: String,
   reserved: Int,
 ) -> LaunchStagedAdmission {
@@ -946,7 +919,7 @@ fn launch_admission_label(a: LaunchAdmission) -> String {
 fn launch_admission_reason(a: LaunchAdmission) -> String {
   match a {
     LaunchAdmitted { identity } =>
-      join(["admitted: ", launch_cause_label(c: identity.cause), " may start ", launch_identity_node_id_text(id: identity), " on ", launch_identity_instance_text(id: identity), " at ", launch_identity_revision_hex(id: identity)], "")
+      join(["admitted: ", gunbc.roadmap.roadmap_spawn_mode.launch_cause_label(c: identity.cause), " may start ", launch_identity_node_id_text(id: identity), " on ", launch_identity_instance_text(id: identity), " at ", launch_identity_revision_hex(id: identity)], "")
     LaunchRefused { refusal } => launch_refusal_reason(r: refusal)
   }
 }
@@ -955,10 +928,10 @@ fn launch_admission_contract_text() -> String {
   launch_contract_text_of_rows(rows: launch_gate_template())
 }
 
-fn launch_admission_contract_digest() -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn launch_admission_contract_digest() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "roadmap-launch-admission-contract-v1",
-    payload: content_hash_atom(value: launch_admission_contract_text() as NonEmptyStr),
+    payload: std.content_hash.content_hash_atom(value: launch_admission_contract_text() as std.types.NonEmptyStr),
   )
 }
 

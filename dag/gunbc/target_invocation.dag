@@ -1,266 +1,5 @@
 module gunbc.target_invocation
 
-import extdeps.bazel.label {
-  Label,
-  LabelParse, LabelParsed, LabelRefused, LabelRefusal,
-  LabelCanonicalityCause, RenderedLabelRefused, RenderedLabelStructureMismatch,
-  parse_label, render_label,
-}
-import gunbc.target_binding {
-  TargetBinding,
-  TargetBindingIndex,
-  TargetBindingIndexBuild, TargetBindingIndexReady, TargetBindingIndexRefused,
-  TargetBindingIndexRefusal,
-  TargetBindingLookup,
-  TargetProducerBound, KnownTargetBindingMissing, TargetUnknown, TargetLookupLabelNotCanonical,
-  build_target_binding_index, target_binding_lookup,
-}
-import std.types { String, Bool, List }
-import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
-import std.integer { Int }
-import std.optional { Present, Absent }
-import std.algebra { skip }
-import extdeps.bazel.target_pattern {
-  TargetPattern, SingleTarget, PackageTargets, SubtreeTargets,
-  TargetPatternParsed, TargetPatternRefused, TargetPatternRefusal,
-  parse_target_pattern, target_pattern_refusal_text, target_pattern_within,
-}
-
-type TestOperandAdmission
-  = TestOperandExactTarget { label: Label }
-  | TestOperandNativeRoute { pattern: TargetPattern }
-  | TestOperandClaimRoute { pattern: TargetPattern }
-  | TestOperandSetForm { pattern: TargetPattern }
-  | TestOperandRefused { operand: String, cause: TargetPatternRefusal }
-
-fn admit_test_operand(
-  operand: String,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
-) -> TestOperandAdmission {
-  match parse_target_pattern(text: operand) {
-    TargetPatternRefused { cause: c } => TestOperandRefused { operand: operand, cause: c }
-    TargetPatternParsed { pattern: p } =>
-      if target_pattern_within(inner: p, outer: native_universe) {
-        TestOperandNativeRoute { pattern: p }
-      } else if target_pattern_within(inner: p, outer: claim_universe) {
-        TestOperandClaimRoute { pattern: p }
-      } else {
-        match p {
-          SingleTarget { label: l } => TestOperandExactTarget { label: l }
-          PackageTargets { package: _ } => TestOperandSetForm { pattern: p }
-          SubtreeTargets { package: _ } => TestOperandSetForm { pattern: p }
-        }
-      }
-  }
-}
-
-fn test_operand_set_form_refusal_rendered(operand: String) -> String {
-  concat(
-    concat("gunbc test: ", operand),
-    " denotes a SET of targets outside every route's universe (the native test route and the claim route); no executor enumerates that population, and a set form is never widened into another route"
-  )
-}
-
-type TestOperandSelection
-  = TestOperandsSelected { exact: List<Label>, native: List<TargetPattern>, claim: List<TargetPattern>, seen: List<String> }
-  | TestOperandsEmpty
-  | TestOperandsRefused { operand: String, cause: TestOperandFoldRefusal }
-
-type TestOperandFoldRefusal
-  = FoldPatternRefused { cause: TargetPatternRefusal }
-  | FoldSetFormOutsideEveryUniverse { pattern: TargetPattern }
-
-fn test_operands_admit_one(
-  operand: String,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
-) -> TestOperandSelection {
-  match admit_test_operand(operand: operand, native_universe: native_universe, claim_universe: claim_universe) {
-    TestOperandExactTarget { label: l } =>
-      TestOperandsSelected { exact: [l], native: [], claim: [], seen: [operand] }
-    TestOperandNativeRoute { pattern: p } =>
-      TestOperandsSelected { exact: [], native: [p], claim: [], seen: [operand] }
-    TestOperandClaimRoute { pattern: p } =>
-      TestOperandsSelected { exact: [], native: [], claim: [p], seen: [operand] }
-    TestOperandSetForm { pattern: p } =>
-      TestOperandsRefused { operand: operand, cause: FoldSetFormOutsideEveryUniverse { pattern: p } }
-    TestOperandRefused { operand: o, cause: c } =>
-      TestOperandsRefused { operand: o, cause: FoldPatternRefused { cause: c } }
-  }
-}
-
-fn test_operands_merge(acc: TestOperandSelection, next: TestOperandSelection) -> TestOperandSelection {
-  match acc {
-    TestOperandsRefused { operand: o, cause: c } => TestOperandsRefused { operand: o, cause: c }
-    TestOperandsEmpty => next
-    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => match next {
-      TestOperandsSelected { exact: e2, native: n2, claim: c2, seen: s2 } => TestOperandsSelected {
-        exact: fold(e2, init: e, f: (a1, x) => append(a1, x)),
-        native: fold(n2, init: n, f: (a2, x) => append(a2, x)),
-        claim: fold(c2, init: c, f: (a3, x) => append(a3, x)),
-        seen: fold(s2, init: s, f: (a4, x) => append(a4, x))
-      }
-      TestOperandsEmpty => TestOperandsSelected { exact: e, native: n, claim: c, seen: s }
-      TestOperandsRefused { operand: o, cause: c2 } => TestOperandsRefused { operand: o, cause: c2 }
-    }
-  }
-}
-
-fn admit_test_operands(
-  operands: List<String>,
-  native_universe: TargetPattern,
-  claim_universe: TargetPattern
-) -> TestOperandSelection {
-  if length(operands) == 0 {
-    TestOperandsEmpty
-  } else {
-    fold(
-      operands,
-      init: TestOperandsSelected { exact: [], native: [], claim: [], seen: [] },
-      f: (acc, operand) => match acc {
-        TestOperandsRefused { operand: o, cause: c } => TestOperandsRefused { operand: o, cause: c }
-        TestOperandsEmpty =>
-          test_operands_admit_one(
-            operand: operand,
-            native_universe: native_universe,
-            claim_universe: claim_universe
-          )
-        TestOperandsSelected { exact: e, native: n, claim: c, seen: s } =>
-          if any(s, t => t == operand) {
-            TestOperandsSelected { exact: e, native: n, claim: c, seen: s }
-          } else {
-            test_operands_merge(
-              acc: acc,
-              next: test_operands_admit_one(
-                operand: operand,
-                native_universe: native_universe,
-                claim_universe: claim_universe
-              )
-            )
-          }
-      }
-    )
-  }
-}
-
-fn admit_resolvable_exact_targets(
-  selection: TestOperandSelection,
-  registry_binds: fn(Label) -> Bool,
-  module_resolves: fn(Label) -> Bool
-) -> TestOperandSelection {
-  match selection {
-    TestOperandsEmpty => TestOperandsEmpty
-    TestOperandsRefused { operand: o, cause: c } => TestOperandsRefused { operand: o, cause: c }
-    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => TestOperandsSelected {
-      exact: filter(e, l => registry_binds(l) || !module_resolves(l)),
-      native: n,
-      claim: fold(
-        filter(e, l => !registry_binds(l) && module_resolves(l)),
-        init: c,
-        f: (acc, l) => append(acc, SingleTarget { label: l })
-      ),
-      seen: s
-    }
-  }
-}
-
-type TestBatchRoute
-  = ClaimBatch
-  | NativeBatch
-  | InstrumentRegistryBatch { exact: Int }
-  | MixedBatch { native: Int, claim: Int, exact: Int }
-  | NoOperandsSelected
-
-fn test_selection_batch_route(selection: TestOperandSelection) -> TestBatchRoute {
-  match selection {
-    TestOperandsEmpty => NoOperandsSelected
-    TestOperandsRefused { operand: o, cause: c } => NoOperandsSelected
-    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } =>
-      if length(c) > 0 && length(n) == 0 && length(e) == 0 {
-        ClaimBatch
-      } else if length(n) > 0 && length(c) == 0 && length(e) == 0 {
-        NativeBatch
-      } else if length(e) > 0 && length(n) == 0 && length(c) == 0 {
-        InstrumentRegistryBatch { exact: length(e) }
-      } else if length(n) == 0 && length(c) == 0 && length(e) == 0 {
-        NoOperandsSelected
-      } else {
-        MixedBatch { native: length(n), claim: length(c), exact: length(e) }
-      }
-  }
-}
-
-type TestModeFlags {
-  hermetic: Bool
-  wet: Bool
-  record: Bool
-  fixture_store: String
-}
-
-type TestExecutionModeRefusal
-  = ModeFlagsConflict { first: String, second: String }
-  | RecordWithoutFixtureStore
-  | FixtureStoreWithoutRecordOrHermetic
-  | ModeOptionOnNonClaimBatch
-
-type TestExecutionModeAdmission
-  = TestExecutionModeGranted { mode: ExecutionMode, fixture_store: String }
-  | TestExecutionModeDenied { cause: TestExecutionModeRefusal }
-
-fn admit_test_execution_mode(
-  batch: TestBatchRoute,
-  flags: TestModeFlags
-) -> TestExecutionModeAdmission {
-  if batch != ClaimBatch {
-    TestExecutionModeDenied { cause: ModeOptionOnNonClaimBatch }
-  } else if flags.wet && flags.record {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--wet", second: "--record" } }
-  } else if flags.wet && flags.hermetic {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--hermetic", second: "--wet" } }
-  } else if flags.hermetic && flags.record {
-    TestExecutionModeDenied { cause: ModeFlagsConflict { first: "--hermetic", second: "--record" } }
-  } else if flags.record && length(flags.fixture_store) == 0 {
-    TestExecutionModeDenied { cause: RecordWithoutFixtureStore }
-  } else if length(flags.fixture_store) > 0 && !flags.record && !flags.hermetic {
-    TestExecutionModeDenied { cause: FixtureStoreWithoutRecordOrHermetic }
-  } else if flags.record {
-    TestExecutionModeGranted { mode: Record, fixture_store: flags.fixture_store }
-  } else if flags.wet {
-    TestExecutionModeGranted { mode: Wet, fixture_store: "" }
-  } else {
-    TestExecutionModeGranted { mode: Hermetic, fixture_store: flags.fixture_store }
-  }
-}
-
-type TestSourceRootRefusal
-  = SourceRootsOnNonClaimBatch
-  | RootValueAbsent
-  | RootNotWalkable { root: String, reason: String }
-
-type TestSourceRootsAdmission
-  = TestSourceRootsGranted { roots: List<String> }
-  | TestSourceRootsDenied { cause: TestSourceRootRefusal }
-
-fn admit_test_source_roots(
-  batch: TestBatchRoute,
-  given: List<String>,
-  default_roots: List<String>
-) -> TestSourceRootsAdmission {
-  if batch != ClaimBatch {
-    TestSourceRootsDenied { cause: SourceRootsOnNonClaimBatch }
-  } else if length(given) == 0 {
-    TestSourceRootsGranted { roots: default_roots }
-  } else if any(given, r => length(r) == 0) {
-    TestSourceRootsDenied { cause: RootValueAbsent }
-  } else {
-    TestSourceRootsGranted { roots: given }
-  }
-}
-
-fn test_source_root_not_walkable(root: String, reason: String) -> TestSourceRootRefusal {
-  RootNotWalkable { root: root, reason: reason }
-}
 
 type ClaimSourceRefusalCause
   = ClaimSourceUnparseable { diagnostic: String }
@@ -289,6 +28,10 @@ type ClaimRouteVerdict
   | ClaimDidNotHold
   | ClaimUnobserved
 
+fn claim_route_universe() -> extdeps.bazel.target_pattern.TargetPattern {
+  SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["test" as std.types.NonEmptyStr, "claim" as std.types.NonEmptyStr] } }
+}
+
 data claim_route_verdict_word_held: String = "HELD"
 data claim_route_verdict_word_did_not_hold: String = "DID-NOT-HOLD"
 data claim_route_verdict_word_unobserved: String = "UNOBSERVED"
@@ -308,8 +51,10 @@ data claim_route_outcome_kind_entry_missing: String = "EntryMissing"
 data claim_route_outcome_kind_closure_diagnostics: String = "ClosureDiagnostics"
 data claim_route_outcome_kind_resolve_infrastructure: String = "ResolveInfrastructure"
 data claim_route_outcome_kind_operand_selected_nothing: String = "OperandSelectedNothing"
+data claim_route_outcome_kind_fixture_check_refused: String = "FixtureCheckRefused"
+data claim_route_outcome_kind_cache_namespace_unobserved: String = "CacheNamespaceUnobserved"
 
-data claim_route_outcome_kinds: List<String> = [
+data claim_route_outcome_kinds: std.types.List<String> = [
   claim_route_outcome_kind_pass, claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool,
   claim_route_outcome_kind_runtime_error, claim_route_outcome_kind_budget_interrupted,
   claim_route_outcome_kind_completed_over_budget, claim_route_outcome_kind_host_tool_unresolved,
@@ -317,6 +62,7 @@ data claim_route_outcome_kinds: List<String> = [
   claim_route_outcome_kind_not_attempted, claim_route_outcome_kind_exit_failure,
   claim_route_outcome_kind_entry_missing, claim_route_outcome_kind_closure_diagnostics,
   claim_route_outcome_kind_resolve_infrastructure, claim_route_outcome_kind_operand_selected_nothing,
+  claim_route_outcome_kind_fixture_check_refused, claim_route_outcome_kind_cache_namespace_unobserved,
 ]
 
 fn claim_route_verdict_word(verdict: ClaimRouteVerdict) -> String {
@@ -328,9 +74,9 @@ fn claim_route_verdict_word(verdict: ClaimRouteVerdict) -> String {
 }
 
 fn claim_route_verdict_of_word(word: String) -> ClaimRouteVerdict? {
-  if word == claim_route_verdict_word_held { Present { value: ClaimHeld } }
-  else if word == claim_route_verdict_word_did_not_hold { Present { value: ClaimDidNotHold } }
-  else if word == claim_route_verdict_word_unobserved { Present { value: ClaimUnobserved } }
+  if word == claim_route_verdict_word_held { std.optional.Present { value: ClaimHeld } }
+  else if word == claim_route_verdict_word_did_not_hold { std.optional.Present { value: ClaimDidNotHold } }
+  else if word == claim_route_verdict_word_unobserved { std.optional.Present { value: ClaimUnobserved } }
   else { none }
 }
 
@@ -340,22 +86,39 @@ type ClaimRouteLocatedLine {
   outcome: String
 }
 
-fn claim_route_located_line(line: String) -> ClaimRouteLocatedLine? {
+type ClaimRouteLineReading
+  = ClaimRouteNotVerdictLine
+  | ClaimRouteUnknownOutcomeWord { label: String, word: String }
+  | ClaimRouteLocated { line: ClaimRouteLocatedLine }
+
+fn claim_route_line_reading(line: String) -> ClaimRouteLineReading {
   let tokens = split(s: line, delimiter: " ")
-  let label = match tokens |> first { Present { value: t } => t  Absent => "" }
-  let verdict_word = match tokens |> skip(n: 1) |> first { Present { value: t } => t  Absent => "" }
-  let outcome_word = match tokens |> skip(n: 2) |> first { Present { value: t } => t  Absent => "" }
+  let label = match tokens |> first { std.optional.Present { value: t } => t  std.optional.Absent => "" }
+  let verdict_word = match tokens |> skip(n: 1) |> first { std.optional.Present { value: t } => t  std.optional.Absent => "" }
+  let outcome_word = match tokens |> skip(n: 2) |> first { std.optional.Present { value: t } => t  std.optional.Absent => "" }
   let outcome_parts = split(s: outcome_word, delimiter: "=")
-  let outcome = match outcome_parts |> skip(n: 1) |> first { Present { value: k } => k  Absent => "" }
-  if label == "" || count(outcome_parts) != 2 || (match outcome_parts |> first { Present { value: key } => key != "outcome"  Absent => true }) {
-    none
-  } else if !any(claim_route_outcome_kinds, k => k == outcome) {
-    none
-  } else {
-    match claim_route_verdict_of_word(word: verdict_word) {
-      Absent => none
-      Present { value: verdict } => Present { value: ClaimRouteLocatedLine { label: label, verdict: verdict, outcome: outcome } }
-    }
+  let outcome_key = match outcome_parts |> first { std.optional.Present { value: key } => key  std.optional.Absent => "" }
+  match claim_route_verdict_of_word(word: verdict_word) {
+    std.optional.Absent => ClaimRouteNotVerdictLine
+    std.optional.Present { value: verdict } =>
+      if label == "" || outcome_key != "outcome" || count(outcome_parts) != 2 {
+        ClaimRouteNotVerdictLine
+      } else {
+        let word = match outcome_parts |> skip(n: 1) |> first { std.optional.Present { value: k } => k  std.optional.Absent => "" }
+        if any(claim_route_outcome_kinds, k => k == word) {
+          ClaimRouteLocated { line: ClaimRouteLocatedLine { label: label, verdict: verdict, outcome: word } }
+        } else {
+          ClaimRouteUnknownOutcomeWord { label: label, word: word }
+        }
+      }
+  }
+}
+
+fn claim_route_located_line(line: String) -> ClaimRouteLocatedLine? {
+  match claim_route_line_reading(line: line) {
+    ClaimRouteLocated { line: located } => std.optional.Present { value: located }
+    ClaimRouteUnknownOutcomeWord { label: _, word: _ } => std.optional.Absent
+    ClaimRouteNotVerdictLine => std.optional.Absent
   }
 }
 
@@ -369,6 +132,7 @@ data claim_route_eval_step_budget_key: String = "eval_step_budget"
 data claim_route_eval_step_standing_word_admits: String = "admits"
 data claim_route_eval_step_standing_word_blocks: String = "blocks"
 data claim_route_eval_step_standing_word_unjudged: String = "unjudged"
+data claim_route_module_refusal_shown_bytes: Int = 16384
 
 fn claim_route_eval_step_standing_word(s: ClaimRouteEvalStepStanding) -> String {
   match s {
@@ -380,12 +144,12 @@ fn claim_route_eval_step_standing_word(s: ClaimRouteEvalStepStanding) -> String 
 
 fn claim_route_line_field(token: String?, key: String) -> String? {
   match token {
-    Absent => none
-    Present { value: t } => {
+    std.optional.Absent => none
+    std.optional.Present { value: t } => {
       let parts = split(s: t, delimiter: "=")
       match parts |> first {
-        Present { value: k } => if k == key && count(parts) == 2 { parts |> skip(n: 1) |> first } else { none }
-        Absent => none
+        std.optional.Present { value: k } => if k == key && count(parts) == 2 { parts |> skip(n: 1) |> first } else { none }
+        std.optional.Absent => none
       }
     }
   }
@@ -393,30 +157,30 @@ fn claim_route_line_field(token: String?, key: String) -> String? {
 
 fn claim_route_line_int_field(token: String?, key: String) -> Int? {
   match claim_route_line_field(token: token, key: key) {
-    Present { value: v } => parse_int(s: v)
-    Absent => none
+    std.optional.Present { value: v } => parse_int(s: v)
+    std.optional.Absent => none
   }
 }
 
 fn claim_route_eval_step_standing_of_line(line: String) -> ClaimRouteEvalStepStanding? {
   let back = reverse(split(s: line, delimiter: " "))
   match claim_route_line_field(token: back |> skip(n: 0) |> first, key: claim_route_eval_step_standing_key) {
-    Absent => none
-    Present { value: word } =>
+    std.optional.Absent => none
+    std.optional.Present { value: word } =>
       if word == claim_route_eval_step_standing_word_unjudged {
-        match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: "cpu_ms") { Present { value: _ } => Present { value: ClaimEvalStepsUnjudged }  Absent => none }
+        match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: "cpu_ms") { std.optional.Present { value: _ } => std.optional.Present { value: ClaimEvalStepsUnjudged }  std.optional.Absent => none }
       } else if word == claim_route_eval_step_standing_word_admits || word == claim_route_eval_step_standing_word_blocks {
         match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: claim_route_eval_step_budget_key) {
-          Absent => none
-          Present { value: budget } => match claim_route_line_int_field(token: back |> skip(n: 2) |> first, key: "cpu_ms") {
-            Absent => none
-            Present { value: _ } => match claim_route_line_int_field(token: back |> skip(n: 3) |> first, key: "eval_steps") {
-              Absent => none
-              Present { value: steps } =>
+          std.optional.Absent => none
+          std.optional.Present { value: budget } => match claim_route_line_int_field(token: back |> skip(n: 2) |> first, key: "cpu_ms") {
+            std.optional.Absent => none
+            std.optional.Present { value: _ } => match claim_route_line_int_field(token: back |> skip(n: 3) |> first, key: "eval_steps") {
+              std.optional.Absent => none
+              std.optional.Present { value: steps } =>
                 if word == claim_route_eval_step_standing_word_admits {
-                  Present { value: ClaimEvalStepsAdmitted { eval_steps: steps, budget_steps: budget } }
+                  std.optional.Present { value: ClaimEvalStepsAdmitted { eval_steps: steps, budget_steps: budget } }
                 } else {
-                  Present { value: ClaimEvalStepsBlocked { eval_steps: steps, budget_steps: budget } }
+                  std.optional.Present { value: ClaimEvalStepsBlocked { eval_steps: steps, budget_steps: budget } }
                 }
             }
           }
@@ -437,8 +201,8 @@ type ClaimRouteJudgement
 fn claim_route_judgement(verdict: ClaimRouteVerdict, standing: ClaimRouteEvalStepStanding?) -> ClaimRouteJudgement {
   match verdict {
     ClaimHeld => match standing {
-      Absent => ClaimJudgedHeld
-      Present { value: s } => match s {
+      std.optional.Absent => ClaimJudgedHeld
+      std.optional.Present { value: s } => match s {
         ClaimEvalStepsAdmitted { eval_steps: _, budget_steps: _ } => ClaimJudgedHeld
         ClaimEvalStepsBlocked { eval_steps, budget_steps } => ClaimJudgedHeldOverEvalStepBudget { eval_steps: eval_steps, budget_steps: budget_steps }
         ClaimEvalStepsUnjudged => ClaimJudgedHeldEvalStepsUnjudged
@@ -492,7 +256,7 @@ fn claim_route_counts_step(acc: ClaimRouteCounts, j: ClaimRouteJudgement) -> Cla
   }
 }
 
-fn claim_route_counts(judgements: List<ClaimRouteJudgement>) -> ClaimRouteCounts {
+fn claim_route_counts(judgements: std.types.List<ClaimRouteJudgement>) -> ClaimRouteCounts {
   fold(
     judgements,
     init: ClaimRouteCounts { held: 0, did_not_hold: 0, unobserved: 0, over_eval_step_budget: 0, eval_steps_unjudged: 0 },
@@ -520,16 +284,16 @@ fn claim_route_finding_of_counts(counts: ClaimRouteCounts) -> ClaimRouteFinding 
   }
 }
 
-fn claim_route_finding(judgements: List<ClaimRouteJudgement>) -> ClaimRouteFinding {
+fn claim_route_finding(judgements: std.types.List<ClaimRouteJudgement>) -> ClaimRouteFinding {
   claim_route_finding_of_counts(counts: claim_route_counts(judgements: judgements))
 }
 
-fn claim_route_finding_termination(finding: ClaimRouteFinding) -> InvocationTermination {
+fn claim_route_finding_termination(finding: ClaimRouteFinding) -> gunbc.invocation_termination.InvocationTermination {
   match finding {
-    ClaimRouteEveryClaimHeld => InvocationObservationHeld {}
-    ClaimRouteOverEvalStepBudget => InvocationObservationDidNotHold {}
-    ClaimRouteDidNotHold => InvocationObservationDidNotHold {}
-    ClaimRouteUnobserved => InvocationSubjectUnreached {}
+    ClaimRouteEveryClaimHeld => gunbc.invocation_termination.InvocationObservationHeld {}
+    ClaimRouteOverEvalStepBudget => gunbc.invocation_termination.InvocationObservationDidNotHold {}
+    ClaimRouteDidNotHold => gunbc.invocation_termination.InvocationObservationDidNotHold {}
+    ClaimRouteUnobserved => gunbc.invocation_termination.InvocationSubjectUnreached {}
   }
 }
 
@@ -542,100 +306,78 @@ fn claim_route_finding_word(finding: ClaimRouteFinding) -> String {
   }
 }
 
-fn claim_route_termination(verdicts: List<ClaimRouteVerdict>) -> InvocationTermination {
+fn claim_route_termination(verdicts: std.types.List<ClaimRouteVerdict>) -> gunbc.invocation_termination.InvocationTermination {
   claim_route_finding_termination(finding: claim_route_finding(judgements: map(verdicts, v => claim_route_judgement(verdict: v, standing: none))))
 }
 
-fn claim_route_unmatched_operands(operands: List<TargetPattern>, members: List<Label>) -> List<TargetPattern> {
-  filter(operands, p => !any(members, l => target_pattern_within(inner: SingleTarget { label: l }, outer: p)))
+fn claim_route_unmatched_operands(operands: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, members: std.types.List<extdeps.bazel.label.Label>) -> std.types.List<extdeps.bazel.target_pattern.TargetPattern> {
+  filter(operands, p => !any(members, l => extdeps.bazel.target_pattern.target_pattern_within(inner: extdeps.bazel.target_pattern.SingleTarget { label: l }, outer: p)))
 }
 
 fn claim_route_batch_termination(
-  members: List<ClaimRouteVerdict>,
-  unmatched_operands: List<TargetPattern>
-) -> InvocationTermination {
+  members: std.types.List<ClaimRouteVerdict>,
+  unmatched_operands: std.types.List<extdeps.bazel.target_pattern.TargetPattern>
+) -> gunbc.invocation_termination.InvocationTermination {
   claim_route_termination(verdicts: fold(unmatched_operands, init: members, f: (acc, p) => append(acc, ClaimUnobserved)))
 }
 
-fn test_operand_refusal_rendered(operand: String, cause: TargetPatternRefusal) -> String {
-  concat(
-    concat("gunbc test: operand is not an admitted target pattern: ", operand),
-    concat("\n  cause: ", target_pattern_refusal_text(r: cause))
-  )
-}
-
 type TargetInvocationRefusal
-  = OperandNotALabel { operand: String, cause: LabelRefusal }
-  | InvocationRegistryRefused { cause: TargetBindingIndexRefusal }
-  | InvocationLabelNotCanonical { target: Label, cause: LabelCanonicalityCause }
-  | TargetIsUnknown { target: Label }
-  | TargetHasNoProducer { target: Label }
+  = OperandNotALabel { operand: String, cause: extdeps.bazel.label.LabelRefusal }
+  | InvocationRegistryRefused { cause: gunbc.target_binding.TargetBindingIndexRefusal }
+  | InvocationLabelNotCanonical { target: extdeps.bazel.label.Label, cause: extdeps.bazel.label.LabelCanonicalityCause }
+  | TargetIsUnknown { target: extdeps.bazel.label.Label }
+  | TargetHasNoProducer { target: extdeps.bazel.label.Label }
 
 type TargetInvocationRoute
-  = TargetInvocationRouted { binding: TargetBinding }
+  = TargetInvocationRouted { binding: gunbc.target_binding.TargetBinding }
   | TargetInvocationRouteRefused { cause: TargetInvocationRefusal }
 
-fn route_target_invocation_in(index: TargetBindingIndex, target: Label) -> TargetInvocationRoute {
-  match target_binding_lookup(index: index, target: target) {
-    TargetProducerBound { binding: b } => TargetInvocationRouted { binding: b }
-    TargetUnknown { target: t } =>
+fn route_target_invocation_in(index: gunbc.target_binding.TargetBindingIndex, target: extdeps.bazel.label.Label) -> TargetInvocationRoute {
+  match gunbc.target_binding.target_binding_lookup(index: index, target: target) {
+    gunbc.target_binding.TargetProducerBound { binding: b } => TargetInvocationRouted { binding: b }
+    gunbc.target_binding.TargetUnknown { target: t } =>
       TargetInvocationRouteRefused { cause: TargetIsUnknown { target: t } }
-    KnownTargetBindingMissing { target: t } =>
+    gunbc.target_binding.KnownTargetBindingMissing { target: t } =>
       TargetInvocationRouteRefused { cause: TargetHasNoProducer { target: t } }
-    TargetLookupLabelNotCanonical { target: t, cause: c } =>
+    gunbc.target_binding.TargetLookupLabelNotCanonical { target: t, cause: c } =>
       TargetInvocationRouteRefused { cause: InvocationLabelNotCanonical { target: t, cause: c } }
   }
 }
 
 fn route_target_invocation(
   operand: String,
-  targets: List<Label>,
-  bindings: List<TargetBinding>
+  targets: std.types.List<extdeps.bazel.label.Label>,
+  bindings: std.types.List<gunbc.target_binding.TargetBinding>
 ) -> TargetInvocationRoute {
-  match parse_label(text: operand) {
-    LabelRefused { cause: c } =>
+  match extdeps.bazel.label.parse_label(text: operand) {
+    extdeps.bazel.label.LabelRefused { cause: c } =>
       TargetInvocationRouteRefused { cause: OperandNotALabel { operand: operand, cause: c } }
-    LabelParsed { label: l } =>
-      match build_target_binding_index(targets: targets, bindings: bindings) {
-        TargetBindingIndexRefused { cause: c } =>
+    extdeps.bazel.label.LabelParsed { label: l } =>
+      match gunbc.target_binding.build_target_binding_index(targets: targets, bindings: bindings) {
+        gunbc.target_binding.TargetBindingIndexRefused { cause: c } =>
           TargetInvocationRouteRefused { cause: InvocationRegistryRefused { cause: c } }
-        TargetBindingIndexReady { index: idx } =>
+        gunbc.target_binding.TargetBindingIndexReady { index: idx } =>
           route_target_invocation_in(index: idx, target: l)
       }
   }
 }
 
-type InvocationTermination
-  = InvocationObservationHeld
-  | InvocationObservationDidNotHold
-  | InvocationSubjectUnreached
-  | InvocationRefused
-
-fn invocation_exit_status(t: InvocationTermination) -> Int {
-  match t {
-    InvocationObservationHeld => 0
-    InvocationObservationDidNotHold => 1
-    InvocationSubjectUnreached => 2
-    InvocationRefused => 2
-  }
-}
-
 fn claim_route_verdict_exit(v: ClaimRouteVerdict) -> Int {
-  invocation_exit_status(t: claim_route_termination(verdicts: [v]))
+  gunbc.invocation_termination.invocation_exit_status(t: claim_route_termination(verdicts: [v]))
 }
 
 fn claim_route_verdict_of_exit(code: Int) -> ClaimRouteVerdict? {
   filter([ClaimHeld, ClaimDidNotHold, ClaimUnobserved], v => claim_route_verdict_exit(v: v) == code).first()
 }
 
-fn label_canonicality_cause_rendered(c: LabelCanonicalityCause) -> String {
+fn label_canonicality_cause_rendered(c: extdeps.bazel.label.LabelCanonicalityCause) -> String {
   match c {
-    RenderedLabelRefused { cause: _ } =>
+    extdeps.bazel.label.RenderedLabelRefused { cause: _ } =>
       "\n  cause: the label's own rendering does not parse back; fix the label text"
-    RenderedLabelStructureMismatch { reparsed: r } =>
+    extdeps.bazel.label.RenderedLabelStructureMismatch { reparsed: r } =>
       concat(
         "\n  cause: its rendering parses to a different structure: ",
-        concat(render_label(l: r), " -- the package segments were not built by the grammar")
+        concat(extdeps.bazel.label.render_label(l: r), " -- the package segments were not built by the grammar")
       )
   }
 }
@@ -648,42 +390,12 @@ fn invocation_refusal_rendered(cause: TargetInvocationRefusal) -> String {
       "gunbc test: the target registry refused to build"
     InvocationLabelNotCanonical { target: t, cause: c } =>
       concat(
-        concat("gunbc test: label is not canonical: ", render_label(l: t)),
+        concat("gunbc test: label is not canonical: ", extdeps.bazel.label.render_label(l: t)),
         label_canonicality_cause_rendered(c: c)
       )
     TargetIsUnknown { target: t } =>
-      concat("gunbc test: no such target: ", render_label(l: t))
+      concat("gunbc test: no such target: ", extdeps.bazel.label.render_label(l: t))
     TargetHasNoProducer { target: t } =>
-      concat("gunbc test: target has no bound producer: ", render_label(l: t))
-  }
-}
-
-type BinaryProvenanceObservation
-  = ProvenanceObserved { binary: String, carried: String, checkout: String }
-  | CheckoutSliceUnreadable { binary: String, reason: String }
-
-type BinaryFreshness
-  = BinaryFresh { binary: String, identity: String }
-  | BinaryStale { binary: String, carried: String, checkout: String }
-  | BinaryFreshnessUndecided { binary: String, reason: String }
-
-fn assess_binary_freshness(observed: BinaryProvenanceObservation) -> BinaryFreshness {
-  match observed {
-    CheckoutSliceUnreadable { binary: b, reason: r } => BinaryFreshnessUndecided { binary: b, reason: r }
-    ProvenanceObserved { binary: b, carried: c, checkout: k } =>
-      if c == k { BinaryFresh { binary: b, identity: c } } else { BinaryStale { binary: b, carried: c, checkout: k } }
-  }
-}
-
-fn binary_freshness_rendered(f: BinaryFreshness) -> String {
-  match f {
-    BinaryFresh { binary: b, identity: i } =>
-      concat(concat(concat(concat("gunbc test: binary fresh against this checkout's build slice: ", b), " ("), i), ")")
-    BinaryStale { binary: b, carried: c, checkout: k } =>
-      concat(concat(concat(concat(concat(concat(
-        "gunbc test: REFUSED cause=StaleBinary — ", b), ": it was built from build slice "), c),
-        " and this checkout's build slice is "), k), "; rebuild before measuring")
-    BinaryFreshnessUndecided { binary: b, reason: r } =>
-      concat(concat(concat("gunbc test: REFUSED cause=BinaryFreshnessUndecided — ", b), ": "), r)
+      concat("gunbc test: target has no bound producer: ", extdeps.bazel.label.render_label(l: t))
   }
 }

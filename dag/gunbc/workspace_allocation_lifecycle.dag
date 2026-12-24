@@ -1,47 +1,20 @@
 module gunbc.workspace_allocation_lifecycle
 
-import gunbc.workspace_allocation_lease { workspace_lease_standing, WorkspaceLeaseLive, WorkspaceLeaseExpired, WorkspaceLeaseUnreadable }
 
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import std.types { String, NonEmptyStr, Bool, Int, Timestamp }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_before, utc_instant_seconds_after }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.workspace_allocation { WorkspaceReservation }
-import gunbc.workspace_allocation_store {
-  WorkspaceAllocation, WorkspaceWanted, WorkspaceRetired, WorkspaceRecorded, WorkspaceReserved,
-  WorkspaceRunning, WorkspaceTerminationRequested, WorkspaceCleanupUncertain, WorkspaceReleased,
-  WorkspaceStoreWrite, WorkspaceStoreWritten, WorkspaceStoreWriteRefused, WorkspaceStoreConflict,
-  WorkspaceStoreReadOk, WorkspaceStoreUnreadable, workspace_read_owner, workspace_write_allocation,
-  workspace_retired, workspace_retired_at, workspace_allocation_coherent, workspace_allocation_store }
-import gunbc.runner.runner_microvm_lifecycle_realize { TeardownRun, TeardownSettled, TeardownSubjectRefused }
-import gunbc.runner.runner_microvm_cell_readiness_store { StorePersisted, CellReadinessStorePersist, persist_cell_readiness_write, read_cell_readiness_store, StorePersistReadbackFailed }
-import gunbc.runner.runner_microvm_cell_readiness { CellSettled, readiness_cell, cell_reservation_released_write, StoreRead, StoreRootOwned }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
-import product.fabric.sanitation { cell_is_ready, CellId }
-import gunbc.workspace_allocation_release { WorkspaceReleasePlan, WorkspaceReleasePrepared, WorkspaceReleaseRefused, workspace_release_prepare, workspace_release_read, workspace_release_reason, workspace_release_store }
-import gunbc.workspace_allocation { workspace_reservation_json }
-import gunbc.workspace_money_codec { workspace_money_json }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_observe_hold }
-import std.durable_exclusive_hold { HoldSlotFree, hold_fence_of }
-import std.durable_compare_and_set { cas_generation }
-import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
-import gunbc.fabric.fabric_control_plane { fabric_hold_release_ref, CellHoldEnd, CellHoldEnded, release_reserved_cell_money_generation, fabric_cell_allocation_key, fabric_money_reservation_ref }
-import product.fabric.budget { money_fence_of }
 
-type WorkspaceSanitized sole_constructor { reservation: WorkspaceReservation }
+type WorkspaceSanitized sole_constructor { reservation: gunbc.workspace_allocation.WorkspaceReservation }
 type WorkspaceSanitationAdmission = WorkspaceSanitationAdmitted { sanitized: WorkspaceSanitized } | WorkspaceSanitationRefused { reason: String }
 
-fn workspace_admit_sanitized(reservation: WorkspaceReservation, teardown: TeardownRun) -> WorkspaceSanitationAdmission {
+fn workspace_admit_sanitized(reservation: gunbc.workspace_allocation.WorkspaceReservation, teardown: gunbc.runner.runner_microvm_lifecycle_realize.TeardownRun) -> WorkspaceSanitationAdmission {
   match teardown {
-    TeardownSubjectRefused { cleanup: _, binding: _ } => WorkspaceSanitationRefused { reason: "teardown observations do not bind to the allocation incarnation" }
-    TeardownSettled { cleanup: _, settlement: settlement, persisted: persisted, unit_released: _ } => match persisted {
-      StorePersisted { record: record } => match record {
-        CellSettled { cell: cell, generation: generation, readiness: readiness } =>
-          if (cell as String) != (runner_slot_instance_name(slot: reservation.slot) as String) || generation != reservation.generation
-            || readiness_cell(readiness: readiness) != cell || readiness_cell(readiness: settlement.readiness) != cell {
+    gunbc.runner.runner_microvm_lifecycle_realize.TeardownSubjectRefused { cleanup: _, binding: _ } => WorkspaceSanitationRefused { reason: "teardown observations do not bind to the allocation incarnation" }
+    gunbc.runner.runner_microvm_lifecycle_realize.TeardownSettled { cleanup: _, settlement: settlement, persisted: persisted, unit_released: _ } => match persisted {
+      gunbc.runner.runner_microvm_cell_readiness_store.StorePersisted { record: record } => match record {
+        gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: generation, readiness: readiness } =>
+          if (cell as String) != (gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: reservation.slot) as String) || generation != reservation.generation
+            || gunbc.runner.runner_microvm_cell_readiness.readiness_cell(readiness: readiness) != cell || gunbc.runner.runner_microvm_cell_readiness.readiness_cell(readiness: settlement.readiness) != cell {
             WorkspaceSanitationRefused { reason: "durable sanitation belongs to a different reservation incarnation" }
-          } else if cell_is_ready(readiness: readiness) && cell_is_ready(readiness: settlement.readiness) {
+          } else if product.fabric.sanitation.cell_is_ready(readiness: readiness) && product.fabric.sanitation.cell_is_ready(readiness: settlement.readiness) {
             WorkspaceSanitationAdmitted { sanitized: WorkspaceSanitized { reservation: reservation } }
           } else { WorkspaceSanitationRefused { reason: "cleanup is uncertain; reservation and owner quota remain held" } }
         other => WorkspaceSanitationRefused { reason: "the durable cell record still requires attempt recovery" }
@@ -51,101 +24,101 @@ fn workspace_admit_sanitized(reservation: WorkspaceReservation, teardown: Teardo
   }
 }
 
-fn workspace_release_sanitized(cells: FabricAllocationStore, sanitized: WorkspaceSanitized, acquired_root: NonEmptyStr, released_at: Timestamp) -> CellHoldEnd
+fn workspace_release_sanitized(cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, sanitized: WorkspaceSanitized, acquired_root: std.types.NonEmptyStr, released_at: std.types.Timestamp) -> gunbc.fabric.fabric_control_plane.CellHoldEnd
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_complete_teardown")]
  {
   let reservation = sanitized.reservation
-  let money_reservation = fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer)
-  let acquired_generation = cas_generation(n: reservation.generation)
+  let money_reservation = gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer)
+  let acquired_generation = std.durable_compare_and_set.cas_generation(n: reservation.generation)
   match acquired_generation {
-    Absent => HoldEndAttemptRefused { slot_key: fabric_cell_allocation_key(slot: reservation.slot), detail: "the recorded acquired generation is not a representable generation; retaining the hold for investigation" }
-    Present { value: gen } => release_reserved_cell_money_generation(
+    Absent => HoldEndAttemptRefused { slot_key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot), detail: "the recorded acquired generation is not a representable generation; retaining the hold for investigation" }
+    Present { value: gen } => gunbc.fabric.fabric_control_plane.release_reserved_cell_money_generation(
       store: cells,
-      slot_key: fabric_cell_allocation_key(slot: reservation.slot),
-      acquired_fence: hold_fence_of(hold: file_hold_ref(root: acquired_root, slot_key: fabric_cell_allocation_key(slot: reservation.slot)), generation: gen),
+      slot_key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot),
+      acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: acquired_root, slot_key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot)), generation: gen),
       reservation: money_reservation,
-      money_fence: money_fence_of(
+      money_fence: product.fabric.budget.money_fence_of(
         account: reservation.money_account.account,
         reference: money_reservation,
         generation: reservation.money_generation,
       ),
-      reason: workspace_release_reason,
+      reason: gunbc.workspace_allocation_release.workspace_release_reason,
       released_at: released_at,
       account: reservation.money_account,
     )
   }
 }
 
-fn workspace_connection_current(allocation: WorkspaceAllocation, observed_at: Timestamp, maximum_age: Int) -> Bool {
-  if !workspace_allocation_coherent(allocation: allocation) || allocation.desired != WorkspaceWanted || allocation.phase != WorkspaceRunning || allocation.connection == ""
-    || !utc_instant_is_canonical(t: allocation.observed_at) || !utc_instant_is_canonical(t: observed_at) {
+fn workspace_connection_current(allocation: gunbc.workspace_allocation_store.WorkspaceAllocation, observed_at: std.types.Timestamp, maximum_age: Int) -> Bool {
+  if !gunbc.workspace_allocation_store.workspace_allocation_coherent(allocation: allocation) || allocation.desired != gunbc.workspace_allocation_store.WorkspaceWanted || allocation.phase != gunbc.workspace_allocation_store.WorkspaceRunning || allocation.connection == ""
+    || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: allocation.observed_at) || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: observed_at) {
     false
   } else {
-    let age = utc_instant_seconds_after(later: observed_at, earlier: allocation.observed_at)
-    match workspace_lease_standing(expires_at: allocation.request.expires_at, observed_at: observed_at) {
-      WorkspaceLeaseLive { remaining: _ } => age >= 0 && age <= maximum_age
+    let age = gunbc.auth.approval_capability.utc_instant_seconds_after(later: observed_at, earlier: allocation.observed_at)
+    match gunbc.workspace_allocation_lease.workspace_lease_standing(expires_at: allocation.request.expires_at, observed_at: observed_at) {
+      gunbc.workspace_allocation_lease.WorkspaceLeaseLive { remaining: _ } => age >= 0 && age <= maximum_age
       other => false
     }
   }
 }
 
-fn workspace_connection_for_page(allocation: WorkspaceAllocation, observed_at: Timestamp) -> String {
+fn workspace_connection_for_page(allocation: gunbc.workspace_allocation_store.WorkspaceAllocation, observed_at: std.types.Timestamp) -> String {
   if workspace_connection_current(allocation: allocation, observed_at: observed_at, maximum_age: 30) { allocation.connection } else { "" }
 }
 
-fn workspace_advance_released_readiness(reservation: WorkspaceReservation, freed_generation: Int) -> CellReadinessStorePersist
+fn workspace_advance_released_readiness(reservation: gunbc.workspace_allocation.WorkspaceReservation, freed_generation: Int) -> gunbc.runner.runner_microvm_cell_readiness_store.CellReadinessStorePersist
   admit_callers: [
     decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_publish_release"),
     decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_recover_release"),
   ]
 {
-  match read_cell_readiness_store() {
-    StoreRead { ownership: StoreRootOwned, records: _ } => persist_cell_readiness_write(write: cell_reservation_released_write(
-      cell: runner_slot_instance_name(slot: reservation.slot) as CellId,
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_cell_readiness_store() {
+    gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned, records: _ } => gunbc.runner.runner_microvm_cell_readiness_store.persist_cell_readiness_write(write: gunbc.runner.runner_microvm_cell_readiness.cell_reservation_released_write(
+      cell: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: reservation.slot) as product.fabric.sanitation.CellId,
       held_generation: reservation.generation, freed_generation: freed_generation,
     ))
-    other => StorePersistReadbackFailed { reason: "release requires root-authoritative cell readiness" as NonEmptyStr }
+    other => gunbc.runner.runner_microvm_cell_readiness_store.StorePersistReadbackFailed { reason: "release requires root-authoritative cell readiness" as std.types.NonEmptyStr }
   }
 }
 
-fn workspace_publish_release(store: FabricStorageBinding, sanitized: WorkspaceSanitized, plan: WorkspaceReleasePlan, ended: CellHoldEnd, observed_at: Timestamp) -> WorkspaceStoreWrite
+fn workspace_publish_release(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, sanitized: WorkspaceSanitized, plan: gunbc.workspace_allocation_release.WorkspaceReleasePlan, ended: gunbc.fabric.fabric_control_plane.CellHoldEnd, observed_at: std.types.Timestamp) -> gunbc.workspace_allocation_store.WorkspaceStoreWrite
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_complete_teardown")]
  {
   let reservation = sanitized.reservation
-  if serialize_json(v: workspace_reservation_json(reservation: reservation)) != serialize_json(v: workspace_reservation_json(reservation: plan.reservation)) {
-    WorkspaceStoreWriteRefused { reason: "release intent does not match the sanitized reservation" }
+  if extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_allocation.workspace_reservation_json(reservation: reservation)) != extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_allocation.workspace_reservation_json(reservation: plan.reservation)) {
+    gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "release intent does not match the sanitized reservation" }
   } else { match ended {
-    CellHoldEnded { slot_key: key, generation: freed, account: advanced } =>
-      if key != fabric_cell_allocation_key(slot: reservation.slot) || freed != reservation.generation + 1
-        || serialize_json(v: workspace_money_json(account: advanced)) != serialize_json(v: workspace_money_json(account: plan.released_account)) {
-        WorkspaceStoreWriteRefused { reason: "release receipt belongs to a different cell incarnation or monetary transition" }
+    gunbc.fabric.fabric_control_plane.CellHoldEnded { slot_key: key, generation: freed, account: advanced } =>
+      if key != gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot) || freed != reservation.generation + 1
+        || extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_money_codec.workspace_money_json(account: advanced)) != extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_money_codec.workspace_money_json(account: plan.released_account)) {
+        gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "release receipt belongs to a different cell incarnation or monetary transition" }
       } else { match workspace_advance_released_readiness(reservation: reservation, freed_generation: freed) {
-        StorePersisted { record: _ } => workspace_publish_released_record(store: store, plan: plan, observed_at: observed_at)
-        other => WorkspaceStoreWriteRefused { reason: "Reservation released but cell readiness advancement remains unconfirmed" }
+        gunbc.runner.runner_microvm_cell_readiness_store.StorePersisted { record: _ } => workspace_publish_released_record(store: store, plan: plan, observed_at: observed_at)
+        other => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "Reservation released but cell readiness advancement remains unconfirmed" }
       } }
-    other => WorkspaceStoreWriteRefused { reason: "fabric hold remains outstanding after release attempt" }
+    other => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "fabric hold remains outstanding after release attempt" }
   } }
 }
 
-fn workspace_publish_released_record(store: FabricStorageBinding, plan: WorkspaceReleasePlan, observed_at: Timestamp) -> WorkspaceStoreWrite
+fn workspace_publish_released_record(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, plan: gunbc.workspace_allocation_release.WorkspaceReleasePlan, observed_at: std.types.Timestamp) -> gunbc.workspace_allocation_store.WorkspaceStoreWrite
   admit_callers: [
     decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_publish_release"),
     decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_recover_release"),
   ]
 {
   let reservation = plan.reservation
-  match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: reservation.request.owner) {
-    WorkspaceStoreUnreadable { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
-    WorkspaceStoreReadOk { snapshot: observed } => match filter(observed.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
-      Absent => WorkspaceStoreWriteRefused { reason: "released allocation is absent from its owner ledger" }
+  match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: reservation.request.owner) {
+    gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: detail } => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: detail }
+    gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: observed } => match filter(observed.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
+      Absent => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "released allocation is absent from its owner ledger" }
       Present { value: allocation } => match allocation.reservation {
-        Absent => WorkspaceStoreWriteRefused { reason: "allocation has no recorded reservation; recovery is required" }
-        Present { value: current } => if serialize_json(v: workspace_reservation_json(reservation: current)) != serialize_json(v: workspace_reservation_json(reservation: reservation)) {
-          WorkspaceStoreWriteRefused { reason: "allocation reservation changed before release publication" }
-        } else if allocation.phase == WorkspaceReleased { WorkspaceStoreWritten { allocation: allocation } }
-        else { workspace_write_allocation(store: workspace_allocation_store(binding: store), snapshot: observed, allocation: WorkspaceAllocation { retired_at: allocation.retired_at, recorded_at: allocation.recorded_at,
-          plan: allocation.plan, desired: WorkspaceRetired, request: allocation.request, reservation: allocation.reservation,
-          phase: WorkspaceReleased, connection: "", observed_at: observed_at,
+        Absent => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "allocation has no recorded reservation; recovery is required" }
+        Present { value: current } => if extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_allocation.workspace_reservation_json(reservation: current)) != extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_allocation.workspace_reservation_json(reservation: reservation)) {
+          gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "allocation reservation changed before release publication" }
+        } else if allocation.phase == gunbc.workspace_allocation_store.WorkspaceReleased { gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: allocation } }
+        else { gunbc.workspace_allocation_store.workspace_write_allocation(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), snapshot: observed, allocation: gunbc.workspace_allocation_store.WorkspaceAllocation { retired_at: allocation.retired_at, recorded_at: allocation.recorded_at,
+          plan: allocation.plan, desired: gunbc.workspace_allocation_store.WorkspaceRetired, request: allocation.request, reservation: allocation.reservation,
+          phase: gunbc.workspace_allocation_store.WorkspaceReleased, connection: "", observed_at: observed_at,
           reason: "Guest stopped, sanitation recorded, reservation released; disposable contents deleted",
         }) }
       }
@@ -153,28 +126,28 @@ fn workspace_publish_released_record(store: FabricStorageBinding, plan: Workspac
   }
 }
 
-fn workspace_recover_release(store: FabricStorageBinding, cells: FabricAllocationStore, reservation: WorkspaceReservation, observed_at: Timestamp) -> WorkspaceStoreWrite {
-  match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: reservation.request.owner) {
-    WorkspaceStoreUnreadable { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
-    WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
-      Absent => WorkspaceStoreWriteRefused { reason: "release recovery has no durable acquisition record for this reservation" }
+fn workspace_recover_release(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, reservation: gunbc.workspace_allocation.WorkspaceReservation, observed_at: std.types.Timestamp) -> gunbc.workspace_allocation_store.WorkspaceStoreWrite {
+  match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: reservation.request.owner) {
+    gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: detail } => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: detail }
+    gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
+      Absent => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "release recovery has no durable acquisition record for this reservation" }
       Present { value: allocation } => match allocation.plan {
-        Absent => WorkspaceStoreWriteRefused { reason: "release recovery acquisition plan is absent; the free slot is not attributable to this reservation" }
+        Absent => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "release recovery acquisition plan is absent; the free slot is not attributable to this reservation" }
         Present { value: recorded_plan } => if recorded_plan.root != cells.root {
-          WorkspaceStoreWriteRefused { reason: "release recovery operated store is foreign to the recorded acquisition root" }
+          gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "release recovery operated store is foreign to the recorded acquisition root" }
         } else {
-          match workspace_release_read(store: workspace_release_store(binding: store), reservation: reservation) {
-            WorkspaceReleaseRefused { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
-            WorkspaceReleasePrepared { plan: recorded } => match fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: reservation.slot)) {
-              HoldSlotFree { generation: freed, released_by: reference } => if freed != reservation.generation + 1 || reference != fabric_hold_release_ref(reason: workspace_release_reason) {
-                WorkspaceStoreWriteRefused { reason: "free slot does not match this release incarnation" }
+          match gunbc.workspace_allocation_release.workspace_release_read(store: gunbc.workspace_allocation_release.workspace_release_store(binding: store), reservation: reservation) {
+            gunbc.workspace_allocation_release.WorkspaceReleaseRefused { reason: detail } => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: detail }
+            gunbc.workspace_allocation_release.WorkspaceReleasePrepared { plan: recorded } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_observe_hold(store: cells, key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot)) {
+              std.durable_exclusive_hold.HoldSlotFree { generation: freed, released_by: reference } => if freed != reservation.generation + 1 || reference != gunbc.fabric.fabric_control_plane.fabric_hold_release_ref(reason: gunbc.workspace_allocation_release.workspace_release_reason) {
+                gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "free slot does not match this release incarnation" }
               } else {
                 match workspace_advance_released_readiness(reservation: reservation, freed_generation: freed) {
-                  StorePersisted { record: _ } => workspace_publish_released_record(store: store, plan: recorded, observed_at: observed_at)
-                  other => WorkspaceStoreWriteRefused { reason: "release recovery could not establish sanitized readiness" }
+                  gunbc.runner.runner_microvm_cell_readiness_store.StorePersisted { record: _ } => workspace_publish_released_record(store: store, plan: recorded, observed_at: observed_at)
+                  other => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "release recovery could not establish sanitized readiness" }
                 }
               }
-              other => WorkspaceStoreWriteRefused { reason: "release recovery has no matching free slot observation" }
+              other => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "release recovery has no matching free slot observation" }
             }
           }
         }
@@ -183,23 +156,23 @@ fn workspace_recover_release(store: FabricStorageBinding, cells: FabricAllocatio
   }
 }
 
-fn workspace_complete_teardown(store: FabricStorageBinding, cells: FabricAllocationStore, reservation: WorkspaceReservation, teardown: TeardownRun, observed_at: Timestamp) -> WorkspaceStoreWrite
+fn workspace_complete_teardown(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, reservation: gunbc.workspace_allocation.WorkspaceReservation, teardown: gunbc.runner.runner_microvm_lifecycle_realize.TeardownRun, observed_at: std.types.Timestamp) -> gunbc.workspace_allocation_store.WorkspaceStoreWrite
   admit_callers: [decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "workspace_settle_teardown_result")]
  {
   match workspace_admit_sanitized(reservation: reservation, teardown: teardown) {
-    WorkspaceSanitationAdmitted { sanitized: sanitized } => match workspace_release_prepare(store: workspace_release_store(binding: store), reservation: reservation, released_at: observed_at) {
-      WorkspaceReleaseRefused { reason: detail } => workspace_publish_cleanup_uncertain(store: store, reservation: reservation, reason: detail, observed_at: observed_at)
-      WorkspaceReleasePrepared { plan: durable } => {
-        match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: reservation.request.owner) {
-          WorkspaceStoreUnreadable { reason: _ } => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
-          WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
+    WorkspaceSanitationAdmitted { sanitized: sanitized } => match gunbc.workspace_allocation_release.workspace_release_prepare(store: gunbc.workspace_allocation_release.workspace_release_store(binding: store), reservation: reservation, released_at: observed_at) {
+      gunbc.workspace_allocation_release.WorkspaceReleaseRefused { reason: detail } => workspace_publish_cleanup_uncertain(store: store, reservation: reservation, reason: detail, observed_at: observed_at)
+      gunbc.workspace_allocation_release.WorkspaceReleasePrepared { plan: durable } => {
+        match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: reservation.request.owner) {
+          gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: _ } => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
+          gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
             Absent => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
             Present { value: allocation } => match allocation.plan {
               Absent => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
               Present { value: durable_plan } => {
                 let ended = workspace_release_sanitized(cells: cells, sanitized: sanitized, acquired_root: durable_plan.root, released_at: durable.released_at)
                 match ended {
-                  CellHoldEnded { slot_key: _, generation: _, account: _ } => workspace_publish_release(store: store, sanitized: sanitized, plan: durable, ended: ended, observed_at: observed_at)
+                  gunbc.fabric.fabric_control_plane.CellHoldEnded { slot_key: _, generation: _, account: _ } => workspace_publish_release(store: store, sanitized: sanitized, plan: durable, ended: ended, observed_at: observed_at)
                   other => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
                 }
               }
@@ -212,19 +185,19 @@ fn workspace_complete_teardown(store: FabricStorageBinding, cells: FabricAllocat
   }
 }
 
-fn workspace_publish_cleanup_uncertain(store: FabricStorageBinding, reservation: WorkspaceReservation, reason: String, observed_at: Timestamp) -> WorkspaceStoreWrite {
-  match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: reservation.request.owner) {
-    WorkspaceStoreUnreadable { reason: why } => WorkspaceStoreWriteRefused { reason: why }
-    WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
-      Absent => WorkspaceStoreWriteRefused { reason: "uncertain cleanup has no durable owner record" }
+fn workspace_publish_cleanup_uncertain(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, reservation: gunbc.workspace_allocation.WorkspaceReservation, reason: String, observed_at: std.types.Timestamp) -> gunbc.workspace_allocation_store.WorkspaceStoreWrite {
+  match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: reservation.request.owner) {
+    gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: why } => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: why }
+    gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
+      Absent => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "uncertain cleanup has no durable owner record" }
       Present { value: allocation } => match allocation.reservation {
-        Absent => WorkspaceStoreWriteRefused { reason: "uncertain cleanup reservation has not been published; recovery required" }
+        Absent => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "uncertain cleanup reservation has not been published; recovery required" }
         Present { value: current } => if current.generation != reservation.generation || current.slot.host != reservation.slot.host || current.slot.slot_index != reservation.slot.slot_index {
-          WorkspaceStoreWriteRefused { reason: "uncertain cleanup concerns another reservation incarnation" }
+          gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "uncertain cleanup concerns another reservation incarnation" }
         } else {
-          workspace_write_allocation(store: workspace_allocation_store(binding: store), snapshot: snapshot, allocation: WorkspaceAllocation { retired_at: allocation.retired_at, recorded_at: allocation.recorded_at,
-            plan: allocation.plan, desired: WorkspaceRetired, request: allocation.request,
-            reservation: allocation.reservation, phase: WorkspaceCleanupUncertain,
+          gunbc.workspace_allocation_store.workspace_write_allocation(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), snapshot: snapshot, allocation: gunbc.workspace_allocation_store.WorkspaceAllocation { retired_at: allocation.retired_at, recorded_at: allocation.recorded_at,
+            plan: allocation.plan, desired: gunbc.workspace_allocation_store.WorkspaceRetired, request: allocation.request,
+            reservation: allocation.reservation, phase: gunbc.workspace_allocation_store.WorkspaceCleanupUncertain,
             connection: "", observed_at: observed_at, reason: reason,
           })
         }

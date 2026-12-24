@@ -1,9 +1,5 @@
 module gunbc.cli_dispatch_surface
 
-import std.measure { Millisecond, millisecond_count }
-import std.types { Bool, CommitSha, Int, List, Port, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type CliDispatchGuaranteePosition
   = CliDispatchStructurallyGuaranteed
@@ -16,10 +12,10 @@ type CliDispatchRungClass {
   harm: String,
   found_at: String,
   ceiling: String,
-  dissolution: DissolutionCondition,
+  dissolution: std.dissolution.DissolutionCondition,
 }
 
-fn cli_dispatch_rung_classes() -> List<CliDispatchRungClass> {
+fn cli_dispatch_rung_classes() -> std.types.List<CliDispatchRungClass> {
   [
     CliDispatchRungClass {
       identity: "generated_dispatch_executor_binding_collision",
@@ -28,7 +24,7 @@ fn cli_dispatch_rung_classes() -> List<CliDispatchRungClass> {
       harm: "the emitted Rust declaration and its uses can bind or address the wrong value",
       found_at: "the enrolled allocator collision mutation and emitted definition/use-site control",
       ceiling: "a total signature backed by a substrate nonempty-list carrier whose first returns the element type",
-      dissolution: unbound_dissolution(description: "dissolve-on: fresh_rust_value_binding_name returns a nonempty-list-backed value rather than Optional, so the unreachable Absent arm deletes while the allocator collision mutation remains enrolled"),
+      dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: fresh_rust_value_binding_name returns a nonempty-list-backed value rather than Optional, so the unreachable Absent arm deletes while the allocator collision mutation remains enrolled"),
     },
     CliDispatchRungClass {
       identity: "interpreter_algebra_optional_method_semantic_divergence",
@@ -37,7 +33,7 @@ fn cli_dispatch_rung_classes() -> List<CliDispatchRungClass> {
       harm: "silent wrongness outside the ladder",
       found_at: "one executing known-red first specimen; candidate consumers and executed probes are recorded in docs/plans/first-optional-divergence-census.md on PR #9785, without claiming every candidate is harmed",
       ceiling: "structural",
-      dissolution: unbound_dissolution(description: "dissolve-on: the interpreter arm derives the result shape of every std.algebra method row declaring OptionalOf — first, last, get, and lookup — from that existing row rather than hand-implementing it, AND builtin parameter cardinality is grounded beside the return type in the builtin signature authority so argument coercion is derivable for builtin callees; repairing result construction alone does not satisfy this trigger because the raw-element arms currently compensate for missing coercion"),
+      dissolution: std.dissolution.unbound_dissolution(description: "dissolve-on: the interpreter arm derives the result shape of every std.algebra method row declaring OptionalOf — first, last, get, and lookup — from that existing row rather than hand-implementing it, AND builtin parameter cardinality is grounded beside the return type in the builtin signature authority so argument coercion is derivable for builtin callees; repairing result construction alone does not satisfy this trigger because the raw-element arms currently compensate for missing coercion"),
     },
   ]
 }
@@ -50,16 +46,16 @@ type CliOptionArity
 type CliOptionValue
   = CliTextValue { text_default: String? }
   | CliToggleValue
-  | CliPortValue { port_default: Port? }
-  | CliMillisecondValue { millisecond_default: Millisecond? }
+  | CliPortValue { port_default: std.types.Port? }
+  | CliMillisecondValue { millisecond_default: std.measure.Millisecond? }
 
 type CliSurfaceEmission
   = CarriedByGeneratedDispatch
   | AbsentFromShippedDispatch
 
 type CliVersionIdentity
-  = CliCleanSourceCommit { commit: CommitSha }
-  | CliDirtySourceCommit { commit: CommitSha }
+  = CliCleanSourceCommit { commit: std.types.CommitSha }
+  | CliDirtySourceCommit { commit: std.types.CommitSha }
 
 type CliArmRealization
   = CliDelegatesToHostFn { symbol: String }
@@ -67,20 +63,18 @@ type CliArmRealization
   | CliRefusesUnwired { successor: String }
   | CliInvokesBoundTargetProducer
   | CliInvokesBootstrapDagOperation { binding: CliBootstrapDagOperationBinding }
-  | CliKnownOperationNoRealization { operation: DeclarationRef }
+  | CliKnownOperationNoRealization { operation: std.decl_ref.DeclarationRef }
 
 type CliBootstrapExecutionClass = BootstrapSuccessorOperation {}
 
 type AdmittedBootstrapOperationIdentity
   = GunbcProductBuildBootstrapOperation {}
   | GunbcFleetConvergeOperation {}
-  | GunbcRemoteBuildOperation {}
 
-fn admitted_bootstrap_operation_declaration(identity: AdmittedBootstrapOperationIdentity) -> DeclarationRef {
+fn admitted_bootstrap_operation_declaration(identity: AdmittedBootstrapOperationIdentity) -> std.decl_ref.DeclarationRef {
   match identity {
     GunbcProductBuildBootstrapOperation {} => gunbc_build_operation_ref()
     GunbcFleetConvergeOperation {} => gunbc_fleet_converge_operation_ref()
-    GunbcRemoteBuildOperation {} => gunbc_remote_build_operation_ref()
   }
 }
 
@@ -106,9 +100,9 @@ type CliBootstrapSourceOrigin
 type CliBootstrapDagOperationBinding {
   operation: AdmittedBootstrapOperationIdentity
   source_origin: CliBootstrapSourceOrigin
-  source_roots: List<String>
-  public_operands: List<CliBootstrapOperandBinding>
-  public_options: List<CliBootstrapOptionBinding>
+  source_roots: std.types.List<String>
+  public_operands: std.types.List<CliBootstrapOperandBinding>
+  public_options: std.types.List<CliBootstrapOptionBinding>
   receipt: CliBootstrapReceiptChannel
   execution_class: CliBootstrapExecutionClass
 }
@@ -130,7 +124,7 @@ type CliOperandRow {
   placeholder: String
   value: CliOperandValue
   arity: CliOperandArity
-  doc: List<String>
+  doc: std.types.List<String>
   emission: CliSurfaceEmission
 }
 
@@ -139,27 +133,27 @@ type CliOptionRow {
   long: String
   value: CliOptionValue
   arity: CliOptionArity
-  doc: List<String>
+  doc: std.types.List<String>
   emission: CliSurfaceEmission
 }
 
 type CliSubcommandRow {
   verb: String
   variant: String
-  doc: List<String>
-  operands: List<CliOperandRow>
-  options: List<CliOptionRow>
+  doc: std.types.List<String>
+  operands: std.types.List<CliOperandRow>
+  options: std.types.List<CliOptionRow>
   realization: CliArmRealization
   emission: CliSurfaceEmission
 }
 
-fn modeled_subcommand_bound_fields(sub: CliSubcommandRow) -> List<String> {
+fn modeled_subcommand_bound_fields(sub: CliSubcommandRow) -> std.types.List<String> {
   let operands = cli_subcommand_generated_dispatch_operands(sub: sub) |> map(operand => operand.field)
   let options = cli_subcommand_generated_dispatch_options(sub: sub) |> map(option => option.field)
   concat(operands, options)
 }
 
-fn dispatch_local_binding_names(rows: List<CliSubcommandRow>) -> List<String> {
+fn dispatch_local_binding_names(rows: std.types.List<CliSubcommandRow>) -> std.types.List<String> {
   concat(["command"], rows |> flat_map(sub => modeled_subcommand_bound_fields(sub: sub)))
 }
 
@@ -175,7 +169,7 @@ fn gunbc_cli_about() -> String {
   "A causal compiler: write .dag, get Rust/Python/Go."
 }
 
-fn gunbc_cli_version_identity(source_commit: CommitSha, source_dirty: Bool) -> CliVersionIdentity {
+fn gunbc_cli_version_identity(source_commit: std.types.CommitSha, source_dirty: Bool) -> CliVersionIdentity {
   if source_dirty {
     CliDirtySourceCommit { commit: source_commit }
   } else {
@@ -190,21 +184,21 @@ fn gunbc_cli_version_text(identity: CliVersionIdentity) -> String {
   }
 }
 
-data gunbc_cli_build_identity_seed_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: the GUNBC_BUILD_IDENTITY observation block in src/v1/stage0/build.rs — exactly one removable seed unit. DISSOLVES WHEN the v1-zero-hand-maintained-rust ROADMAP lane (gunbc.roadmap.roadmap_authority roadmap_nodes) emits the build-time Git observation from gunbc.cli_dispatch_surface, at which point git_output and the identity block delete together rather than leaving a second producer. Checkable until deletion: GUNBC_BUILD_IDENTITY has exactly one cargo:rustc-env producer in src/v1/stage0/build.rs, gunbc_cli_version_text is its sole formatting authority, and the rerun watch set that keeps the identity fresh is read from the one projection src/v1/stage0/linked_partition_crates.generated.txt (Stage0LinkedPartitionCratesArtifact, rendered by gunbc.stage0.stage0_executable_assembly_emit from the partition authority) -- build.rs names no crate itself and refuses the build when that projection is unreadable, names a crate without a manifest, or is empty.")
+data gunbc_cli_build_identity_seed_dissolve_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: the GUNBC_BUILD_IDENTITY observation block in src/v1/stage0/build.rs — exactly one removable seed unit. DISSOLVES WHEN the v1-zero-hand-maintained-rust ROADMAP lane (gunbc.roadmap.roadmap_authority roadmap_nodes) emits the build-time Git observation from gunbc.cli_dispatch_surface, at which point git_output and the identity block delete together rather than leaving a second producer. Checkable until deletion: GUNBC_BUILD_IDENTITY has exactly one cargo:rustc-env producer in src/v1/stage0/build.rs, gunbc_cli_version_text is its sole formatting authority, and the rerun watch set that keeps the identity fresh is read from the one projection src/v1/stage0/linked_partition_crates.generated.txt (Stage0LinkedPartitionCratesArtifact, rendered by gunbc.stage0.stage0_executable_assembly_emit from the partition authority) -- build.rs names no crate itself and refuses the build when that projection is unreadable, names a crate without a manifest, or is empty.")
 
-fn gunbc_build_operation_ref() -> DeclarationRef {
-  DeclarationRef {
+fn gunbc_build_operation_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: "gunbc.devboot.build",
     decl_name: "gunbc_build_cli_entry",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-fn gunbc_fleet_converge_operation_ref() -> DeclarationRef {
-  DeclarationRef {
+fn gunbc_fleet_converge_operation_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: "gunbc.fleet.fleet_converge_plan_cli",
     decl_name: "fleet_converge_operator_cli_entry",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
@@ -228,31 +222,31 @@ fn gunbc_fleet_converge_operation_binding() -> CliBootstrapDagOperationBinding {
   }
 }
 
-fn gunbc_remote_build_operation_ref() -> DeclarationRef {
-  DeclarationRef {
-    module_path: "gunbc.compute.remote_build_client",
-    decl_name: "remote_build_operator_cli_entry",
-    field: WholeDeclaration,
-  }
+fn cli_remote_build_host_option_field() -> String {
+  "host"
 }
 
-fn gunbc_remote_build_operation_binding() -> CliBootstrapDagOperationBinding {
-  CliBootstrapDagOperationBinding {
-    operation: GunbcRemoteBuildOperation {},
-    source_origin: RunningBinarySources {},
-    source_roots: ["dag", "src/v2"],
-    public_operands: [
-      CliBootstrapOperandBinding { parameter: "operation", operand_field: "operation" },
-      CliBootstrapOperandBinding { parameter: "target", operand_field: "target" },
-    ],
-    public_options: [
-      CliBootstrapOptionBinding { parameter: "identity_file", option_field: "identity_file" },
-      CliBootstrapOptionBinding { parameter: "host", option_field: "host" },
-      CliBootstrapOptionBinding { parameter: "isolation", option_field: "isolation" },
-      CliBootstrapOptionBinding { parameter: "wait_bound", option_field: "wait_bound" },
-    ],
-    receipt: CliBootstrapReceiptChannel { parameter: "receipt_path", path: ".gunbc-remote-receipts" },
-    execution_class: BootstrapSuccessorOperation {},
+fn cli_remote_build_host_pin_doc() -> std.types.List<String> {
+  [
+    "Pin a remote request -- a //test/claim pattern, a declared-operation label",
+    "such as //gunbc/instruments:clippy, or a `gunbc compile` check -- to one",
+    "remote-build host. The remote client reads the pin",
+    "(gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster",
+    "host is pinned, an admitted measuring host is pinned as measuring, and any",
+    "other name refuses with the roster. Without it the client walks the roster.",
+    "Refused where the request runs here: --local, --wet, --record,",
+    "--fixture-store or --output-dir.",
+  ]
+}
+
+fn cli_remote_build_host_option() -> CliOptionRow {
+  CliOptionRow {
+    field: cli_remote_build_host_option_field(),
+    long: "host",
+    value: CliTextValue { text_default: none },
+    arity: CliAtMostOne {},
+    doc: cli_remote_build_host_pin_doc(),
+    emission: CarriedByGeneratedDispatch
   }
 }
 
@@ -287,7 +281,7 @@ type CliClaimLabelForm {
   meaning: String,
 }
 
-fn cli_claim_label_forms() -> List<CliClaimLabelForm> {
+fn cli_claim_label_forms() -> std.types.List<CliClaimLabelForm> {
   [
     CliClaimLabelForm { example: "//test/claim/<module>:<test_fn>", meaning: "one claim" },
     CliClaimLabelForm { example: "//test/claim/<module>:all", meaning: "every claim of one module" },
@@ -296,7 +290,7 @@ fn cli_claim_label_forms() -> List<CliClaimLabelForm> {
   ]
 }
 
-fn cli_claim_label_forms_doc() -> List<String> {
+fn cli_claim_label_forms_doc() -> std.types.List<String> {
   concat(
     cli_claim_label_forms() |> map(f => join(["`", f.example, "`: ", f.meaning, ";"], "")),
     [
@@ -307,7 +301,7 @@ fn cli_claim_label_forms_doc() -> List<String> {
   )
 }
 
-fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
+fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
   [
     CliSubcommandRow {
       verb: "compile",
@@ -330,16 +324,24 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
           field: "output_dir",
           long: "output-dir",
           value: CliTextValue { text_default: none },
-          arity: CliRequired,
-          doc: [],
+          arity: CliAtMostOne,
+          doc: [
+            "Write the emission here. A request that names it compiles on this host, as",
+            "before; without it the compile is a check: on a remote-build serving host by",
+            "default, or here with --local, and no file is written."
+          ],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
           field: "target",
           long: "target",
-          value: CliTextValue { text_default: Present { value: "rust" } },
-          arity: CliRequired,
-          doc: ["Target language: rust, python, go, dag, or + separated set such as rust+dag"],
+          value: CliTextValue { text_default: none },
+          arity: CliAtMostOne,
+          doc: [
+            "Target language: rust, python, go, dag, or + separated set such as rust+dag.",
+            "Unnamed: rust here; a remote check emits dag (gunbc.compute.restricted_compile_units",
+            "restricted_compile_entry_command), and any other target refuses it."
+          ],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
@@ -380,7 +382,22 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
           arity: CliAtMostOne,
           doc: ["Location of the repository's generated demand projection (gunbc.whole_corpus_compile_demand_projection)."],
           emission: CarriedByGeneratedDispatch
-        }
+        },
+        CliOptionRow {
+          field: "local",
+          long: "local",
+          value: CliToggleValue {},
+          arity: CliRequired {},
+          doc: [
+            "Check here instead of on a remote-build serving host. Without --output-dir",
+            "a compile is a remote check by default: one --entry under dag/, over",
+            "--source-root dag --source-root src/v2, emitting dag, and anything else",
+            "refuses rather than running here. Also here: --output-dir, a run under",
+            "GITHUB_ACTIONS=true, or under GUNBC_WORKSPACE_ROOT (a served or deployed unit).",
+          ],
+          emission: CarriedByGeneratedDispatch
+        },
+        cli_remote_build_host_option()
       ],
       realization: CliRetainedHostKernel,
       emission: CarriedByGeneratedDispatch
@@ -619,72 +636,6 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
       emission: CarriedByGeneratedDispatch
     },
     CliSubcommandRow {
-      verb: "remote",
-      variant: "Remote",
-      doc: [
-        "Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:",
-        "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.",
-        "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it. A",
-        "host that answers full is asked again after its own retry allowance while the wait fits --wait-bound (else",
-        "the re-attach window); a wait that would not fit ends, typed, and the receipt names every host tried and its answer. A test",
-        "packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered."
-      ],
-      operands: [
-        CliOperandRow {
-          field: "operation",
-          placeholder: "OPERATION",
-          value: CliRemoteBuildRequestOperand {},
-          arity: CliExactlyOneOperand {},
-          doc: ["compile | test"],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOperandRow {
-          field: "target",
-          placeholder: "TARGET",
-          value: CliRemoteBuildRequestOperand {},
-          arity: CliExactlyOneOperand {},
-          doc: concat(["compile: the .dag entry, relative to the worktree root and under dag/. test: a claim label or pattern, as for `gunbc test`:"], cli_claim_label_forms_doc()),
-          emission: CarriedByGeneratedDispatch
-        }
-      ],
-      options: [
-        CliOptionRow {
-          field: "identity_file",
-          long: "identity-file",
-          value: CliTextValue { text_default: Present { value: "" } },
-          arity: CliRequired,
-          doc: ["SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build"],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOptionRow {
-          field: "host",
-          long: "host",
-          value: CliTextValue { text_default: Present { value: "" } },
-          arity: CliRequired,
-          doc: ["Pin the request to one dispatch-roster host. Empty: walk the roster"],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOptionRow {
-          field: "isolation",
-          long: "isolation",
-          value: CliTextValue { text_default: Present { value: "" } },
-          arity: CliRequired,
-          doc: ["shared-os | dedicated-kernel. Empty: shared-os"],
-          emission: CarriedByGeneratedDispatch
-        },
-        CliOptionRow {
-          field: "wait_bound",
-          long: "wait-bound",
-          value: CliTextValue { text_default: Present { value: "" } },
-          arity: CliRequired,
-          doc: ["Seconds this caller will wait, from the start of the run. Empty: the whole re-attach window"],
-          emission: CarriedByGeneratedDispatch
-        }
-      ],
-      realization: CliInvokesBootstrapDagOperation { binding: gunbc_remote_build_operation_binding() },
-      emission: CarriedByGeneratedDispatch
-    },
-    CliSubcommandRow {
       verb: "scm",
       variant: "Scm",
       doc: [
@@ -818,13 +769,16 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
           arity: CliRequired {},
           doc: [
             "Run here instead of on a remote-build serving host. Without it, //test/claim",
-            "targets run as `gunbc remote test` does, and a remote refusal is the answer:",
-            "there is no local fallback. Also local: --wet, --record, a run under",
+            "targets and declared-operation labels (//gunbc/instruments:clippy) run",
+            "remotely by default and refuse when remote does not serve them; nothing",
+            "runs here in their place. Also local: --wet, --record, a run under",
             "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),",
-            "or GUNBC_TEST_ROUTE=local.",
+            "or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no",
+            "local-provider entry admits a declared row yet.",
           ],
           emission: CarriedByGeneratedDispatch
-        }
+        },
+        cli_remote_build_host_option()
       ],
       realization: CliInvokesBoundTargetProducer,
       emission: CarriedByGeneratedDispatch
@@ -832,32 +786,32 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
   ]
 }
 
-fn gunbc_cli_generated_dispatch_subcommands() -> List<CliSubcommandRow> {
+fn gunbc_cli_generated_dispatch_subcommands() -> std.types.List<CliSubcommandRow> {
   gunbc_cli_subcommands() |> filter(sub => match sub.emission {
     CarriedByGeneratedDispatch => true
     AbsentFromShippedDispatch => false
   })
 }
 
-fn cli_subcommand_generated_dispatch_options(sub: CliSubcommandRow) -> List<CliOptionRow> {
+fn cli_subcommand_generated_dispatch_options(sub: CliSubcommandRow) -> std.types.List<CliOptionRow> {
   sub.options |> filter(opt => match opt.emission {
     CarriedByGeneratedDispatch => true
     AbsentFromShippedDispatch => false
   })
 }
 
-fn cli_subcommand_generated_dispatch_operands(sub: CliSubcommandRow) -> List<CliOperandRow> {
+fn cli_subcommand_generated_dispatch_operands(sub: CliSubcommandRow) -> std.types.List<CliOperandRow> {
   sub.operands |> filter(operand => match operand.emission {
     CarriedByGeneratedDispatch => true
     AbsentFromShippedDispatch => false
   })
 }
 
-fn gunbc_cli_shipped_dispatch_gap() -> List<String> {
+fn gunbc_cli_shipped_dispatch_gap() -> std.types.List<String> {
   cli_shipped_dispatch_gap_of(subcommands: gunbc_cli_subcommands())
 }
 
-fn cli_shipped_dispatch_gap_of(subcommands: List<CliSubcommandRow>) -> List<String> {
+fn cli_shipped_dispatch_gap_of(subcommands: std.types.List<CliSubcommandRow>) -> std.types.List<String> {
   fold(subcommands, init: [], f: fn(acc, sub) {
     match sub.emission {
       AbsentFromShippedDispatch => concat(acc, [sub.verb])
@@ -885,7 +839,7 @@ fn gunbc_cli_shipped_dispatch_gap_rendered() -> String {
   })
 }
 
-fn gunbc_cli_qualified_option_names() -> List<String> {
+fn gunbc_cli_qualified_option_names() -> std.types.List<String> {
   fold(gunbc_cli_subcommands(), init: [], f: fn(acc, sub) {
     concat(acc, fold(sub.options, init: [], f: fn(inner, opt) {
       concat(inner, [concat(sub.verb, concat(".", opt.long))])

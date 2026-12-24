@@ -1,71 +1,33 @@
 module v2.workflow.floor_discovery_producer
 
-import gunbc.source_root_read { source_root_candidate_is_file }
 
-import v2.compiler.discovery_enumeration {
-  OwnedBoolWitnessClaimInit,
-  OwnedDataDeclInitializer,
-  OwnedDataDeclRecord,
-  OwnedNodeCorpusInit,
-  OwnedOtherInit
-}
-import v2.workflow.floor_discovery_row { FloorDiscoveryRow, FloorMarkedSource }
-import v2.workflow.floor_marked_fact {
-  FloorMarkedFact,
-  FloorMarkedFactDuplicated,
-  FloorMarkedFactSupplied,
-  floor_marked_fact_duplicated_reason,
-  floor_marked_fact_index,
-  floor_marked_fact_missing_reason
-}
-import v2.workflow.floor_discovery_source_authority {
-  EntryLiveTreeDispositionRefused,
-  EntryLiveTreeResolved,
-  FloorDiscoveryProducerResult,
-  FloorDiscoveryWalkState,
-  discover_floor_rows_for_source,
-  floor_discovery_append_row,
-  floor_discovery_finalize,
-  floor_discovery_fold_source,
-  floor_discovery_merge_walk_states,
-  floor_discovery_path_excluded,
-  floor_discovery_record_disposition_refusal,
-  floor_discovery_record_walk_failure,
-  floor_discovery_resolve_entry_live_tree,
-  floor_discovery_walk_state_zero
-}
-import v2.workflow.witness_admission { witness_row_excluded_from_discovery }
-import std.algebra { map_lookup }
-import std.optional { Absent, Present }
-import std.types { String, List, Map }
-import extdeps.filesystem.filesystem_io { Filesystem }
 
 fn floor_discovery_process_dag_file(
-  state: FloorDiscoveryWalkState,
+  state: v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState,
   repo_path: String,
-  marked_index: Map<String, FloorMarkedFact>,
-  exclude_substrings: List<String>
-) -> FloorDiscoveryWalkState {
-  if floor_discovery_path_excluded(path: repo_path, exclude_substrings: exclude_substrings) {
+  marked_index: std.types.Map<String, v2.workflow.floor_marked_fact.FloorMarkedFact>,
+  exclude_substrings: std.types.List<String>
+) -> v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState {
+  if v2.workflow.floor_discovery_source_authority.floor_discovery_path_excluded(path: repo_path, exclude_substrings: exclude_substrings) {
     state
   } else {
-    match map_lookup(m: marked_index, key: repo_path) {
-      Absent => floor_discovery_record_disposition_refusal(
+    match std.algebra.map_lookup(m: marked_index, key: repo_path) {
+      std.optional.Absent => v2.workflow.floor_discovery_source_authority.floor_discovery_record_disposition_refusal(
         state: state,
-        reason: floor_marked_fact_missing_reason(repo_path: repo_path)
+        reason: v2.workflow.floor_marked_fact.floor_marked_fact_missing_reason(repo_path: repo_path)
       )
-      Present { value: fact } =>
+      std.optional.Present { value: fact } =>
         match fact {
-          FloorMarkedFactDuplicated => floor_discovery_record_disposition_refusal(
+          v2.workflow.floor_marked_fact.FloorMarkedFactDuplicated => v2.workflow.floor_discovery_source_authority.floor_discovery_record_disposition_refusal(
             state: state,
-            reason: floor_marked_fact_duplicated_reason(repo_path: repo_path)
+            reason: v2.workflow.floor_marked_fact.floor_marked_fact_duplicated_reason(repo_path: repo_path)
           )
-          FloorMarkedFactSupplied { marked: marked } => {
-            let read_out = Filesystem.Read(path: repo_path)
+          v2.workflow.floor_marked_fact.FloorMarkedFactSupplied { marked: marked } => {
+            let read_out = extdeps.filesystem.filesystem_io.Filesystem.Read(path: repo_path)
             if !read_out.success {
-              floor_discovery_record_walk_failure(state: state, path: repo_path)
+              v2.workflow.floor_discovery_source_authority.floor_discovery_record_walk_failure(state: state, path: repo_path)
             } else {
-              floor_discovery_fold_source(
+              v2.workflow.floor_discovery_source_authority.floor_discovery_fold_source(
                 state: state,
                 repo_path: repo_path,
                 marked: marked,
@@ -78,13 +40,13 @@ fn floor_discovery_process_dag_file(
   }
 }
 
-fn floor_discovery_apply_row_admission(state: FloorDiscoveryWalkState) -> FloorDiscoveryWalkState {
-  FloorDiscoveryWalkState {
+fn floor_discovery_apply_row_admission(state: v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState) -> v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState {
+  v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState {
     rows: fold(
       state.rows,
       init: [],
       f: fn(acc, row) {
-        if witness_row_excluded_from_discovery(entry: row.entry, function: row.function) {
+        if v2.workflow.witness_admission.witness_row_excluded_from_discovery(entry: row.entry, function: row.function) {
           acc
         } else {
           concat(acc, [row])
@@ -99,12 +61,12 @@ fn floor_discovery_apply_row_admission(state: FloorDiscoveryWalkState) -> FloorD
 }
 
 fn floor_discovery_walk_path(
-  state: FloorDiscoveryWalkState,
+  state: v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState,
   path: String,
   is_root: Bool,
-  marked_index: Map<String, FloorMarkedFact>,
-  exclude_substrings: List<String>
-) -> FloorDiscoveryWalkState {
+  marked_index: std.types.Map<String, v2.workflow.floor_marked_fact.FloorMarkedFact>,
+  exclude_substrings: std.types.List<String>
+) -> v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState {
   if !is_root && ends_with(s: path, suffix: ".dag") {
     floor_discovery_process_dag_file(
       state: state,
@@ -113,7 +75,7 @@ fn floor_discovery_walk_path(
       exclude_substrings: exclude_substrings
     )
   } else {
-    let listed = Filesystem.List(path: path)
+    let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
     if listed.success {
       if listed.entries == "" {
         state
@@ -136,37 +98,37 @@ fn floor_discovery_walk_path(
           }
         )
       }
-    } else if source_root_candidate_is_file(root: is_root, error_kind: listed.error_kind) {
+    } else if gunbc.source_root_read.source_root_candidate_is_file(root: is_root, error_kind: listed.error_kind) {
       state
     } else {
-      floor_discovery_record_walk_failure(state: state, path: path)
+      v2.workflow.floor_discovery_source_authority.floor_discovery_record_walk_failure(state: state, path: path)
     }
   }
 }
 
 fn floor_discovery_walk_dir(
-  state: FloorDiscoveryWalkState,
+  state: v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState,
   dir_path: String,
-  marked_sources: List<FloorMarkedSource>,
-  exclude_substrings: List<String>
-) -> FloorDiscoveryWalkState {
+  marked_sources: std.types.List<v2.workflow.floor_discovery_row.FloorMarkedSource>,
+  exclude_substrings: std.types.List<String>
+) -> v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState {
   floor_discovery_walk_path(
     state: state,
     path: dir_path,
     is_root: true,
-    marked_index: floor_marked_fact_index(marked_sources: marked_sources),
+    marked_index: v2.workflow.floor_marked_fact.floor_marked_fact_index(marked_sources: marked_sources),
     exclude_substrings: exclude_substrings
   )
 }
 
 fn floor_discovery_merge_owned_data_record(
-  state: FloorDiscoveryWalkState,
-  rec: OwnedDataDeclRecord
-) -> FloorDiscoveryWalkState {
+  state: v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState,
+  rec: v2.compiler.discovery_enumeration.OwnedDataDeclRecord
+) -> v2.workflow.floor_discovery_source_authority.FloorDiscoveryWalkState {
   match rec.initializer {
-    OwnedBoolWitnessClaimInit { witness_entry: entry, witness_function: function } =>
+    v2.compiler.discovery_enumeration.OwnedBoolWitnessClaimInit { witness_entry: entry, witness_function: function } =>
       if (entry == "") || (function == "") {
-        floor_discovery_record_disposition_refusal(
+        v2.workflow.floor_discovery_source_authority.floor_discovery_record_disposition_refusal(
           state: state,
           reason: concat(
             "owned data '",
@@ -175,20 +137,20 @@ fn floor_discovery_merge_owned_data_record(
           )
         )
       } else {
-        let read_out = Filesystem.Read(path: entry)
+        let read_out = extdeps.filesystem.filesystem_io.Filesystem.Read(path: entry)
         if !read_out.success {
-          floor_discovery_record_walk_failure(state: state, path: entry)
+          v2.workflow.floor_discovery_source_authority.floor_discovery_record_walk_failure(state: state, path: entry)
         } else {
-          match floor_discovery_resolve_entry_live_tree(
+          match v2.workflow.floor_discovery_source_authority.floor_discovery_resolve_entry_live_tree(
             entry_path: entry,
             content: read_out.content
           ) {
-            EntryLiveTreeDispositionRefused { reason: reason } =>
-              floor_discovery_record_disposition_refusal(state: state, reason: reason)
-            EntryLiveTreeResolved { disposition: reads_live } =>
-              floor_discovery_append_row(
+            v2.workflow.floor_discovery_source_authority.EntryLiveTreeDispositionRefused { reason: reason } =>
+              v2.workflow.floor_discovery_source_authority.floor_discovery_record_disposition_refusal(state: state, reason: reason)
+            v2.workflow.floor_discovery_source_authority.EntryLiveTreeResolved { disposition: reads_live } =>
+              v2.workflow.floor_discovery_source_authority.floor_discovery_append_row(
                 state: state,
-                row: FloorDiscoveryRow {
+                row: v2.workflow.floor_discovery_row.FloorDiscoveryRow {
                   label: rec.decl_name,
                   entry: entry,
                   function: function,
@@ -198,25 +160,25 @@ fn floor_discovery_merge_owned_data_record(
           }
         }
       }
-    OwnedNodeCorpusInit => state
-    OwnedOtherInit { resolved: _ } => state
+    v2.compiler.discovery_enumeration.OwnedNodeCorpusInit => state
+    v2.compiler.discovery_enumeration.OwnedOtherInit { resolved: _ } => state
   }
 }
 
 fn discover_floor_corpus_rows_from_host_facts(
-  source_roots: List<String>,
-  exclude_substrings: List<String>,
-  owned_data_records: List<OwnedDataDeclRecord>,
-  marked_sources: List<FloorMarkedSource>
-) -> FloorDiscoveryProducerResult {
-  let marked_index = floor_marked_fact_index(marked_sources: marked_sources)
-  floor_discovery_finalize(
+  source_roots: std.types.List<String>,
+  exclude_substrings: std.types.List<String>,
+  owned_data_records: std.types.List<v2.compiler.discovery_enumeration.OwnedDataDeclRecord>,
+  marked_sources: std.types.List<v2.workflow.floor_discovery_row.FloorMarkedSource>
+) -> v2.workflow.floor_discovery_source_authority.FloorDiscoveryProducerResult {
+  let marked_index = v2.workflow.floor_marked_fact.floor_marked_fact_index(marked_sources: marked_sources)
+  v2.workflow.floor_discovery_source_authority.floor_discovery_finalize(
     state: fold(
       owned_data_records,
       init: floor_discovery_apply_row_admission(
         state: fold(
           source_roots,
-          init: floor_discovery_walk_state_zero(),
+          init: v2.workflow.floor_discovery_source_authority.floor_discovery_walk_state_zero(),
           f: fn(acc, root) {
             floor_discovery_walk_path(
               state: acc,

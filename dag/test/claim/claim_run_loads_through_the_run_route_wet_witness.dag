@@ -1,0 +1,314 @@
+module test.claim.claim_run_loads_through_the_run_route_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data load_route_population_marker: String = "[pre-entry] population "
+
+data route_phase_marker: String = "[pre-entry] phase="
+
+data store_reuse_marker: String = "[resolved-program] loaded stored program"
+
+data store_commit_refusal_marker: String = "[resolved-program] commit refused"
+
+data store_occupied_marker: String = "published by another writer"
+data store_absent_prefix: String = "[resolved-program] no store: "
+data store_absent_suffix: String = " does not exist"
+
+data store_leaf: String = "resolved-programs"
+
+data subject_entry: String = "dag/test/claim/claim_run_loads_through_the_run_route_fixture.dag"
+
+data subject_run_function: String = "run_probe_entry"
+
+data subject_claim_label: String =
+  "//test/claim/claim_run_loads_through_the_run_route_fixture:claim_subject_holds"
+
+data control_entry: String = "dag/test/claim/run_verdict_exit_status_fixture.dag"
+
+data control_run_function: String = "verdict_success"
+
+data control_claim_label: String = "//test/claim/run_verdict_exit_status_fixture:verdict_success"
+
+fn seed_bin_path() -> std.types.FilePath {
+  concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: extdeps.git.inspect.git.Inspect.Toplevel().path as String), "/gunbc") as std.types.FilePath
+}
+
+fn first_line(piece: String) -> String {
+  match std.algebra.list_head(xs: std.host_text.string_split_on(s: piece, delimiter: "\n")) {
+    std.optional.Present { value: line } => line
+    std.optional.Absent => ""
+  }
+}
+
+fn population_rows(text: String) -> std.types.List<String> {
+  match std.algebra.list_tail(xs: std.host_text.string_split_on(s: text, delimiter: load_route_population_marker)) {
+    std.optional.Present { value: rest } => std.algebra.list_map(xs: rest, f: fn(piece) { first_line(piece: piece) })
+    std.optional.Absent => []
+  }
+}
+
+fn field_of(row: String, key: String) -> String {
+  match std.algebra.list_at_optional(xs: std.host_text.string_split_on(s: row, delimiter: key), index: 1) {
+    std.optional.Present { value: after_key } =>
+      match std.algebra.list_head(xs: std.host_text.string_split_on(s: after_key, delimiter: " ")) {
+        std.optional.Present { value: value } => value
+        std.optional.Absent => ""
+      }
+    std.optional.Absent => ""
+  }
+}
+
+fn sole_row(rows: std.types.List<String>) -> String {
+  match std.algebra.list_head(xs: rows) {
+    std.optional.Present { value: row } => row
+    std.optional.Absent => ""
+  }
+}
+
+fn selected_row(rows: std.types.List<String>) -> String {
+  match std.algebra.list_at_optional(xs: rows, index: 1) {
+    std.optional.Present { value: row } => row
+    std.optional.Absent => ""
+  }
+}
+
+fn same_loaded_closure(left: String, right: String) -> Bool {
+  left != "" &&
+    right != "" &&
+    field_of(row: left, key: "pool_modules=") == field_of(row: right, key: "pool_modules=") &&
+    field_of(row: left, key: "closure_files=") == field_of(row: right, key: "closure_files=")
+}
+
+fn acquisition_ran(row: String) -> Bool {
+  row != "" &&
+    match parse_int(s: field_of(row: row, key: "demand_acquired_modules=")) {
+      std.optional.Present { value: n } => n > 0
+      std.optional.Absent => false
+    }
+}
+
+fn settled_a_closure(row: String) -> Bool {
+  row != "" && field_of(row: row, key: "demand_acquired_modules=") != "refused"
+}
+
+fn reported_store_path(stderr: String) -> String {
+  match std.algebra.list_tail(xs: std.host_text.string_split_on(s: stderr, delimiter: store_absent_prefix)) {
+    std.optional.Absent => ""
+    std.optional.Present { value: rest } => match std.algebra.list_head(xs: rest) {
+      std.optional.Absent => ""
+      std.optional.Present { value: piece } => match std.algebra.list_head(
+        xs: std.host_text.string_split_on(s: first_line(piece: piece), delimiter: store_absent_suffix)
+      ) {
+        std.optional.Absent => ""
+        std.optional.Present { value: path } => path
+      }
+    }
+  }
+}
+
+fn one_store_path_reported(stderr: String) -> Bool {
+  std.algebra.length(xs: std.host_text.string_split_on(s: stderr, delimiter: store_absent_prefix)) == 2 &&
+    reported_store_path(stderr: stderr) != ""
+}
+
+fn names_the_store_leaf(path: String) -> Bool {
+  let parts = std.host_text.string_split_on(s: path, delimiter: "/")
+  std.algebra.length(xs: parts) > 2 &&
+    match std.algebra.list_head(xs: parts) {
+      std.optional.Present { value: head } => head == ""
+      std.optional.Absent => false
+    } &&
+    match std.algebra.list_at_optional(xs: parts, index: std.algebra.length(xs: parts) - 1) {
+      std.optional.Present { value: last } => last == store_leaf
+      std.optional.Absent => false
+    }
+}
+
+test fn both_verbs_report_the_route_receipt_for_the_selected_entry() -> Bool {
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let subject_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", subject_entry,
+      "--function", subject_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let subject_claim = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let control_run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", control_entry,
+      "--function", control_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let control_claim = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      control_claim_label
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let subject_rows = population_rows(text: subject_run.stderr)
+  let control_rows = population_rows(text: control_run.stderr)
+  let subject_claim_rows = population_rows(text: subject_claim.stderr)
+  let control_claim_rows = population_rows(text: control_claim.stderr)
+  let subject_selected = selected_row(rows: subject_claim_rows)
+  let control_selected = selected_row(rows: control_claim_rows)
+  subject_run.exit_code == 0 &&
+    subject_claim.exit_code == 0 &&
+    control_run.exit_code == 0 &&
+    control_claim.exit_code == 0 &&
+    std.algebra.length(xs: subject_rows) == 1 &&
+    std.algebra.length(xs: control_rows) == 1 &&
+    std.algebra.length(xs: subject_claim_rows) == 2 &&
+    std.algebra.length(xs: control_claim_rows) == 2 &&
+    same_loaded_closure(
+      left: sole_row(rows: subject_rows),
+      right: subject_selected
+    ) &&
+    same_loaded_closure(
+      left: sole_row(rows: control_rows),
+      right: control_selected
+    ) &&
+    !same_loaded_closure(left: subject_selected, right: control_selected) &&
+    field_of(row: subject_selected, key: "closure_files=") !=
+      field_of(row: control_selected, key: "closure_files=") &&
+    field_of(row: sole_row(rows: subject_rows), key: "closure_files=") !=
+      field_of(row: sole_row(rows: control_rows), key: "closure_files=") &&
+    settled_a_closure(row: subject_selected) &&
+    settled_a_closure(row: control_selected) &&
+    acquisition_ran(row: sole_row(rows: subject_rows)) &&
+    acquisition_ran(row: sole_row(rows: subject_claim_rows)) &&
+    acquisition_ran(row: subject_selected) &&
+    acquisition_ran(row: sole_row(rows: control_rows)) &&
+    acquisition_ran(row: sole_row(rows: control_claim_rows)) &&
+    acquisition_ran(row: control_selected) &&
+    std.algebra.string_contains(s: subject_claim.stderr, pattern: route_phase_marker)
+}
+
+test fn both_verbs_derive_the_same_store_beside_the_same_binary() -> Bool {
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let run_verb = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", subject_entry,
+      "--function", subject_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let test_verb = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let run_rows = population_rows(text: run_verb.stderr)
+  let test_rows = population_rows(text: test_verb.stderr)
+  let test_selected = selected_row(rows: test_rows)
+  run_verb.exit_code == 0 &&
+    test_verb.exit_code == 0 &&
+    std.algebra.length(xs: run_rows) == 1 &&
+    std.algebra.length(xs: test_rows) == 2 &&
+    one_store_path_reported(stderr: run_verb.stderr) &&
+    one_store_path_reported(stderr: test_verb.stderr) &&
+    names_the_store_leaf(path: reported_store_path(stderr: run_verb.stderr)) &&
+    names_the_store_leaf(path: reported_store_path(stderr: test_verb.stderr)) &&
+    reported_store_path(stderr: run_verb.stderr) == reported_store_path(stderr: test_verb.stderr) &&
+    !std.algebra.string_contains(s: run_verb.stderr, pattern: store_reuse_marker) &&
+    !std.algebra.string_contains(s: test_verb.stderr, pattern: store_reuse_marker) &&
+    !std.algebra.string_contains(s: run_verb.stderr, pattern: store_commit_refusal_marker) &&
+    !std.algebra.string_contains(s: test_verb.stderr, pattern: store_commit_refusal_marker) &&
+    !std.algebra.string_contains(s: run_verb.stderr, pattern: store_occupied_marker) &&
+    !std.algebra.string_contains(s: test_verb.stderr, pattern: store_occupied_marker) &&
+    acquisition_ran(row: sole_row(rows: run_rows)) &&
+    acquisition_ran(row: test_selected) &&
+    settled_a_closure(row: sole_row(rows: run_rows)) &&
+    settled_a_closure(row: test_selected) &&
+    same_loaded_closure(left: sole_row(rows: run_rows), right: test_selected) &&
+    std.algebra.string_contains(s: test_verb.stderr, pattern: route_phase_marker)
+}
+
+test fn run_verb_reports_its_store_beside_the_binary() -> Bool {
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let run_verb = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "run",
+      "--entry", subject_entry,
+      "--function", subject_run_function,
+      "--source-root", "dag",
+      "--source-root", "src/v2"
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  run_verb.exit_code == 0 &&
+    one_store_path_reported(stderr: run_verb.stderr) &&
+    names_the_store_leaf(path: reported_store_path(stderr: run_verb.stderr)) &&
+    !std.algebra.string_contains(s: run_verb.stderr, pattern: store_reuse_marker) &&
+    !std.algebra.string_contains(s: run_verb.stderr, pattern: store_commit_refusal_marker) &&
+    !std.algebra.string_contains(s: run_verb.stderr, pattern: store_occupied_marker)
+}
+
+test fn test_verb_reports_its_store_beside_the_binary() -> Bool {
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let test_verb = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      subject_claim_label
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  test_verb.exit_code == 0 &&
+    one_store_path_reported(stderr: test_verb.stderr) &&
+    names_the_store_leaf(path: reported_store_path(stderr: test_verb.stderr)) &&
+    !std.algebra.string_contains(s: test_verb.stderr, pattern: store_reuse_marker) &&
+    !std.algebra.string_contains(s: test_verb.stderr, pattern: store_commit_refusal_marker) &&
+    !std.algebra.string_contains(s: test_verb.stderr, pattern: store_occupied_marker)
+}

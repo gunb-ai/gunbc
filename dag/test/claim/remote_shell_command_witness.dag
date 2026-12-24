@@ -1,25 +1,10 @@
 module test.claim.remote_shell_command_witness
 
-import gunbc.remote_shell_command {
-  simple_command,
-  emit_remote_shell,
-  remote_exec_command_string,
-  remote_exec_command_rendered,
-  SimpleCommandBuilt,
-  SimpleCommandRefused,
-  RemoteExecCommandBuilt,
-  RemoteExecCommandRefused,
-  PosixShellInterpreted,
-  Unknown,
-  ShellSimpleCommand,
-  ShellCommandInDirectory,
-  emit_remote_shell_in_directory,
-}
 
-fn emitted(argv: List<NonEmptyStr>) -> String {
-  match simple_command(argv: argv) {
-    SimpleCommandRefused { cause: _ } => "REFUSED"
-    SimpleCommandBuilt { command: cmd } => emit_remote_shell(command: cmd) as String
+fn emitted(argv: List<std.types.NonEmptyStr>) -> String {
+  match gunbc.remote_shell_command.simple_command(argv: argv) {
+    gunbc.remote_shell_command.SimpleCommandRefused { cause: _ } => "REFUSED"
+    gunbc.remote_shell_command.SimpleCommandBuilt { command: cmd } => gunbc.remote_shell_command.emit_remote_shell(command: cmd) as String
   }
 }
 
@@ -48,37 +33,37 @@ test fn witness_jq_program_holds() -> Bool {
 }
 
 test fn witness_emit_remote_shell_produces_one_string_holds() -> Bool {
-  match simple_command(argv: ["jq", "it's here"]) {
-    SimpleCommandRefused { cause: _ } => false
-    SimpleCommandBuilt { command: cmd } =>
-      emit_remote_shell(command: cmd) as String == "'jq' 'it'\\''s here'"
+  match gunbc.remote_shell_command.simple_command(argv: ["jq", "it's here"]) {
+    gunbc.remote_shell_command.SimpleCommandRefused { cause: _ } => false
+    gunbc.remote_shell_command.SimpleCommandBuilt { command: cmd } =>
+      gunbc.remote_shell_command.emit_remote_shell(command: cmd) as String == "'jq' 'it'\\''s here'"
   }
 }
 
 test fn witness_simple_command_refuses_empty_argv_holds() -> Bool {
-  match simple_command(argv: []) {
-    SimpleCommandBuilt { command: _ } => false
-    SimpleCommandRefused { cause: _ } => true
+  match gunbc.remote_shell_command.simple_command(argv: []) {
+    gunbc.remote_shell_command.SimpleCommandBuilt { command: _ } => false
+    gunbc.remote_shell_command.SimpleCommandRefused { cause: _ } => true
   }
 }
 
 test fn witness_remote_exec_command_string_refuses_unknown_interpretation_holds() -> Bool {
-  match remote_exec_command_string(argv: ["echo", "hi"], interpretation: Unknown) {
-    RemoteExecCommandBuilt { command: _ } => false
-    RemoteExecCommandRefused { cause: _ } => true
+  match gunbc.remote_shell_command.remote_exec_command_string(argv: ["echo", "hi"], interpretation: gunbc.remote_shell_command.Unknown) {
+    gunbc.remote_shell_command.RemoteExecCommandBuilt { command: _ } => false
+    gunbc.remote_shell_command.RemoteExecCommandRefused { cause: _ } => true
   }
 }
 
 test fn witness_remote_exec_command_string_builds_under_posix_shell_interpretation_holds() -> Bool {
-  match remote_exec_command_string(argv: ["jq", ".status"], interpretation: PosixShellInterpreted) {
-    RemoteExecCommandRefused { cause: _ } => false
-    RemoteExecCommandBuilt { command: c } =>
-      remote_exec_command_rendered(command: c) as String == "'jq' '.status'"
+  match gunbc.remote_shell_command.remote_exec_command_string(argv: ["jq", ".status"], interpretation: gunbc.remote_shell_command.PosixShellInterpreted) {
+    gunbc.remote_shell_command.RemoteExecCommandRefused { cause: _ } => false
+    gunbc.remote_shell_command.RemoteExecCommandBuilt { command: c } =>
+      gunbc.remote_shell_command.remote_exec_command_rendered(command: c) as String == "'jq' '.status'"
   }
 }
 
-fn in_directory(directory: NonEmptyStr, words: List<NonEmptyStr>) -> String {
-  emit_remote_shell_in_directory(c: ShellCommandInDirectory { directory: directory, command: ShellSimpleCommand { words: words, redirections: [] } }) as String
+fn in_directory(directory: std.types.NonEmptyStr, words: List<std.types.NonEmptyStr>) -> String {
+  gunbc.remote_shell_command.emit_remote_shell_in_directory(c: gunbc.remote_shell_command.ShellCommandInDirectory { directory: directory, command: gunbc.remote_shell_command.ShellSimpleCommand { words: words, redirections: [] } }) as String
 }
 
 test fn witness_in_directory_plain_holds() -> Bool {

@@ -1,87 +1,58 @@
 module test.claim.compute.remote_build_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.algebra { skip, take_prefix }
-import gunbc.compute.remote_build_wire { remote_build_claims_operand_limit }
-import std.retry_law { RetryHintNone }
-import product.host_identity { HostIdentity }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id }
-import product.fabric.work { isolation_material }
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DefaultDenyEgress }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
-import gunbc.compute.remote_build_serving_identity {
-  RemoteBuildHostRow, remote_build_serving_instance,
-}
-import gunbc.compute.remote_build { RemoteBuildSourceRef, RemoteBuildRequestDecode, RemoteBuildSourceAdmission, RemoteBuildHostStanding, RemoteBuildHostAnswer, HostServed, RemoteBuildStep,
-  RemoteBuildOperation, RemoteCompileEntry, remote_build_source_ref, remote_build_source_ref_name,
-  RemoteBuildRequest, RemoteBuildWork, remote_build_request_work, RemoteBuildRunSnapshot, RequestDeliveryUnknown,
-  RequestIsolationUnknown, remote_build_request_words, remote_build_isolation_of_word, remote_build_isolation_word,
-  remote_build_shared_os_isolation, remote_build_execution_requirements, remote_build_request_text,
-  remote_build_decode_request, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RemoteBuildRequestRefusal,
-  RequestNotThisProtocol, RequestWordNotPortable, RequestTooShort, RequestCommitNotAnObjectId,
-  RequestSourceRefInvalid, RequestOperationUnknown, RequestEntryOutsideCorpus, RequestCompileTakesOneEntry,
-  RemoteBuildSourceMatches, RemoteBuildSourceMoved, remote_build_admit_fetched_source, RemoteBuildHostAdmitted,
-  RemoteBuildHostWithoutStore, remote_build_host_standing, RemoteBuildCandidate, remote_build_candidates,
-  HostWorkFailed, HostCapacityFull, HostUnreachable, HostRefusedRequest, RemoteBuildAttempt, RemoteBuildTryHost,
-  RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
-  RemoteRunClaims, RemoteClaimModule, remote_build_work_operations,
-  RequestClaimsNameNoFunction, RequestClaimsEntryNotAClaimModule, RequestClaimsFunctionUnnameable,
-  RequestClaimsDuplicate, RequestClaimsOverLimit,
-}
-import gunbc.compute.work_request { WorkOperation, RunClaims, work_operation_canonical }
 
 data w_commit_hex: String = "0123456789abcdef0123456789abcdef01234567"
 data w_other_commit_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
 
-fn w_commit() -> GitObjectId {
-  match git_object_id_from_untagged_hex(hex: w_commit_hex) {
-    Present { value: c } => c
-    Absent => git_null_sha1_object_id
+fn w_commit() -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: w_commit_hex) {
+    std.optional.Present { value: c } => c
+    std.optional.Absent => extdeps.git.object_store.git_null_sha1_object_id
   }
 }
 
-fn w_request(op: RemoteBuildOperation) -> RemoteBuildRequest? {
-  match remote_build_source_ref(id: "clever-raven-401.1") {
-    Present { value: source } => Present { value: RemoteBuildRequest {
-      snapshot: RemoteBuildRunSnapshot { worktree_commit: w_commit(), tree: w_other_commit(), parentless: w_other_commit() },
-      source: source, operation: op, requirements: remote_build_execution_requirements(architecture: none),
+fn w_request(op: gunbc.compute.remote_build.RemoteBuildOperation) -> gunbc.compute.remote_build.RemoteBuildRequest? {
+  match gunbc.compute.remote_build.remote_build_source_ref(id: "clever-raven-401.1") {
+    std.optional.Present { value: source } => std.optional.Present { value: gunbc.compute.remote_build.RemoteBuildRequest {
+      snapshot: gunbc.compute.remote_build.RemoteBuildRunSnapshot { worktree_commit: w_commit(), tree: w_other_commit(), parentless: w_other_commit() },
+      source: source, operation: op, requirements: gunbc.compute.remote_build.remote_build_execution_requirements(architecture: none),
     } }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
-fn w_other_commit() -> GitObjectId {
-  match git_object_id_from_untagged_hex(hex: w_other_commit_hex) {
-    Present { value: c } => c
-    Absent => git_null_sha1_object_id
+fn w_other_commit() -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: w_other_commit_hex) {
+    std.optional.Present { value: c } => c
+    std.optional.Absent => extdeps.git.object_store.git_null_sha1_object_id
   }
 }
 
-fn w_work(req: RemoteBuildRequest) -> RemoteBuildWork {
-  remote_build_request_work(r: req, commit: w_commit())
+fn w_work(req: gunbc.compute.remote_build.RemoteBuildRequest) -> gunbc.compute.remote_build.RemoteBuildWork {
+  gunbc.compute.remote_build.remote_build_request_work(r: req, commit: w_commit())
 }
 
-data w_compile_op: RemoteBuildOperation = RemoteCompileEntry { entry: "dag/gunbc/compute/remote_build.dag" }
+data w_compile_op: gunbc.compute.remote_build.RemoteBuildOperation = gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/gunbc/compute/remote_build.dag" }
 
-fn w_refusal_of(text: String) -> RemoteBuildRequestRefusal? {
-  match remote_build_decode_request(text: text) {
-    RemoteBuildWorkDecoded { work: _ } => none
-    RemoteBuildRequestRefused { cause } => Present { value: cause }
+fn w_refusal_of(text: String) -> gunbc.compute.remote_build.RemoteBuildRequestRefusal? {
+  match gunbc.compute.remote_build.remote_build_decode_request(text: text) {
+    gunbc.compute.remote_build.RemoteBuildWorkDecoded { work: _ } => none
+    gunbc.compute.remote_build.RemoteBuildRequestRefused { cause } => std.optional.Present { value: cause }
   }
 }
 
 test fn a_compile_request_reads_back_as_itself() -> Bool {
   match w_request(op: w_compile_op) {
-    Absent => false
-    Present { value: req } =>
-      match remote_build_decode_request(text: remote_build_request_text(r: w_work(req: req))) {
-        RemoteBuildRequestRefused { cause: _ } => false
-        RemoteBuildWorkDecoded { work } =>
-          remote_build_request_text(r: work) == remote_build_request_text(r: w_work(req: req))
+    std.optional.Absent => false
+    std.optional.Present { value: req } =>
+      match gunbc.compute.remote_build.remote_build_decode_request(text: gunbc.compute.remote_build.remote_build_request_text(r: w_work(req: req))) {
+        gunbc.compute.remote_build.RemoteBuildRequestRefused { cause: _ } => false
+        gunbc.compute.remote_build.RemoteBuildWorkDecoded { work } =>
+          gunbc.compute.remote_build.remote_build_request_text(r: work) == gunbc.compute.remote_build.remote_build_request_text(r: w_work(req: req))
             && match work.operation {
-              RemoteCompileEntry { entry } => entry as String == "dag/gunbc/compute/remote_build.dag"
-              RemoteRunClaims { modules: _ } => false
+              gunbc.compute.remote_build.RemoteCompileEntry { entry } => entry as String == "dag/gunbc/compute/remote_build.dag"
+              gunbc.compute.remote_build.RemoteRunClaims { modules: _ } => false
+              gunbc.compute.remote_build.RemoteRunDeclared { row: _ } => false
             }
       }
   }
@@ -89,72 +60,72 @@ test fn a_compile_request_reads_back_as_itself() -> Bool {
 
 test fn a_shell_metacharacter_refuses_the_whole_request() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag;reboot")) {
-    Present { value: RequestWordNotPortable { word } } => word == "dag/x.dag;reboot"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestWordNotPortable { word } } => word == "dag/x.dag;reboot"
     _ => false
   }
 }
 
 test fn an_entry_that_climbs_out_of_the_corpus_refuses() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/../etc/x.dag")) {
-    Present { value: RequestEntryOutsideCorpus { entry } } => entry == "dag/../etc/x.dag"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestEntryOutsideCorpus { entry } } => entry == "dag/../etc/x.dag"
     _ => false
   }
 }
 
 test fn an_entry_outside_dag_refuses() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile src/v2/x.dag")) {
-    Present { value: RequestEntryOutsideCorpus { entry: _ } } => true
+    std.optional.Present { value: gunbc.compute.remote_build.RequestEntryOutsideCorpus { entry: _ } } => true
     _ => false
   }
 }
 
 test fn a_source_ref_id_with_a_slash_refuses() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " heads/main bundle shared-os compile dag/x.dag")) {
-    Present { value: RequestSourceRefInvalid { text } } => text == "heads/main"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestSourceRefInvalid { text } } => text == "heads/main"
     _ => false
   }
 }
 
 test fn a_source_ref_names_one_level_under_its_namespace() -> Bool {
-  match remote_build_source_ref(id: "clever-raven-401.1") {
-    Absent => false
-    Present { value: r } =>
-      remote_build_source_ref_name(r: r) as String == "refs/remote-build/clever-raven-401.1"
-        && match remote_build_source_ref(id: "..") { Present { value: _ } => false  Absent => true }
+  match gunbc.compute.remote_build.remote_build_source_ref(id: "clever-raven-401.1") {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      gunbc.compute.remote_build.remote_build_source_ref_name(r: r) as String == "refs/remote-build/clever-raven-401.1"
+        && match gunbc.compute.remote_build.remote_build_source_ref(id: "..") { std.optional.Present { value: _ } => false  std.optional.Absent => true }
   }
 }
 
 test fn a_commit_that_is_not_an_object_id_refuses() -> Bool {
   match w_refusal_of(text: "remote-build-v2 HEAD id bundle shared-os compile dag/x.dag") {
-    Present { value: RequestCommitNotAnObjectId { text } } => text == "HEAD"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestCommitNotAnObjectId { text } } => text == "HEAD"
     _ => false
   }
 }
 
 test fn another_protocol_refuses() -> Bool {
   match w_refusal_of(text: concat("remote-build-v3 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
-    Present { value: RequestNotThisProtocol { first_word } } => first_word == "remote-build-v3"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestNotThisProtocol { first_word } } => first_word == "remote-build-v3"
     _ => false
   }
 }
 
 test fn compile_with_extra_words_refuses() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag dag/y.dag")) {
-    Present { value: RequestCompileTakesOneEntry { word_count } } => word_count == 3
+    std.optional.Present { value: gunbc.compute.remote_build.RequestCompileTakesOneEntry { word_count } } => word_count == 3
     _ => false
   }
 }
 
 test fn an_unknown_operation_refuses() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os build dag/x.dag")) {
-    Present { value: RequestOperationUnknown { word } } => word == "build"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestOperationUnknown { word } } => word == "build"
     _ => false
   }
 }
 
 test fn the_old_route_gate_verb_refuses_as_unknown() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os gate //test/claim:all")) {
-    Present { value: RequestOperationUnknown { word } } => word == "gate"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestOperationUnknown { word } } => word == "gate"
     _ => false
   }
 }
@@ -163,103 +134,103 @@ fn w_claims_text(operands: String) -> String {
   concat(concat("remote-build-v2 ", w_commit_hex), concat(" id bundle shared-os claims ", operands))
 }
 
-data w_claims_op: RemoteBuildOperation = RemoteRunClaims { modules: [
-  RemoteClaimModule { entry: "dag/test/claim/compute/remote_build_witness.dag" as FilePath, functions: ["a_compile_request_reads_back_as_itself", "an_entry_outside_dag_refuses"] },
-  RemoteClaimModule { entry: "dag/test/claim/nested/beta_witness.dag" as FilePath, functions: ["beta"] },
+data w_claims_op: gunbc.compute.remote_build.RemoteBuildOperation = gunbc.compute.remote_build.RemoteRunClaims { modules: [
+  gunbc.compute.remote_build.RemoteClaimModule { entry: "dag/test/claim/compute/remote_build_witness.dag" as std.types.FilePath, functions: ["a_compile_request_reads_back_as_itself", "an_entry_outside_dag_refuses"] },
+  gunbc.compute.remote_build.RemoteClaimModule { entry: "dag/test/claim/nested/beta_witness.dag" as std.types.FilePath, functions: ["beta"] },
 ] }
 
 test fn a_two_module_claims_request_reads_back_as_two_hermetic_claim_runs() -> Bool {
   match w_request(op: w_claims_op) {
-    Absent => false
-    Present { value: req } =>
-      match remote_build_decode_request(text: remote_build_request_text(r: w_work(req: req))) {
-        RemoteBuildRequestRefused { cause: _ } => false
-        RemoteBuildWorkDecoded { work } =>
-          remote_build_request_text(r: work) == remote_build_request_text(r: w_work(req: req))
-            && join(map(remote_build_work_operations(op: work.operation), op => work_operation_canonical(op: op)), "\n") == join([
-              work_operation_canonical(op: RunClaims { entry: "dag/test/claim/compute/remote_build_witness.dag" as FilePath, functions: "a_compile_request_reads_back_as_itself,an_entry_outside_dag_refuses" as NonEmptyStr, hermetic: true, window: none }),
-              work_operation_canonical(op: RunClaims { entry: "dag/test/claim/nested/beta_witness.dag" as FilePath, functions: "beta" as NonEmptyStr, hermetic: true, window: none }),
+    std.optional.Absent => false
+    std.optional.Present { value: req } =>
+      match gunbc.compute.remote_build.remote_build_decode_request(text: gunbc.compute.remote_build.remote_build_request_text(r: w_work(req: req))) {
+        gunbc.compute.remote_build.RemoteBuildRequestRefused { cause: _ } => false
+        gunbc.compute.remote_build.RemoteBuildWorkDecoded { work } =>
+          gunbc.compute.remote_build.remote_build_request_text(r: work) == gunbc.compute.remote_build.remote_build_request_text(r: w_work(req: req))
+            && join(map(gunbc.compute.remote_build_serve.remote_build_work_operations(op: work.operation), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n") == join([
+              gunbc.compute.work_request.work_operation_canonical(op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/compute/remote_build_witness.dag" as std.types.FilePath, functions: "a_compile_request_reads_back_as_itself,an_entry_outside_dag_refuses" as std.types.NonEmptyStr, hermetic: true, window: none }),
+              gunbc.compute.work_request.work_operation_canonical(op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/nested/beta_witness.dag" as std.types.FilePath, functions: "beta" as std.types.NonEmptyStr, hermetic: true, window: none }),
             ], "\n")
       }
   }
 }
 
 test fn a_claim_run_and_a_compile_of_one_entry_key_apart() -> Bool {
-  let entry = "dag/test/claim/nested/beta_witness.dag" as FilePath
-  join(map(remote_build_work_operations(op: RemoteRunClaims { modules: [RemoteClaimModule { entry: entry, functions: ["beta"] }] }), op => work_operation_canonical(op: op)), "\n")
-    != join(map(remote_build_work_operations(op: RemoteCompileEntry { entry: entry }), op => work_operation_canonical(op: op)), "\n")
+  let entry = "dag/test/claim/nested/beta_witness.dag" as std.types.FilePath
+  join(map(gunbc.compute.remote_build_serve.remote_build_work_operations(op: gunbc.compute.remote_build.RemoteRunClaims { modules: [gunbc.compute.remote_build.RemoteClaimModule { entry: entry, functions: ["beta"] }] }), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n")
+    != join(map(gunbc.compute.remote_build_serve.remote_build_work_operations(op: gunbc.compute.remote_build.RemoteCompileEntry { entry: entry }), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n")
 }
 
 test fn a_claims_module_outside_the_claim_universe_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/gunbc/x.dag f")) {
-    Present { value: RequestClaimsEntryNotAClaimModule { entry, reason: _ } } => entry == "dag/gunbc/x.dag"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestClaimsEntryNotAClaimModule { entry, reason: _ } } => entry == "dag/gunbc/x.dag"
     _ => false
   }
 }
 
 test fn a_claims_module_that_climbs_out_of_the_corpus_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag f dag/../etc/x.dag g")) {
-    Present { value: RequestEntryOutsideCorpus { entry } } => entry == "dag/../etc/x.dag"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestEntryOutsideCorpus { entry } } => entry == "dag/../etc/x.dag"
     _ => false
   }
 }
 
 test fn a_claims_function_before_any_module_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "f dag/test/claim/a_witness.dag g")) {
-    Present { value: RequestEntryOutsideCorpus { entry } } => entry == "f"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestEntryOutsideCorpus { entry } } => entry == "f"
     _ => false
   }
 }
 
 test fn a_claims_module_with_no_function_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag dag/test/claim/b_witness.dag g")) {
-    Present { value: RequestClaimsNameNoFunction { entry } } => entry == "dag/test/claim/a_witness.dag"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestClaimsNameNoFunction { entry } } => entry == "dag/test/claim/a_witness.dag"
     _ => false
   }
 }
 
 test fn a_function_named_twice_in_one_module_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag f g f")) {
-    Present { value: RequestClaimsDuplicate { entry, function: Present { value: name } } } => entry == "dag/test/claim/a_witness.dag" && name == "f"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestClaimsDuplicate { entry, function: std.optional.Present { value: name } } } => entry == "dag/test/claim/a_witness.dag" && name == "f"
     _ => false
   }
 }
 
 test fn a_module_named_twice_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag f dag/test/claim/a_witness.dag g")) {
-    Present { value: RequestClaimsDuplicate { entry, function: Absent } } => entry == "dag/test/claim/a_witness.dag"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestClaimsDuplicate { entry, function: std.optional.Absent } } => entry == "dag/test/claim/a_witness.dag"
     _ => false
   }
 }
 
 test fn a_claims_function_that_is_a_target_pattern_refuses() -> Bool {
   match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag all")) {
-    Present { value: RequestClaimsFunctionUnnameable { entry, function, reason: _ } } => entry == "dag/test/claim/a_witness.dag" && function == "all"
+    std.optional.Present { value: gunbc.compute.remote_build.RequestClaimsFunctionUnnameable { entry, function, reason: _ } } => entry == "dag/test/claim/a_witness.dag" && function == "all"
     _ => false
   }
 }
 
-data w_seventeen: List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"]
+data w_seventeen: std.types.List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"]
 
-fn w_function_names(n: Int) -> List<String> {
-  let none_yet: List<String> = []
-  take_prefix(fold(w_seventeen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_seventeen, y => concat(concat("f", x), y))) }), n)
+fn w_function_names(n: Int) -> std.types.List<String> {
+  let none_yet: std.types.List<String> = []
+  std.algebra.take_prefix(fold(w_seventeen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_seventeen, y => concat(concat("f", x), y))) }), n)
 }
 
 test fn a_claims_request_at_the_operand_bound_decodes() -> Bool {
-  let names = w_function_names(n: remote_build_claims_operand_limit - 1)
-  count(names) == remote_build_claims_operand_limit - 1
-    && match remote_build_decode_request(text: w_claims_text(operands: concat("dag/test/claim/a_witness.dag ", join(names, " ")))) {
-      RemoteBuildWorkDecoded { work: _ } => true
-      RemoteBuildRequestRefused { cause: _ } => false
+  let names = w_function_names(n: gunbc.compute.remote_build_wire.remote_build_claims_operand_limit - 1)
+  count(names) == gunbc.compute.remote_build_wire.remote_build_claims_operand_limit - 1
+    && match gunbc.compute.remote_build.remote_build_decode_request(text: w_claims_text(operands: concat("dag/test/claim/a_witness.dag ", join(names, " ")))) {
+      gunbc.compute.remote_build.RemoteBuildWorkDecoded { work: _ } => true
+      gunbc.compute.remote_build.RemoteBuildRequestRefused { cause: _ } => false
     }
 }
 
 test fn a_claims_request_one_operand_over_the_bound_refuses() -> Bool {
-  let names = w_function_names(n: remote_build_claims_operand_limit)
-  count(names) == remote_build_claims_operand_limit
+  let names = w_function_names(n: gunbc.compute.remote_build_wire.remote_build_claims_operand_limit)
+  count(names) == gunbc.compute.remote_build_wire.remote_build_claims_operand_limit
     && match w_refusal_of(text: w_claims_text(operands: concat("dag/test/claim/a_witness.dag ", join(names, " ")))) {
-      Present { value: RequestClaimsOverLimit { operands } } => operands == remote_build_claims_operand_limit + 1
+      std.optional.Present { value: gunbc.compute.remote_build.RequestClaimsOverLimit { operands } } => operands == gunbc.compute.remote_build_wire.remote_build_claims_operand_limit + 1
       _ => false
     }
 }

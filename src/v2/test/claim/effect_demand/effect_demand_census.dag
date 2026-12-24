@@ -1,72 +1,62 @@
 module v2.test.claim.effect_demand.effect_demand_census
 
-import std.types { CommitSha, List }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.content_hash { Sha1Digest }
-import extdeps.git.object_store { GitObjectId, GitSha1ObjectId }
-import v2.workflow.floor_discovery { FloorDiscoveryTreeId, floor_discovery_tree_id }
-import std.execution_mode { ExecutionMode, Hermetic, Wet }
-import std.primitive_projection { PrimitiveIdentity, primitive_identity_slug }
-import v2.compiler.effect_demand { AgreedDemand, ProjectedPrimitive, SeamEvidenceDerivedNotExercised, SeamRealizedByBridge, SeamRefusalObservedInClosure, SeamStanding, SeamUnrealizedNoProjectedPrimitive, SeamUnrealizedNoRegistryBinding, SeamUnrostered, effect_demand_seam_roster, effect_demand_seam_runtime_registry, SeamRuntimeBinding, seam_realization, seam_realization_for, SeamRuntimeBindingAmbiguous, seam_unrealized_without_executed_evidence, seam_unrostered_rows, seam_no_registry_binding_rows, DemandAgreement, DemandProducer, EffectRealizationKey, NativeExecute, NativeV2, RootSetEmpty, RootsResolvedNonEmpty, RootResolutionStanding, effect_demand_execute_origin_population, effect_demand_local_gate, EffectDemandEvidenceAdmitted, EffectDemandEvidenceRefused, effect_demand_realization_key, effect_demand_compiler_entry_module, effect_demand_compiler_origin_population, DemandReceipt, EmittedRealizationCensus, ModeledCallReachability, effect_demand_agreement, effect_demand_producers_agree, effect_demand_receipt_member_count, effect_demand_receipts_agree_on_membership, effect_demand_unmodeled_host_boundary, CompilerCore, DemandPopulation, PopulationMeasuredComplete, PopulationMeasuredLowerBound, PopulationUnmeasured, effect_demand_blocked_operations, effect_demand_implementable_operations, effect_demand_population_rows, EffectDemandKey, EffectDemandRow, NativeCompileProduct, NativeV2, RequiredTest, RetiredWithConsumer, Unrealized, effect_demand_acceptance_holds, effect_demand_census, effect_demand_census_total_holds, effect_demand_key, effect_demand_unrealized_rows }
-import v2.std.operation_declaration { BoundCompilerInput, EffectOperationClassification, NativeHostObservation, ObservesHost, OperationDispositionUnclassified, effect_demand_operation_classification, effect_demand_operation_classifications }
-import std.algebra { Empty, bag_eq, length, list_map }
 
-data effect_demand_probe_realized: List<EffectRealizationKey> = [
-  effect_demand_realization_key(operation: "workspace_materialize", mode: Wet, runtime_identity: "probe-runtime"),
-  effect_demand_realization_key(operation: "process_invoke", mode: Hermetic, runtime_identity: "probe-runtime")
+data effect_demand_probe_realized: std.types.List<v2.compiler.effect_demand.EffectRealizationKey> = [
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "workspace_materialize", mode: std.execution_mode.Wet, runtime_identity: "probe-runtime"),
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "process_invoke", mode: std.execution_mode.Hermetic, runtime_identity: "probe-runtime")
 ]
 
-data effect_demand_probe_compile_key: EffectDemandKey = effect_demand_key(
+data effect_demand_probe_compile_key: v2.compiler.effect_demand.EffectDemandKey = v2.compiler.effect_demand.effect_demand_key(
   calling_entry_module: "src/v2/compiler/compile.dag",
   operation: "workspace_materialize",
-  mode: Wet,
-  subject: CompilerCore
+  mode: std.execution_mode.Wet,
+  subject: v2.compiler.effect_demand.CompilerCore
 )
 
-data effect_demand_probe_test_key: EffectDemandKey = effect_demand_key(
+data effect_demand_probe_test_key: v2.compiler.effect_demand.EffectDemandKey = v2.compiler.effect_demand.effect_demand_key(
   calling_entry_module: "src/v2/test/claim/alpha_test.dag",
   operation: "process_invoke",
-  mode: Hermetic,
-  subject: RequiredTest
+  mode: std.execution_mode.Hermetic,
+  subject: v2.compiler.effect_demand.RequiredTest
 )
 
-data effect_demand_probe_debt_key: EffectDemandKey = effect_demand_key(
+data effect_demand_probe_debt_key: v2.compiler.effect_demand.EffectDemandKey = v2.compiler.effect_demand.effect_demand_key(
   calling_entry_module: "dag/std/logic.dag",
   operation: "http_fetch",
-  mode: Wet,
-  subject: NativeCompileProduct
+  mode: std.execution_mode.Wet,
+  subject: v2.compiler.effect_demand.NativeCompileProduct
 )
 
-data effect_demand_probe_retired_key: EffectDemandKey = effect_demand_key(
+data effect_demand_probe_retired_key: v2.compiler.effect_demand.EffectDemandKey = v2.compiler.effect_demand.effect_demand_key(
   calling_entry_module: "src/v2/test/claim/legacy_test.dag",
   operation: "shell_exec",
-  mode: Wet,
-  subject: RequiredTest
+  mode: std.execution_mode.Wet,
+  subject: v2.compiler.effect_demand.RequiredTest
 )
 
-data effect_demand_probe_retirement_consumer: DeclarationRef = decl_ref(
+data effect_demand_probe_retirement_consumer: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "v2.compiler.effect_demand",
   decl_name: "effect_demand_census"
 )
 
-data effect_demand_probe_observed: List<EffectDemandKey> = [
+data effect_demand_probe_observed: std.types.List<v2.compiler.effect_demand.EffectDemandKey> = [
   effect_demand_probe_compile_key,
   effect_demand_probe_test_key,
   effect_demand_probe_debt_key
 ]
 
-data effect_demand_probe_roster: List<EffectDemandRow> = [
-  EffectDemandRow { key: effect_demand_probe_compile_key, disposition: NativeV2 { runtime_identity: "probe-runtime" } },
-  EffectDemandRow { key: effect_demand_probe_test_key, disposition: NativeV2 { runtime_identity: "probe-runtime" } },
-  EffectDemandRow { key: effect_demand_probe_debt_key, disposition: Unrealized { reason: ^no_v2_http_transport } },
-  EffectDemandRow {
+data effect_demand_probe_roster: std.types.List<v2.compiler.effect_demand.EffectDemandRow> = [
+  v2.compiler.effect_demand.EffectDemandRow { key: effect_demand_probe_compile_key, disposition: v2.compiler.effect_demand.NativeV2 { runtime_identity: "probe-runtime" } },
+  v2.compiler.effect_demand.EffectDemandRow { key: effect_demand_probe_test_key, disposition: v2.compiler.effect_demand.NativeV2 { runtime_identity: "probe-runtime" } },
+  v2.compiler.effect_demand.EffectDemandRow { key: effect_demand_probe_debt_key, disposition: v2.compiler.effect_demand.Unrealized { reason: ^no_v2_http_transport } },
+  v2.compiler.effect_demand.EffectDemandRow {
     key: effect_demand_probe_retired_key,
-    disposition: RetiredWithConsumer { consumer: effect_demand_probe_retirement_consumer }
+    disposition: v2.compiler.effect_demand.RetiredWithConsumer { consumer: effect_demand_probe_retirement_consumer }
   }
 ]
 
 test fn effect_demand_witness_control_census_is_sound() -> Bool {
-  effect_demand_census_total_holds(
+  v2.compiler.effect_demand.effect_demand_census_total_holds(
     roster: effect_demand_probe_roster,
     observed: effect_demand_probe_observed,
     realized: effect_demand_probe_realized
@@ -74,34 +64,34 @@ test fn effect_demand_witness_control_census_is_sound() -> Bool {
 }
 
 test fn effect_demand_witness_control_classifies_every_demand() -> Bool {
-  let census = effect_demand_census(
+  let census = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_roster,
     observed: effect_demand_probe_observed,
     realized: effect_demand_probe_realized
   )
-  (length(xs: census.dispositioned) == 3)
-    && (length(xs: census.undispositioned) == 0)
-    && (length(xs: census.stale_rows) == 0)
-    && (length(xs: census.unproven_native_claims) == 0)
+  (std.algebra.length(xs: census.dispositioned) == 3)
+    && (std.algebra.length(xs: census.undispositioned) == 0)
+    && (std.algebra.length(xs: census.stale_rows) == 0)
+    && (std.algebra.length(xs: census.unproven_native_claims) == 0)
 }
 
 test fn effect_demand_witness_retired_row_survives_absent_demand() -> Bool {
-  let census = effect_demand_census(
+  let census = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_roster,
     observed: effect_demand_probe_observed,
     realized: effect_demand_probe_realized
   )
-  length(xs: census.stale_rows) == 0
+  std.algebra.length(xs: census.stale_rows) == 0
 }
 
-data effect_demand_probe_unrostered_key: EffectDemandKey = effect_demand_key(
+data effect_demand_probe_unrostered_key: v2.compiler.effect_demand.EffectDemandKey = v2.compiler.effect_demand.effect_demand_key(
   calling_entry_module: "src/v2/compiler/compile.dag",
   operation: "temp_workspace_open",
-  mode: Wet,
-  subject: CompilerCore
+  mode: std.execution_mode.Wet,
+  subject: v2.compiler.effect_demand.CompilerCore
 )
 
-data effect_demand_probe_observed_with_unrostered: List<EffectDemandKey> = [
+data effect_demand_probe_observed_with_unrostered: std.types.List<v2.compiler.effect_demand.EffectDemandKey> = [
   effect_demand_probe_compile_key,
   effect_demand_probe_test_key,
   effect_demand_probe_debt_key,
@@ -109,61 +99,61 @@ data effect_demand_probe_observed_with_unrostered: List<EffectDemandKey> = [
 ]
 
 test fn effect_demand_witness_undispositioned_demand_refuses() -> Bool {
-  let census = effect_demand_census(
+  let census = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_roster,
     observed: effect_demand_probe_observed_with_unrostered,
     realized: effect_demand_probe_realized
   )
-  (length(xs: census.undispositioned) == 1)
-    && !effect_demand_census_total_holds(
+  (std.algebra.length(xs: census.undispositioned) == 1)
+    && !v2.compiler.effect_demand.effect_demand_census_total_holds(
       roster: effect_demand_probe_roster,
       observed: effect_demand_probe_observed_with_unrostered,
       realized: effect_demand_probe_realized
     )
 }
 
-data effect_demand_probe_roster_with_stale: List<EffectDemandRow> = [
-  EffectDemandRow { key: effect_demand_probe_compile_key, disposition: NativeV2 { runtime_identity: "probe-runtime" } },
-  EffectDemandRow { key: effect_demand_probe_test_key, disposition: NativeV2 { runtime_identity: "probe-runtime" } },
-  EffectDemandRow { key: effect_demand_probe_debt_key, disposition: Unrealized { reason: ^no_v2_http_transport } },
-  EffectDemandRow { key: effect_demand_probe_retired_key, disposition: NativeV2 { runtime_identity: "probe-runtime" } }
+data effect_demand_probe_roster_with_stale: std.types.List<v2.compiler.effect_demand.EffectDemandRow> = [
+  v2.compiler.effect_demand.EffectDemandRow { key: effect_demand_probe_compile_key, disposition: v2.compiler.effect_demand.NativeV2 { runtime_identity: "probe-runtime" } },
+  v2.compiler.effect_demand.EffectDemandRow { key: effect_demand_probe_test_key, disposition: v2.compiler.effect_demand.NativeV2 { runtime_identity: "probe-runtime" } },
+  v2.compiler.effect_demand.EffectDemandRow { key: effect_demand_probe_debt_key, disposition: v2.compiler.effect_demand.Unrealized { reason: ^no_v2_http_transport } },
+  v2.compiler.effect_demand.EffectDemandRow { key: effect_demand_probe_retired_key, disposition: v2.compiler.effect_demand.NativeV2 { runtime_identity: "probe-runtime" } }
 ]
 
-data effect_demand_probe_realized_with_shell: List<EffectRealizationKey> = [
-  effect_demand_realization_key(operation: "workspace_materialize", mode: Wet, runtime_identity: "probe-runtime"),
-  effect_demand_realization_key(operation: "process_invoke", mode: Hermetic, runtime_identity: "probe-runtime"),
-  effect_demand_realization_key(operation: "shell_exec", mode: Wet, runtime_identity: "probe-runtime")
+data effect_demand_probe_realized_with_shell: std.types.List<v2.compiler.effect_demand.EffectRealizationKey> = [
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "workspace_materialize", mode: std.execution_mode.Wet, runtime_identity: "probe-runtime"),
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "process_invoke", mode: std.execution_mode.Hermetic, runtime_identity: "probe-runtime"),
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "shell_exec", mode: std.execution_mode.Wet, runtime_identity: "probe-runtime")
 ]
 
 test fn effect_demand_witness_stale_row_refuses() -> Bool {
-  let census = effect_demand_census(
+  let census = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_roster_with_stale,
     observed: effect_demand_probe_observed,
     realized: effect_demand_probe_realized_with_shell
   )
-  (length(xs: census.stale_rows) == 1)
-    && (length(xs: census.unproven_native_claims) == 0)
-    && !effect_demand_census_total_holds(
+  (std.algebra.length(xs: census.stale_rows) == 1)
+    && (std.algebra.length(xs: census.unproven_native_claims) == 0)
+    && !v2.compiler.effect_demand.effect_demand_census_total_holds(
       roster: effect_demand_probe_roster_with_stale,
       observed: effect_demand_probe_observed,
       realized: effect_demand_probe_realized_with_shell
     )
 }
 
-data effect_demand_probe_realized_missing_process: List<EffectRealizationKey> = [
-  effect_demand_realization_key(operation: "workspace_materialize", mode: Wet, runtime_identity: "probe-runtime")
+data effect_demand_probe_realized_missing_process: std.types.List<v2.compiler.effect_demand.EffectRealizationKey> = [
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "workspace_materialize", mode: std.execution_mode.Wet, runtime_identity: "probe-runtime")
 ]
 
 test fn effect_demand_witness_unproven_native_claim_refuses() -> Bool {
-  let census = effect_demand_census(
+  let census = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_roster,
     observed: effect_demand_probe_observed,
     realized: effect_demand_probe_realized_missing_process
   )
-  (length(xs: census.unproven_native_claims) == 1)
-    && (length(xs: census.undispositioned) == 0)
-    && (length(xs: census.stale_rows) == 0)
-    && !effect_demand_census_total_holds(
+  (std.algebra.length(xs: census.unproven_native_claims) == 1)
+    && (std.algebra.length(xs: census.undispositioned) == 0)
+    && (std.algebra.length(xs: census.stale_rows) == 0)
+    && !v2.compiler.effect_demand.effect_demand_census_total_holds(
       roster: effect_demand_probe_roster,
       observed: effect_demand_probe_observed,
       realized: effect_demand_probe_realized_missing_process
@@ -171,219 +161,218 @@ test fn effect_demand_witness_unproven_native_claim_refuses() -> Bool {
 }
 
 test fn effect_demand_witness_acceptance_bar_is_unmet_while_debt_stands() -> Bool {
-  (length(xs: effect_demand_unrealized_rows(roster: effect_demand_probe_roster)) == 1)
-    && effect_demand_census_total_holds(
+  (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_unrealized_rows(roster: effect_demand_probe_roster)) == 1)
+    && v2.compiler.effect_demand.effect_demand_census_total_holds(
       roster: effect_demand_probe_roster,
       observed: effect_demand_probe_observed,
       realized: effect_demand_probe_realized
     )
-    && !effect_demand_acceptance_holds(
+    && !v2.compiler.effect_demand.effect_demand_acceptance_holds(
       roster: effect_demand_probe_roster,
       observed: effect_demand_probe_observed,
       realized: effect_demand_probe_realized
     )
 }
 
-data effect_demand_probe_test_key_wet: EffectDemandKey = effect_demand_key(
+data effect_demand_probe_test_key_wet: v2.compiler.effect_demand.EffectDemandKey = v2.compiler.effect_demand.effect_demand_key(
   calling_entry_module: "src/v2/test/claim/alpha_test.dag",
   operation: "process_invoke",
-  mode: Wet,
-  subject: RequiredTest
+  mode: std.execution_mode.Wet,
+  subject: v2.compiler.effect_demand.RequiredTest
 )
 
-data effect_demand_probe_observed_mode_shifted: List<EffectDemandKey> = [
+data effect_demand_probe_observed_mode_shifted: std.types.List<v2.compiler.effect_demand.EffectDemandKey> = [
   effect_demand_probe_compile_key,
   effect_demand_probe_test_key_wet,
   effect_demand_probe_debt_key
 ]
 
 test fn effect_demand_witness_mode_discriminates_the_key() -> Bool {
-  let census = effect_demand_census(
+  let census = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_roster,
     observed: effect_demand_probe_observed_mode_shifted,
     realized: effect_demand_probe_realized
   )
-  (length(xs: census.undispositioned) == 1)
-    && (length(xs: census.stale_rows) == 1)
+  (std.algebra.length(xs: census.undispositioned) == 1)
+    && (std.algebra.length(xs: census.stale_rows) == 1)
 }
 
-data effect_demand_probe_measured_empty: DemandPopulation = PopulationMeasuredComplete {
-  rows: Empty,
+data effect_demand_probe_measured_empty: v2.compiler.effect_demand.DemandPopulation = v2.compiler.effect_demand.PopulationMeasuredComplete {
+  rows: std.algebra.Empty,
   subject_roster_identities: ["probe-subject"]
 }
 
-data effect_demand_probe_unmeasured: DemandPopulation = PopulationUnmeasured {
+data effect_demand_probe_unmeasured: v2.compiler.effect_demand.DemandPopulation = v2.compiler.effect_demand.PopulationUnmeasured {
   reason: ^probe_origin_not_yet_measured
 }
 
-data effect_demand_probe_lower_bound: DemandPopulation = PopulationMeasuredLowerBound {
-  rows: Empty,
+data effect_demand_probe_lower_bound: v2.compiler.effect_demand.DemandPopulation = v2.compiler.effect_demand.PopulationMeasuredLowerBound {
+  rows: std.algebra.Empty,
   missing_basis: "probe basis"
 }
 
 test fn effect_demand_witness_zero_rows_measured_and_unmeasured_differ() -> Bool {
-  (length(xs: effect_demand_population_rows(population: effect_demand_probe_measured_empty)) == 0)
-    && (length(xs: effect_demand_population_rows(population: effect_demand_probe_unmeasured)) == 0)
+  (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_population_rows(population: effect_demand_probe_measured_empty)) == 0)
+    && (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_population_rows(population: effect_demand_probe_unmeasured)) == 0)
     && match effect_demand_probe_measured_empty {
-      PopulationMeasuredComplete { rows, subject_roster_identities } => true,
-      PopulationMeasuredLowerBound { rows, missing_basis } => false,
-      PopulationUnmeasured { reason } => false
+      v2.compiler.effect_demand.PopulationMeasuredComplete { rows, subject_roster_identities } => true,
+      v2.compiler.effect_demand.PopulationMeasuredLowerBound { rows, missing_basis } => false,
+      v2.compiler.effect_demand.PopulationUnmeasured { reason } => false
     }
     && match effect_demand_probe_unmeasured {
-      PopulationMeasuredComplete { rows, subject_roster_identities } => false,
-      PopulationMeasuredLowerBound { rows, missing_basis } => true,
-      PopulationUnmeasured { reason } => true
+      v2.compiler.effect_demand.PopulationMeasuredComplete { rows, subject_roster_identities } => false,
+      v2.compiler.effect_demand.PopulationMeasuredLowerBound { rows, missing_basis } => true,
+      v2.compiler.effect_demand.PopulationUnmeasured { reason } => true
     }
 }
 
 test fn effect_demand_witness_lower_bound_admits_no_promotion() -> Bool {
   match effect_demand_probe_lower_bound {
-    PopulationMeasuredComplete { rows, subject_roster_identities } => false,
-    PopulationMeasuredLowerBound { rows, missing_basis } => true,
-    PopulationUnmeasured { reason } => true
+    v2.compiler.effect_demand.PopulationMeasuredComplete { rows, subject_roster_identities } => false,
+    v2.compiler.effect_demand.PopulationMeasuredLowerBound { rows, missing_basis } => true,
+    v2.compiler.effect_demand.PopulationUnmeasured { reason } => true
   }
 }
 
-data effect_demand_probe_classified: EffectOperationClassification = effect_demand_operation_classification(
+data effect_demand_probe_classified: v2.std.operation_declaration.EffectOperationClassification = v2.std.operation_declaration.effect_demand_operation_classification(
   module_path: "v2.probe",
   decl_name: "probe_operation",
-  semantics: ObservesHost { operation_identity: ^probe_host_read },
-  disposition: NativeHostObservation { operation_identity: ^probe_host_read }
+  semantics: v2.std.operation_declaration.ObservesHost { operation_identity: ^probe_host_read },
+  disposition: v2.std.operation_declaration.NativeHostObservation { operation_identity: ^probe_host_read }
 )
 
-data effect_demand_probe_unclassified: EffectOperationClassification = effect_demand_operation_classification(
+data effect_demand_probe_unclassified: v2.std.operation_declaration.EffectOperationClassification = v2.std.operation_declaration.effect_demand_operation_classification(
   module_path: "v2.probe",
   decl_name: "probe_operation",
-  semantics: ObservesHost { operation_identity: ^probe_host_read },
-  disposition: OperationDispositionUnclassified { blocking_question: ^probe_open_question }
+  semantics: v2.std.operation_declaration.ObservesHost { operation_identity: ^probe_host_read },
+  disposition: v2.std.operation_declaration.OperationDispositionUnclassified { blocking_question: ^probe_open_question }
 )
 
-data effect_demand_probe_bound_input: EffectOperationClassification = effect_demand_operation_classification(
+data effect_demand_probe_bound_input: v2.std.operation_declaration.EffectOperationClassification = v2.std.operation_declaration.effect_demand_operation_classification(
   module_path: "v2.probe",
   decl_name: "probe_operation",
-  semantics: ObservesHost { operation_identity: ^probe_host_read },
-  disposition: BoundCompilerInput { input_identity: ^probe_bound_snapshot }
+  semantics: v2.std.operation_declaration.ObservesHost { operation_identity: ^probe_host_read },
+  disposition: v2.std.operation_declaration.BoundCompilerInput { input_identity: ^probe_bound_snapshot }
 )
 
-data effect_demand_probe_classifications: List<EffectOperationClassification> = [
+data effect_demand_probe_classifications: std.types.List<v2.std.operation_declaration.EffectOperationClassification> = [
   effect_demand_probe_classified,
   effect_demand_probe_unclassified,
   effect_demand_probe_bound_input
 ]
 
 test fn effect_demand_witness_unclassified_operation_blocks_implementation() -> Bool {
-  (length(xs: effect_demand_blocked_operations(classifications: [effect_demand_probe_unclassified])) == 1)
-    && (length(xs: effect_demand_implementable_operations(classifications: [effect_demand_probe_unclassified])) == 0)
-    && (length(xs: effect_demand_blocked_operations(classifications: [effect_demand_probe_classified])) == 0)
-    && (length(xs: effect_demand_implementable_operations(classifications: [effect_demand_probe_classified])) == 1)
+  (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_blocked_operations(classifications: [effect_demand_probe_unclassified])) == 1)
+    && (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_implementable_operations(classifications: [effect_demand_probe_unclassified])) == 0)
+    && (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_blocked_operations(classifications: [effect_demand_probe_classified])) == 0)
+    && (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_implementable_operations(classifications: [effect_demand_probe_classified])) == 1)
 }
 
 test fn effect_demand_witness_bound_input_is_unblocked_but_not_implementable() -> Bool {
-  (length(xs: effect_demand_blocked_operations(classifications: [effect_demand_probe_bound_input])) == 0)
-    && (length(xs: effect_demand_implementable_operations(classifications: [effect_demand_probe_bound_input])) == 0)
-    && (length(xs: effect_demand_blocked_operations(classifications: effect_demand_probe_classifications)) == 1)
-    && (length(xs: effect_demand_implementable_operations(classifications: effect_demand_probe_classifications)) == 1)
+  (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_blocked_operations(classifications: [effect_demand_probe_bound_input])) == 0)
+    && (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_implementable_operations(classifications: [effect_demand_probe_bound_input])) == 0)
+    && (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_blocked_operations(classifications: effect_demand_probe_classifications)) == 1)
+    && (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_implementable_operations(classifications: effect_demand_probe_classifications)) == 1)
 }
 
-data effect_demand_live_implementable_declarations: List<DeclarationRef> = [
-  decl_ref(module_path: "v2.std.live_read", decl_name: "filesystem_read")
+data effect_demand_live_implementable_declarations: std.types.List<std.decl_ref.DeclarationRef> = [
+  std.decl_ref.decl_ref(module_path: "v2.std.live_read", decl_name: "filesystem_read")
 ]
 
-data effect_demand_live_blocked_declarations: List<DeclarationRef> = [
-  decl_ref(module_path: "std.operation_argv", decl_name: "shell_materialize_operation_argv"),
-  decl_ref(module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_diagnostic_census")
+data effect_demand_live_blocked_declarations: std.types.List<std.decl_ref.DeclarationRef> = [
+  std.decl_ref.decl_ref(module_path: "std.operation_argv", decl_name: "shell_materialize_operation_argv")
 ]
 
-fn effect_demand_classification_declarations(rows: List<EffectOperationClassification>) -> List<DeclarationRef> {
-  list_map(xs: rows, f: fn(r) { r.declaration })
+fn effect_demand_classification_declarations(rows: std.types.List<v2.std.operation_declaration.EffectOperationClassification>) -> std.types.List<std.decl_ref.DeclarationRef> {
+  std.algebra.list_map(xs: rows, f: fn(r) { r.declaration })
 }
 
 test fn effect_demand_witness_live_classification_names_its_implementable_and_blocked_operations() -> Bool {
-  bag_eq(
-    xs: effect_demand_classification_declarations(rows: effect_demand_implementable_operations(classifications: effect_demand_operation_classifications())),
+  std.algebra.bag_eq(
+    xs: effect_demand_classification_declarations(rows: v2.compiler.effect_demand.effect_demand_implementable_operations(classifications: v2.std.operation_declaration.effect_demand_operation_classifications())),
     ys: effect_demand_live_implementable_declarations,
-    eq: declaration_ref_eq
+    eq: std.decl_ref.declaration_ref_eq
   )
-    && bag_eq(
-      xs: effect_demand_classification_declarations(rows: effect_demand_blocked_operations(classifications: effect_demand_operation_classifications())),
+    && std.algebra.bag_eq(
+      xs: effect_demand_classification_declarations(rows: v2.compiler.effect_demand.effect_demand_blocked_operations(classifications: v2.std.operation_declaration.effect_demand_operation_classifications())),
       ys: effect_demand_live_blocked_declarations,
-      eq: declaration_ref_eq
+      eq: std.decl_ref.declaration_ref_eq
     )
 }
 
-data effect_demand_probe_agreed_keys: List<EffectDemandKey> = [
+data effect_demand_probe_agreed_keys: std.types.List<v2.compiler.effect_demand.EffectDemandKey> = [
   effect_demand_probe_compile_key,
   effect_demand_probe_test_key
 ]
 
-data effect_demand_probe_modeled_extra: List<EffectDemandKey> = [
+data effect_demand_probe_modeled_extra: std.types.List<v2.compiler.effect_demand.EffectDemandKey> = [
   effect_demand_probe_compile_key,
   effect_demand_probe_test_key,
   effect_demand_probe_debt_key
 ]
 
 test fn effect_demand_witness_producers_agree_on_identical_populations() -> Bool {
-  effect_demand_producers_agree(
+  v2.compiler.effect_demand.effect_demand_producers_agree(
     modeled: effect_demand_probe_agreed_keys,
     realized_observed: effect_demand_probe_agreed_keys
   )
-    && !effect_demand_unmodeled_host_boundary(
+    && !v2.compiler.effect_demand.effect_demand_unmodeled_host_boundary(
       modeled: effect_demand_probe_agreed_keys,
       realized_observed: effect_demand_probe_agreed_keys
     )
 }
 
 test fn effect_demand_witness_modeled_only_is_not_an_unmodeled_boundary() -> Bool {
-  let agreement = effect_demand_agreement(
+  let agreement = v2.compiler.effect_demand.effect_demand_agreement(
     modeled: effect_demand_probe_modeled_extra,
     realized_observed: effect_demand_probe_agreed_keys
   )
-  (length(xs: agreement.modeled_only) == 1)
-    && (length(xs: agreement.realized_only) == 0)
-    && !effect_demand_producers_agree(
+  (std.algebra.length(xs: agreement.modeled_only) == 1)
+    && (std.algebra.length(xs: agreement.realized_only) == 0)
+    && !v2.compiler.effect_demand.effect_demand_producers_agree(
       modeled: effect_demand_probe_modeled_extra,
       realized_observed: effect_demand_probe_agreed_keys
     )
-    && !effect_demand_unmodeled_host_boundary(
+    && !v2.compiler.effect_demand.effect_demand_unmodeled_host_boundary(
       modeled: effect_demand_probe_modeled_extra,
       realized_observed: effect_demand_probe_agreed_keys
     )
 }
 
 test fn effect_demand_witness_realized_only_is_an_unmodeled_boundary() -> Bool {
-  let agreement = effect_demand_agreement(
+  let agreement = v2.compiler.effect_demand.effect_demand_agreement(
     modeled: effect_demand_probe_agreed_keys,
     realized_observed: effect_demand_probe_modeled_extra
   )
-  (length(xs: agreement.modeled_only) == 0)
-    && (length(xs: agreement.realized_only) == 1)
-    && !effect_demand_producers_agree(
+  (std.algebra.length(xs: agreement.modeled_only) == 0)
+    && (std.algebra.length(xs: agreement.realized_only) == 1)
+    && !v2.compiler.effect_demand.effect_demand_producers_agree(
       modeled: effect_demand_probe_agreed_keys,
       realized_observed: effect_demand_probe_modeled_extra
     )
-    && effect_demand_unmodeled_host_boundary(
+    && v2.compiler.effect_demand.effect_demand_unmodeled_host_boundary(
       modeled: effect_demand_probe_agreed_keys,
       realized_observed: effect_demand_probe_modeled_extra
     )
 }
 
-data effect_demand_probe_roster_members: List<String> = ["src/a.rs", "src/b.rs", "Cargo.toml"]
-data effect_demand_probe_roster_members_short: List<String> = ["src/a.rs", "src/b.rs"]
+data effect_demand_probe_roster_members: std.types.List<String> = ["src/a.rs", "src/b.rs", "Cargo.toml"]
+data effect_demand_probe_roster_members_short: std.types.List<String> = ["src/a.rs", "src/b.rs"]
 
-data effect_demand_probe_tree_main: FloorDiscoveryTreeId = floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" } })
+data effect_demand_probe_tree_main: v2.workflow.floor_discovery.FloorDiscoveryTreeId = v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" } })
 
-data effect_demand_probe_tree_other: FloorDiscoveryTreeId = floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } })
+data effect_demand_probe_tree_other: v2.workflow.floor_discovery.FloorDiscoveryTreeId = v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } })
 
 fn effect_demand_probe_receipt_on(
-  producer: DemandProducer,
-  members: List<String>,
-  roots: List<String>,
-  root_resolution: RootResolutionStanding,
-  unresolved: List<String>,
-  revision: CommitSha,
-  tree: FloorDiscoveryTreeId
-) -> DemandReceipt {
-  DemandReceipt {
+  producer: v2.compiler.effect_demand.DemandProducer,
+  members: std.types.List<String>,
+  roots: std.types.List<String>,
+  root_resolution: v2.compiler.effect_demand.RootResolutionStanding,
+  unresolved: std.types.List<String>,
+  revision: std.types.CommitSha,
+  tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId
+) -> v2.compiler.effect_demand.DemandReceipt {
+  v2.compiler.effect_demand.DemandReceipt {
     source_revision: revision,
     source_tree: tree,
     entry_identity: "v2.compiler.compile",
@@ -394,328 +383,328 @@ fn effect_demand_probe_receipt_on(
     reachable_function_identities: ["probe_fn"],
     unresolved_indirect_edge_identities: unresolved,
     emitted_member_identities: members,
-    call_site_identities: Empty,
-    operation_identities: Empty
+    call_site_identities: std.algebra.Empty,
+    operation_identities: std.algebra.Empty
   }
 }
 
 fn effect_demand_probe_receipt(
-  producer: DemandProducer,
-  members: List<String>,
-  roots: List<String>,
-  root_resolution: RootResolutionStanding,
-  unresolved: List<String>
-) -> DemandReceipt {
+  producer: v2.compiler.effect_demand.DemandProducer,
+  members: std.types.List<String>,
+  roots: std.types.List<String>,
+  root_resolution: v2.compiler.effect_demand.RootResolutionStanding,
+  unresolved: std.types.List<String>
+) -> v2.compiler.effect_demand.DemandReceipt {
   effect_demand_probe_receipt_on(producer: producer, members: members, roots: roots, root_resolution: root_resolution, unresolved: unresolved, revision: "probe-revision", tree: effect_demand_probe_tree_main)
 }
 
-data effect_demand_probe_roots: List<String> = ["probe_root_fn"]
+data effect_demand_probe_roots: std.types.List<String> = ["probe_root_fn"]
 
-data effect_demand_probe_receipt_modeled: DemandReceipt = effect_demand_probe_receipt(
-  producer: ModeledCallReachability,
+data effect_demand_probe_receipt_modeled: v2.compiler.effect_demand.DemandReceipt = effect_demand_probe_receipt(
+  producer: v2.compiler.effect_demand.ModeledCallReachability,
   members: effect_demand_probe_roster_members,
   roots: effect_demand_probe_roots,
-  root_resolution: RootsResolvedNonEmpty,
-  unresolved: Empty
+  root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty,
+  unresolved: std.algebra.Empty
 )
 
-data effect_demand_probe_receipt_realized: DemandReceipt = effect_demand_probe_receipt(
-  producer: EmittedRealizationCensus,
+data effect_demand_probe_receipt_realized: v2.compiler.effect_demand.DemandReceipt = effect_demand_probe_receipt(
+  producer: v2.compiler.effect_demand.EmittedRealizationCensus,
   members: effect_demand_probe_roster_members,
   roots: effect_demand_probe_roots,
-  root_resolution: RootsResolvedNonEmpty,
-  unresolved: Empty
+  root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty,
+  unresolved: std.algebra.Empty
 )
 
-data effect_demand_probe_receipt_short: DemandReceipt = effect_demand_probe_receipt(
-  producer: EmittedRealizationCensus,
+data effect_demand_probe_receipt_short: v2.compiler.effect_demand.DemandReceipt = effect_demand_probe_receipt(
+  producer: v2.compiler.effect_demand.EmittedRealizationCensus,
   members: effect_demand_probe_roster_members_short,
   roots: effect_demand_probe_roots,
-  root_resolution: RootsResolvedNonEmpty,
-  unresolved: Empty
+  root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty,
+  unresolved: std.algebra.Empty
 )
 
 test fn effect_demand_witness_receipt_count_is_derived_from_identities() -> Bool {
-  (effect_demand_receipt_member_count(receipt: effect_demand_probe_receipt_modeled) == 3)
-    && effect_demand_receipts_agree_on_membership(
+  (v2.compiler.effect_demand.effect_demand_receipt_member_count(receipt: effect_demand_probe_receipt_modeled) == 3)
+    && v2.compiler.effect_demand.effect_demand_receipts_agree_on_membership(
       left: effect_demand_probe_receipt_modeled,
       right: effect_demand_probe_receipt_realized
     )
-    && !effect_demand_receipts_agree_on_membership(
+    && !v2.compiler.effect_demand.effect_demand_receipts_agree_on_membership(
       left: effect_demand_probe_receipt_modeled,
       right: effect_demand_probe_receipt_short
     )
 }
 
 test fn effect_demand_witness_compiler_entry_identity_is_the_declared_module() -> Bool {
-  effect_demand_compiler_entry_module == "v2.compiler.compile"
+  v2.compiler.effect_demand.effect_demand_compiler_entry_module == "v2.compiler.compile"
 }
 
-data effect_demand_probe_wet_demand_key: EffectDemandKey = effect_demand_key(
+data effect_demand_probe_wet_demand_key: v2.compiler.effect_demand.EffectDemandKey = v2.compiler.effect_demand.effect_demand_key(
   calling_entry_module: "v2.compiler.emit_host",
   operation: "process_invoke",
-  mode: Wet,
-  subject: NativeExecute
+  mode: std.execution_mode.Wet,
+  subject: v2.compiler.effect_demand.NativeExecute
 )
 
-data effect_demand_probe_hermetic_only_realization: List<EffectRealizationKey> = [
-  effect_demand_realization_key(operation: "process_invoke", mode: Hermetic, runtime_identity: "probe-runtime")
+data effect_demand_probe_hermetic_only_realization: std.types.List<v2.compiler.effect_demand.EffectRealizationKey> = [
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "process_invoke", mode: std.execution_mode.Hermetic, runtime_identity: "probe-runtime")
 ]
 
-data effect_demand_probe_wet_realization: List<EffectRealizationKey> = [
-  effect_demand_realization_key(operation: "process_invoke", mode: Wet, runtime_identity: "probe-runtime")
+data effect_demand_probe_wet_realization: std.types.List<v2.compiler.effect_demand.EffectRealizationKey> = [
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "process_invoke", mode: std.execution_mode.Wet, runtime_identity: "probe-runtime")
 ]
 
-data effect_demand_probe_wet_native_roster: List<EffectDemandRow> = [
-  EffectDemandRow { key: effect_demand_probe_wet_demand_key, disposition: NativeV2 { runtime_identity: "probe-runtime" } }
+data effect_demand_probe_wet_native_roster: std.types.List<v2.compiler.effect_demand.EffectDemandRow> = [
+  v2.compiler.effect_demand.EffectDemandRow { key: effect_demand_probe_wet_demand_key, disposition: v2.compiler.effect_demand.NativeV2 { runtime_identity: "probe-runtime" } }
 ]
 
-data effect_demand_probe_wet_observed: List<EffectDemandKey> = [effect_demand_probe_wet_demand_key]
+data effect_demand_probe_wet_observed: std.types.List<v2.compiler.effect_demand.EffectDemandKey> = [effect_demand_probe_wet_demand_key]
 
 test fn effect_demand_witness_hermetic_realization_cannot_prove_a_wet_demand() -> Bool {
-  let hermetic = effect_demand_census(
+  let hermetic = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_wet_native_roster,
     observed: effect_demand_probe_wet_observed,
     realized: effect_demand_probe_hermetic_only_realization
   )
-  let wet = effect_demand_census(
+  let wet = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_wet_native_roster,
     observed: effect_demand_probe_wet_observed,
     realized: effect_demand_probe_wet_realization
   )
-  (length(xs: hermetic.unproven_native_claims) == 1)
-    && (length(xs: wet.unproven_native_claims) == 0)
+  (std.algebra.length(xs: hermetic.unproven_native_claims) == 1)
+    && (std.algebra.length(xs: wet.unproven_native_claims) == 0)
 }
 
-data effect_demand_probe_other_runtime_realization: List<EffectRealizationKey> = [
-  effect_demand_realization_key(operation: "process_invoke", mode: Wet, runtime_identity: "a-different-runtime")
+data effect_demand_probe_other_runtime_realization: std.types.List<v2.compiler.effect_demand.EffectRealizationKey> = [
+  v2.compiler.effect_demand.effect_demand_realization_key(operation: "process_invoke", mode: std.execution_mode.Wet, runtime_identity: "a-different-runtime")
 ]
 
 test fn effect_demand_witness_a_foreign_runtime_cannot_prove_a_native_claim() -> Bool {
-  let foreign = effect_demand_census(
+  let foreign = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_wet_native_roster,
     observed: effect_demand_probe_wet_observed,
     realized: effect_demand_probe_other_runtime_realization
   )
-  let named = effect_demand_census(
+  let named = v2.compiler.effect_demand.effect_demand_census(
     roster: effect_demand_probe_wet_native_roster,
     observed: effect_demand_probe_wet_observed,
     realized: effect_demand_probe_wet_realization
   )
-  (length(xs: foreign.unproven_native_claims) == 1)
-    && (length(xs: named.unproven_native_claims) == 0)
+  (std.algebra.length(xs: foreign.unproven_native_claims) == 1)
+    && (std.algebra.length(xs: named.unproven_native_claims) == 0)
 }
 
-data effect_demand_probe_members_substituted: List<String> = ["src/a.rs", "src/c.rs", "Cargo.toml"]
+data effect_demand_probe_members_substituted: std.types.List<String> = ["src/a.rs", "src/c.rs", "Cargo.toml"]
 
-data effect_demand_probe_receipt_substituted: DemandReceipt = effect_demand_probe_receipt(
-  producer: EmittedRealizationCensus,
+data effect_demand_probe_receipt_substituted: v2.compiler.effect_demand.DemandReceipt = effect_demand_probe_receipt(
+  producer: v2.compiler.effect_demand.EmittedRealizationCensus,
   members: effect_demand_probe_members_substituted,
   roots: effect_demand_probe_roots,
-  root_resolution: RootsResolvedNonEmpty,
-  unresolved: Empty
+  root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty,
+  unresolved: std.algebra.Empty
 )
 
 test fn effect_demand_witness_equal_count_substitution_refuses() -> Bool {
-  (effect_demand_receipt_member_count(receipt: effect_demand_probe_receipt_modeled)
-     == effect_demand_receipt_member_count(receipt: effect_demand_probe_receipt_substituted))
-    && !effect_demand_receipts_agree_on_membership(
+  (v2.compiler.effect_demand.effect_demand_receipt_member_count(receipt: effect_demand_probe_receipt_modeled)
+     == v2.compiler.effect_demand.effect_demand_receipt_member_count(receipt: effect_demand_probe_receipt_substituted))
+    && !v2.compiler.effect_demand.effect_demand_receipts_agree_on_membership(
       left: effect_demand_probe_receipt_modeled,
       right: effect_demand_probe_receipt_substituted
     )
-    && effect_demand_receipts_agree_on_membership(
+    && v2.compiler.effect_demand.effect_demand_receipts_agree_on_membership(
       left: effect_demand_probe_receipt_modeled,
       right: effect_demand_probe_receipt_realized
     )
 }
 
-data effect_demand_probe_empty_agreement: DemandAgreement = effect_demand_agreement(
+data effect_demand_probe_empty_agreement: v2.compiler.effect_demand.DemandAgreement = v2.compiler.effect_demand.effect_demand_agreement(
   modeled: effect_demand_probe_agreed_keys,
   realized_observed: effect_demand_probe_agreed_keys
 )
 
-data effect_demand_probe_complete_population: DemandPopulation = PopulationMeasuredComplete {
-  rows: Empty,
+data effect_demand_probe_complete_population: v2.compiler.effect_demand.DemandPopulation = v2.compiler.effect_demand.PopulationMeasuredComplete {
+  rows: std.algebra.Empty,
   subject_roster_identities: ["probe-subject"]
 }
 
-data effect_demand_probe_receipt_empty_roots: DemandReceipt = effect_demand_probe_receipt(
-  producer: EmittedRealizationCensus,
+data effect_demand_probe_receipt_empty_roots: v2.compiler.effect_demand.DemandReceipt = effect_demand_probe_receipt(
+  producer: v2.compiler.effect_demand.EmittedRealizationCensus,
   members: effect_demand_probe_roster_members,
-  roots: Empty,
-  root_resolution: RootSetEmpty { attempted_identity: "v2.compiler.00_compile" },
-  unresolved: Empty
+  roots: std.algebra.Empty,
+  root_resolution: v2.compiler.effect_demand.RootSetEmpty { attempted_identity: "v2.compiler.00_compile" },
+  unresolved: std.algebra.Empty
 )
 
-data effect_demand_probe_receipt_unresolved_edges: DemandReceipt = effect_demand_probe_receipt(
-  producer: EmittedRealizationCensus,
+data effect_demand_probe_receipt_unresolved_edges: v2.compiler.effect_demand.DemandReceipt = effect_demand_probe_receipt(
+  producer: v2.compiler.effect_demand.EmittedRealizationCensus,
   members: effect_demand_probe_roster_members,
   roots: effect_demand_probe_roots,
-  root_resolution: RootsResolvedNonEmpty,
+  root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty,
   unresolved: ["dispatch_through_stored_callable"]
 )
 
 test fn effect_demand_witness_local_gate_admits_complete_evidence() -> Bool {
-  match effect_demand_local_gate(
+  match v2.compiler.effect_demand.effect_demand_local_gate(
     left: effect_demand_probe_receipt_modeled,
     right: effect_demand_probe_receipt_realized,
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => true,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => false
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => true,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => false
   }
 }
 
 test fn effect_demand_witness_local_gate_refuses_an_empty_root_set() -> Bool {
-  match effect_demand_local_gate(
+  match v2.compiler.effect_demand.effect_demand_local_gate(
     left: effect_demand_probe_receipt_modeled,
     right: effect_demand_probe_receipt_empty_roots,
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^right_roots_unresolved
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^right_roots_unresolved
   }
 }
 
-data effect_demand_probe_receipt_modeled_empty_roots: DemandReceipt = effect_demand_probe_receipt(
-  producer: ModeledCallReachability,
+data effect_demand_probe_receipt_modeled_empty_roots: v2.compiler.effect_demand.DemandReceipt = effect_demand_probe_receipt(
+  producer: v2.compiler.effect_demand.ModeledCallReachability,
   members: effect_demand_probe_roster_members,
-  roots: Empty,
-  root_resolution: RootSetEmpty { attempted_identity: "v2.compiler.00_compile" },
-  unresolved: Empty
+  roots: std.algebra.Empty,
+  root_resolution: v2.compiler.effect_demand.RootSetEmpty { attempted_identity: "v2.compiler.00_compile" },
+  unresolved: std.algebra.Empty
 )
 
 test fn effect_demand_witness_local_gate_refuses_an_empty_left_root_set() -> Bool {
-  match effect_demand_local_gate(
+  match v2.compiler.effect_demand.effect_demand_local_gate(
     left: effect_demand_probe_receipt_modeled_empty_roots,
     right: effect_demand_probe_receipt_realized,
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^left_roots_unresolved
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^left_roots_unresolved
   }
 }
 
 test fn effect_demand_witness_local_gate_refuses_the_modeled_producer_twice() -> Bool {
-  match effect_demand_local_gate(
+  match v2.compiler.effect_demand.effect_demand_local_gate(
     left: effect_demand_probe_receipt_modeled,
     right: effect_demand_probe_receipt_modeled,
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^one_producer_twice
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^one_producer_twice
   }
 }
 
 test fn effect_demand_witness_local_gate_refuses_unresolved_indirect_edges() -> Bool {
-  match effect_demand_local_gate(
+  match v2.compiler.effect_demand.effect_demand_local_gate(
     left: effect_demand_probe_receipt_modeled,
     right: effect_demand_probe_receipt_unresolved_edges,
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^right_unresolved_indirect_edges
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^right_unresolved_indirect_edges
   }
 }
 
 test fn effect_demand_witness_local_gate_refuses_one_producer_twice() -> Bool {
-  match effect_demand_local_gate(
+  match v2.compiler.effect_demand.effect_demand_local_gate(
     left: effect_demand_probe_receipt_realized,
     right: effect_demand_probe_receipt_realized,
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^one_producer_twice
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^one_producer_twice
   }
 }
 
 test fn effect_demand_witness_local_gate_refuses_an_incomplete_subject() -> Bool {
-  match effect_demand_local_gate(
+  match v2.compiler.effect_demand.effect_demand_local_gate(
     left: effect_demand_probe_receipt_modeled,
     right: effect_demand_probe_receipt_realized,
     population: effect_demand_probe_lower_bound,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^subject_incomplete
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^subject_incomplete
   }
 }
 
 test fn effect_demand_witness_live_compiler_origin_is_not_promotable() -> Bool {
-  match effect_demand_compiler_origin_population {
-    PopulationMeasuredComplete { rows, subject_roster_identities } => false,
-    PopulationMeasuredLowerBound { rows, missing_basis } => true,
-    PopulationUnmeasured { reason } => true
+  match v2.compiler.effect_demand.effect_demand_compiler_origin_population {
+    v2.compiler.effect_demand.PopulationMeasuredComplete { rows, subject_roster_identities } => false,
+    v2.compiler.effect_demand.PopulationMeasuredLowerBound { rows, missing_basis } => true,
+    v2.compiler.effect_demand.PopulationUnmeasured { reason } => true
   }
-    && match effect_demand_execute_origin_population {
-      PopulationMeasuredComplete { rows, subject_roster_identities } => false,
-      PopulationMeasuredLowerBound { rows, missing_basis } => true,
-      PopulationUnmeasured { reason } => true
+    && match v2.compiler.effect_demand.effect_demand_execute_origin_population {
+      v2.compiler.effect_demand.PopulationMeasuredComplete { rows, subject_roster_identities } => false,
+      v2.compiler.effect_demand.PopulationMeasuredLowerBound { rows, missing_basis } => true,
+      v2.compiler.effect_demand.PopulationUnmeasured { reason } => true
     }
-    && (length(xs: effect_demand_population_rows(population: effect_demand_execute_origin_population)) == 2)
+    && (std.algebra.length(xs: v2.compiler.effect_demand.effect_demand_population_rows(population: v2.compiler.effect_demand.effect_demand_execute_origin_population)) == 2)
 }
 
 test fn effect_demand_witness_realization_keys_on_the_projected_primitive() -> Bool {
-  match seam_realization_for(
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "empty_map") },
-    registry: [SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" }]
+  match v2.compiler.effect_demand.seam_realization_for(
+    projection: (v2.compiler.effect_demand.ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map") }),
+    registry: [(v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" })]
   ) {
-    SeamRealizedByBridge { bridge } => bridge == "rc_empty_map",
-    SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
-    SeamUnrealizedNoProjectedPrimitive => false,
-    SeamUnrealizedNoRegistryBinding { primitive } => false
+    v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => bridge == "rc_empty_map",
+    v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
+    v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+    v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => false
   }
 }
 
 test fn effect_demand_witness_declaration_name_is_not_the_realization_key() -> Bool {
-  match seam_realization_for(
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "empty_map_primitive_delegate") },
-    registry: [SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" }]
+  match v2.compiler.effect_demand.seam_realization_for(
+    projection: (v2.compiler.effect_demand.ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map_primitive_delegate") }),
+    registry: [(v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" })]
   ) {
-    SeamRealizedByBridge { bridge } => false,
-    SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
-    SeamUnrealizedNoProjectedPrimitive => true,
-    SeamUnrealizedNoRegistryBinding { primitive } => true
+    v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+    v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
+    v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => true,
+    v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => true
   }
 }
 
 test fn effect_demand_witness_an_unrostered_seam_cannot_resolve_a_realization() -> Bool {
-  match seam_realization_for(
-    projection: SeamUnrostered,
-    registry: [SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" }]
+  match v2.compiler.effect_demand.seam_realization_for(
+    projection: v2.compiler.effect_demand.SeamUnrostered,
+    registry: [(v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" })]
   ) {
-    SeamRealizedByBridge { bridge } => false,
-    SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
-    SeamUnrealizedNoProjectedPrimitive => true,
-    SeamUnrealizedNoRegistryBinding { primitive } => true
+    v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+    v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
+    v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => true,
+    v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => true
   }
 }
 
 test fn effect_demand_witness_executed_evidence_implies_unrealized() -> Bool {
   !any(
-    xs: effect_demand_seam_roster,
+    xs: v2.compiler.effect_demand.effect_demand_seam_roster,
     predicate: fn(seam) {
       match seam.evidence {
-        SeamRefusalObservedInClosure { closure_entry } => match seam_realization(seam: seam, registry: effect_demand_seam_runtime_registry) {
-          SeamRealizedByBridge { bridge } => true,
-          SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
-          SeamUnrealizedNoProjectedPrimitive => false,
-          SeamUnrealizedNoRegistryBinding { primitive } => false
+        v2.compiler.effect_demand.SeamRefusalObservedInClosure { closure_entry } => match v2.compiler.effect_demand.seam_realization(seam: seam, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+          v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => true,
+          v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
+          v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+          v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => false
         },
-        SeamEvidenceDerivedNotExercised { reason } => false
+        v2.compiler.effect_demand.SeamEvidenceDerivedNotExercised { reason } => false
       }
     }
   )
@@ -723,16 +712,16 @@ test fn effect_demand_witness_executed_evidence_implies_unrealized() -> Bool {
 
 test fn effect_demand_witness_unrostered_implies_unrealized() -> Bool {
   !any(
-    xs: effect_demand_seam_roster,
+    xs: v2.compiler.effect_demand.effect_demand_seam_roster,
     predicate: fn(seam) {
       match seam.projection {
-        SeamUnrostered => match seam_realization(seam: seam, registry: effect_demand_seam_runtime_registry) {
-          SeamUnrealizedNoProjectedPrimitive => false,
-          SeamUnrealizedNoRegistryBinding { primitive } => false,
-          SeamRealizedByBridge { bridge } => true,
-          SeamRuntimeBindingAmbiguous { primitive, bridges } => true
+        v2.compiler.effect_demand.SeamUnrostered => match v2.compiler.effect_demand.seam_realization(seam: seam, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+          v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+          v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => false,
+          v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => true,
+          v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => true
         },
-        ProjectedPrimitive { primitive } => false
+        v2.compiler.effect_demand.ProjectedPrimitive { primitive } => false
       }
     }
   )
@@ -740,21 +729,21 @@ test fn effect_demand_witness_unrostered_implies_unrealized() -> Bool {
 
 test fn effect_demand_witness_derived_seams_are_a_strict_subset_of_unrealized() -> Bool {
   !any(
-    xs: seam_unrealized_without_executed_evidence(roster: effect_demand_seam_roster, registry: effect_demand_seam_runtime_registry),
+    xs: v2.compiler.effect_demand.seam_unrealized_without_executed_evidence(roster: v2.compiler.effect_demand.effect_demand_seam_roster, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry),
     predicate: fn(seam) {
-      match seam_realization(seam: seam, registry: effect_demand_seam_runtime_registry) {
-        SeamRealizedByBridge { bridge } => true,
-        SeamRuntimeBindingAmbiguous { primitive, bridges } => match seam.evidence {
-          SeamRefusalObservedInClosure { closure_entry } => true,
-          SeamEvidenceDerivedNotExercised { reason } => false
+      match v2.compiler.effect_demand.seam_realization(seam: seam, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+        v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => true,
+        v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => match seam.evidence {
+          v2.compiler.effect_demand.SeamRefusalObservedInClosure { closure_entry } => true,
+          v2.compiler.effect_demand.SeamEvidenceDerivedNotExercised { reason } => false
         },
-        SeamUnrealizedNoProjectedPrimitive => match seam.evidence {
-          SeamRefusalObservedInClosure { closure_entry } => true,
-          SeamEvidenceDerivedNotExercised { reason } => false
+        v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => match seam.evidence {
+          v2.compiler.effect_demand.SeamRefusalObservedInClosure { closure_entry } => true,
+          v2.compiler.effect_demand.SeamEvidenceDerivedNotExercised { reason } => false
         },
-        SeamUnrealizedNoRegistryBinding { primitive } => match seam.evidence {
-          SeamRefusalObservedInClosure { closure_entry } => true,
-          SeamEvidenceDerivedNotExercised { reason } => false
+        v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => match seam.evidence {
+          v2.compiler.effect_demand.SeamRefusalObservedInClosure { closure_entry } => true,
+          v2.compiler.effect_demand.SeamEvidenceDerivedNotExercised { reason } => false
         }
       }
     }
@@ -763,16 +752,16 @@ test fn effect_demand_witness_derived_seams_are_a_strict_subset_of_unrealized() 
 
 test fn effect_demand_witness_a_realized_seam_carries_no_refusal_evidence() -> Bool {
   !any(
-    xs: effect_demand_seam_roster,
+    xs: v2.compiler.effect_demand.effect_demand_seam_roster,
     predicate: fn(seam) {
-      match seam_realization(seam: seam, registry: effect_demand_seam_runtime_registry) {
-        SeamRealizedByBridge { bridge } => match seam.evidence {
-          SeamRefusalObservedInClosure { closure_entry } => true,
-          SeamEvidenceDerivedNotExercised { reason } => false
+      match v2.compiler.effect_demand.seam_realization(seam: seam, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+        v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => match seam.evidence {
+          v2.compiler.effect_demand.SeamRefusalObservedInClosure { closure_entry } => true,
+          v2.compiler.effect_demand.SeamEvidenceDerivedNotExercised { reason } => false
         },
-        SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
-        SeamUnrealizedNoProjectedPrimitive => false,
-        SeamUnrealizedNoRegistryBinding { primitive } => false
+        v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
+        v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+        v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => false
       }
     }
   )
@@ -780,85 +769,85 @@ test fn effect_demand_witness_a_realized_seam_carries_no_refusal_evidence() -> B
 
 test fn effect_demand_witness_every_unrostered_row_is_reported_as_undisposed() -> Bool {
   !any(
-    xs: seam_unrostered_rows(roster: effect_demand_seam_roster),
+    xs: v2.compiler.effect_demand.seam_unrostered_rows(roster: v2.compiler.effect_demand.effect_demand_seam_roster),
     predicate: fn(seam) {
       match seam.projection {
-        SeamUnrostered => false,
-        ProjectedPrimitive { primitive } => true
+        v2.compiler.effect_demand.SeamUnrostered => false,
+        v2.compiler.effect_demand.ProjectedPrimitive { primitive } => true
       }
     }
   )
 }
 
 test fn effect_demand_witness_roster_realization_comes_from_the_registry() -> Bool {
-  match seam_realization(
-    seam: SeamStanding {
+  match v2.compiler.effect_demand.seam_realization(
+    seam: (v2.compiler.effect_demand.SeamStanding {
       declaration: "empty_map_primitive_delegate",
       seam_module: "std.algebra",
-      projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "empty_map") },
+      projection: (v2.compiler.effect_demand.ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map") }),
       emitted_rust_identity: "std_algebra.rs::empty_map_primitive_delegate",
-      evidence: SeamEvidenceDerivedNotExercised { reason: ^synthetic_control_row }
-    },
-    registry: Empty
+      evidence: (v2.compiler.effect_demand.SeamEvidenceDerivedNotExercised { reason: ^synthetic_control_row })
+    }),
+    registry: std.algebra.Empty
   ) {
-    SeamRealizedByBridge { bridge } => false,
-    SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
-    SeamUnrealizedNoProjectedPrimitive => true,
-    SeamUnrealizedNoRegistryBinding { primitive } => true
+    v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+    v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false,
+    v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => true,
+    v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => true
   }
 }
 
 test fn effect_demand_witness_registry_binds_each_realized_seam_to_its_cited_bridge() -> Bool {
   !any(
     xs: [
-      SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" },
-      SeamRuntimeBinding { primitive: primitive_identity_slug(name: "symbol_lexeme"), bridge: "symbol_lexeme" },
-      SeamRuntimeBinding { primitive: primitive_identity_slug(name: "symbol_intern_lexeme"), bridge: "symbol_intern_lexeme" }
+      v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" },
+      v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_lexeme"), bridge: "symbol_lexeme" },
+      v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_intern_lexeme"), bridge: "symbol_intern_lexeme" }
     ],
     predicate: fn(cited) {
-      match seam_realization_for(projection: ProjectedPrimitive { primitive: cited.primitive }, registry: effect_demand_seam_runtime_registry) {
-        SeamRealizedByBridge { bridge } => bridge != cited.bridge,
-        SeamRuntimeBindingAmbiguous { primitive, bridges } => true,
-        SeamUnrealizedNoProjectedPrimitive => true,
-        SeamUnrealizedNoRegistryBinding { primitive } => true
+      match v2.compiler.effect_demand.seam_realization_for(projection: (v2.compiler.effect_demand.ProjectedPrimitive { primitive: cited.primitive }), registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+        v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => bridge != cited.bridge,
+        v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => true,
+        v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => true,
+        v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => true
       }
     }
   )
 }
 
 test fn effect_demand_witness_two_bridges_for_one_primitive_select_none() -> Bool {
-  match seam_realization_for(
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "empty_map") },
+  match v2.compiler.effect_demand.seam_realization_for(
+    projection: (v2.compiler.effect_demand.ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map") }),
     registry: [
-      SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" },
-      SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "a_second_claimant" }
+      (v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" }),
+      (v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "a_second_claimant" })
     ]
   ) {
-    SeamRealizedByBridge { bridge } => false,
-    SeamRuntimeBindingAmbiguous { primitive, bridges } => length(xs: bridges) == 2,
-    SeamUnrealizedNoProjectedPrimitive => false,
-    SeamUnrealizedNoRegistryBinding { primitive } => false
+    v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+    v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => std.algebra.length(xs: bridges) == 2,
+    v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+    v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => false
   }
 }
 
 test fn effect_demand_witness_an_ambiguous_binding_is_neither_realized_nor_unrealized() -> Bool {
   !any(
-    xs: [SeamStanding {
+    xs: [v2.compiler.effect_demand.SeamStanding {
       declaration: "empty_map_primitive_delegate",
       seam_module: "std.algebra",
-      projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "empty_map") },
+      projection: v2.compiler.effect_demand.ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map") },
       emitted_rust_identity: "std_algebra.rs::empty_map_primitive_delegate",
-      evidence: SeamEvidenceDerivedNotExercised { reason: ^synthetic_control_row }
+      evidence: v2.compiler.effect_demand.SeamEvidenceDerivedNotExercised { reason: ^synthetic_control_row }
     }],
     predicate: fn(seam) {
-      match seam_realization(seam: seam, registry: [
-        SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" },
-        SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "a_second_claimant" }
+      match v2.compiler.effect_demand.seam_realization(seam: seam, registry: [
+        (v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" }),
+        (v2.compiler.effect_demand.SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "a_second_claimant" })
       ]) {
-        SeamRealizedByBridge { bridge } => true,
-        SeamUnrealizedNoProjectedPrimitive => true,
-        SeamUnrealizedNoRegistryBinding { primitive } => true,
-        SeamRuntimeBindingAmbiguous { primitive, bridges } => false
+        v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => true,
+        v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => true,
+        v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => true,
+        v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false
       }
     }
   )
@@ -866,59 +855,59 @@ test fn effect_demand_witness_an_ambiguous_binding_is_neither_realized_nor_unrea
 
 test fn effect_demand_witness_the_authored_registry_binds_at_most_one_bridge_per_seam() -> Bool {
   !any(
-    xs: effect_demand_seam_roster,
+    xs: v2.compiler.effect_demand.effect_demand_seam_roster,
     predicate: fn(seam) {
-      match seam_realization(seam: seam, registry: effect_demand_seam_runtime_registry) {
-        SeamRuntimeBindingAmbiguous { primitive, bridges } => true,
-        SeamRealizedByBridge { bridge } => false,
-        SeamUnrealizedNoProjectedPrimitive => false,
-        SeamUnrealizedNoRegistryBinding { primitive } => false
+      match v2.compiler.effect_demand.seam_realization(seam: seam, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+        v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => true,
+        v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+        v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+        v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => false
       }
     }
   )
 }
 
 test fn effect_demand_witness_a_rostered_seam_with_no_bridge_is_not_reported_unrostered() -> Bool {
-  match seam_realization_for(
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "filesystem_read") },
-    registry: effect_demand_seam_runtime_registry
+  match v2.compiler.effect_demand.seam_realization_for(
+    projection: (v2.compiler.effect_demand.ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "filesystem_read") }),
+    registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry
   ) {
-    SeamUnrealizedNoRegistryBinding { primitive } => primitive.slug == primitive_identity_slug(name: "filesystem_read").slug,
-    SeamUnrealizedNoProjectedPrimitive => false,
-    SeamRealizedByBridge { bridge } => false,
-    SeamRuntimeBindingAmbiguous { primitive, bridges } => false
+    v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => primitive.slug == std.primitive_projection.primitive_identity_slug(name: "filesystem_read").slug,
+    v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+    v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+    v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false
   }
 }
 
 test fn effect_demand_witness_an_unrostered_seam_is_not_reported_as_an_unbound_primitive() -> Bool {
-  match seam_realization_for(
-    projection: SeamUnrostered,
-    registry: effect_demand_seam_runtime_registry
+  match v2.compiler.effect_demand.seam_realization_for(
+    projection: v2.compiler.effect_demand.SeamUnrostered,
+    registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry
   ) {
-    SeamUnrealizedNoProjectedPrimitive => true,
-    SeamUnrealizedNoRegistryBinding { primitive } => false,
-    SeamRealizedByBridge { bridge } => false,
-    SeamRuntimeBindingAmbiguous { primitive, bridges } => false
+    v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => true,
+    v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => false,
+    v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+    v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false
   }
 }
 
 test fn effect_demand_witness_the_two_unrealized_populations_are_disjoint_by_projection() -> Bool {
   !any(
-    xs: seam_no_registry_binding_rows(roster: effect_demand_seam_roster, registry: effect_demand_seam_runtime_registry),
+    xs: v2.compiler.effect_demand.seam_no_registry_binding_rows(roster: v2.compiler.effect_demand.effect_demand_seam_roster, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry),
     predicate: fn(seam) {
       match seam.projection {
-        SeamUnrostered => true,
-        ProjectedPrimitive { primitive } => false
+        v2.compiler.effect_demand.SeamUnrostered => true,
+        v2.compiler.effect_demand.ProjectedPrimitive { primitive } => false
       }
     }
   ) && !any(
-    xs: seam_unrostered_rows(roster: effect_demand_seam_roster),
+    xs: v2.compiler.effect_demand.seam_unrostered_rows(roster: v2.compiler.effect_demand.effect_demand_seam_roster),
     predicate: fn(seam) {
-      match seam_realization(seam: seam, registry: effect_demand_seam_runtime_registry) {
-        SeamUnrealizedNoRegistryBinding { primitive } => true,
-        SeamUnrealizedNoProjectedPrimitive => false,
-        SeamRealizedByBridge { bridge } => false,
-        SeamRuntimeBindingAmbiguous { primitive, bridges } => false
+      match v2.compiler.effect_demand.seam_realization(seam: seam, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+        v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => true,
+        v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+        v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+        v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => false
       }
     }
   )
@@ -926,20 +915,20 @@ test fn effect_demand_witness_the_two_unrealized_populations_are_disjoint_by_pro
 
 test fn effect_demand_witness_no_projected_primitive_holds_exactly_of_the_unrostered_rows() -> Bool {
   !any(
-    xs: effect_demand_seam_roster,
+    xs: v2.compiler.effect_demand.effect_demand_seam_roster,
     predicate: fn(seam) {
       match seam.projection {
-        SeamUnrostered => match seam_realization(seam: seam, registry: effect_demand_seam_runtime_registry) {
-          SeamUnrealizedNoProjectedPrimitive => false,
-          SeamUnrealizedNoRegistryBinding { primitive } => true,
-          SeamRealizedByBridge { bridge } => true,
-          SeamRuntimeBindingAmbiguous { primitive, bridges } => true
+        v2.compiler.effect_demand.SeamUnrostered => match v2.compiler.effect_demand.seam_realization(seam: seam, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+          v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => false,
+          v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive } => true,
+          v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => true,
+          v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive, bridges } => true
         },
-        ProjectedPrimitive { primitive } => match seam_realization(seam: seam, registry: effect_demand_seam_runtime_registry) {
-          SeamUnrealizedNoProjectedPrimitive => true,
-          SeamUnrealizedNoRegistryBinding { primitive: unbound } => false,
-          SeamRealizedByBridge { bridge } => false,
-          SeamRuntimeBindingAmbiguous { primitive: ambiguous, bridges } => false
+        v2.compiler.effect_demand.ProjectedPrimitive { primitive } => match v2.compiler.effect_demand.seam_realization(seam: seam, registry: v2.compiler.effect_demand.effect_demand_seam_runtime_registry) {
+          v2.compiler.effect_demand.SeamUnrealizedNoProjectedPrimitive => true,
+          v2.compiler.effect_demand.SeamUnrealizedNoRegistryBinding { primitive: unbound } => false,
+          v2.compiler.effect_demand.SeamRealizedByBridge { bridge } => false,
+          v2.compiler.effect_demand.SeamRuntimeBindingAmbiguous { primitive: ambiguous, bridges } => false
         }
       }
     }
@@ -947,40 +936,40 @@ test fn effect_demand_witness_no_projected_primitive_holds_exactly_of_the_unrost
 }
 
 test fn effect_demand_witness_admitted_standing_carries_the_agreed_revision() -> Bool {
-  match effect_demand_local_gate(
+  match v2.compiler.effect_demand.effect_demand_local_gate(
     left: effect_demand_probe_receipt_modeled,
     right: effect_demand_probe_receipt_realized,
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => source_revision == effect_demand_probe_receipt_modeled.source_revision,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => false
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => source_revision == effect_demand_probe_receipt_modeled.source_revision,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => false
   }
 }
 
 test fn effect_demand_witness_two_commits_over_one_tree_admit() -> Bool {
-  match effect_demand_local_gate(
-    left: effect_demand_probe_receipt_on(producer: ModeledCallReachability, members: effect_demand_probe_roster_members, roots: effect_demand_probe_roots, root_resolution: RootsResolvedNonEmpty, unresolved: Empty, revision: "commit-before-squash", tree: effect_demand_probe_tree_main),
-    right: effect_demand_probe_receipt_on(producer: EmittedRealizationCensus, members: effect_demand_probe_roster_members, roots: effect_demand_probe_roots, root_resolution: RootsResolvedNonEmpty, unresolved: Empty, revision: "commit-after-squash", tree: effect_demand_probe_tree_main),
+  match v2.compiler.effect_demand.effect_demand_local_gate(
+    left: effect_demand_probe_receipt_on(producer: v2.compiler.effect_demand.ModeledCallReachability, members: effect_demand_probe_roster_members, roots: effect_demand_probe_roots, root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty, unresolved: std.algebra.Empty, revision: "commit-before-squash", tree: effect_demand_probe_tree_main),
+    right: effect_demand_probe_receipt_on(producer: v2.compiler.effect_demand.EmittedRealizationCensus, members: effect_demand_probe_roster_members, roots: effect_demand_probe_roots, root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty, unresolved: std.algebra.Empty, revision: "commit-after-squash", tree: effect_demand_probe_tree_main),
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => true,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => false
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => true,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => false
   }
 }
 
 test fn effect_demand_witness_one_commit_over_two_trees_refuses_on_the_tree() -> Bool {
-  match effect_demand_local_gate(
-    left: effect_demand_probe_receipt_on(producer: ModeledCallReachability, members: effect_demand_probe_roster_members, roots: effect_demand_probe_roots, root_resolution: RootsResolvedNonEmpty, unresolved: Empty, revision: "one-commit", tree: effect_demand_probe_tree_main),
-    right: effect_demand_probe_receipt_on(producer: EmittedRealizationCensus, members: effect_demand_probe_roster_members, roots: effect_demand_probe_roots, root_resolution: RootsResolvedNonEmpty, unresolved: Empty, revision: "one-commit", tree: effect_demand_probe_tree_other),
+  match v2.compiler.effect_demand.effect_demand_local_gate(
+    left: effect_demand_probe_receipt_on(producer: v2.compiler.effect_demand.ModeledCallReachability, members: effect_demand_probe_roster_members, roots: effect_demand_probe_roots, root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty, unresolved: std.algebra.Empty, revision: "one-commit", tree: effect_demand_probe_tree_main),
+    right: effect_demand_probe_receipt_on(producer: v2.compiler.effect_demand.EmittedRealizationCensus, members: effect_demand_probe_roster_members, roots: effect_demand_probe_roots, root_resolution: v2.compiler.effect_demand.RootsResolvedNonEmpty, unresolved: std.algebra.Empty, revision: "one-commit", tree: effect_demand_probe_tree_other),
     population: effect_demand_probe_complete_population,
     agreement: effect_demand_probe_empty_agreement,
     census_is_sound: true
   ) {
-    EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
-    EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^tree_mismatch
+    v2.compiler.effect_demand.EffectDemandEvidenceAdmitted { source_revision, source_tree } => false,
+    v2.compiler.effect_demand.EffectDemandEvidenceRefused { source_revision, source_tree, conjunct } => conjunct == ^tree_mismatch
   }
 }

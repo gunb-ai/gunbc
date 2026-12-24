@@ -1,128 +1,47 @@
 module gunbc.fleet.fleet_fan_wiring_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.fleet.fleet_fan_tach_expectation {
-  expected_tach_headers,
-  HostFanTachExpectationAbsent,
-  HostFanTachExpectationDuplicate,
-  HostFanTachExpectationEstablished,
-  HostFanTachExpectationHeaderDuplicated,
-  host_fan_tach_expectation_admission,
-  tach_expectation_admission_over,
-  tach_not_expected,
-  chassis_tach_expected,
-  HostFanTachExpectation,
-  srv1_fan_tach_expectation,
-  srv3_fan_tach_expectation,
-  srv4_fan_tach_expectation,
-}
-import gunbc.operator_fan_declaration {
-  DeclarationCoversHeader,
-  DeclarationSilentOnHeader,
-  DeclarationSilentOnHost,
-  arctic_p8_2u_chassis_declaration,
-  declaration_reach,
-  declared_header_count,
-  declaration_establishes_one_fan_per_header,
-}
-import gunbc.fleet.fleet_fan_wiring {
-  chassis_bay_wiring_2u,
-  FanHeaderIdentity,
-  FanHeaderWiring,
-  AssemblyBundledFanSpecification,
-  FanModelDerivedFromAssembly,
-  FanModelLabelObserved,
-  FanModelOperatorDeclaredPart,
-  FanModelUnobserved,
-  InstalledFanModelStanding,
-  PhysicalInventoryConfirmed,
-  PhysicalInventoryRefused,
-  PhysicalLabelNotObservedAssemblyDerived,
-  PhysicalLabelNotObservedDeclaredPart,
-  PhysicalModelUnobserved,
-  TachCarriedByDrivenFan,
-  TachReadbackEndpointsEstablished,
-  TachReadbackEndpointsRefused,
-  DrivenFanCountDerivedFromAssembly,
-  DrivenFanCountObserved,
-  DrivenFanCountUnobserved,
-  FanCatalogSelectionAdmitted,
-  FanCatalogSelectionRefusedModelUnobserved,
-  InstalledFanCountMixed,
-  InstalledFanCountObservedExact,
-  RepresentedFanCountObserved,
-  RepresentedFanCountUnobserved,
-  HeaderAbsentFromWiring,
-  HeaderDuplicatedInWiring,
-  HeaderTachNotCarried,
-  TachRepresentationObserved,
-  TachRepresentationUnobserved,
-  catalog_selection,
-  installed_fan_count_standing,
-  dynatron_df126025bu_pwmh_ref,
-  dynatron_w1_bundled_fan,
-  installed_fan_catalog,
-  srv2_fan_wiring,
-  physical_inventory_confirmation,
-  tach_readback_endpoint_derivation,
-  HostFanWiring,
-  TachNotCarried,
-  TachSourceUnobserved,
-  WiringCoversExpectation,
-  WiringCoverageDisagrees,
-  WiringCoverageHostMismatch,
-  WiringHeaderDuplicated,
-  control_endpoints,
-  fan_wiring_coverage,
-  srv1_fan_wiring,
-  srv3_fan_wiring,
-  srv4_fan_wiring,
-  represented_fan_count_for_header,
-  srv1_fan_wiring,
-}
 
-fn endpoint_headers(endpoints: List<FanHeaderIdentity>) -> List<NonEmptyStr> {
+fn endpoint_headers(endpoints: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderIdentity>) -> std.types.List<std.types.NonEmptyStr> {
   map(endpoints, endpoint => endpoint.header)
 }
 
 fn srv3_srv4_differ_by_identity_not_count() -> Bool {
-  let srv3 = endpoint_headers(endpoints: control_endpoints(wiring: srv3_fan_wiring))
-  let srv4 = endpoint_headers(endpoints: control_endpoints(wiring: srv4_fan_wiring))
+  let srv3 = endpoint_headers(endpoints: gunbc.fleet.fleet_fan_wiring.control_endpoints(wiring: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring))
+  let srv4 = endpoint_headers(endpoints: gunbc.fleet.fleet_fan_wiring.control_endpoints(wiring: gunbc.fleet.fleet_fan_wiring.srv4_fan_wiring))
   srv3.length() == srv4.length() && srv3 != srv4
 }
 
-fn established_chassis_binding(binding: FanHeaderWiring) -> FanHeaderWiring {
-  FanHeaderWiring {
+fn established_chassis_binding(binding: gunbc.fleet.fleet_fan_wiring.FanHeaderWiring) -> gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
+  gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
     header: binding.header,
     driven_fan_count: DrivenFanCountOperatorDeclared { count: 1 },
     model: binding.model,
-    tach_source: TachCarriedByDrivenFan {
-      representation: TachRepresentationObserved { represented_fan_count: 1 },
+    tach_source: gunbc.fleet.fleet_fan_wiring.TachCarriedByDrivenFan {
+      representation: gunbc.fleet.fleet_fan_wiring.TachRepresentationObserved { represented_fan_count: 1 },
     },
   }
 }
 
-data srv1_established_chassis: HostFanWiring = HostFanWiring {
-  host: srv1_fan_wiring.host,
+data srv1_established_chassis: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring.host,
   headers: map(
-    srv1_fan_wiring.headers,
+    gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring.headers,
     binding =>
       if binding.header == "FAN1" { binding } else { established_chassis_binding(binding: binding) },
   ),
 }
 
-data srv1_splitter_variant: HostFanWiring = HostFanWiring {
+data srv1_splitter_variant: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
   host: srv1_established_chassis.host,
   headers: map(
     srv1_established_chassis.headers,
     binding =>
       if binding.header == "FAN1" {
-        FanHeaderWiring {
+        gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
           driven_fan_count: binding.driven_fan_count,
           model: binding.model,
-          tach_source: TachNotCarried,
+          tach_source: gunbc.fleet.fleet_fan_wiring.TachNotCarried,
         }
       } else {
         binding
@@ -131,15 +50,15 @@ data srv1_splitter_variant: HostFanWiring = HostFanWiring {
 }
 
 fn tach_suppressed_header_is_actuated_but_unobserved() -> Bool {
-  let control = control_endpoints(wiring: srv1_splitter_variant)
-  let tach = match tach_readback_endpoint_derivation(wiring: srv1_splitter_variant) {
-    TachReadbackEndpointsEstablished { endpoints } => endpoints.length()
-    TachReadbackEndpointsRefused { unobserved_headers } => 0 - 1
+  let control = gunbc.fleet.fleet_fan_wiring.control_endpoints(wiring: srv1_splitter_variant)
+  let tach = match gunbc.fleet.fleet_fan_wiring.tach_readback_endpoint_derivation(wiring: srv1_splitter_variant) {
+    gunbc.fleet.fleet_fan_wiring.TachReadbackEndpointsEstablished { endpoints } => endpoints.length()
+    gunbc.fleet.fleet_fan_wiring.TachReadbackEndpointsRefused { unobserved_headers } => 0 - 1
   }
   control.length() == 5
     && tach == 4
-    && match installed_fan_count_standing(wiring: srv1_splitter_variant) {
-      InstalledFanCountMixed {
+    && match gunbc.fleet.fleet_fan_wiring.installed_fan_count_standing(wiring: srv1_splitter_variant) {
+      gunbc.fleet.fleet_fan_wiring.InstalledFanCountMixed {
         observed_count,
         declared_additional,
         assembly_expected_additional,
@@ -153,7 +72,7 @@ fn tach_suppressed_header_is_actuated_but_unobserved() -> Bool {
           && declared_headers.length() == 4
           && assembly_derived_headers.length() == 1
           && unobserved_headers.length() == 0
-      InstalledFanCountObservedExact { count } => false
+      gunbc.fleet.fleet_fan_wiring.InstalledFanCountObservedExact { count } => false
     }
 }
 
@@ -163,80 +82,80 @@ fn splitter_reports_fewer_rotors_than_it_drives() -> Bool {
     init: false,
     f: (acc, binding) =>
       match binding.driven_fan_count {
-        DrivenFanCountDerivedFromAssembly { expected_count, specification } =>
+        gunbc.fleet.fleet_fan_wiring.DrivenFanCountDerivedFromAssembly { expected_count, specification } =>
           expected_count == 2
         other => false
       },
   )
-  let representation_unobserved = match represented_fan_count_for_header(
+  let representation_unobserved = match gunbc.fleet.fleet_fan_wiring.represented_fan_count_for_header(
     wiring: srv1_established_chassis,
     header: "FAN1",
   ) {
-    RepresentedFanCountUnobserved { header } => true
+    gunbc.fleet.fleet_fan_wiring.RepresentedFanCountUnobserved { header } => true
     other => false
   }
-  let chassis_observed = match represented_fan_count_for_header(
+  let chassis_observed = match gunbc.fleet.fleet_fan_wiring.represented_fan_count_for_header(
     wiring: srv1_established_chassis,
     header: "FAN3",
   ) {
-    RepresentedFanCountObserved { header, count } => count == 1
+    gunbc.fleet.fleet_fan_wiring.RepresentedFanCountObserved { header, count } => count == 1
     other => false
   }
   driven_is_derived && representation_unobserved && chassis_observed
 }
 
 fn per_header_coverage_states_stay_separate() -> Bool {
-  let absent = match represented_fan_count_for_header(
-    wiring: srv3_fan_wiring,
+  let absent = match gunbc.fleet.fleet_fan_wiring.represented_fan_count_for_header(
+    wiring: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring,
     header: "FAN9",
   ) {
-    HeaderAbsentFromWiring { header } => true
+    gunbc.fleet.fleet_fan_wiring.HeaderAbsentFromWiring { header } => true
     other => false
   }
-  let not_carried = match represented_fan_count_for_header(
+  let not_carried = match gunbc.fleet.fleet_fan_wiring.represented_fan_count_for_header(
     wiring: srv3_wiring_with_uncarried_tach,
     header: "FAN3",
   ) {
-    HeaderTachNotCarried { header } => true
+    gunbc.fleet.fleet_fan_wiring.HeaderTachNotCarried { header } => true
     other => false
   }
-  let unobserved_path = match represented_fan_count_for_header(
+  let unobserved_path = match gunbc.fleet.fleet_fan_wiring.represented_fan_count_for_header(
     wiring: srv3_wiring_with_unobserved_tach,
     header: "FAN3",
   ) {
-    RepresentedFanCountUnobserved { header } => true
+    gunbc.fleet.fleet_fan_wiring.RepresentedFanCountUnobserved { header } => true
     other => false
   }
-  let duplicated = match represented_fan_count_for_header(
+  let duplicated = match gunbc.fleet.fleet_fan_wiring.represented_fan_count_for_header(
     wiring: srv3_wiring_with_a_duplicated_header,
     header: "FAN3",
   ) {
-    HeaderDuplicatedInWiring { header, row_count } => row_count == 2
+    gunbc.fleet.fleet_fan_wiring.HeaderDuplicatedInWiring { header, row_count } => row_count == 2
     other => false
   }
   absent && not_carried && unobserved_path && duplicated
 }
 
-data srv3_chassis_headers_counted: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
+data srv3_chassis_headers_counted: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
   headers: map(
-    filter(srv3_fan_wiring.headers, binding => binding.header != "FAN1"),
+    filter(gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, binding => binding.header != "FAN1"),
     binding =>
-      FanHeaderWiring {
+      gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
         header: binding.header,
-        driven_fan_count: DrivenFanCountObserved { count: 1 },
+        driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountObserved { count: 1 },
         model: binding.model,
         tach_source: binding.tach_source,
       },
   ),
 }
 
-data srv3_chassis_headers_declared: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
+data srv3_chassis_headers_declared: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
   headers: map(
-    filter(srv3_fan_wiring.headers, binding => binding.header != "FAN1"),
+    filter(gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, binding => binding.header != "FAN1"),
     binding =>
-      FanHeaderWiring {
+      gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
         header: binding.header,
         driven_fan_count: DrivenFanCountOperatorDeclared { count: 1 },
         model: binding.model,
@@ -245,14 +164,14 @@ data srv3_chassis_headers_declared: HostFanWiring = HostFanWiring {
   ),
 }
 
-data srv3_chassis_headers_only: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
-  headers: filter(srv3_fan_wiring.headers, binding => binding.header != "FAN1"),
+data srv3_chassis_headers_only: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
+  headers: filter(gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, binding => binding.header != "FAN1"),
 }
 
 fn the_total_carries_its_weakest_provenance() -> Bool {
-  let srv1_is_mixed = match installed_fan_count_standing(wiring: srv1_fan_wiring) {
-    InstalledFanCountMixed {
+  let srv1_is_mixed = match gunbc.fleet.fleet_fan_wiring.installed_fan_count_standing(wiring: gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring) {
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountMixed {
       observed_count,
       declared_additional,
       assembly_expected_additional,
@@ -266,10 +185,10 @@ fn the_total_carries_its_weakest_provenance() -> Bool {
         && declared_headers.length() == 0
         && assembly_derived_headers.length() == 1
         && unobserved_headers.length() == 4
-    InstalledFanCountObservedExact { count } => false
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountObservedExact { count } => false
   }
-  let srv3_is_mixed_too = match installed_fan_count_standing(wiring: srv3_fan_wiring) {
-    InstalledFanCountMixed {
+  let srv3_is_mixed_too = match gunbc.fleet.fleet_fan_wiring.installed_fan_count_standing(wiring: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring) {
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountMixed {
       observed_count,
       declared_additional,
       assembly_expected_additional,
@@ -278,12 +197,12 @@ fn the_total_carries_its_weakest_provenance() -> Bool {
       unobserved_headers,
     } =>
       observed_count == 0 && declared_additional == 0 && assembly_expected_additional == 1
-    InstalledFanCountObservedExact { count } => false
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountObservedExact { count } => false
   }
-  let chassis_only_is_declared = match installed_fan_count_standing(
+  let chassis_only_is_declared = match gunbc.fleet.fleet_fan_wiring.installed_fan_count_standing(
     wiring: srv3_chassis_headers_declared,
   ) {
-    InstalledFanCountMixed {
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountMixed {
       observed_count,
       declared_additional,
       assembly_expected_additional,
@@ -292,13 +211,13 @@ fn the_total_carries_its_weakest_provenance() -> Bool {
       unobserved_headers,
     } =>
       observed_count == 0 && declared_additional == 3 && assembly_expected_additional == 0
-    InstalledFanCountObservedExact { count } => false
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountObservedExact { count } => false
   }
-  let counted_is_exact = match installed_fan_count_standing(
+  let counted_is_exact = match gunbc.fleet.fleet_fan_wiring.installed_fan_count_standing(
     wiring: srv3_chassis_headers_counted,
   ) {
-    InstalledFanCountObservedExact { count } => count == 3
-    InstalledFanCountMixed {
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountObservedExact { count } => count == 3
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountMixed {
       observed_count,
       declared_additional,
       assembly_expected_additional,
@@ -307,10 +226,10 @@ fn the_total_carries_its_weakest_provenance() -> Bool {
       unobserved_headers,
     } => false
   }
-  let unobserved_is_named = match installed_fan_count_standing(
+  let unobserved_is_named = match gunbc.fleet.fleet_fan_wiring.installed_fan_count_standing(
     wiring: srv1_wiring_with_unobserved_driven_count,
   ) {
-    InstalledFanCountMixed {
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountMixed {
       observed_count,
       declared_additional,
       assembly_expected_additional,
@@ -322,7 +241,7 @@ fn the_total_carries_its_weakest_provenance() -> Bool {
         && declared_additional == 4
         && assembly_expected_additional == 0
         && unobserved_headers.length() == 1
-    InstalledFanCountObservedExact { count } => false
+    gunbc.fleet.fleet_fan_wiring.InstalledFanCountObservedExact { count } => false
   }
   srv1_is_mixed
     && srv3_is_mixed_too
@@ -333,23 +252,23 @@ fn the_total_carries_its_weakest_provenance() -> Bool {
 
 fn unknown_model_still_derives_control() -> Bool {
   let unobserved_bays = filter(
-    srv1_fan_wiring.headers,
+    gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring.headers,
     binding => match binding.model {
-      FanModelUnobserved => true
+      gunbc.fleet.fleet_fan_wiring.FanModelUnobserved => true
       other => false
     },
   )
   unobserved_bays.length() == 4
-    && control_endpoints(wiring: srv1_fan_wiring).length() == 5
+    && gunbc.fleet.fleet_fan_wiring.control_endpoints(wiring: gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring).length() == 5
 }
 
-data srv3_wiring_with_a_swapped_header: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
+data srv3_wiring_with_a_swapped_header: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
   headers: map(
-    srv3_fan_wiring.headers,
+    gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers,
     binding =>
       if binding.header == "FAN4" {
-        FanHeaderWiring {
+        gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: "FAN2",
           driven_fan_count: binding.driven_fan_count,
           model: binding.model,
@@ -361,101 +280,101 @@ data srv3_wiring_with_a_swapped_header: HostFanWiring = HostFanWiring {
   ),
 }
 
-data srv3_wiring_missing_two_expected_headers: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
+data srv3_wiring_missing_two_expected_headers: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
   headers: filter(
-    srv3_fan_wiring.headers,
+    gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers,
     binding => binding.header != "FAN4" && binding.header != "FAN5",
   ),
 }
 
-data srv3_wiring_with_a_duplicated_header: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
+data srv3_wiring_with_a_duplicated_header: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
   headers: flat_map(
-    [srv3_fan_wiring.headers, filter(srv3_fan_wiring.headers, b => b.header == "FAN3")],
+    [gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, filter(gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, b => b.header == "FAN3")],
     group => group,
   ),
 }
 
-data srv3_wiring_missing_an_expected_header: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
-  headers: filter(srv3_fan_wiring.headers, binding => binding.header != "FAN4"),
+data srv3_wiring_missing_an_expected_header: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
+  headers: filter(gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, binding => binding.header != "FAN4"),
 }
 
-data srv3_wiring_over_an_unexpected_header: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
+data srv3_wiring_over_an_unexpected_header: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
   headers: flat_map(
     [
       [
-        FanHeaderWiring {
+        gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: "FAN2",
-          driven_fan_count: DrivenFanCountObserved { count: 1 },
-          model: FanModelUnobserved,
-          tach_source: TachNotCarried,
+          driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountObserved { count: 1 },
+          model: gunbc.fleet.fleet_fan_wiring.FanModelUnobserved,
+          tach_source: gunbc.fleet.fleet_fan_wiring.TachNotCarried,
         },
       ],
-      srv3_fan_wiring.headers,
+      gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers,
     ],
     group => group,
   ),
 }
 
 fn coverage_refuses_both_directions() -> Bool {
-  let clean = match fan_wiring_coverage(expectation: srv3_fan_tach_expectation, wiring: srv3_fan_wiring) {
-    WiringCoversExpectation => true
+  let clean = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation, wiring: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring) {
+    gunbc.fleet.fleet_fan_wiring.WiringCoversExpectation => true
     other => false
   }
-  let missing = match fan_wiring_coverage(
-    expectation: srv3_fan_tach_expectation,
+  let missing = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(
+    expectation: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation,
     wiring: srv3_wiring_missing_an_expected_header,
   ) {
-    WiringCoverageDisagrees { missing, unexpected } =>
+    gunbc.fleet.fleet_fan_wiring.WiringCoverageDisagrees { missing, unexpected } =>
       missing.length() == 1
         && missing.contains("FAN4")
         && unexpected.length() == 0
     other => false
   }
-  let extra = match fan_wiring_coverage(
-    expectation: srv3_fan_tach_expectation,
+  let extra = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(
+    expectation: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation,
     wiring: srv3_wiring_over_an_unexpected_header,
   ) {
-    WiringCoverageDisagrees { missing, unexpected } =>
+    gunbc.fleet.fleet_fan_wiring.WiringCoverageDisagrees { missing, unexpected } =>
       unexpected.length() == 1
         && unexpected.contains("FAN2")
         && missing.length() == 0
     other => false
   }
-  let swap = match fan_wiring_coverage(
-    expectation: srv3_fan_tach_expectation,
+  let swap = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(
+    expectation: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation,
     wiring: srv3_wiring_with_a_swapped_header,
   ) {
-    WiringCoverageDisagrees { missing, unexpected } =>
+    gunbc.fleet.fleet_fan_wiring.WiringCoverageDisagrees { missing, unexpected } =>
       missing.length() == 1
         && missing.contains("FAN4")
         && unexpected.length() == 1
         && unexpected.contains("FAN2")
     other => false
   }
-  let host_mismatch = match fan_wiring_coverage(
-    expectation: srv3_fan_tach_expectation,
-    wiring: srv4_fan_wiring,
+  let host_mismatch = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(
+    expectation: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation,
+    wiring: gunbc.fleet.fleet_fan_wiring.srv4_fan_wiring,
   ) {
-    WiringCoverageHostMismatch { expectation_host, wiring_host } =>
-      expectation_host == "srv3" && wiring_host == "srv4"
+    gunbc.fleet.fleet_fan_wiring.WiringCoverageHostMismatch { expectation_host, wiring_host } =>
+      expectation_host == gunbc.fleet.fleet_host_identity.operator_host_74c35a && wiring_host == gunbc.fleet.fleet_host_identity.operator_host_ab7230
     other => false
   }
-  let duplicated = match fan_wiring_coverage(
-    expectation: srv3_fan_tach_expectation,
+  let duplicated = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(
+    expectation: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation,
     wiring: srv3_wiring_with_a_duplicated_header,
   ) {
-    WiringHeaderDuplicated { header, row_count } => header == "FAN3" && row_count == 2
+    gunbc.fleet.fleet_fan_wiring.WiringHeaderDuplicated { header, row_count } => header == "FAN3" && row_count == 2
     other => false
   }
-  let both_missing = match fan_wiring_coverage(
-    expectation: srv3_fan_tach_expectation,
+  let both_missing = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(
+    expectation: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation,
     wiring: srv3_wiring_missing_two_expected_headers,
   ) {
-    WiringCoverageDisagrees { missing, unexpected } =>
+    gunbc.fleet.fleet_fan_wiring.WiringCoverageDisagrees { missing, unexpected } =>
       missing.length() == 2
         && missing.contains("FAN4")
         && missing.contains("FAN5")
@@ -466,28 +385,28 @@ fn coverage_refuses_both_directions() -> Bool {
 }
 
 fn all_hosts_cover() -> Bool {
-  let a = match fan_wiring_coverage(expectation: srv1_fan_tach_expectation, wiring: srv1_fan_wiring) {
-    WiringCoversExpectation => true
+  let a = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv1_fan_tach_expectation, wiring: gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring) {
+    gunbc.fleet.fleet_fan_wiring.WiringCoversExpectation => true
     other => false
   }
-  let b = match fan_wiring_coverage(expectation: srv4_fan_tach_expectation, wiring: srv4_fan_wiring) {
-    WiringCoversExpectation => true
+  let b = match gunbc.fleet.fleet_fan_wiring.fan_wiring_coverage(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv4_fan_tach_expectation, wiring: gunbc.fleet.fleet_fan_wiring.srv4_fan_wiring) {
+    gunbc.fleet.fleet_fan_wiring.WiringCoversExpectation => true
     other => false
   }
   a && b
 }
 
-data srv3_wiring_with_unobserved_tach: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
+data srv3_wiring_with_unobserved_tach: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
   headers: map(
-    srv3_fan_wiring.headers,
+    gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers,
     binding =>
       if binding.header == "FAN3" {
-        FanHeaderWiring {
+        gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
           driven_fan_count: binding.driven_fan_count,
           model: binding.model,
-          tach_source: TachSourceUnobserved,
+          tach_source: gunbc.fleet.fleet_fan_wiring.TachSourceUnobserved,
         }
       } else {
         binding
@@ -495,17 +414,17 @@ data srv3_wiring_with_unobserved_tach: HostFanWiring = HostFanWiring {
   ),
 }
 
-data srv3_wiring_with_uncarried_tach: HostFanWiring = HostFanWiring {
-  host: srv3_fan_wiring.host,
+data srv3_wiring_with_uncarried_tach: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host,
   headers: map(
-    srv3_fan_wiring.headers,
+    gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers,
     binding =>
       if binding.header == "FAN3" {
-        FanHeaderWiring {
+        gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
           driven_fan_count: binding.driven_fan_count,
           model: binding.model,
-          tach_source: TachNotCarried,
+          tach_source: gunbc.fleet.fleet_fan_wiring.TachNotCarried,
         }
       } else {
         binding
@@ -514,93 +433,93 @@ data srv3_wiring_with_uncarried_tach: HostFanWiring = HostFanWiring {
 }
 
 fn unobserved_tach_is_not_an_expected_readback() -> Bool {
-  control_endpoints(wiring: srv3_wiring_with_unobserved_tach).length() == 4
+  gunbc.fleet.fleet_fan_wiring.control_endpoints(wiring: srv3_wiring_with_unobserved_tach).length() == 4
 }
 
 fn label_evidence_gates_physical_inventory() -> Bool {
-  let observed: InstalledFanModelStanding = FanModelLabelObserved {
-    catalog: dynatron_df126025bu_pwmh_ref,
+  let observed: gunbc.fleet.fleet_fan_wiring.InstalledFanModelStanding = gunbc.fleet.fleet_fan_wiring.FanModelLabelObserved {
+    catalog: gunbc.fleet.fleet_fan_wiring.dynatron_df126025bu_pwmh_ref,
   }
-  let declared: InstalledFanModelStanding = FanModelOperatorDeclaredPart {
-    catalog: dynatron_df126025bu_pwmh_ref,
+  let declared: gunbc.fleet.fleet_fan_wiring.InstalledFanModelStanding = gunbc.fleet.fleet_fan_wiring.FanModelOperatorDeclaredPart {
+    catalog: gunbc.fleet.fleet_fan_wiring.dynatron_df126025bu_pwmh_ref,
   }
-  let derived: InstalledFanModelStanding = FanModelDerivedFromAssembly {
-    specification: dynatron_w1_bundled_fan,
+  let derived: gunbc.fleet.fleet_fan_wiring.InstalledFanModelStanding = gunbc.fleet.fleet_fan_wiring.FanModelDerivedFromAssembly {
+    specification: gunbc.fleet.fleet_fan_wiring.dynatron_w1_bundled_fan,
   }
-  let confirmed = match physical_inventory_confirmation(standing: observed) {
-    PhysicalInventoryConfirmed { catalog } => true
-    PhysicalInventoryRefused { cause } => false
+  let confirmed = match gunbc.fleet.fleet_fan_wiring.physical_inventory_confirmation(standing: observed) {
+    gunbc.fleet.fleet_fan_wiring.PhysicalInventoryConfirmed { catalog } => true
+    gunbc.fleet.fleet_fan_wiring.PhysicalInventoryRefused { cause } => false
   }
-  let declared_refuses = match physical_inventory_confirmation(standing: declared) {
-    PhysicalInventoryRefused { cause } =>
+  let declared_refuses = match gunbc.fleet.fleet_fan_wiring.physical_inventory_confirmation(standing: declared) {
+    gunbc.fleet.fleet_fan_wiring.PhysicalInventoryRefused { cause } =>
       match cause {
-        PhysicalLabelNotObservedDeclaredPart => true
+        gunbc.fleet.fleet_fan_wiring.PhysicalLabelNotObservedDeclaredPart => true
         other => false
       }
-    PhysicalInventoryConfirmed { catalog } => false
+    gunbc.fleet.fleet_fan_wiring.PhysicalInventoryConfirmed { catalog } => false
   }
-  let derived_refuses = match physical_inventory_confirmation(standing: derived) {
-    PhysicalInventoryRefused { cause } =>
+  let derived_refuses = match gunbc.fleet.fleet_fan_wiring.physical_inventory_confirmation(standing: derived) {
+    gunbc.fleet.fleet_fan_wiring.PhysicalInventoryRefused { cause } =>
       match cause {
-        PhysicalLabelNotObservedAssemblyDerived { specification } => true
+        gunbc.fleet.fleet_fan_wiring.PhysicalLabelNotObservedAssemblyDerived { specification } => true
         other => false
       }
-    PhysicalInventoryConfirmed { catalog } => false
+    gunbc.fleet.fleet_fan_wiring.PhysicalInventoryConfirmed { catalog } => false
   }
-  let unobserved_refuses = match physical_inventory_confirmation(standing: FanModelUnobserved) {
-    PhysicalInventoryRefused { cause } =>
+  let unobserved_refuses = match gunbc.fleet.fleet_fan_wiring.physical_inventory_confirmation(standing: gunbc.fleet.fleet_fan_wiring.FanModelUnobserved) {
+    gunbc.fleet.fleet_fan_wiring.PhysicalInventoryRefused { cause } =>
       match cause {
-        PhysicalModelUnobserved => true
+        gunbc.fleet.fleet_fan_wiring.PhysicalModelUnobserved => true
         other => false
       }
-    PhysicalInventoryConfirmed { catalog } => false
+    gunbc.fleet.fleet_fan_wiring.PhysicalInventoryConfirmed { catalog } => false
   }
   confirmed && declared_refuses && derived_refuses && unobserved_refuses
 }
 
 fn weaker_evidence_still_selects_a_catalog() -> Bool {
-  let derived = match catalog_selection(
-    standing: FanModelDerivedFromAssembly { specification: dynatron_w1_bundled_fan },
+  let derived = match gunbc.fleet.fleet_fan_wiring.catalog_selection(
+    standing: (gunbc.fleet.fleet_fan_wiring.FanModelDerivedFromAssembly { specification: gunbc.fleet.fleet_fan_wiring.dynatron_w1_bundled_fan }),
   ) {
-    FanCatalogSelectionAdmitted { catalog } => catalog == dynatron_df126025bu_pwmh_ref
-    FanCatalogSelectionRefusedModelUnobserved => false
+    gunbc.fleet.fleet_fan_wiring.FanCatalogSelectionAdmitted { catalog } => catalog == gunbc.fleet.fleet_fan_wiring.dynatron_df126025bu_pwmh_ref
+    gunbc.fleet.fleet_fan_wiring.FanCatalogSelectionRefusedModelUnobserved => false
   }
-  let observed = match catalog_selection(
-    standing: FanModelLabelObserved { catalog: dynatron_df126025bu_pwmh_ref },
+  let observed = match gunbc.fleet.fleet_fan_wiring.catalog_selection(
+    standing: (gunbc.fleet.fleet_fan_wiring.FanModelLabelObserved { catalog: gunbc.fleet.fleet_fan_wiring.dynatron_df126025bu_pwmh_ref }),
   ) {
-    FanCatalogSelectionAdmitted { catalog } => catalog == dynatron_df126025bu_pwmh_ref
-    FanCatalogSelectionRefusedModelUnobserved => false
+    gunbc.fleet.fleet_fan_wiring.FanCatalogSelectionAdmitted { catalog } => catalog == gunbc.fleet.fleet_fan_wiring.dynatron_df126025bu_pwmh_ref
+    gunbc.fleet.fleet_fan_wiring.FanCatalogSelectionRefusedModelUnobserved => false
   }
-  let unobserved = match catalog_selection(standing: FanModelUnobserved) {
-    FanCatalogSelectionRefusedModelUnobserved => true
-    FanCatalogSelectionAdmitted { catalog } => false
+  let unobserved = match gunbc.fleet.fleet_fan_wiring.catalog_selection(standing: gunbc.fleet.fleet_fan_wiring.FanModelUnobserved) {
+    gunbc.fleet.fleet_fan_wiring.FanCatalogSelectionRefusedModelUnobserved => true
+    gunbc.fleet.fleet_fan_wiring.FanCatalogSelectionAdmitted { catalog } => false
   }
   derived && observed && unobserved
 }
 
 fn unobserved_tach_refuses_the_readback_population() -> Bool {
-  let refused = match tach_readback_endpoint_derivation(wiring: srv3_wiring_with_unobserved_tach) {
-    TachReadbackEndpointsRefused { unobserved_headers } =>
+  let refused = match gunbc.fleet.fleet_fan_wiring.tach_readback_endpoint_derivation(wiring: srv3_wiring_with_unobserved_tach) {
+    gunbc.fleet.fleet_fan_wiring.TachReadbackEndpointsRefused { unobserved_headers } =>
       unobserved_headers.length() == 1
-    TachReadbackEndpointsEstablished { endpoints } => false
+    gunbc.fleet.fleet_fan_wiring.TachReadbackEndpointsEstablished { endpoints } => false
   }
-  let established = match tach_readback_endpoint_derivation(wiring: srv3_fan_wiring) {
-    TachReadbackEndpointsEstablished { endpoints } => endpoints.length() == 4
-    TachReadbackEndpointsRefused { unobserved_headers } => false
+  let established = match gunbc.fleet.fleet_fan_wiring.tach_readback_endpoint_derivation(wiring: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring) {
+    gunbc.fleet.fleet_fan_wiring.TachReadbackEndpointsEstablished { endpoints } => endpoints.length() == 4
+    gunbc.fleet.fleet_fan_wiring.TachReadbackEndpointsRefused { unobserved_headers } => false
   }
   refused && established
 }
 
 fn unobserved_and_not_carried_answer_differently() -> Bool {
-  match tach_readback_endpoint_derivation(wiring: srv3_wiring_with_uncarried_tach) {
-    TachReadbackEndpointsEstablished { endpoints } => endpoints.length() == 3
-    TachReadbackEndpointsRefused { unobserved_headers } => false
+  match gunbc.fleet.fleet_fan_wiring.tach_readback_endpoint_derivation(wiring: srv3_wiring_with_uncarried_tach) {
+    gunbc.fleet.fleet_fan_wiring.TachReadbackEndpointsEstablished { endpoints } => endpoints.length() == 3
+    gunbc.fleet.fleet_fan_wiring.TachReadbackEndpointsRefused { unobserved_headers } => false
   }
 }
 
 fn required_tach_is_per_host_not_fleet_wide() -> Bool {
-  let srv3_headers = expected_tach_headers(expectation: srv3_fan_tach_expectation)
-  let srv4_headers = expected_tach_headers(expectation: srv4_fan_tach_expectation)
+  let srv3_headers = gunbc.fleet.fleet_fan_tach_expectation.expected_tach_headers(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation)
+  let srv4_headers = gunbc.fleet.fleet_fan_tach_expectation.expected_tach_headers(expectation: gunbc.fleet.fleet_fan_tach_expectation.srv4_fan_tach_expectation)
   let srv3_skips_empty_bay = !srv3_headers.contains(item: "FAN2")
   let srv3_watches_its_fifth = srv3_headers.contains(item: "FAN5")
   let srv4_watches_its_second = srv4_headers.contains(item: "FAN2")
@@ -615,26 +534,26 @@ fn required_tach_is_per_host_not_fleet_wide() -> Bool {
 }
 
 fn unmodelled_host_has_no_tach_expectation() -> Bool {
-  match host_fan_tach_expectation_admission(host: srv3_fan_wiring.host) {
-    HostFanTachExpectationEstablished { expectation } => true
+  match gunbc.fleet.fleet_fan_tach_expectation.host_fan_tach_expectation_admission(host: gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.host) {
+    gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectationEstablished { expectation } => true
     other => false
   }
 }
 
-data srv1_wiring_with_unobserved_driven_count: HostFanWiring = HostFanWiring {
-  host: srv1_fan_wiring.host,
+data srv1_wiring_with_unobserved_driven_count: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.fleet.fleet_fan_wiring.HostFanWiring {
+  host: gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring.host,
   headers: map(
-    srv1_fan_wiring.headers,
+    gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring.headers,
     binding =>
       if binding.header == "FAN1" {
-        FanHeaderWiring {
+        gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
-          driven_fan_count: DrivenFanCountUnobserved,
+          driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountUnobserved,
           model: binding.model,
           tach_source: binding.tach_source,
         }
       } else {
-        FanHeaderWiring {
+        gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
           driven_fan_count: DrivenFanCountOperatorDeclared { count: 1 },
           model: binding.model,
@@ -645,45 +564,45 @@ data srv1_wiring_with_unobserved_driven_count: HostFanWiring = HostFanWiring {
 }
 
 fn tach_expectation_refuses_both_broken_rosters() -> Bool {
-  let duplicated_row: List<HostFanTachExpectation> = [
-    srv3_fan_tach_expectation,
-    srv3_fan_tach_expectation,
+  let duplicated_row: std.types.List<gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation> = [
+    gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation,
+    gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation,
   ]
-  let duplicate = match tach_expectation_admission_over(
+  let duplicate = match gunbc.fleet.fleet_fan_tach_expectation.tach_expectation_admission_over(
     rows: duplicated_row,
-    host: srv3_fan_tach_expectation.host,
+    host: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation.host,
   ) {
-    HostFanTachExpectationDuplicate { count } => count == 2
+    gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectationDuplicate { count } => count == 2
     other => false
   }
-  let duplicated_header: List<HostFanTachExpectation> = [
-    HostFanTachExpectation {
-      host: srv3_fan_tach_expectation.host,
+  let duplicated_header: std.types.List<gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation> = [
+    gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation {
+      host: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation.host,
       headers: [
-        chassis_tach_expected(header: "FAN3"),
-        chassis_tach_expected(header: "FAN3"),
+        gunbc.fleet.fleet_fan_tach_expectation.chassis_tach_expected(header: "FAN3"),
+        gunbc.fleet.fleet_fan_tach_expectation.chassis_tach_expected(header: "FAN3"),
       ],
     },
   ]
-  let header_dup = match tach_expectation_admission_over(
+  let header_dup = match gunbc.fleet.fleet_fan_tach_expectation.tach_expectation_admission_over(
     rows: duplicated_header,
-    host: srv3_fan_tach_expectation.host,
+    host: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation.host,
   ) {
-    HostFanTachExpectationHeaderDuplicated { header } => header == "FAN3"
+    gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectationHeaderDuplicated { header } => header == "FAN3"
     other => false
   }
-  let absent = match tach_expectation_admission_over(
+  let absent = match gunbc.fleet.fleet_fan_tach_expectation.tach_expectation_admission_over(
     rows: [],
-    host: srv3_fan_tach_expectation.host,
+    host: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation.host,
   ) {
-    HostFanTachExpectationAbsent => true
+    gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectationAbsent => true
     other => false
   }
-  let established = match tach_expectation_admission_over(
-    rows: [srv3_fan_tach_expectation],
-    host: srv3_fan_tach_expectation.host,
+  let established = match gunbc.fleet.fleet_fan_tach_expectation.tach_expectation_admission_over(
+    rows: [gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation],
+    host: gunbc.fleet.fleet_fan_tach_expectation.srv3_fan_tach_expectation.host,
   ) {
-    HostFanTachExpectationEstablished { expectation } => true
+    gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectationEstablished { expectation } => true
     other => false
   }
   duplicate && header_dup && absent && established
@@ -691,21 +610,21 @@ fn tach_expectation_refuses_both_broken_rosters() -> Bool {
 
 fn arctic_declaration_is_bound_and_scoped() -> Bool {
   let bound_2u = fold(
-    flat_map([srv3_fan_wiring.headers, srv4_fan_wiring.headers], g => g),
+    flat_map([gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, gunbc.fleet.fleet_fan_wiring.srv4_fan_wiring.headers], g => g),
     init: 0,
     f: (acc, binding) =>
       match binding.model {
-        FanModelOperatorDeclaredPart { catalog } =>
-          if catalog == arctic_p8_2u_chassis_declaration.model { acc + 1 } else { acc }
+        gunbc.fleet.fleet_fan_wiring.FanModelOperatorDeclaredPart { catalog } =>
+          if catalog == gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration.model { acc + 1 } else { acc }
         other => acc
       },
   )
   let unbound_4u = fold(
-    flat_map([srv1_fan_wiring.headers, srv2_fan_wiring.headers], g => g),
+    flat_map([gunbc.fleet.fleet_fan_wiring.srv1_fan_wiring.headers, gunbc.fleet.fleet_fan_wiring.srv2_fan_wiring.headers], g => g),
     init: 0,
     f: (acc, binding) =>
       match binding.model {
-        FanModelUnobserved => acc + 1
+        gunbc.fleet.fleet_fan_wiring.FanModelUnobserved => acc + 1
         other => acc
       },
   )
@@ -714,19 +633,19 @@ fn arctic_declaration_is_bound_and_scoped() -> Bool {
 
 fn declared_2u_bays_refuse_physical_inventory() -> Bool {
   fold(
-    flat_map([srv3_fan_wiring.headers, srv4_fan_wiring.headers], g => g),
+    flat_map([gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, gunbc.fleet.fleet_fan_wiring.srv4_fan_wiring.headers], g => g),
     init: true,
     f: (acc, binding) =>
       match binding.model {
-        FanModelOperatorDeclaredPart { catalog } =>
+        gunbc.fleet.fleet_fan_wiring.FanModelOperatorDeclaredPart { catalog } =>
           acc
-            && match physical_inventory_confirmation(standing: binding.model) {
-              PhysicalInventoryRefused { cause } =>
+            && match gunbc.fleet.fleet_fan_wiring.physical_inventory_confirmation(standing: binding.model) {
+              gunbc.fleet.fleet_fan_wiring.PhysicalInventoryRefused { cause } =>
                 match cause {
-                  PhysicalLabelNotObservedDeclaredPart => true
+                  gunbc.fleet.fleet_fan_wiring.PhysicalLabelNotObservedDeclaredPart => true
                   other => false
                 }
-              PhysicalInventoryConfirmed { catalog: c } => false
+              gunbc.fleet.fleet_fan_wiring.PhysicalInventoryConfirmed { catalog: c } => false
             }
             && catalog_selection_admits_this(standing: binding.model)
         other => acc
@@ -734,62 +653,62 @@ fn declared_2u_bays_refuse_physical_inventory() -> Bool {
   )
 }
 
-fn catalog_selection_admits_this(standing: InstalledFanModelStanding) -> Bool {
-  match installed_fan_catalog(standing: standing) {
-    Present { value } => value == arctic_p8_2u_chassis_declaration.model
+fn catalog_selection_admits_this(standing: gunbc.fleet.fleet_fan_wiring.InstalledFanModelStanding) -> Bool {
+  match gunbc.fleet.fleet_fan_wiring.installed_fan_catalog(standing: standing) {
+    Present { value } => value == gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration.model
     none => false
   }
 }
 
 fn the_declaration_decides_which_headers_bind() -> Bool {
-  let covers_declared = match declaration_reach(
-    declaration: arctic_p8_2u_chassis_declaration,
-    host: "srv4",
+  let covers_declared = match gunbc.operator_fan_declaration.declaration_reach(
+    declaration: gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     header: "FAN3",
   ) {
-    DeclarationCoversHeader => true
+    gunbc.operator_fan_declaration.DeclarationCoversHeader => true
     other => false
   }
-  let silent_on_4u_host = match declaration_reach(
-    declaration: arctic_p8_2u_chassis_declaration,
-    host: "srv1",
+  let silent_on_4u_host = match gunbc.operator_fan_declaration.declaration_reach(
+    declaration: gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     header: "FAN3",
   ) {
-    DeclarationSilentOnHost { host } => host == "srv1"
+    gunbc.operator_fan_declaration.DeclarationSilentOnHost { host } => host == gunbc.fleet.fleet_host_identity.operator_host_dc8318
     other => false
   }
-  let silent_on_undeclared_bay = match declaration_reach(
-    declaration: arctic_p8_2u_chassis_declaration,
-    host: "srv3",
+  let silent_on_undeclared_bay = match gunbc.operator_fan_declaration.declaration_reach(
+    declaration: gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     header: "FAN1",
   ) {
-    DeclarationSilentOnHeader { host, header } => host == "srv3" && header == "FAN1"
+    gunbc.operator_fan_declaration.DeclarationSilentOnHeader { host, header } => host == gunbc.fleet.fleet_host_identity.operator_host_74c35a && header == "FAN1"
     other => false
   }
   covers_declared
     && silent_on_4u_host
     && silent_on_undeclared_bay
-    && declared_header_count(declaration: arctic_p8_2u_chassis_declaration) == 6
+    && gunbc.operator_fan_declaration.declared_header_count(declaration: gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration) == 6
 }
 
 fn the_scope_check_refuses_an_undeclared_header() -> Bool {
-  let out_of_scope = chassis_bay_wiring_2u(host: "srv4", header: "FAN5")
-  let in_scope = chassis_bay_wiring_2u(host: "srv4", header: "FAN2")
+  let out_of_scope = gunbc.fleet.fleet_fan_wiring.chassis_bay_wiring_2u(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, header: "FAN5")
+  let in_scope = gunbc.fleet.fleet_fan_wiring.chassis_bay_wiring_2u(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, header: "FAN2")
   match out_of_scope.model {
-    FanModelUnobserved => true
+    gunbc.fleet.fleet_fan_wiring.FanModelUnobserved => true
     other => false
   } && match in_scope.model {
-    FanModelOperatorDeclaredPart { catalog } =>
-      catalog == arctic_p8_2u_chassis_declaration.model
+    gunbc.fleet.fleet_fan_wiring.FanModelOperatorDeclaredPart { catalog } =>
+      catalog == gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration.model
     other => false
   }
 }
 
 fn not_daisy_chained_does_not_establish_one_fan_per_header() -> Bool {
   let topology_stops_short =
-    !declaration_establishes_one_fan_per_header(declaration: arctic_p8_2u_chassis_declaration)
+    !gunbc.operator_fan_declaration.declaration_establishes_one_fan_per_header(declaration: gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration)
   let no_2u_bay_claims_a_count = fold(
-    flat_map([srv3_fan_wiring.headers, srv4_fan_wiring.headers], g => g),
+    flat_map([gunbc.fleet.fleet_fan_wiring.srv3_fan_wiring.headers, gunbc.fleet.fleet_fan_wiring.srv4_fan_wiring.headers], g => g),
     init: true,
     f: (acc, binding) =>
       if binding.header == "FAN1" {
@@ -797,13 +716,13 @@ fn not_daisy_chained_does_not_establish_one_fan_per_header() -> Bool {
       } else {
         acc
           && match binding.driven_fan_count {
-            DrivenFanCountUnobserved => true
+            gunbc.fleet.fleet_fan_wiring.DrivenFanCountUnobserved => true
             other => false
           }
           && match binding.tach_source {
-            TachCarriedByDrivenFan { representation } =>
+            gunbc.fleet.fleet_fan_wiring.TachCarriedByDrivenFan { representation } =>
               match representation {
-                TachRepresentationUnobserved => true
+                gunbc.fleet.fleet_fan_wiring.TachRepresentationUnobserved => true
                 other => false
               }
             other => false
@@ -813,7 +732,7 @@ fn not_daisy_chained_does_not_establish_one_fan_per_header() -> Bool {
   topology_stops_short && no_2u_bay_claims_a_count
 }
 
-fn fan_wiring_witness() -> ProcessExit {
+fn fan_wiring_witness() -> std.process.ProcessExit {
   if the_scope_check_refuses_an_undeclared_header()
     && the_declaration_decides_which_headers_bind()
     && not_daisy_chained_does_not_establish_one_fan_per_header()
@@ -835,8 +754,8 @@ fn fan_wiring_witness() -> ProcessExit {
     && unobserved_tach_refuses_the_readback_population()
     && unobserved_and_not_carried_answer_differently()
     && weaker_evidence_still_selects_a_catalog() {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "fan wiring witness: endpoint derivation, splitter actuation/observation split, or population-wiring coverage changed")
+    std.process.exit_failure(reason: "fan wiring witness: endpoint derivation, splitter actuation/observation split, or population-wiring coverage changed")
   }
 }

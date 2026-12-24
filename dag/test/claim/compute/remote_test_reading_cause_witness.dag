@@ -1,0 +1,138 @@
+module test.claim.compute.remote_test_reading_cause_witness
+
+
+data w_entry: String = "dag/test/claim/seal_witness.dag"
+
+data w_foreign_word: String = "unit-vanished-into-the-night"
+
+data w_claim_no_label: String = "{\"verdict\": \"HELD\"}"
+
+data w_claims_op: gunbc.compute.work_request.WorkOperation = gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/seal_witness.dag" as std.types.FilePath, functions: "the_seal_holds" as std.types.NonEmptyStr, hermetic: false, window: none }
+
+fn w_module(functions: std.types.List<String>) -> gunbc.compute.remote_build.RemoteClaimModule {
+  gunbc.compute.remote_build.RemoteClaimModule { entry: w_entry as std.types.FilePath, functions: map(functions, f => f as std.types.NonEmptyStr) }
+}
+
+fn w_served_refusal(word: String, cause: String) -> String {
+  join(["{\"operation\": \"claims\", \"modules\": [{\"entry\": \"", w_entry, "\", \"outcome\": {\"refusal\": \"", word, "\", \"cause\": \"", cause, "\"}, \"claims\": []}]}"], "")
+}
+
+fn w_served_fold(claims_json: String) -> String {
+  join(["{\"operation\": \"claims\", \"modules\": [{\"entry\": \"", w_entry, "\", \"outcome\": {\"ending\": \"refused_by_infrastructure\"}, \"claims\": ", claims_json, "}]}"], "")
+}
+
+fn w_claim(label: String) -> String {
+  join(["{\"label\": \"", label, "\", \"verdict\": \"HELD\"}"], "")
+}
+
+fn w_claim_list(claims: std.types.List<String>) -> String {
+  concat(concat("[", join(claims, ", ")), "]")
+}
+
+fn w_served_host(cause: gunbc.compute.work_request.WorkInfrastructureRefusal) -> String? {
+  let refused = gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "unit-one", cause: cause }
+  gunbc.compute.restricted_compile_serve.restricted_compile_claims_document(modules: [gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult {
+    entry: w_entry,
+    result: gunbc.compute.work_provider_local.ProvideFresh { outcome: refused, document: gunbc.compute.work_request.work_outcome_wire_unresolved(o: refused, op: w_claims_op), host_record: gunbc.compute.work_provider_local.HostRecordWritten },
+    verdicts: [],
+    consumption: "",
+  }])
+}
+
+test fn a_host_unit_without_result_refuses_typed_and_names_the_minted_word_and_cause() -> Bool {
+  let refused = gunbc.compute.work_request.UnitEndedWithoutResult { result: "timeout", process_end: "signal(TERM)", reason: std.optional.Absent }
+  match w_served_host(cause: refused) {
+    std.optional.Absent => false
+    std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
+      gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+        std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause } } => word == gunbc.compute.work_request.work_refusal_kind_word(r: refused) && cause == gunbc.compute.work_request.work_refusal_detail(r: refused)
+        _ => false
+      }
+      gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+    }
+  }
+}
+
+test fn an_unmapped_host_word_refuses_typed_and_carries_its_word_and_cause() -> Bool {
+  let refused = gunbc.compute.work_request.SubjectUnresolved { detail: "the host could not name the subject" }
+  match w_served_host(cause: refused) {
+    std.optional.Absent => false
+    std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
+      gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+        std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause } } => word == gunbc.compute.work_request.work_refusal_kind_word(r: refused) && std.algebra.string_contains(s: cause, pattern: "the host could not name the subject")
+        _ => false
+      }
+      gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+    }
+  }
+}
+
+test fn a_claim_module_the_host_never_ran_still_reads_as_its_own_refusal() -> Bool {
+  let refused = gunbc.compute.work_request.ClaimModuleNotRun { killed_entry: w_entry }
+  match w_served_host(cause: refused) {
+    std.optional.Absent => false
+    std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
+      gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+        std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleNotRun { entry: _ } } => true
+        _ => false
+      }
+      gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+    }
+  }
+}
+
+test fn an_unknown_refusal_word_refuses_typed_and_carries_the_raw_word() -> Bool {
+  let served = w_served_refusal(word: w_foreign_word, cause: "the host said something this client has never heard")
+  match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
+    gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+      std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause } } => word == w_foreign_word && std.algebra.string_contains(s: cause, pattern: "never heard")
+      _ => false
+    }
+    gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+  }
+}
+
+test fn a_dropped_claim_names_its_position_and_the_missing_field() -> Bool {
+  let served = w_served_fold(claims_json: w_claim_list([w_claim(label: "the_seal_holds"), w_claim_no_label]))
+  match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds", "the_twin_is_refused"])], text: served) {
+    gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+      std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleUnread { entry: _, cause } } => std.algebra.string_contains(s: cause, pattern: "claim 2") && std.algebra.string_contains(s: cause, pattern: "it declares no label")
+      _ => false
+    }
+    gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+  }
+}
+
+test fn a_count_mismatch_names_the_unpaired_asked_and_answered_identities() -> Bool {
+  let served = w_served_fold(claims_json: w_claim_list([w_claim(label: "the_seal_holds"), w_claim(label: "the_twin_is_refused")]))
+  match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds", "the_twin_is_refused", "the_directory_is_readable"])], text: served) {
+    gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+      std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleUnread { entry: _, cause } } => std.algebra.string_contains(s: cause, pattern: "asked [the_seal_holds, the_twin_is_refused, the_directory_is_readable]") && std.algebra.string_contains(s: cause, pattern: "answered [the_seal_holds, the_twin_is_refused]")
+      _ => false
+    }
+    gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+  }
+}
+
+test fn the_inverse_reads_the_owner_minted_words_back_to_their_kinds() -> Bool {
+  let grant = match gunbc.compute.work_ending.work_refusal_word_read(word: gunbc.compute.work_ending.work_refusal_memory_grant_exceeded_word as String) {
+    gunbc.compute.work_ending.WorkRefusalMemoryGrantExceededRead => true
+    _ => false
+  }
+  let not_run = match gunbc.compute.work_ending.work_refusal_word_read(word: gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String) {
+    gunbc.compute.work_ending.WorkRefusalClaimModuleNotRunRead => true
+    _ => false
+  }
+  let moved = match gunbc.compute.work_ending.work_refusal_word_read(word: gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String) {
+    gunbc.compute.work_ending.WorkRefusalBuildEnvironmentMovedRead => true
+    _ => false
+  }
+  grant && not_run && moved
+}
+
+test fn the_inverse_reads_an_unknown_word_as_unmapped_carrying_the_word() -> Bool {
+  match gunbc.compute.work_ending.work_refusal_word_read(word: w_foreign_word) {
+    gunbc.compute.work_ending.WorkRefusalWordUnmapped { word } => word == w_foreign_word
+    _ => false
+  }
+}

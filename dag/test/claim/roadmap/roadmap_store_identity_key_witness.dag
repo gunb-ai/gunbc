@@ -1,35 +1,5 @@
 module test.claim.roadmap.roadmap_store_identity_key_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonNumber, JsonKeyValue, json_kv, json_string, json_object }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity, LeafPath, AtPath }
-import gunbc.roadmap.roadmap_identity {
-  RoadmapIdentityRecord, ActiveIdentity, TombstonedIdentity,
-  RoadmapIdentityIndex, roadmap_identity_index_of, resolve_slug_in,
-  IdentityResolved, IdentityUnknown, IdentityAmbiguous,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent, RoadmapEventEnvelope, EventPrincipal, EventPrincipalAuthenticated,
-  Claimed, ResultReturned, ResultHandedBack,
-  roadmap_event_envelope, roadmap_event_wire_text,
-}
-import gunbc.roadmap.roadmap_event_carrier { roadmap_events_dir_segment, roadmap_operations_dir_segment, roadmap_event_file_relative }
-import gunbc.roadmap.roadmap_store_identity_key {
-  StoredRecord, RecordMove,
-  HistoryMigration, HistoryMigrated, HistoryMigrationRefused,
-  HistoryRefusal, RecordPathUnrecognized, RecordNotJson, RecordShapeUnreadable, RecordIdDisagreesWithContent,
-  RecordPathDisagreesWithContent, RecordNameUnknown, RecordNameAmbiguous, RecordIdentityUnknown,
-  RecordReferenceUnresolved, HistoryHalfMigrated, OperationWithoutCommittedEvent, MigratedPathCollision,
-  StoreKeyRead, StoreKeyHeld, StoreKeyIsAName, StoreKeyUnknownIdentity, StoreKeyUnreadable,
-  MemberTextHeld, MemberTextMissing, MemberTextMalformed, member_text,
-  stored_event_id, stored_event_text, stored_record_path, stored_record_key, records_of_identity,
-  migrate_history_to_identity_keys,
-}
 
 data alpha_name: String = "alpha-piece"
 data alpha_renamed: String = "alpha-piece-after-its-rename"
@@ -40,89 +10,89 @@ data gone_name: String = "gone-piece"
 data gone_identity: String = "rn_FIXTUREGONE00000000000003"
 data stray_name: String = "stray-piece"
 
-fn registry_naming_alpha(name: String) -> List<RoadmapIdentityRecord> {
+fn registry_naming_alpha(name: String) -> std.types.List<gunbc.roadmap.roadmap_identity.RoadmapIdentityRecord> {
   [
-    ActiveIdentity { identity: alpha_identity as RoadmapNodeIdentity, slug: name as RoadmapNodeId },
-    ActiveIdentity { identity: beta_identity as RoadmapNodeIdentity, slug: beta_name as RoadmapNodeId },
-    TombstonedIdentity { identity: gone_identity as RoadmapNodeIdentity, former_slug: gone_name as RoadmapNodeId, superseded_by: none },
+    gunbc.roadmap.roadmap_identity.ActiveIdentity { identity: alpha_identity as gunbc.planning.piece.MintedIdentity, slug: name as gunbc.roadmap.roadmap_model.RoadmapNodeId },
+    gunbc.roadmap.roadmap_identity.ActiveIdentity { identity: beta_identity as gunbc.planning.piece.MintedIdentity, slug: beta_name as gunbc.roadmap.roadmap_model.RoadmapNodeId },
+    gunbc.roadmap.roadmap_identity.TombstonedIdentity { identity: gone_identity as gunbc.planning.piece.MintedIdentity, former_slug: gone_name as gunbc.roadmap.roadmap_model.RoadmapNodeId, superseded_by: none },
   ]
 }
 
-data index: RoadmapIdentityIndex = roadmap_identity_index_of(registry: registry_naming_alpha(name: alpha_name))
-data index_after_rename: RoadmapIdentityIndex = roadmap_identity_index_of(registry: registry_naming_alpha(name: alpha_renamed))
+data index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex = gunbc.roadmap.roadmap_identity.roadmap_identity_index_of(registry: registry_naming_alpha(name: alpha_name))
+data index_after_rename: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex = gunbc.roadmap.roadmap_identity.roadmap_identity_index_of(registry: registry_naming_alpha(name: alpha_renamed))
 
-fn named_event(name: String, parent: String, kind: String, at: String, rest: List<JsonKeyValue>) -> JsonValue {
-  json_object(members: concat([
-    json_kv(key: "schema", value: json_string(s: "roadmap-event/v3")),
-    json_kv(key: "node", value: json_string(s: name)),
-    json_kv(key: "author", value: json_string(s: "principal:fixture/accounts/one")),
-    json_kv(key: "parent", value: json_string(s: parent)),
-    json_kv(key: "kind", value: json_string(s: kind)),
-    json_kv(key: "recorded_at", value: json_string(s: at)),
+fn named_event(name: String, parent: String, kind: String, at: String, rest: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-event/v3")),
+    extdeps.languages.json.emit.json_kv(key: "node", value: extdeps.languages.json.emit.json_string(s: name)),
+    extdeps.languages.json.emit.json_kv(key: "author", value: extdeps.languages.json.emit.json_string(s: "principal:fixture/accounts/one")),
+    extdeps.languages.json.emit.json_kv(key: "parent", value: extdeps.languages.json.emit.json_string(s: parent)),
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: kind)),
+    extdeps.languages.json.emit.json_kv(key: "recorded_at", value: extdeps.languages.json.emit.json_string(s: at)),
   ], rest))
 }
 
-fn record_of(root: String, directory: String, stem: String, event: JsonValue) -> StoredRecord {
-  StoredRecord {
-    path: stored_record_path(root: root, directory: directory, stem: stem),
-    text: stored_event_text(id: stored_event_id(event: event), event: event),
+fn record_of(root: String, directory: String, stem: String, event: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_store_identity_key.StoredRecord {
+  gunbc.roadmap.roadmap_store_identity_key.StoredRecord {
+    path: gunbc.roadmap.roadmap_store_identity_key.stored_record_path(root: root, directory: directory, stem: stem),
+    text: gunbc.roadmap.roadmap_store_identity_key.stored_event_text(id: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: event), event: event),
   }
 }
 
-fn event_record(directory: String, event: JsonValue) -> StoredRecord {
-  record_of(root: roadmap_events_dir_segment, directory: directory, stem: stored_event_id(event: event), event: event)
+fn event_record(directory: String, event: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_store_identity_key.StoredRecord {
+  record_of(root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, directory: directory, stem: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: event), event: event)
 }
 
-data claim_event: JsonValue = named_event(name: alpha_name, parent: "", kind: "claimed", at: "2026-12-01T00:00:01Z", rest: [
-  json_kv(key: "assignee", value: json_string(s: "principal:fixture/accounts/one")),
-  json_kv(key: "return_to", value: json_string(s: "principal:fixture/accounts/one")),
-  json_kv(key: "leaf", value: json_object(members: [
-    json_kv(key: "item", value: json_string(s: alpha_name)),
-    json_kv(key: "stage", value: JsonNumber { lexeme: "0" }),
-    json_kv(key: "piece", value: JsonNumber { lexeme: "0" }),
-    json_kv(key: "member", value: JsonNumber { lexeme: "0" }),
+data claim_event: extdeps.languages.json.emit.JsonValue = named_event(name: alpha_name, parent: "", kind: "claimed", at: "2026-12-01T00:00:01Z", rest: [
+  extdeps.languages.json.emit.json_kv(key: "assignee", value: extdeps.languages.json.emit.json_string(s: "principal:fixture/accounts/one")),
+  extdeps.languages.json.emit.json_kv(key: "return_to", value: extdeps.languages.json.emit.json_string(s: "principal:fixture/accounts/one")),
+  extdeps.languages.json.emit.json_kv(key: "leaf", value: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "item", value: extdeps.languages.json.emit.json_string(s: alpha_name)),
+    extdeps.languages.json.emit.json_kv(key: "stage", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
+    extdeps.languages.json.emit.json_kv(key: "piece", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
+    extdeps.languages.json.emit.json_kv(key: "member", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
   ])),
 ])
 
-data progress_event: JsonValue = named_event(name: alpha_name, parent: stored_event_id(event: claim_event), kind: "progress", at: "2026-12-01T00:00:02Z", rest: [
-  json_kv(key: "note", value: json_string(s: "read the diff")),
+data progress_event: extdeps.languages.json.emit.JsonValue = named_event(name: alpha_name, parent: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: claim_event), kind: "progress", at: "2026-12-01T00:00:02Z", rest: [
+  extdeps.languages.json.emit.json_kv(key: "note", value: extdeps.languages.json.emit.json_string(s: "read the diff")),
 ])
 
-data result_event: JsonValue = named_event(name: alpha_name, parent: stored_event_id(event: progress_event), kind: "result_returned", at: "2026-12-01T00:00:03Z", rest: [
-  json_kv(key: "attempt", value: json_string(s: "attempt-one")),
-  json_kv(key: "claim", value: json_string(s: stored_event_id(event: claim_event))),
-  json_kv(key: "outcome", value: json_string(s: "handed_back")),
-  json_kv(key: "reason", value: json_string(s: "needs a decision")),
+data result_event: extdeps.languages.json.emit.JsonValue = named_event(name: alpha_name, parent: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: progress_event), kind: "result_returned", at: "2026-12-01T00:00:03Z", rest: [
+  extdeps.languages.json.emit.json_kv(key: "attempt", value: extdeps.languages.json.emit.json_string(s: "attempt-one")),
+  extdeps.languages.json.emit.json_kv(key: "claim", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: claim_event))),
+  extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: "handed_back")),
+  extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: "needs a decision")),
 ])
 
-data accepted_event: JsonValue = named_event(name: beta_name, parent: "", kind: "acceptance_recorded", at: "2026-12-01T00:00:04Z", rest: [
-  json_kv(key: "receipt", value: json_object(members: [
-    json_kv(key: "node", value: json_string(s: beta_name)),
-    json_kv(key: "criteria_digest", value: json_string(s: "00000000000000aa")),
-    json_kv(key: "accepted_by", value: json_string(s: "the owner")),
+data accepted_event: extdeps.languages.json.emit.JsonValue = named_event(name: beta_name, parent: "", kind: "acceptance_recorded", at: "2026-12-01T00:00:04Z", rest: [
+  extdeps.languages.json.emit.json_kv(key: "receipt", value: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "node", value: extdeps.languages.json.emit.json_string(s: beta_name)),
+    extdeps.languages.json.emit.json_kv(key: "criteria_digest", value: extdeps.languages.json.emit.json_string(s: "00000000000000aa")),
+    extdeps.languages.json.emit.json_kv(key: "accepted_by", value: extdeps.languages.json.emit.json_string(s: "the owner")),
   ])),
 ])
 
-data retired_event: JsonValue = named_event(name: gone_name, parent: "", kind: "retired", at: "2026-12-01T00:00:05Z", rest: [
-  json_kv(key: "reason", value: json_string(s: "superseded")),
+data retired_event: extdeps.languages.json.emit.JsonValue = named_event(name: gone_name, parent: "", kind: "retired", at: "2026-12-01T00:00:05Z", rest: [
+  extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: "superseded")),
 ])
 
-data stray_event: JsonValue = named_event(name: stray_name, parent: "", kind: "progress", at: "2026-12-01T00:00:06Z", rest: [
-  json_kv(key: "note", value: json_string(s: "nobody minted this one")),
+data stray_event: extdeps.languages.json.emit.JsonValue = named_event(name: stray_name, parent: "", kind: "progress", at: "2026-12-01T00:00:06Z", rest: [
+  extdeps.languages.json.emit.json_kv(key: "note", value: extdeps.languages.json.emit.json_string(s: "nobody minted this one")),
 ])
 
-data claim_record: StoredRecord = event_record(directory: alpha_name, event: claim_event)
-data progress_record: StoredRecord = event_record(directory: alpha_name, event: progress_event)
-data result_record: StoredRecord = event_record(directory: alpha_name, event: result_event)
-data accepted_record: StoredRecord = event_record(directory: beta_name, event: accepted_event)
-data retired_record: StoredRecord = event_record(directory: gone_name, event: retired_event)
-data stray_record: StoredRecord = event_record(directory: stray_name, event: stray_event)
+data claim_record: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = event_record(directory: alpha_name, event: claim_event)
+data progress_record: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = event_record(directory: alpha_name, event: progress_event)
+data result_record: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = event_record(directory: alpha_name, event: result_event)
+data accepted_record: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = event_record(directory: beta_name, event: accepted_event)
+data retired_record: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = event_record(directory: gone_name, event: retired_event)
+data stray_record: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = event_record(directory: stray_name, event: stray_event)
 
-data named_operation: StoredRecord = record_of(root: roadmap_operations_dir_segment, directory: beta_name, stem: join([beta_name, "-acceptance-00000000000000aa"], ""), event: accepted_event)
-data nonce_operation: StoredRecord = record_of(root: roadmap_operations_dir_segment, directory: alpha_name, stem: "Zx9nonce-assign", event: claim_event)
-data bare_name_operation: StoredRecord = record_of(root: roadmap_operations_dir_segment, directory: gone_name, stem: gone_name, event: retired_event)
+data named_operation: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = record_of(root: gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment, directory: beta_name, stem: join([beta_name, "-acceptance-00000000000000aa"], ""), event: accepted_event)
+data nonce_operation: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = record_of(root: gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment, directory: alpha_name, stem: "Zx9nonce-assign", event: claim_event)
+data bare_name_operation: gunbc.roadmap.roadmap_store_identity_key.StoredRecord = record_of(root: gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment, directory: gone_name, stem: gone_name, event: retired_event)
 
-data named_history: List<StoredRecord> = [
+data named_history: std.types.List<gunbc.roadmap.roadmap_store_identity_key.StoredRecord> = [
   result_record,
   named_operation,
   progress_record,
@@ -133,37 +103,37 @@ data named_history: List<StoredRecord> = [
   bare_name_operation,
 ]
 
-data migration: HistoryMigration = migrate_history_to_identity_keys(index: index, records: named_history)
+data migration: gunbc.roadmap.roadmap_store_identity_key.HistoryMigration = gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: named_history)
 
-fn records_in(m: HistoryMigration) -> List<StoredRecord> {
+fn records_in(m: gunbc.roadmap.roadmap_store_identity_key.HistoryMigration) -> std.types.List<gunbc.roadmap.roadmap_store_identity_key.StoredRecord> {
   match m {
-    HistoryMigrated { records, moves: _ } => records
-    HistoryMigrationRefused { causes: _ } => []
+    gunbc.roadmap.roadmap_store_identity_key.HistoryMigrated { records, moves: _ } => records
+    gunbc.roadmap.roadmap_store_identity_key.HistoryMigrationRefused { causes: _ } => []
   }
 }
 
-fn moves_in(m: HistoryMigration) -> List<RecordMove> {
+fn moves_in(m: gunbc.roadmap.roadmap_store_identity_key.HistoryMigration) -> std.types.List<gunbc.roadmap.roadmap_store_identity_key.RecordMove> {
   match m {
-    HistoryMigrated { records: _, moves } => moves
-    HistoryMigrationRefused { causes: _ } => []
+    gunbc.roadmap.roadmap_store_identity_key.HistoryMigrated { records: _, moves } => moves
+    gunbc.roadmap.roadmap_store_identity_key.HistoryMigrationRefused { causes: _ } => []
   }
 }
 
-fn causes_in(m: HistoryMigration) -> List<HistoryRefusal> {
+fn causes_in(m: gunbc.roadmap.roadmap_store_identity_key.HistoryMigration) -> std.types.List<gunbc.roadmap.roadmap_store_identity_key.HistoryRefusal> {
   match m {
-    HistoryMigrated { records: _, moves: _ } => []
-    HistoryMigrationRefused { causes } => causes
+    gunbc.roadmap.roadmap_store_identity_key.HistoryMigrated { records: _, moves: _ } => []
+    gunbc.roadmap.roadmap_store_identity_key.HistoryMigrationRefused { causes } => causes
   }
 }
 
-data identity_history: List<StoredRecord> = records_in(m: migration)
+data identity_history: std.types.List<gunbc.roadmap.roadmap_store_identity_key.StoredRecord> = records_in(m: migration)
 
-fn history_text(records: List<StoredRecord>) -> String {
+fn history_text(records: std.types.List<gunbc.roadmap.roadmap_store_identity_key.StoredRecord>) -> String {
   join(map(records, r => join([r.path, "\n", r.text], "")), "\n\n")
 }
 
 fn new_id_of(old_id: String) -> String {
-  match filter(moves_in(m: migration), mv => mv.old_id == old_id && starts_with(s: mv.old_path, prefix: roadmap_events_dir_segment)).first() {
+  match filter(moves_in(m: migration), mv => mv.old_id == old_id && starts_with(s: mv.old_path, prefix: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment)).first() {
     Present { value: mv } => mv.new_id
     Absent => ""
   }
@@ -176,116 +146,116 @@ fn new_path_of(old_path: String) -> String {
   }
 }
 
-fn text_at(records: List<StoredRecord>, path: String) -> String {
+fn text_at(records: std.types.List<gunbc.roadmap.roadmap_store_identity_key.StoredRecord>, path: String) -> String {
   match filter(records, r => r.path == path).first() {
     Present { value: r } => r.text
     Absent => ""
   }
 }
 
-fn event_in(text: String) -> JsonValue {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => JsonNull
-    JsonDocumentParsed { value: doc } => match json_object_unique_member(v: doc, key: "event") {
-      JsonMemberFound { value: event } => event
-      JsonMemberAbsent => JsonNull
-      JsonMemberDuplicated { count: _ } => JsonNull
-      JsonMemberNotAnObject => JsonNull
+fn event_in(text: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => extdeps.languages.json.emit.JsonNull
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "event") {
+      extdeps.languages.json.parse.JsonMemberFound { value: event } => event
+      extdeps.languages.json.parse.JsonMemberAbsent => extdeps.languages.json.emit.JsonNull
+      extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => extdeps.languages.json.emit.JsonNull
+      extdeps.languages.json.parse.JsonMemberNotAnObject => extdeps.languages.json.emit.JsonNull
     }
   }
 }
 
-fn nested(event: JsonValue, key: String) -> JsonValue {
-  match json_object_unique_member(v: event, key: key) {
-    JsonMemberFound { value: inner } => inner
-    JsonMemberAbsent => JsonNull
-    JsonMemberDuplicated { count: _ } => JsonNull
-    JsonMemberNotAnObject => JsonNull
+fn nested(event: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.json_object_unique_member(v: event, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: inner } => inner
+    extdeps.languages.json.parse.JsonMemberAbsent => extdeps.languages.json.emit.JsonNull
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => extdeps.languages.json.emit.JsonNull
+    extdeps.languages.json.parse.JsonMemberNotAnObject => extdeps.languages.json.emit.JsonNull
   }
 }
 
-fn text_is(v: JsonValue, key: String, expected: String) -> Bool {
-  match member_text(v: v, key: key) {
-    MemberTextHeld { value: found } => found == expected
-    MemberTextMissing => false
-    MemberTextMalformed => false
+fn text_is(v: extdeps.languages.json.emit.JsonValue, key: String, expected: String) -> Bool {
+  match gunbc.roadmap.roadmap_store_identity_key.member_text(v: v, key: key) {
+    gunbc.roadmap.roadmap_store_identity_key.MemberTextHeld { value: found } => found == expected
+    gunbc.roadmap.roadmap_store_identity_key.MemberTextMissing => false
+    gunbc.roadmap.roadmap_store_identity_key.MemberTextMalformed => false
   }
 }
 
-fn text_is_missing(v: JsonValue, key: String) -> Bool {
-  match member_text(v: v, key: key) {
-    MemberTextHeld { value: _ } => false
-    MemberTextMissing => true
-    MemberTextMalformed => false
+fn text_is_missing(v: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
+  match gunbc.roadmap.roadmap_store_identity_key.member_text(v: v, key: key) {
+    gunbc.roadmap.roadmap_store_identity_key.MemberTextHeld { value: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.MemberTextMissing => true
+    gunbc.roadmap.roadmap_store_identity_key.MemberTextMalformed => false
   }
 }
 
-fn migrated_event(old: StoredRecord) -> JsonValue {
+fn migrated_event(old: gunbc.roadmap.roadmap_store_identity_key.StoredRecord) -> extdeps.languages.json.emit.JsonValue {
   event_in(text: text_at(records: identity_history, path: new_path_of(old_path: old.path)))
 }
 
-fn key_is_name(read: StoreKeyRead, expected: String) -> Bool {
+fn key_is_name(read: gunbc.roadmap.roadmap_store_identity_key.StoreKeyRead, expected: String) -> Bool {
   match read {
-    StoreKeyIsAName { name } => name == expected
-    StoreKeyHeld { identity: _ } => false
-    StoreKeyUnknownIdentity { identity: _ } => false
-    StoreKeyUnreadable { detail: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyIsAName { name } => name == expected
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyHeld { identity: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyUnknownIdentity { identity: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyUnreadable { detail: _ } => false
   }
 }
 
-fn key_is_held(read: StoreKeyRead, expected: String) -> Bool {
+fn key_is_held(read: gunbc.roadmap.roadmap_store_identity_key.StoreKeyRead, expected: String) -> Bool {
   match read {
-    StoreKeyHeld { identity } => identity == expected
-    StoreKeyIsAName { name: _ } => false
-    StoreKeyUnknownIdentity { identity: _ } => false
-    StoreKeyUnreadable { detail: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyHeld { identity } => identity == expected
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyIsAName { name: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyUnknownIdentity { identity: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyUnreadable { detail: _ } => false
   }
 }
 
-fn key_is_unknown_identity(read: StoreKeyRead, expected: String) -> Bool {
+fn key_is_unknown_identity(read: gunbc.roadmap.roadmap_store_identity_key.StoreKeyRead, expected: String) -> Bool {
   match read {
-    StoreKeyUnknownIdentity { identity } => identity == expected
-    StoreKeyHeld { identity: _ } => false
-    StoreKeyIsAName { name: _ } => false
-    StoreKeyUnreadable { detail: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyUnknownIdentity { identity } => identity == expected
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyHeld { identity: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyIsAName { name: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.StoreKeyUnreadable { detail: _ } => false
   }
 }
 
-fn names_unknown(cause: HistoryRefusal, expected: String) -> Bool {
+fn names_unknown(cause: gunbc.roadmap.roadmap_store_identity_key.HistoryRefusal, expected: String) -> Bool {
   match cause {
-    RecordNameUnknown { path: _, name } => name == expected
-    RecordPathUnrecognized { path: _ } => false
-    RecordNotJson { path: _, detail: _ } => false
-    RecordShapeUnreadable { path: _, detail: _ } => false
-    RecordIdDisagreesWithContent { path: _, claimed: _, computed: _ } => false
-    RecordPathDisagreesWithContent { path: _, expected: _ } => false
-    RecordNameAmbiguous { path: _, name: _, matches: _ } => false
-    RecordIdentityUnknown { path: _, identity: _ } => false
-    RecordReferenceUnresolved { path: _, reference: _ } => false
-    HistoryHalfMigrated { by_name: _, by_identity: _ } => false
-    OperationWithoutCommittedEvent { path: _ } => false
-    MigratedPathCollision { path: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.RecordNameUnknown { path: _, name } => name == expected
+    gunbc.roadmap.roadmap_store_identity_key.RecordPathUnrecognized { path: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.RecordNotJson { path: _, detail: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.RecordShapeUnreadable { path: _, detail: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.RecordIdDisagreesWithContent { path: _, claimed: _, computed: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.RecordPathDisagreesWithContent { path: _, expected: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.RecordNameAmbiguous { path: _, name: _, matches: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.RecordIdentityUnknown { path: _, identity: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.RecordReferenceUnresolved { path: _, reference: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.HistoryHalfMigrated { by_name: _, by_identity: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.OperationWithoutCommittedEvent { path: _ } => false
+    gunbc.roadmap.roadmap_store_identity_key.MigratedPathCollision { path: _ } => false
   }
 }
 
-fn cause_word(cause: HistoryRefusal) -> String {
+fn cause_word(cause: gunbc.roadmap.roadmap_store_identity_key.HistoryRefusal) -> String {
   match cause {
-    RecordPathUnrecognized { path: _ } => "path-unrecognized"
-    RecordNotJson { path: _, detail: _ } => "not-json"
-    RecordShapeUnreadable { path: _, detail: _ } => "shape-unreadable"
-    RecordIdDisagreesWithContent { path: _, claimed: _, computed: _ } => "id-disagrees"
-    RecordPathDisagreesWithContent { path: _, expected: _ } => "path-disagrees"
-    RecordNameUnknown { path: _, name: _ } => "name-unknown"
-    RecordNameAmbiguous { path: _, name: _, matches: _ } => "name-ambiguous"
-    RecordIdentityUnknown { path: _, identity: _ } => "identity-unknown"
-    RecordReferenceUnresolved { path: _, reference: _ } => "reference-unresolved"
-    HistoryHalfMigrated { by_name: _, by_identity: _ } => "half-migrated"
-    OperationWithoutCommittedEvent { path: _ } => "operation-without-event"
-    MigratedPathCollision { path: _ } => "path-collision"
+    gunbc.roadmap.roadmap_store_identity_key.RecordPathUnrecognized { path: _ } => "path-unrecognized"
+    gunbc.roadmap.roadmap_store_identity_key.RecordNotJson { path: _, detail: _ } => "not-json"
+    gunbc.roadmap.roadmap_store_identity_key.RecordShapeUnreadable { path: _, detail: _ } => "shape-unreadable"
+    gunbc.roadmap.roadmap_store_identity_key.RecordIdDisagreesWithContent { path: _, claimed: _, computed: _ } => "id-disagrees"
+    gunbc.roadmap.roadmap_store_identity_key.RecordPathDisagreesWithContent { path: _, expected: _ } => "path-disagrees"
+    gunbc.roadmap.roadmap_store_identity_key.RecordNameUnknown { path: _, name: _ } => "name-unknown"
+    gunbc.roadmap.roadmap_store_identity_key.RecordNameAmbiguous { path: _, name: _, matches: _ } => "name-ambiguous"
+    gunbc.roadmap.roadmap_store_identity_key.RecordIdentityUnknown { path: _, identity: _ } => "identity-unknown"
+    gunbc.roadmap.roadmap_store_identity_key.RecordReferenceUnresolved { path: _, reference: _ } => "reference-unresolved"
+    gunbc.roadmap.roadmap_store_identity_key.HistoryHalfMigrated { by_name: _, by_identity: _ } => "half-migrated"
+    gunbc.roadmap.roadmap_store_identity_key.OperationWithoutCommittedEvent { path: _ } => "operation-without-event"
+    gunbc.roadmap.roadmap_store_identity_key.MigratedPathCollision { path: _ } => "path-collision"
   }
 }
 
-fn refuses_only_with(m: HistoryMigration, word: String) -> Bool {
+fn refuses_only_with(m: gunbc.roadmap.roadmap_store_identity_key.HistoryMigration, word: String) -> Bool {
   let causes = causes_in(m: m)
   count(causes) > 0 && all(causes, c => cause_word(cause: c) == word)
 }
@@ -295,42 +265,42 @@ test fn the_fixture_history_migrates() -> Bool {
 }
 
 test fn a_record_keyed_by_name_is_not_a_store_key() -> Bool {
-  key_is_name(read: stored_record_key(index: index, text: claim_record.text), expected: alpha_name)
-    && count(records_of_identity(records: named_history, root: roadmap_events_dir_segment, identity: alpha_identity)) == 0
-    && key_is_held(read: stored_record_key(index: index, text: text_at(records: identity_history, path: new_path_of(old_path: claim_record.path))), expected: alpha_identity)
-    && count(records_of_identity(records: identity_history, root: roadmap_events_dir_segment, identity: alpha_identity)) == 3
+  key_is_name(read: gunbc.roadmap.roadmap_store_identity_key.stored_record_key(index: index, text: claim_record.text), expected: alpha_name)
+    && count(gunbc.roadmap.roadmap_store_identity_key.records_of_identity(records: named_history, root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, identity: alpha_identity)) == 0
+    && key_is_held(read: gunbc.roadmap.roadmap_store_identity_key.stored_record_key(index: index, text: text_at(records: identity_history, path: new_path_of(old_path: claim_record.path))), expected: alpha_identity)
+    && count(gunbc.roadmap.roadmap_store_identity_key.records_of_identity(records: identity_history, root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, identity: alpha_identity)) == 3
 }
 
 test fn an_identity_nobody_minted_is_not_a_store_key() -> Bool {
-  let unminted = json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "roadmap-event/v3")),
-    json_kv(key: "identity", value: json_string(s: alpha_name)),
+  let unminted = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-event/v3")),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: alpha_name)),
   ])
-  key_is_unknown_identity(read: stored_record_key(index: index, text: stored_event_text(id: stored_event_id(event: unminted), event: unminted)), expected: alpha_name)
+  key_is_unknown_identity(read: gunbc.roadmap.roadmap_store_identity_key.stored_record_key(index: index, text: gunbc.roadmap.roadmap_store_identity_key.stored_event_text(id: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: unminted), event: unminted)), expected: alpha_name)
 }
 
 test fn a_rename_does_not_change_which_records_resolve() -> Bool {
-  let before = match resolve_slug_in(index: index, slug: alpha_name) {
-    IdentityResolved { identity } => records_of_identity(records: identity_history, root: roadmap_events_dir_segment, identity: identity as String)
-    IdentityUnknown { slug: _ } => []
-    IdentityAmbiguous { slug: _, matches: _ } => []
+  let before = match gunbc.roadmap.roadmap_identity.resolve_slug_in(index: index, slug: alpha_name) {
+    gunbc.roadmap.roadmap_identity.IdentityResolved { identity } => gunbc.roadmap.roadmap_store_identity_key.records_of_identity(records: identity_history, root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, identity: identity as String)
+    gunbc.roadmap.roadmap_identity.IdentityUnknown { slug: _ } => []
+    gunbc.roadmap.roadmap_identity.IdentityAmbiguous { slug: _, matches: _ } => []
   }
-  let after = match resolve_slug_in(index: index_after_rename, slug: alpha_renamed) {
-    IdentityResolved { identity } => records_of_identity(records: identity_history, root: roadmap_events_dir_segment, identity: identity as String)
-    IdentityUnknown { slug: _ } => []
-    IdentityAmbiguous { slug: _, matches: _ } => []
+  let after = match gunbc.roadmap.roadmap_identity.resolve_slug_in(index: index_after_rename, slug: alpha_renamed) {
+    gunbc.roadmap.roadmap_identity.IdentityResolved { identity } => gunbc.roadmap.roadmap_store_identity_key.records_of_identity(records: identity_history, root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, identity: identity as String)
+    gunbc.roadmap.roadmap_identity.IdentityUnknown { slug: _ } => []
+    gunbc.roadmap.roadmap_identity.IdentityAmbiguous { slug: _, matches: _ } => []
   }
-  let old_name_is_gone = match resolve_slug_in(index: index_after_rename, slug: alpha_name) {
-    IdentityUnknown { slug: _ } => true
-    IdentityResolved { identity: _ } => false
-    IdentityAmbiguous { slug: _, matches: _ } => false
+  let old_name_is_gone = match gunbc.roadmap.roadmap_identity.resolve_slug_in(index: index_after_rename, slug: alpha_name) {
+    gunbc.roadmap.roadmap_identity.IdentityUnknown { slug: _ } => true
+    gunbc.roadmap.roadmap_identity.IdentityResolved { identity: _ } => false
+    gunbc.roadmap.roadmap_identity.IdentityAmbiguous { slug: _, matches: _ } => false
   }
   count(before) == 3 && history_text(records: before) == history_text(records: after) && old_name_is_gone
 }
 
 test fn a_rename_leaves_an_identity_keyed_history_admitted_and_strands_a_name_keyed_one() -> Bool {
-  let kept = migrate_history_to_identity_keys(index: index_after_rename, records: identity_history)
-  let stranded = migrate_history_to_identity_keys(index: index_after_rename, records: named_history)
+  let kept = gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index_after_rename, records: identity_history)
+  let stranded = gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index_after_rename, records: named_history)
   count(records_in(m: kept)) == 8
     && history_text(records: records_in(m: kept)) == history_text(records: identity_history)
     && refuses_only_with(m: stranded, word: "name-unknown")
@@ -350,14 +320,14 @@ test fn migration_preserves_every_record() -> Bool {
 }
 
 test fn migration_is_idempotent() -> Bool {
-  let again = migrate_history_to_identity_keys(index: index, records: identity_history)
+  let again = gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: identity_history)
   count(records_in(m: again)) == 8
     && count(moves_in(m: again)) == 0
     && history_text(records: records_in(m: again)) == history_text(records: identity_history)
 }
 
 test fn an_unknown_name_refuses_rather_than_being_dropped() -> Bool {
-  let refused = migrate_history_to_identity_keys(index: index, records: concat(named_history, [stray_record]))
+  let refused = gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: concat(named_history, [stray_record]))
   count(records_in(m: refused)) == 0
     && refuses_only_with(m: refused, word: "name-unknown")
     && count(causes_in(m: refused)) == 1
@@ -365,21 +335,21 @@ test fn an_unknown_name_refuses_rather_than_being_dropped() -> Bool {
 }
 
 test fn an_ambiguous_name_refuses() -> Bool {
-  let twice = roadmap_identity_index_of(registry: concat(registry_naming_alpha(name: alpha_name), [
-    ActiveIdentity { identity: "rn_FIXTURETWIN00000000000004" as RoadmapNodeIdentity, slug: beta_name as RoadmapNodeId },
+  let twice = gunbc.roadmap.roadmap_identity.roadmap_identity_index_of(registry: concat(registry_naming_alpha(name: alpha_name), [
+    gunbc.roadmap.roadmap_identity.ActiveIdentity { identity: "rn_FIXTURETWIN00000000000004" as gunbc.planning.piece.MintedIdentity, slug: beta_name as gunbc.roadmap.roadmap_model.RoadmapNodeId },
   ]))
-  refuses_only_with(m: migrate_history_to_identity_keys(index: twice, records: named_history), word: "name-ambiguous")
+  refuses_only_with(m: gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: twice, records: named_history), word: "name-ambiguous")
 }
 
 test fn references_follow_the_rewritten_ids() -> Bool {
-  let claim_id = new_id_of(old_id: stored_event_id(event: claim_event))
-  let progress_id = new_id_of(old_id: stored_event_id(event: progress_event))
+  let claim_id = new_id_of(old_id: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: claim_event))
+  let progress_id = new_id_of(old_id: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: progress_event))
   claim_id != "" && progress_id != "" && claim_id != progress_id
     && text_is(v: migrated_event(old: claim_record), key: "parent", expected: "")
     && text_is(v: migrated_event(old: progress_record), key: "parent", expected: claim_id)
     && text_is(v: migrated_event(old: result_record), key: "parent", expected: progress_id)
     && text_is(v: migrated_event(old: result_record), key: "claim", expected: claim_id)
-    && stored_event_id(event: migrated_event(old: claim_record)) == claim_id
+    && gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: migrated_event(old: claim_record)) == claim_id
 }
 
 test fn names_inside_a_record_are_rekeyed_with_it() -> Bool {
@@ -395,9 +365,9 @@ test fn names_inside_a_record_are_rekeyed_with_it() -> Bool {
 }
 
 test fn an_operation_receipt_follows_its_event() -> Bool {
-  let named_path = stored_record_path(root: roadmap_operations_dir_segment, directory: beta_identity, stem: join([beta_identity, "-acceptance-00000000000000aa"], ""))
-  let nonce_path = stored_record_path(root: roadmap_operations_dir_segment, directory: alpha_identity, stem: "Zx9nonce-assign")
-  let bare_path = stored_record_path(root: roadmap_operations_dir_segment, directory: gone_identity, stem: gone_identity)
+  let named_path = gunbc.roadmap.roadmap_store_identity_key.stored_record_path(root: gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment, directory: beta_identity, stem: join([beta_identity, "-acceptance-00000000000000aa"], ""))
+  let nonce_path = gunbc.roadmap.roadmap_store_identity_key.stored_record_path(root: gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment, directory: alpha_identity, stem: "Zx9nonce-assign")
+  let bare_path = gunbc.roadmap.roadmap_store_identity_key.stored_record_path(root: gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment, directory: gone_identity, stem: gone_identity)
   new_path_of(old_path: named_operation.path) == named_path
     && new_path_of(old_path: nonce_operation.path) == nonce_path
     && new_path_of(old_path: bare_name_operation.path) == bare_path
@@ -408,82 +378,263 @@ test fn an_operation_receipt_follows_its_event() -> Bool {
 
 test fn a_reference_to_an_absent_event_refuses() -> Bool {
   let without_the_claim = filter(named_history, r => r.path != claim_record.path && r.path != nonce_operation.path)
-  refuses_only_with(m: migrate_history_to_identity_keys(index: index, records: without_the_claim), word: "reference-unresolved")
+  refuses_only_with(m: gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: without_the_claim), word: "reference-unresolved")
 }
 
 test fn a_half_migrated_history_refuses() -> Bool {
-  let mixed = concat(named_history, records_of_identity(records: identity_history, root: roadmap_events_dir_segment, identity: gone_identity))
-  count(mixed) == 9 && refuses_only_with(m: migrate_history_to_identity_keys(index: index, records: mixed), word: "half-migrated")
+  let mixed = concat(named_history, gunbc.roadmap.roadmap_store_identity_key.records_of_identity(records: identity_history, root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, identity: gone_identity))
+  count(mixed) == 9 && refuses_only_with(m: gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: mixed), word: "half-migrated")
 }
 
 test fn a_record_whose_id_is_not_its_content_refuses() -> Bool {
-  let forged = StoredRecord { path: progress_record.path, text: stored_event_text(id: stored_event_id(event: progress_event), event: retired_event) }
+  let forged = gunbc.roadmap.roadmap_store_identity_key.StoredRecord { path: progress_record.path, text: gunbc.roadmap.roadmap_store_identity_key.stored_event_text(id: gunbc.roadmap.roadmap_store_identity_key.stored_event_id(event: progress_event), event: retired_event) }
   let history = map(named_history, r => if r.path == progress_record.path { forged } else { r })
-  any(causes_in(m: migrate_history_to_identity_keys(index: index, records: history)), c => cause_word(cause: c) == "id-disagrees")
-    && count(records_in(m: migrate_history_to_identity_keys(index: index, records: history))) == 0
+  any(causes_in(m: gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: history)), c => cause_word(cause: c) == "id-disagrees")
+    && count(records_in(m: gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: history))) == 0
 }
 
 test fn a_record_filed_under_another_name_refuses() -> Bool {
   let misfiled = event_record(directory: beta_name, event: retired_event)
-  refuses_only_with(m: migrate_history_to_identity_keys(index: index, records: concat(named_history, [misfiled])), word: "path-disagrees")
+  refuses_only_with(m: gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: concat(named_history, [misfiled])), word: "path-disagrees")
 }
 
 test fn an_operation_receipt_without_its_event_refuses() -> Bool {
-  let orphan = record_of(root: roadmap_operations_dir_segment, directory: stray_name, stem: "orphan", event: stray_event)
-  let extended = roadmap_identity_index_of(registry: concat(registry_naming_alpha(name: alpha_name), [
-    ActiveIdentity { identity: "rn_FIXTURESTRAY0000000000005" as RoadmapNodeIdentity, slug: stray_name as RoadmapNodeId },
+  let orphan = record_of(root: gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment, directory: stray_name, stem: "orphan", event: stray_event)
+  let extended = gunbc.roadmap.roadmap_identity.roadmap_identity_index_of(registry: concat(registry_naming_alpha(name: alpha_name), [
+    gunbc.roadmap.roadmap_identity.ActiveIdentity { identity: "rn_FIXTURESTRAY0000000000005" as gunbc.planning.piece.MintedIdentity, slug: stray_name as gunbc.roadmap.roadmap_model.RoadmapNodeId },
   ]))
-  refuses_only_with(m: migrate_history_to_identity_keys(index: extended, records: concat(named_history, [orphan])), word: "operation-without-event")
+  refuses_only_with(m: gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: extended, records: concat(named_history, [orphan])), word: "operation-without-event")
 }
 
-fn fabric() -> EventPrincipal {
-  EventPrincipalAuthenticated { ref: PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "sub-1" as NonEmptyStr } }
+fn fabric() -> gunbc.roadmap.roadmap_event_log.EventPrincipal {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "sub-1" as std.types.NonEmptyStr } }
 }
 
-data produced_claim: RoadmapEventEnvelope = roadmap_event_envelope(e: RoadmapEvent {
-  node: alpha_name as RoadmapNodeId,
+data produced_claim: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  identity: alpha_identity as gunbc.planning.piece.MintedIdentity,
   author: fabric(),
   parent: none,
-  kind: Claimed { assignee: fabric(), return_to: fabric(), grain: AtPath { path: LeafPath { item: alpha_name as RoadmapNodeId, stage: 0, piece: 0, member: 0 } } },
+  kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric(), return_to: fabric(), grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: alpha_identity as gunbc.planning.piece.MintedIdentity, stage: 0, piece: 0, member: 0 } } },
   recorded_at: "2026-12-01T00:00:01Z",
 })
 
-data produced_result: RoadmapEventEnvelope = roadmap_event_envelope(e: RoadmapEvent {
-  node: alpha_name as RoadmapNodeId,
+data produced_result: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  identity: alpha_identity as gunbc.planning.piece.MintedIdentity,
   author: fabric(),
   parent: Present { value: produced_claim.id },
-  kind: ResultReturned { attempt: "attempt-one" as NonEmptyStr, claim: produced_claim.id, outcome: ResultHandedBack { reason: "needs a decision" as NonEmptyStr } },
+  kind: gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-one" as std.types.NonEmptyStr, claim: produced_claim.id, outcome: gunbc.roadmap.roadmap_event_log.ResultHandedBack { reason: "needs a decision" as std.types.NonEmptyStr } },
   recorded_at: "2026-12-01T00:00:02Z",
 })
 
-fn produced_record(env: RoadmapEventEnvelope) -> StoredRecord {
-  StoredRecord { path: roadmap_event_file_relative(node: env.event.node, id: env.id), text: roadmap_event_wire_text(env: env) }
+fn produced_record(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> gunbc.roadmap.roadmap_store_identity_key.StoredRecord {
+  gunbc.roadmap.roadmap_store_identity_key.StoredRecord { path: gunbc.roadmap.roadmap_event_carrier.roadmap_event_file_relative(identity: env.event.identity, id: env.id), text: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: env) }
 }
 
 test fn the_real_encoder_emits_what_the_migration_reads() -> Bool {
   let produced = [produced_record(env: produced_result), produced_record(env: produced_claim)]
-  let moved = migrate_history_to_identity_keys(index: index, records: produced)
-  let claim_path = match filter(moves_in(m: moved), mv => mv.old_id == (produced_claim.id as String)).first() {
-    Present { value: mv } => mv.new_path
-    Absent => ""
-  }
-  let claim_id = match filter(moves_in(m: moved), mv => mv.old_id == (produced_claim.id as String)).first() {
-    Present { value: mv } => mv.new_id
-    Absent => ""
-  }
-  let result_path = match filter(moves_in(m: moved), mv => mv.old_id == (produced_result.id as String)).first() {
-    Present { value: mv } => mv.new_path
-    Absent => ""
-  }
-  let claim = event_in(text: text_at(records: records_in(m: moved), path: claim_path))
-  let result = event_in(text: text_at(records: records_in(m: moved), path: result_path))
-  key_is_name(read: stored_record_key(index: index, text: roadmap_event_wire_text(env: produced_claim)), expected: alpha_name)
-    && count(records_in(m: moved)) == 2
-    && claim_id != ""
-    && claim_path == stored_record_path(root: roadmap_events_dir_segment, directory: alpha_identity, stem: claim_id)
+  let admitted = gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: produced)
+  let claim_path = gunbc.roadmap.roadmap_store_identity_key.stored_record_path(root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, directory: alpha_identity, stem: produced_claim.id as String)
+  let result_path = gunbc.roadmap.roadmap_store_identity_key.stored_record_path(root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, directory: alpha_identity, stem: produced_result.id as String)
+  let claim = event_in(text: text_at(records: records_in(m: admitted), path: claim_path))
+  let result = event_in(text: text_at(records: records_in(m: admitted), path: result_path))
+  key_is_held(read: gunbc.roadmap.roadmap_store_identity_key.stored_record_key(index: index, text: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: produced_claim)), expected: alpha_identity)
+    && count(causes_in(m: admitted)) == 0
+    && count(records_in(m: admitted)) == 2
+    && count(moves_in(m: admitted)) == 0
+    && history_text(records: records_in(m: admitted)) == history_text(records: produced)
+    && count(gunbc.roadmap.roadmap_store_identity_key.records_of_identity(records: records_in(m: admitted), root: gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, identity: alpha_identity)) == 2
     && text_is(v: claim, key: "identity", expected: alpha_identity)
+    && text_is_missing(v: claim, key: "node")
     && text_is(v: nested(event: claim, key: "leaf"), key: "identity", expected: alpha_identity)
-    && text_is(v: result, key: "claim", expected: claim_id)
-    && text_is(v: result, key: "parent", expected: claim_id)
+    && text_is_missing(v: nested(event: claim, key: "leaf"), key: "item")
+    && text_is(v: result, key: "claim", expected: produced_claim.id as String)
+    && text_is(v: result, key: "parent", expected: produced_claim.id as String)
     && text_is(v: result, key: "attempt", expected: "attempt-one")
+}
+
+test fn the_real_encoder_output_under_an_unminted_identity_refuses() -> Bool {
+  let unminted = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: stray_name as gunbc.planning.piece.MintedIdentity,
+    author: fabric(),
+    parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: fabric(), return_to: fabric(), grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: stray_name as gunbc.planning.piece.MintedIdentity, stage: 0, piece: 0, member: 0 } } },
+    recorded_at: "2026-12-01T00:00:01Z",
+  })
+  refuses_only_with(m: gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index, records: [produced_record(env: unminted)]), word: "identity-unknown")
+}
+
+data names_history_carried_before_their_identity: std.types.List<String> = [
+  "shell-typed-invocation",
+  "roadmap-round-strip-pulse-follows-the-worker",
+  "roadmap-continuation-turn-label",
+  "fleet-state-frontier-closing-contract",
+  "debt-fs-absence-roster-restate-closing-contract",
+  "debt-seed-growth-orphan-justifications-closing-contract",
+]
+
+data retired_identity_index: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex = gunbc.roadmap.roadmap_identity.roadmap_identity_index_of(registry: gunbc.roadmap.roadmap_identity.roadmap_tombstoned_identities())
+data index_before_they_were_minted: gunbc.roadmap.roadmap_identity.RoadmapIdentityIndex = gunbc.roadmap.roadmap_identity.roadmap_identity_index_of(registry: filter(gunbc.roadmap.roadmap_identity.roadmap_tombstoned_identities(), r => !any(names_history_carried_before_their_identity, n => n == gunbc.roadmap.roadmap_identity.record_slug(r: r))))
+
+fn claim_history_naming(names: std.types.List<String>) -> std.types.List<gunbc.roadmap.roadmap_store_identity_key.StoredRecord> {
+  map(names, n => event_record(directory: n, event: named_event(name: n, parent: "", kind: "claimed", at: "2026-09-30T00:00:00Z", rest: [])))
+}
+
+test fn every_name_history_carried_resolves_to_one_minted_identity() -> Bool {
+  let minted = fold(names_history_carried_before_their_identity, init: [], f: (acc, n) => match gunbc.roadmap.roadmap_identity.resolve_slug_in(index: retired_identity_index, slug: n) {
+    gunbc.roadmap.roadmap_identity.IdentityResolved { identity } => if any(acc, seen => seen == (identity as String)) { acc } else { concat(acc, [identity as String]) }
+    gunbc.roadmap.roadmap_identity.IdentityUnknown { slug: _ } => acc
+    gunbc.roadmap.roadmap_identity.IdentityAmbiguous { slug: _, matches: _ } => acc
+  })
+  count(minted) == count(names_history_carried_before_their_identity)
+    && all(minted, i => starts_with(s: i, prefix: "rn_") && string_length(s: i) == 29)
+}
+
+test fn a_history_naming_them_migrates_under_their_rows() -> Bool {
+  let history = claim_history_naming(names: names_history_carried_before_their_identity)
+  let moved = gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: retired_identity_index, records: history)
+  count(history) == 6
+    && count(records_in(m: moved)) == 6
+    && count(causes_in(m: moved)) == 0
+    && all(records_in(m: moved), r => match gunbc.roadmap.roadmap_store_identity_key.stored_record_key(index: retired_identity_index, text: r.text) {
+      gunbc.roadmap.roadmap_store_identity_key.StoreKeyHeld { identity: _ } => true
+      gunbc.roadmap.roadmap_store_identity_key.StoreKeyIsAName { name: _ } => false
+      gunbc.roadmap.roadmap_store_identity_key.StoreKeyUnknownIdentity { identity: _ } => false
+      gunbc.roadmap.roadmap_store_identity_key.StoreKeyUnreadable { detail: _ } => false
+    })
+}
+
+test fn without_their_rows_the_same_history_refuses_each_name() -> Bool {
+  let refused = gunbc.roadmap.roadmap_store_identity_key.migrate_history_to_identity_keys(index: index_before_they_were_minted, records: claim_history_naming(names: names_history_carried_before_their_identity))
+  refuses_only_with(m: refused, word: "name-unknown") && count(causes_in(m: refused)) == 6
+}
+
+test fn the_cutover_plan_counts_what_it_rekeys() -> Bool {
+  let plan = gunbc.roadmap.roadmap_store_identity_cutover.cutover_plan_of(index: index, records: named_history)
+  let counted = match plan {
+    gunbc.roadmap.roadmap_store_identity_cutover.CutoverPlanned { events, receipts, renamed_keys, records, moves } => events == 5 && receipts == 3 && renamed_keys == 3 && count(records) == 8 && count(moves) == 8
+    gunbc.roadmap.roadmap_store_identity_cutover.CutoverRefused { causes: _ } => false
+  }
+  counted && gunbc.roadmap.roadmap_store_identity_cutover.cutover_plan_report(plan: plan) == "verdict=planned\nevents=5\nreceipts=3\nrenamed_keys=3\nrewritten_records=8\nrefusals=0\n"
+}
+
+test fn the_cutover_plan_of_a_rekeyed_store_rekeys_nothing() -> Bool {
+  match gunbc.roadmap.roadmap_store_identity_cutover.cutover_plan_of(index: index, records: identity_history) {
+    gunbc.roadmap.roadmap_store_identity_cutover.CutoverPlanned { events, receipts, renamed_keys, records, moves } => events == 5 && receipts == 3 && renamed_keys == 0 && count(records) == 8 && count(moves) == 0
+    gunbc.roadmap.roadmap_store_identity_cutover.CutoverRefused { causes: _ } => false
+  }
+}
+
+test fn a_refused_cutover_plan_reports_each_cause_and_no_counts() -> Bool {
+  let plan = gunbc.roadmap.roadmap_store_identity_cutover.cutover_plan_of(index: index, records: concat(named_history, [stray_record]))
+  gunbc.roadmap.roadmap_store_identity_cutover.cutover_plan_report(plan: plan) == join(["verdict=refused\nrefusals=1\nrefusal=name-unknown path=", stray_record.path, " name=", stray_name, "\n"], "")
+}
+
+fn branch_listing(lines: std.types.List<String>) -> String {
+  join(map(lines, l => join([l, "\n"], "")), "")
+}
+
+fn branch_moves_in(plan: gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchPlan) -> std.types.List<gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchMove> {
+  match plan {
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchesPlanned { kept: _, moves } => moves
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchesRefused { causes: _ } => []
+  }
+}
+
+fn branch_kept_in(plan: gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchPlan) -> Int {
+  match plan {
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchesPlanned { kept, moves: _ } => kept
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchesRefused { causes: _ } => 0 - 1
+  }
+}
+
+fn branch_moved_to(moves: std.types.List<gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchMove>, from: String, to: String) -> Bool {
+  any(moves, m => m.from == from && m.to == to && match m.disposition {
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchRekeyed => true
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchArchivedUnminted { name: _ } => false
+  })
+}
+
+fn branch_archived_to(moves: std.types.List<gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchMove>, from: String, to: String, name: String) -> Bool {
+  any(moves, m => m.from == from && m.to == to && match m.disposition {
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchRekeyed => false
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchArchivedUnminted { name: n } => n == name
+  })
+}
+
+fn branch_cause_word(cause: gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchRefusal) -> String {
+  match cause {
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchNameAmbiguous { branch: _, name: _, matches: _ } => "name-ambiguous"
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchUnaddressable { branch: _, key: _ } => "unaddressable"
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchTargetTaken { branch: _, target: _ } => "target-taken"
+  }
+}
+
+fn branch_plan_refuses_only_with(plan: gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchPlan, word: String, branch: String) -> Bool {
+  match plan {
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchesPlanned { kept: _, moves: _ } => false
+    gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchesRefused { causes } => count(causes) == 1 && all(causes, c => branch_cause_word(cause: c) == word && match c {
+      gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchNameAmbiguous { branch: b, name: _, matches: _ } => b == branch
+      gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchUnaddressable { branch: b, key: _ } => b == branch
+      gunbc.roadmap.roadmap_store_identity_cutover.DispatchBranchTargetTaken { branch: b, target: _ } => b == branch
+    })
+  }
+}
+
+data alpha_branch: String = "dispatch/alpha-piece-a0123456789abcdef"
+data beta_contract_branch: String = "dispatch/beta-piece-closing-contract-afeedfacefeedface"
+data gone_branch: String = "dispatch/gone-piece-a1111111111111111"
+data beta_minted_branch: String = "dispatch/rn_FIXTUREBETA00000000000002-a2222222222222222"
+
+test fn name_keyed_dispatch_branches_move_to_identity_keys_that_the_attempt_reader_admits() -> Bool {
+  let plan = gunbc.roadmap.roadmap_store_identity_cutover.dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, beta_contract_branch, gone_branch, beta_minted_branch]))
+  let moves = branch_moves_in(plan: plan)
+  let alpha_to = join(["dispatch/", alpha_identity, "-a0123456789abcdef"], "")
+  let beta_to = join(["dispatch/", beta_identity, "-closing-contract-afeedfacefeedface"], "")
+  let gone_to = join(["dispatch/", gone_identity, "-a1111111111111111"], "")
+  let before = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_branches(git_output: branch_listing(lines: [alpha_branch, beta_contract_branch, gone_branch, beta_minted_branch]))
+  let after = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_branches(git_output: branch_listing(lines: concat(map(moves, m => m.to), [beta_minted_branch])))
+  let before_refused = match before {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRefused { detail: _, refused } => refused == 3
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRead { attempts: _ } => false
+  }
+  let after_reads_every_attempt = match after {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRead { attempts } =>
+      count(attempts) == 4
+        && any(attempts, a => (a.node_id as String) == alpha_identity && a.attempt_key == "0123456789abcdef")
+        && any(attempts, a => (a.node_id as String) == concat(beta_identity, "-closing-contract") && a.attempt_key == "feedfacefeedface")
+        && any(attempts, a => (a.node_id as String) == gone_identity && a.attempt_key == "1111111111111111")
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
+  }
+  count(moves) == 3 && branch_kept_in(plan: plan) == 1
+    && branch_moved_to(moves: moves, from: alpha_branch, to: alpha_to)
+    && branch_moved_to(moves: moves, from: beta_contract_branch, to: beta_to)
+    && branch_moved_to(moves: moves, from: gone_branch, to: gone_to)
+    && before_refused && after_reads_every_attempt
+}
+
+test fn a_dispatch_branch_naming_no_minted_item_is_archived_out_of_the_attempt_namespace() -> Bool {
+  let stray = "dispatch/stray-piece-a3333333333333333"
+  let stray_contract = "dispatch/stray-piece-closing-contract-a4444444444444444"
+  let plan = gunbc.roadmap.roadmap_store_identity_cutover.dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, stray, stray_contract]))
+  let moves = branch_moves_in(plan: plan)
+  let after = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_branches(git_output: branch_listing(lines: map(moves, m => m.to)))
+  count(moves) == 3
+    && branch_moved_to(moves: moves, from: alpha_branch, to: join(["dispatch/", alpha_identity, "-a0123456789abcdef"], ""))
+    && branch_archived_to(moves: moves, from: stray, to: "dispatch-abandoned/stray-piece-a3333333333333333", name: stray_name)
+    && branch_archived_to(moves: moves, from: stray_contract, to: "dispatch-abandoned/stray-piece-closing-contract-a4444444444444444", name: "stray-piece-closing-contract")
+    && match after {
+      gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRead { attempts } => count(attempts) == 1
+      gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
+    }
+}
+
+test fn an_archive_target_that_already_exists_refuses() -> Bool {
+  let stray = "dispatch/stray-piece-a3333333333333333"
+  let occupied = "dispatch-abandoned/stray-piece-a3333333333333333"
+  branch_plan_refuses_only_with(plan: gunbc.roadmap.roadmap_store_identity_cutover.dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [stray, occupied])), word: "target-taken", branch: stray)
+}
+
+test fn a_dispatch_branch_whose_identity_target_exists_refuses() -> Bool {
+  let taken = join(["dispatch/", alpha_identity, "-a0123456789abcdef"], "")
+  branch_plan_refuses_only_with(plan: gunbc.roadmap.roadmap_store_identity_cutover.dispatch_branch_plan_of(index: index, git_output: branch_listing(lines: [alpha_branch, taken])), word: "target-taken", branch: alpha_branch)
 }

@@ -1,362 +1,214 @@
 module gunbc.runner.runner_microvm_slot_controller
 
-import gunbc.durable_create_once { CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused }
-import std.optional { Absent, Present }
-import gunbc.runner.runner_microvm_network_receipt_store { read_network_receipt, NetworkReceiptAbsent, NetworkReceiptPresent, StoredNetworkReceiptUnreadable }
-
-import gunbc.workspace_commissioning_executor_fence { workspace_executor_claim_controller, WorkspaceExecutorControllerAdmitted, WorkspaceExecutorControllerRefused }
-
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
-import gunbc.workspace_slot_mutation {
-  workspace_slot_mutation_acquire, workspace_slot_mutation_release,
-  WorkspaceSlotMutationAdmitted, WorkspaceSlotMutationRefused,
-}
-import std.decl_ref { decl_ref }
-
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, json_field_string, FieldRead, FieldMalformed, JsonDocumentUnreadable }
-import gunbc.workspace_commissioning_directive { workspace_commissioning_directive_from_text, WorkspaceCommissioningDirectiveReady, WorkspaceCommissioningDirectiveRefused }
-import gunbc.workspace_commissioning_admission_observe { workspace_observe_commissioning_admission }
-import gunbc.workspace_commissioning { WorkspaceCommissioningReady, WorkspaceCommissioningRefused }
-import gunbc.workspace_commissioning_controller { workspace_commissioning_reconcile, WorkspaceCommissioningComplete, WorkspaceCommissioningReconciliationRefused }
-
-import gunbc.fabric.fabric_executor_class { fleet_cell_sanction }
-import gunbc.runner.runner_microvm_ci_admission {
-  microvm_ci_admission, MicrovmCiLaunchAdmitted, MicrovmCiRecoveryRequired, MicrovmCiAdmissionRefused,
-}
-
-import gunbc.workspace_allocation_lease { workspace_record_expiry }
-
-import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
-
-import extdeps.filesystem.filesystem_io { filesystem_exact_read, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized }
-import gunbc.workspace_allocation_launch_directive { workspace_launch_directive_from_text, workspace_launch_directive_matches, WorkspaceLaunchDirectiveReady, WorkspaceLaunchDirectiveRefused }
-import gunbc.runner.runner_microvm_slot_unit { workspace_launch_credential_id }
 
 
 
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.workspace_allocation_store { WorkspaceStoreWritten, WorkspaceStoreConflict, WorkspaceStoreWriteRefused, workspace_settle_unstarted_retirement, WorkspaceDesired, WorkspaceRetired, WorkspaceAcquiring, workspace_allocation_store }
-import gunbc.workspace_allocation_acquisition { workspace_apply_recorded_plan }
-import gunbc.workspace_allocation_lifecycle { workspace_complete_teardown, workspace_recover_release }
-import gunbc.runner.runner_attempt_launch { LaunchWithdrawn }
-import gunbc.runner.workspace_microvm { workspace_retirement_identity }
-import gunbc.workspace_allocation_policy { workspace_installed_policy, workspace_enrolled_ssh_access }
-import gunbc.workspace_ssh_access { WorkspaceSshFromHost, WorkspaceSshThroughGateway, WorkspaceDirectSsh, WorkspaceGatewaySsh }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.workspace_allocation_admission { workspace_owner_enrollment, WorkspacePolicyAdmitted, WorkspacePolicyRefused }
-import gunbc.workspace_allocation { WorkspaceReservation }
-import gunbc.workspace_allocation_store { WorkspaceAllocation, WorkspaceReleased, WorkspaceWanted, workspace_read_owner, WorkspaceStoreReadOk, WorkspaceStoreUnreadable }
-import gunbc.workspace_reservation_record { WorkspaceReservationPlan, workspace_reservation_plan_reservation }
-import gunbc.runner.workspace_guest_image { workspace_installed_image, WorkspaceImageVerified, WorkspaceImageRefused }
-import gunbc.runner.workspace_microvm { bind_workspace_launch, workspace_owner_public_key, WorkspacePublicKeyAdmitted, WorkspacePublicKeyNotAdmitted, WorkspaceLaunchBound, WorkspaceLaunchRefused }
-import gunbc.workspace_gateway { workspace_fleet_gateway }
-import gunbc.runner.runner_microvm_attempt { microvm_attempt, MicroVmAttemptAccepted, MicroVmAttemptRefused, attempt_segment_refusal_text }
-import gunbc.fabric.fabric_required_build_cell { observe_required_build_cell_for_identity }
-import gunbc.fabric.fabric_control_plane { fabric_cell_allocation_key }
-import gunbc.runner.runner_microvm_cell_readiness { cell_incarnation_admission, CellIncarnationAdmission, CellBoundAttempt, CellRecoveryRequired, CellIncarnationAdmitted, CellWithdrawn, HostWithdrawn }
-import gunbc.runner.runner_microvm_cell_readiness_store { read_cell_readiness_store }
-import gunbc.runner.runner_microvm_lifecycle { ControllerLost }
-import gunbc.runner.runner_microvm_lifecycle_realize { run_teardown }
-import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
 
 
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
 
-import gunbc.runner.runner_microvm_cell_readiness { GitHubRunnerWorkload }
-import gunbc.runner.workspace_microvm { WorkspaceLaunchBinding, workspace_attempt_identity, workspace_launch_plan }
-import gunbc.runner.workspace_microvm_access { WorkspaceConnectionReading, WorkspaceConnectionUnavailable, workspace_observe_connection }
-import gunbc.workspace_allocation_wait { workspace_await_allocation }
-import gunbc.workspace_allocation_metrics { workspace_capture_runtime_metrics, workspace_metrics_store }
-import gunbc.workspace_gateway_store { workspace_current_gateway_connection, WorkspaceGatewayReady, WorkspaceGatewayUnavailable, workspace_gateway_store }
 
-import std.durable_compare_and_set { cas_unreadable_slot_detail, CasUnreadableReadRefused }
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.algebra { trim }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.resources { Filesystem, Network }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.shell
-import extdeps.exec.command { LocalExec }
-import extdeps.posix.test_utility { test_executable_command, test_exists_command }
-import extdeps.github.actions_jit_runner { JitRunnerGroupId }
-import extdeps.github.effect { GitHubOrganizationRef }
-import product.fabric.sanitation { CellId, CellReady, SlotScopedNetwork, cell_readiness_from_observations }
-import gunbc.workspace_initial_sanitation { workspace_observe_initial_sanitation, WorkspaceInitialSanitationReadback, WorkspaceInitialSanitationUnavailable }
-import product.fabric.work { Work }
-import gunbc.command_runner { run_shell_command_capture, process_outcome_admitted }
-import gunbc.host.host_effect { LocalShell }
-import gunbc.hostname_read { HostnameShortCaptured, HostnameShortCaptureRefused, hostname_short_read }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_home_directory }
-import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities }
-import gunbc.runner.runner_host_deploy { RunnerHostSpec }
-import gunbc.runner.runner_microvm_host_ready {
-  MicrovmHostBinding, MicrovmHostBound, MicrovmHostBindingRefused, MicrovmHostBindingRefusal,
-  microvm_host_binding_of, microvm_host_binding_refusal_text, HostObservationFailed,
-}
-import gunbc.runner.runner_microvm_slot_unit {
-  microvm_slot_env_name, microvm_release_dir_env_name,
-  microvm_controller_vmm_binary, microvm_controller_jailer_binary,
-  MicrovmReceiptStoreReady, MicrovmReceiptStoreUnready, microvm_receipt_store, ControllerReceipts, microvm_receipt_record,
-}
-import gunbc.runner.runner_guest_image {
-  runner_guest_image_root, runner_guest_image_path,
-}
-import gunbc.compute.vm_guest_artifacts {
-  runner_guest_base_artifact_path, runner_guest_kernel_artifact,
-}
-import gunbc.runner.runner_microvm {
-  gunbc_runner_guest_image, RunnerMicroVmShape,
-  gunbc_runner_microvm_shape_for_slot, MicroVmShapeResolved, MicroVmShapeRefused, runner_microvm_shape_refusal_text,
-}
-import gunbc.runner.runner_microvm_shakedown {
-  microvm_shakedown_work, microvm_shakedown_demand, microvm_shakedown_offer, microvm_shakedown_attempt_id,
-}
-import gunbc.fabric.fabric_allocation_store { fabric_allocation_store, fabric_allocation_store_path, FabricAllocationStoreReady, FabricAllocationStoreUnready }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.fabric.fabric_required_build_cell {
-  RequiredBuildCellSnapshot, RequiredBuildCellObservation, RequiredBuildCellObserved,
-  ReservationAbsent, ReservationUnreadable, ReservationPayloadUndecodable, ReservationPayloadWorkMismatch,
-  ReservationHeldPreCutover, SelectedOfferCellMismatch, CellSubstrateNotConverged, UnownedCell,
-  observe_granted_cell_wet,
-}
-import gunbc.runner.runner_microvm_attempt {
-  MicroVmAttempt, MicroVmCellBinding, VmBoundToOwnedCell, VmUnboundCellNotOwned, bind_microvm_to_cell,
-}
-import gunbc.auth.github_apps { GitHubAppControlPlaneState, gunbai_ci_declared, gunbai_ci_declared_installation_id }
-import gunbc.auth.github_app_control_plane_observe { observe_github_app_control_plane }
-import gunbc.fleet.app_control_plane_inspection { gunbai_ci_registration_goal }
-import gunbc.auth.github_credential { GitHubCredentialAuthority, ManagedAppInstallationCredential, GitHubCredentialProfileRef }
-import gunbc.fleet.fleet_runner_connectivity { github_organization_ref }
-import gunbc.runner.runner_jit_mint_binding { JitMintBinding, jit_mint_binding, mint_for_binding, observe_jit_mint_control_plane }
-import gunbc.github_effect_perform {
-  JitMintPerformance, perform_organization_jit_mint, JitMintReceived, JitMintAppKeyNotCustodied,
-  lifecycle_controller_app, lifecycle_controller_app_key,
-  JitMintClockUnread, JitMintAppJwtUnsigned, JitMintStepNotSucceeded, JitMintTokenForAnotherInstallation,
-  mint_controller_installation_token, ControllerTokenMinted, ControllerTokenNotMinted,
-  read_runner_groups_with,
-}
-import gunbc.runner.runner_attempt_launch {
-  AttemptLaunchPlan, plan_attempt_launch_cell_granted, attempt_jail_chroot_root, jail_jit_path,
-}
-import gunbc.runner.runner_group_restriction_observation {
-  MicrovmRunnerGroupStanding, RunnerGroupRestrictionNotYetObserved, microvm_shakedown_runner_group_name,
-  runner_group_restriction_not_yet_observed, observe_shakedown_runner_group_restriction,
-  microvm_shakedown_selected_workflow,
-}
-import gunbc.runner.jit_registration_subject { microvm_registration_subject }
-import gunbc.runner.runner_jit_perform {
-  dispatch_jit_mint, JitMintDispatch, JitMintDispatchRefused, JitMintDispatchAuthorized,
-  DispatchRefusedRunnerGroupUnrestricted,
-  JitCredentialBoundToAttempt, JitCredentialNotDispatched, JitCredentialMintNotCreated,
-}
-import gunbc.runner.runner_microvm_network {
-  ConvergedSlotNetwork, parse_converged_slot_network, ConvergedSlotNetworkParsed, ConvergedSlotNetworkMalformed,
-  SlotNetworkSanitationSubject, slot_network_sanitation_subject, SanitationSubjectAdmitted, SanitationSubjectRefused,
-  SanitationSubjectRefusal, runner_microvm_converged_receipt_path,
-}
-import gunbc.runner.runner_microvm_lifecycle { AttemptIdentity, guest_bring_up_text }
-import gunbc.runner.runner_microvm_lifecycle_realize {
-  ControllerOutcome, AttemptLaunch, TeardownRun, run_controller, run_controller_with_wait, observe_attempt_ground, teardown_cleanup_text,
-  ControllerRefusedAdmission, ControllerRefusedBinding, ControllerQuarantinedUnattributedResidue,
-  ControllerStartNotRecorded, ControllerRecovered, ControllerRanAttempt,
-}
 
-data runner_microvm_slot_controller_disposition: ConstructionMechanism = SingleAuthority
+
+
+
+
+
+
+
+data runner_microvm_slot_controller_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type SlotControllerRefusal
   = EnvironmentAbsent { name: String }
   | SlotNotAFabricMember { instance: String }
-  | SlotHostBindingRefused { cause: MicrovmHostBindingRefusal }
+  | SlotHostBindingRefused { cause: gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefusal }
   | ReleaseLocusIncomplete { path: String }
   | GuestImageIncomplete { path: String }
-  | ReservationNotObserved { observation: RequiredBuildCellObservation }
+  | ReservationNotObserved { observation: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellObservation }
   | CellNotBound { cause: String }
   | ShapeRefused { detail: String }
   | WorkloadAdmissionRefused { detail: String }
   | NetworkReceiptUnreadable { path: String, detail: String }
-  | NetworkReceiptMalformed { path: String, cause: NonEmptyStr }
-  | SanitationSubjectNotAdmitted { refusal: SanitationSubjectRefusal }
-  | LaunchNotPlanned { plan: AttemptLaunchPlan }
+  | NetworkReceiptMalformed { path: String, cause: std.types.NonEmptyStr }
+  | SanitationSubjectNotAdmitted { refusal: gunbc.runner.runner_microvm_network.SanitationSubjectRefusal }
+  | LaunchNotPlanned { plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan }
 
 type SlotControllerOutcome
   = SlotControllerRefused { refusal: SlotControllerRefusal }
-  | SlotControllerRan { outcome: ControllerOutcome }
+  | SlotControllerRan { outcome: gunbc.runner.runner_microvm_lifecycle_realize.ControllerOutcome }
   | SlotControllerSettledWithoutLaunch { reason: String }
   | SlotControllerCommissioned
 
 fn environment_value(name: String) -> String? {
-  match shell.Env.Get(name: name as NonEmptyStr).value {
-    Absent => none
-    Present { value: v } => if trim(s: v) == "" { none } else { Present { value: trim(s: v) } }
+  match extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" { none } else { std.optional.Present { value: std.algebra.trim(s: v) } }
   }
 }
 
-fn slot_of_instance(instance: String) -> RunnerSlotIdentity? {
-  fold(fabric_execution_slot_identities(), init: none, f: (acc, s) =>
+fn slot_of_instance(instance: String) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity? {
+  fold(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), init: none, f: (acc, s) =>
     match acc {
-      Present { value: found } => Present { value: found }
-      Absent => if runner_slot_instance_name(slot: s) == instance { Present { value: s } } else { none }
+      std.optional.Present { value: found } => std.optional.Present { value: found }
+      std.optional.Absent => if gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: s) == instance { std.optional.Present { value: s } } else { none }
     })
 }
 
-fn bind_slot_host(slot: RunnerSlotIdentity) -> MicrovmHostBinding {
-  match hostname_short_read(transport: LocalShell) {
-    HostnameShortCaptureRefused { reason: r } =>
-      MicrovmHostBindingRefused { cause: HostObservationFailed { reason: r } }
-    HostnameShortCaptured { value: v } =>
-      microvm_host_binding_of(expected: slot.host as String, observed: trim(s: v))
+fn bind_slot_host(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.runner.runner_microvm_host_ready.MicrovmHostBinding {
+  match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: r } =>
+      gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: gunbc.runner.runner_microvm_host_ready.HostObservationFailed { reason: r } }
+    gunbc.hostname_read.HostnameShortCaptured { value: v } =>
+      gunbc.runner.runner_microvm_host_ready.microvm_host_binding_of(expected: slot.host as String, observed: std.algebra.trim(s: v))
   }
 }
 
 fn path_is_executable(path: String) -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
-  process_outcome_admitted(outcome: run_shell_command_capture(command: test_executable_command(path: path), transport: LocalExec))
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_executable_command(path: path), transport: extdeps.exec.command.LocalExec))
 }
 
 fn path_exists(path: String) -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
-  process_outcome_admitted(outcome: run_shell_command_capture(command: test_exists_command(path: path), transport: LocalExec))
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_exists_command(path: path), transport: extdeps.exec.command.LocalExec))
 }
 
 type LocusBinaries { firecracker: String, jailer: String }
 
 fn locus_binaries(release_dir: String) -> LocusBinaries {
   LocusBinaries {
-    firecracker: microvm_controller_vmm_binary(release_dir: release_dir),
-    jailer: microvm_controller_jailer_binary(release_dir: release_dir),
+    firecracker: gunbc.runner.runner_microvm_slot_unit.microvm_controller_vmm_binary(release_dir: release_dir),
+    jailer: gunbc.runner.runner_microvm_slot_unit.microvm_controller_jailer_binary(release_dir: release_dir),
   }
 }
 
 type GuestImageSources { kernel: String, rootfs: String }
 
-fn guest_image_sources(spec: RunnerHostSpec) -> GuestImageSources {
-  let root = runner_guest_image_root(executor_home: fleet_posix_home_directory(login: spec.job_user) as String)
+fn guest_image_sources(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> GuestImageSources {
+  let root = gunbc.runner.runner_guest_image.runner_guest_image_root(executor_home: gunbc.fleet.fleet_posix_accounts.fleet_posix_home_directory(login: spec.job_user) as String)
   GuestImageSources {
-    kernel: runner_guest_base_artifact_path(root: root, artifact: runner_guest_kernel_artifact),
-    rootfs: runner_guest_image_path(root: root, image: gunbc_runner_guest_image),
+    kernel: gunbc.compute.vm_guest_artifacts.runner_guest_base_artifact_path(root: root, artifact: gunbc.compute.vm_guest_artifacts.runner_guest_kernel_artifact),
+    rootfs: gunbc.runner.runner_guest_image.runner_guest_image_path(root: root, image: gunbc.runner.runner_microvm.gunbc_runner_guest_image),
   }
 }
 
-fn observe_reservation(slot: RunnerSlotIdentity) -> RequiredBuildCellObservation
-  uses net: Network, fs: Filesystem
+fn observe_reservation(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.fabric.fabric_required_build_cell.RequiredBuildCellObservation
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
-  match fabric_allocation_store(tree: host_state_tree()) {
-    FabricAllocationStoreUnready { detail } => ReservationUnreadable { slot_key: fabric_cell_allocation_key(slot: slot), cause: CasUnreadableReadRefused { detail: detail } }
-    FabricAllocationStoreReady { store: allocation } => observe_granted_cell_wet(
+  match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => gunbc.fabric.fabric_required_build_cell.ReservationUnreadable { slot_key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: slot), cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: detail } }
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: allocation } => gunbc.fabric.fabric_required_build_cell.observe_granted_cell_wet(
       store: allocation,
       host: slot.host,
       slot: slot,
-      demand: microvm_shakedown_demand(slot: slot),
-      offer: microvm_shakedown_offer(slot: slot),
-      attempt: microvm_shakedown_attempt_id(slot: slot),
+      demand: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot),
+      offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot),
+      attempt: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_attempt_id(slot: slot),
     )
   }
 }
 
-fn attempt_mint_binding(binding: MicroVmCellBinding) -> JitMintBinding admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "mint_attempt_credential"),
-  decl_ref(module_path: "test.claim.runner.runner_microvm_attempt_witness", decl_name: "attempt_mint_binding_binds_the_shakedown_lane"),
+fn attempt_mint_binding(binding: gunbc.runner.runner_microvm_attempt.MicroVmCellBinding) -> gunbc.runner.runner_jit_mint_binding.JitMintBinding admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "mint_attempt_credential"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_microvm_attempt_witness", decl_name: "attempt_mint_binding_binds_the_shakedown_lane"),
 ] {
-  jit_mint_binding(
-    subject: microvm_registration_subject(binding: binding),
-    runner_group_name: microvm_shakedown_runner_group_name,
-    selected_workflow: microvm_shakedown_selected_workflow(),
-    signer: lifecycle_controller_app_key,
+  gunbc.runner.runner_jit_mint_binding.jit_mint_binding(
+    subject: gunbc.runner.jit_registration_subject.microvm_registration_subject(binding: binding),
+    runner_group_name: gunbc.runner.runner_group_restriction_observation.microvm_shakedown_runner_group_name,
+    selected_workflow: gunbc.runner.runner_group_restriction_observation.microvm_shakedown_selected_workflow(),
+    signer: gunbc.github_effect_perform.lifecycle_controller_app_key,
   )
 }
 
-fn observe_app_control_plane() -> GitHubAppControlPlaneState
-  uses net: Network
+fn observe_app_control_plane() -> gunbc.auth.github_apps.GitHubAppControlPlaneState
+  uses net: std.resources.Network
 {
-  observe_jit_mint_control_plane(
-    signer: lifecycle_controller_app_key,
-    reason: "the microVM slot controller observes the gunbai-ci App control plane before minting an attempt's JIT registration" as NonEmptyStr,
+  gunbc.runner.runner_jit_mint_binding.observe_jit_mint_control_plane(
+    signer: gunbc.github_effect_perform.lifecycle_controller_app_key,
+    reason: "the microVM slot controller observes the gunbai-ci App control plane before minting an attempt's JIT registration" as std.types.NonEmptyStr,
   )
 }
 
-fn mint_attempt_credential(binding: MicroVmCellBinding, state: GitHubAppControlPlaneState) -> JitMintPerformance
-  uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "slot_controller_launch_admitted")]
+fn mint_attempt_credential(binding: gunbc.runner.runner_microvm_attempt.MicroVmCellBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState) -> gunbc.github_effect_perform.JitMintPerformance
+  uses net: std.resources.Network
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "slot_controller_launch_admitted")]
 {
-  mint_for_binding(binding: attempt_mint_binding(binding: binding), state: state).performance
+  gunbc.runner.runner_jit_mint_binding.mint_for_binding(binding: attempt_mint_binding(binding: binding), state: state).performance
 }
 
 type NetworkSubjectResolution
-  = NetworkSubjectResolved { subject: SlotNetworkSanitationSubject }
+  = NetworkSubjectResolved { subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject }
   | NetworkSubjectRefused { refusal: SlotControllerRefusal }
 
-fn resolve_network_subject(slot: RunnerSlotIdentity) -> NetworkSubjectResolution
-  uses fs: Filesystem
+fn resolve_network_subject(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> NetworkSubjectResolution
+  uses fs: std.resources.Filesystem
 {
-  match read_network_receipt(host: slot.host) {
-    NetworkReceiptAbsent => NetworkSubjectRefused { refusal: NetworkReceiptUnreadable { path: runner_microvm_converged_receipt_path, detail: "network receipt is absent" } }
-    StoredNetworkReceiptUnreadable { reason } => NetworkSubjectRefused { refusal: NetworkReceiptUnreadable { path: runner_microvm_converged_receipt_path, detail: reason } }
-    NetworkReceiptPresent { receipt } => match slot_network_sanitation_subject(slot: slot, receipt: receipt) {
-      SanitationSubjectRefused { refusal } => NetworkSubjectRefused { refusal: SanitationSubjectNotAdmitted { refusal: refusal } }
-      SanitationSubjectAdmitted { subject } => NetworkSubjectResolved { subject: subject }
+  match gunbc.runner.runner_microvm_network_receipt_store.read_network_receipt(host: slot.host) {
+    gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptAbsent => NetworkSubjectRefused { refusal: NetworkReceiptUnreadable { path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path, detail: "network receipt is absent" } }
+    gunbc.runner.runner_microvm_network_receipt_store.StoredNetworkReceiptUnreadable { reason } => NetworkSubjectRefused { refusal: NetworkReceiptUnreadable { path: gunbc.runner.runner_microvm_network.runner_microvm_converged_receipt_path, detail: reason } }
+    gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptPresent { receipt } => match gunbc.runner.runner_microvm_network.slot_network_sanitation_subject(slot: slot, receipt: receipt) {
+      gunbc.runner.runner_microvm_network.SanitationSubjectRefused { refusal } => NetworkSubjectRefused { refusal: SanitationSubjectNotAdmitted { refusal: refusal } }
+      gunbc.runner.runner_microvm_network.SanitationSubjectAdmitted { subject } => NetworkSubjectResolved { subject: subject }
     }
   }
 }
 
-fn slot_controller(instance: String, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+fn slot_controller(instance: String, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   match slot_of_instance(instance: instance) {
-    Absent => SlotControllerRefused { refusal: SlotNotAFabricMember { instance: instance } }
-    Present { value: slot } =>
+    std.optional.Absent => SlotControllerRefused { refusal: SlotNotAFabricMember { instance: instance } }
+    std.optional.Present { value: slot } =>
       match bind_slot_host(slot: slot) {
-        MicrovmHostBindingRefused { cause: c } => SlotControllerRefused { refusal: SlotHostBindingRefused { cause: c } }
-        MicrovmHostBound { spec: spec, host: _ } =>
+        gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: c } => SlotControllerRefused { refusal: SlotHostBindingRefused { cause: c } }
+        gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: spec, host: _ } =>
           slot_controller_on_host(slot: slot, spec: spec, release_dir: release_dir, invocation_id: invocation_id)
       }
   }
 }
 
-fn slot_controller_on_host(slot: RunnerSlotIdentity, spec: RunnerHostSpec, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+fn slot_controller_on_host(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   let bins = locus_binaries(release_dir: release_dir)
   let image = guest_image_sources(spec: spec)
     match observe_reservation(slot: slot) {
-      RequiredBuildCellObserved { snapshot: snapshot } =>
+      gunbc.fabric.fabric_required_build_cell.RequiredBuildCellObserved { snapshot: snapshot } =>
         slot_controller_on_reservation(slot: slot, snapshot: snapshot, bins: bins, image: image, invocation_id: invocation_id)
       not_observed => SlotControllerRefused { refusal: ReservationNotObserved { observation: not_observed } }
     }
 }
 
 fn slot_controller_on_reservation(
-  slot: RunnerSlotIdentity,
-  snapshot: RequiredBuildCellSnapshot,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  snapshot: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot,
   bins: LocusBinaries,
   image: GuestImageSources,
-  invocation_id: NonEmptyStr,
+  invocation_id: std.types.NonEmptyStr,
 ) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
-  match microvm_ci_admission(executor: runner_slot_instance_name(slot: slot) as NonEmptyStr,
-    sanction: fleet_cell_sanction(slot: slot),
-    readiness: cell_incarnation_admission(store: read_cell_readiness_store(), cell: snapshot.cell,
+  match gunbc.runner.runner_microvm_ci_admission.microvm_ci_admission(executor: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as std.types.NonEmptyStr,
+    sanction: gunbc.runner.runner_slot_allocation.fleet_cell_sanction(slot: slot),
+    readiness: gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: gunbc.runner.runner_microvm_cell_readiness_store.read_cell_readiness_store(), cell: snapshot.cell,
       allocation_generation: snapshot.generation)) {
-    MicrovmCiAdmissionRefused { reason } => SlotControllerRefused { refusal: WorkloadAdmissionRefused { detail: reason } }
-    MicrovmCiRecoveryRequired { bound } => match resolve_network_subject(slot: slot) {
+    gunbc.runner.runner_microvm_ci_admission.MicrovmCiAdmissionRefused { reason } => SlotControllerRefused { refusal: WorkloadAdmissionRefused { detail: reason } }
+    gunbc.runner.runner_microvm_ci_admission.MicrovmCiRecoveryRequired { bound } => match resolve_network_subject(slot: slot) {
       NetworkSubjectRefused { refusal } => SlotControllerRefused { refusal: refusal }
-      NetworkSubjectResolved { subject } => SlotControllerRan { outcome: ControllerRecovered {
-        teardown: run_teardown(bound: bound, subject: subject, trigger: ControllerLost),
+      NetworkSubjectResolved { subject } => SlotControllerRan { outcome: gunbc.runner.runner_microvm_lifecycle_realize.ControllerRecovered {
+        teardown: gunbc.runner.runner_microvm_lifecycle_realize.run_teardown(bound: bound, subject: subject, trigger: gunbc.runner.runner_microvm_lifecycle.ControllerLost),
       } }
     }
-    MicrovmCiLaunchAdmitted => slot_controller_launch_admitted(slot: slot, snapshot: snapshot,
+    gunbc.runner.runner_microvm_ci_admission.MicrovmCiLaunchAdmitted => slot_controller_launch_admitted(slot: slot, snapshot: snapshot,
       bins: bins, image: image, invocation_id: invocation_id)
   }
 }
 
-fn slot_controller_launch_admitted(slot: RunnerSlotIdentity, snapshot: RequiredBuildCellSnapshot,
-  bins: LocusBinaries, image: GuestImageSources, invocation_id: NonEmptyStr) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "slot_controller_on_reservation")]
+fn slot_controller_launch_admitted(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, snapshot: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot,
+  bins: LocusBinaries, image: GuestImageSources, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome
+  uses net: std.resources.Network, fs: std.resources.Filesystem
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "slot_controller_on_reservation")]
 {
   if !path_is_executable(path: bins.firecracker) {
     SlotControllerRefused { refusal: ReleaseLocusIncomplete { path: bins.firecracker } }
@@ -367,13 +219,13 @@ fn slot_controller_launch_admitted(slot: RunnerSlotIdentity, snapshot: RequiredB
   } else if !path_exists(path: image.rootfs) {
     SlotControllerRefused { refusal: GuestImageIncomplete { path: image.rootfs } }
   } else {
-  let binding = bind_microvm_to_cell(snapshot: snapshot)
+  let binding = gunbc.runner.runner_microvm_attempt.bind_microvm_to_cell(snapshot: snapshot)
   match binding {
-    VmUnboundCellNotOwned { cause: c } => SlotControllerRefused { refusal: CellNotBound { cause: c } }
-    VmBoundToOwnedCell { attempt: attempt, rootfs_path: _, vm_config_path: _, unit_name: _, slice_property: _ } =>
-      match gunbc_runner_microvm_shape_for_slot(slot: slot) {
-        MicroVmShapeRefused { refusal: r } => SlotControllerRefused { refusal: ShapeRefused { detail: runner_microvm_shape_refusal_text(r: r) } }
-        MicroVmShapeResolved { shape: shape } =>
+    gunbc.runner.runner_microvm_attempt.VmUnboundCellNotOwned { cause: c } => SlotControllerRefused { refusal: CellNotBound { cause: c } }
+    gunbc.runner.runner_microvm_attempt.VmBoundToOwnedCell { attempt: attempt, rootfs_path: _, vm_config_path: _, unit_name: _, slice_property: _ } =>
+      match gunbc.runner.runner_microvm.gunbc_runner_microvm_shape_for_slot(slot: slot) {
+        gunbc.runner.runner_microvm.MicroVmShapeRefused { refusal: r } => SlotControllerRefused { refusal: ShapeRefused { detail: gunbc.runner.runner_microvm.runner_microvm_shape_refusal_text(r: r) } }
+        gunbc.runner.runner_microvm.MicroVmShapeResolved { shape: shape } =>
           match resolve_network_subject(slot: slot) {
             NetworkSubjectRefused { refusal: r } => SlotControllerRefused { refusal: r }
             NetworkSubjectResolved { subject: subject } =>
@@ -391,58 +243,58 @@ fn slot_controller_launch_admitted(slot: RunnerSlotIdentity, snapshot: RequiredB
   }
 }
 
-fn minted_registration(mint: JitMintPerformance) -> Int? {
+fn minted_registration(mint: gunbc.github_effect_perform.JitMintPerformance) -> Int? {
   match mint {
-    JitMintReceived { delivery: d } =>
+    gunbc.github_effect_perform.JitMintReceived { delivery: d } =>
       match d {
-        JitCredentialBoundToAttempt { bound: b } => Present { value: b.runner_id }
-        JitCredentialNotDispatched { refusal: _ } => none
-        JitCredentialMintNotCreated { outcome: _ } => none
+        gunbc.runner.runner_jit_perform.JitCredentialBoundToAttempt { bound: b } => std.optional.Present { value: b.runner_id }
+        gunbc.runner.runner_jit_perform.JitCredentialNotDispatched { refusal: _ } => none
+        gunbc.runner.runner_jit_perform.JitCredentialMintNotCreated { outcome: _ } => none
       }
-    JitMintAppKeyNotCustodied { app: _ } => none
-    JitMintClockUnread { detail: _ } => none
-    JitMintAppJwtUnsigned { detail: _ } => none
-    JitMintStepNotSucceeded { step: _, performance: _ } => none
-    JitMintTokenForAnotherInstallation { app: _, installation: _ } => none
+    gunbc.github_effect_perform.JitMintAppKeyNotCustodied { app: _ } => none
+    gunbc.github_effect_perform.JitMintClockUnread { detail: _ } => none
+    gunbc.github_effect_perform.JitMintAppJwtUnsigned { detail: _ } => none
+    gunbc.github_effect_perform.JitMintStepNotSucceeded { step: _, performance: _ } => none
+    gunbc.github_effect_perform.JitMintTokenForAnotherInstallation { app: _, installation: _ } => none
   }
 }
 
 fn attempt_identity_for(
-  snapshot: RequiredBuildCellSnapshot,
-  attempt: MicroVmAttempt,
-  invocation_id: NonEmptyStr,
+  snapshot: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot,
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt,
+  invocation_id: std.types.NonEmptyStr,
   registration: Int,
   bins: LocusBinaries,
-) -> AttemptIdentity {
-  AttemptIdentity {
+) -> gunbc.runner.runner_microvm_lifecycle.AttemptIdentity {
+  gunbc.runner.runner_microvm_lifecycle.AttemptIdentity {
     attempt: attempt,
     allocation_generation: snapshot.generation,
     invocation_id: invocation_id,
-    workload: GitHubRunnerWorkload { registration_id: to_string(registration) as NonEmptyStr },
-    credential_device_path: join([attempt_jail_chroot_root(attempt: attempt, firecracker_binary: bins.firecracker), jail_jit_path as String], ""),
+    workload: gunbc.runner.runner_microvm_cell_readiness.GitHubRunnerWorkload { registration_id: to_string(registration) as std.types.NonEmptyStr },
+    credential_device_path: join([gunbc.runner.runner_attempt_launch.attempt_jail_chroot_root(attempt: attempt, firecracker_binary: bins.firecracker), gunbc.runner.runner_attempt_launch.jail_jit_path as String], ""),
 
   }
 }
 
 fn slot_controller_launch(
-  snapshot: RequiredBuildCellSnapshot,
-  attempt: MicroVmAttempt,
-  shape: RunnerMicroVmShape,
-  subject: SlotNetworkSanitationSubject,
+  snapshot: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot,
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt,
+  shape: gunbc.runner.runner_microvm.RunnerMicroVmShape,
+  subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
   bins: LocusBinaries,
   image: GuestImageSources,
-  invocation_id: NonEmptyStr,
-  mint: JitMintPerformance,
+  invocation_id: std.types.NonEmptyStr,
+  mint: gunbc.github_effect_perform.JitMintPerformance,
 ) -> SlotControllerOutcome
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
-  let plan = plan_attempt_launch_cell_granted(
+  let plan = gunbc.runner.runner_attempt_launch.plan_attempt_launch_cell_granted(
     snapshot: snapshot,
-    work: microvm_shakedown_work(),
+    work: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_work(),
     allocation_generation: snapshot.generation,
     attempt: attempt,
     mint: mint,
-    ground: observe_attempt_ground(attempt: attempt),
+    ground: gunbc.runner.runner_microvm_lifecycle_realize.observe_attempt_ground(attempt: attempt),
     jailer_binary: bins.jailer,
     firecracker_binary: bins.firecracker,
     kernel_source: image.kernel,
@@ -450,16 +302,16 @@ fn slot_controller_launch(
     shape: shape,
   )
   match minted_registration(mint: mint) {
-    Present { value: registration } =>
+    std.optional.Present { value: registration } =>
       SlotControllerRan {
-        outcome: run_controller(
+        outcome: gunbc.runner.runner_microvm_lifecycle_realize.run_controller(
           identity: attempt_identity_for(snapshot: snapshot, attempt: attempt, invocation_id: invocation_id, registration: registration, bins: bins),
           allocation_generation: snapshot.generation,
           plan: plan,
           subject: subject,
         ),
       }
-    Absent => SlotControllerRefused { refusal: LaunchNotPlanned { plan: plan } }
+    std.optional.Absent => SlotControllerRefused { refusal: LaunchNotPlanned { plan: plan } }
   }
 }
 
@@ -467,7 +319,7 @@ fn refusal_text(r: SlotControllerRefusal) -> String {
   match r {
     EnvironmentAbsent { name: n } => join(["EnvironmentAbsent ", n, " -- the unit did not set it, so the controller cannot name its slot or locus"], "")
     SlotNotAFabricMember { instance: i } => join(["SlotNotAFabricMember ", i, " -- not in gunbc.runner.runner_slot_allocation fabric_execution_slot_identities"], "")
-    SlotHostBindingRefused { cause: c } => join(["SlotHostBindingRefused ", microvm_host_binding_refusal_text(c: c)], "")
+    SlotHostBindingRefused { cause: c } => join(["SlotHostBindingRefused ", gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c)], "")
     ReleaseLocusIncomplete { path: p } => join(["ReleaseLocusIncomplete ", p, " is not an executable in the release locus"], "")
     GuestImageIncomplete { path: p } => join(["GuestImageIncomplete ", p, " is absent"], "")
     ReservationNotObserved { observation: o } => join(["ReservationNotObserved ", reservation_observation_text(o: o)], "")
@@ -481,17 +333,17 @@ fn refusal_text(r: SlotControllerRefusal) -> String {
   }
 }
 
-fn reservation_observation_text(o: RequiredBuildCellObservation) -> String {
+fn reservation_observation_text(o: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellObservation) -> String {
   match o {
-    RequiredBuildCellObserved { snapshot: _ } => "observed"
-    ReservationAbsent { slot_key: k } => join(["no reservation holds ", k as String], "")
-    ReservationUnreadable { slot_key: k, cause: c } => join(["the allocation store could not be read for ", k as String, ": ", cas_unreadable_slot_detail(cause: c)], "")
-    ReservationPayloadUndecodable { slot_key: k, detail: d } => join(["the hold payload for ", k as String, " did not decode: ", d as String], "")
-    ReservationPayloadWorkMismatch { slot_key: k } => join(["the hold on ", k as String, " belongs to a different demand/offer than the shakedown's"], "")
-    ReservationHeldPreCutover { slot_key: k, generation: g } => join(["the hold on ", k as String, " at generation ", to_string(g), " is a pre-cutover reservation, not a grant; it is not planned over until released or proven ended"], "")
-    SelectedOfferCellMismatch { slot_key: k, executor: e } => join(["the shakedown offer's executor ", e as String, " is not the slot key ", k as String], "")
-    CellSubstrateNotConverged { cell: c } => join(["the cell substrate for ", c as String, " is not converged"], "")
-    UnownedCell { cell: c } => join(["the cell ", c as String, " is not owned"], "")
+    gunbc.fabric.fabric_required_build_cell.RequiredBuildCellObserved { snapshot: _ } => "observed"
+    gunbc.fabric.fabric_required_build_cell.ReservationAbsent { slot_key: k } => join(["no reservation holds ", k as String], "")
+    gunbc.fabric.fabric_required_build_cell.ReservationUnreadable { slot_key: k, cause: c } => join(["the allocation store could not be read for ", k as String, ": ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)], "")
+    gunbc.fabric.fabric_required_build_cell.ReservationPayloadUndecodable { slot_key: k, detail: d } => join(["the hold payload for ", k as String, " did not decode: ", d as String], "")
+    gunbc.fabric.fabric_required_build_cell.ReservationPayloadWorkMismatch { slot_key: k } => join(["the hold on ", k as String, " belongs to a different demand/offer than the shakedown's"], "")
+    gunbc.fabric.fabric_required_build_cell.ReservationHeldPreCutover { slot_key: k, generation: g } => join(["the hold on ", k as String, " at generation ", to_string(g), " is a pre-cutover reservation, not a grant; it is not planned over until released or proven ended"], "")
+    gunbc.fabric.fabric_required_build_cell.SelectedOfferCellMismatch { slot_key: k, executor: e } => join(["the shakedown offer's executor ", e as String, " is not the slot key ", k as String], "")
+    gunbc.fabric.fabric_required_build_cell.CellSubstrateNotConverged { cell: c } => join(["the cell substrate for ", c as String, " is not converged"], "")
+    gunbc.fabric.fabric_required_build_cell.UnownedCell { cell: c } => join(["the cell ", c as String, " is not owned"], "")
   }
 }
 
@@ -504,33 +356,33 @@ fn outcome_text(o: SlotControllerOutcome) -> String {
   }
 }
 
-fn controller_outcome_label(c: ControllerOutcome) -> String {
+fn controller_outcome_label(c: gunbc.runner.runner_microvm_lifecycle_realize.ControllerOutcome) -> String {
   match c {
-    ControllerRefusedAdmission { admission: _ } => "controller-refused-admission"
-    ControllerRefusedBinding { binding: _ } => "controller-refused-binding"
-    ControllerQuarantinedUnattributedResidue { persisted: _ } => "controller-quarantined-unattributed-residue"
-    ControllerStartNotRecorded { persisted: _ } => "controller-start-not-recorded"
-    ControllerRecovered { teardown: _ } => "controller-recovered"
-    ControllerRanAttempt { launch: _, trigger: _, bring_up: b, teardown: t } => join(["controller-ran-attempt ", guest_bring_up_text(r: b), " ", teardown_cleanup_text(t: t)], "")
+    gunbc.runner.runner_microvm_lifecycle_realize.ControllerRefusedAdmission { admission: _ } => "controller-refused-admission"
+    gunbc.runner.runner_microvm_lifecycle_realize.ControllerRefusedBinding { binding: _ } => "controller-refused-binding"
+    gunbc.runner.runner_microvm_lifecycle_realize.ControllerQuarantinedUnattributedResidue { persisted: _ } => "controller-quarantined-unattributed-residue"
+    gunbc.runner.runner_microvm_lifecycle_realize.ControllerStartNotRecorded { persisted: _ } => "controller-start-not-recorded"
+    gunbc.runner.runner_microvm_lifecycle_realize.ControllerRecovered { teardown: _ } => "controller-recovered"
+    gunbc.runner.runner_microvm_lifecycle_realize.ControllerRanAttempt { launch: _, trigger: _, bring_up: b, teardown: t } => join(["controller-ran-attempt ", gunbc.runner.runner_microvm_lifecycle.guest_bring_up_text(r: b), " ", gunbc.runner.runner_microvm_lifecycle_realize.teardown_cleanup_text(t: t)], "")
   }
 }
 
-fn microvm_slot_controller_main() -> ProcessExit
-  uses net: Network, fs: Filesystem
+fn microvm_slot_controller_main() -> std.process.ProcessExit
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
-  match environment_value(name: microvm_slot_env_name) {
-    Absent => exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: microvm_slot_env_name }))
-    Present { value: instance } =>
-      match environment_value(name: microvm_release_dir_env_name) {
-        Absent => exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: microvm_release_dir_env_name }))
-        Present { value: release_dir } =>
+  match environment_value(name: gunbc.runner.runner_microvm_slot_unit.microvm_slot_env_name) {
+    std.optional.Absent => std.process.exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: gunbc.runner.runner_microvm_slot_unit.microvm_slot_env_name }))
+    std.optional.Present { value: instance } =>
+      match environment_value(name: gunbc.runner.runner_microvm_slot_unit.microvm_release_dir_env_name) {
+        std.optional.Absent => std.process.exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: gunbc.runner.runner_microvm_slot_unit.microvm_release_dir_env_name }))
+        std.optional.Present { value: release_dir } =>
           match environment_value(name: systemd_invocation_id_env_name) {
-            Absent => exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: systemd_invocation_id_env_name }))
-            Present { value: invocation } =>
+            std.optional.Absent => std.process.exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: systemd_invocation_id_env_name }))
+            std.optional.Present { value: invocation } =>
               controller_exit(
                 instance: instance,
-                invocation_id: invocation as NonEmptyStr,
-                outcome: slot_controller_dispatch(instance: instance, release_dir: release_dir, invocation_id: invocation as NonEmptyStr),
+                invocation_id: invocation as std.types.NonEmptyStr,
+                outcome: slot_controller_dispatch(instance: instance, release_dir: release_dir, invocation_id: invocation as std.types.NonEmptyStr),
               )
           }
       }
@@ -539,71 +391,71 @@ fn microvm_slot_controller_main() -> ProcessExit
 
 data systemd_invocation_id_env_name: String = "INVOCATION_ID"
 
-fn controller_exit(instance: String, invocation_id: NonEmptyStr, outcome: SlotControllerOutcome) -> ProcessExit
-  uses fs: Filesystem
+fn controller_exit(instance: String, invocation_id: std.types.NonEmptyStr, outcome: SlotControllerOutcome) -> std.process.ProcessExit
+  uses fs: std.resources.Filesystem
 {
   let text = outcome_text(o: outcome)
-  match microvm_receipt_store(tree: host_state_tree()) {
-    MicrovmReceiptStoreUnready { detail } =>
-      exit_failure(reason: join(["microvm_slot_controller ", instance, ": the receipt store is unready: ", detail, " -- outcome was: ", text], ""))
-    MicrovmReceiptStoreReady { store } =>
-      match microvm_receipt_record(store: store, writer: ControllerReceipts { instance: instance }, invocation_id: invocation_id, content: concat(text, "\n")) {
-        CreateOnceRefused { path, cause } =>
-          exit_failure(reason: join(["microvm_slot_controller ", instance, ": receipt write refused at ", path, ": ", cause, " -- outcome was: ", text], ""))
-        CreateOnceAlreadyRecorded { path } =>
-          exit_failure(reason: join(["microvm_slot_controller ", instance, ": a receipt already exists at ", path, " and is never overwritten -- outcome was: ", text], ""))
-        CreateOnceRecorded { path: _ } => controller_exit_code(instance: instance, text: text, outcome: outcome)
+  match gunbc.runner.runner_microvm_slot_unit.microvm_receipt_store(tree: gunbc.host_state_root.host_state_tree()) {
+    gunbc.runner.runner_microvm_slot_unit.MicrovmReceiptStoreUnready { detail } =>
+      std.process.exit_failure(reason: join(["microvm_slot_controller ", instance, ": the receipt store is unready: ", detail, " -- outcome was: ", text], ""))
+    gunbc.runner.runner_microvm_slot_unit.MicrovmReceiptStoreReady { store } =>
+      match gunbc.runner.runner_microvm_slot_unit.microvm_receipt_record(store: store, writer: (gunbc.runner.runner_microvm_slot_unit.ControllerReceipts { instance: instance }), invocation_id: invocation_id, content: concat(text, "\n")) {
+        gunbc.durable_create_once.CreateOnceRefused { path, cause } =>
+          std.process.exit_failure(reason: join(["microvm_slot_controller ", instance, ": receipt write refused at ", path, ": ", cause, " -- outcome was: ", text], ""))
+        gunbc.durable_create_once.CreateOnceAlreadyRecorded { path } =>
+          std.process.exit_failure(reason: join(["microvm_slot_controller ", instance, ": a receipt already exists at ", path, " and is never overwritten -- outcome was: ", text], ""))
+        gunbc.durable_create_once.CreateOnceRecorded { path: _ } => controller_exit_code(instance: instance, text: text, outcome: outcome)
       }
   }
 }
 
-fn controller_exit_code(instance: String, text: String, outcome: SlotControllerOutcome) -> ProcessExit {
+fn controller_exit_code(instance: String, text: String, outcome: SlotControllerOutcome) -> std.process.ProcessExit {
   match outcome {
-    SlotControllerRan { outcome: _ } => ExitSuccess
-    SlotControllerSettledWithoutLaunch { reason: _ } => ExitSuccess
-    SlotControllerCommissioned => ExitSuccess
-    SlotControllerRefused { refusal: _ } => exit_failure(reason: join(["microvm_slot_controller ", instance, ": ", text], ""))
+    SlotControllerRan { outcome: _ } => std.process.ExitSuccess
+    SlotControllerSettledWithoutLaunch { reason: _ } => std.process.ExitSuccess
+    SlotControllerCommissioned => std.process.ExitSuccess
+    SlotControllerRefused { refusal: _ } => std.process.exit_failure(reason: join(["microvm_slot_controller ", instance, ": ", text], ""))
   }
 }
 
 fn run_workspace_slot(
-  binding: WorkspaceLaunchBinding,
-  subject: SlotNetworkSanitationSubject,
+  binding: gunbc.runner.workspace_microvm.WorkspaceLaunchBinding,
+  subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
   bins: LocusBinaries,
-  invocation_id: NonEmptyStr,
-  allocation_store: FabricStorageBinding,
-) -> ControllerOutcome {
-  let identity = workspace_attempt_identity(binding: binding, invocation_id: invocation_id, firecracker_binary: bins.firecracker)
-  let plan = workspace_launch_plan(binding: binding, ground: observe_attempt_ground(attempt: binding.attempt), jailer_binary: bins.jailer, firecracker_binary: bins.firecracker)
-  run_controller_with_wait(
+  invocation_id: std.types.NonEmptyStr,
+  allocation_store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+) -> gunbc.runner.runner_microvm_lifecycle_realize.ControllerOutcome {
+  let identity = gunbc.runner.workspace_microvm.workspace_attempt_identity(binding: binding, invocation_id: invocation_id, firecracker_binary: bins.firecracker)
+  let plan = gunbc.runner.workspace_microvm.workspace_launch_plan(binding: binding, ground: gunbc.runner.runner_microvm_lifecycle_realize.observe_attempt_ground(attempt: binding.attempt), jailer_binary: bins.jailer, firecracker_binary: bins.firecracker)
+  gunbc.runner.runner_microvm_lifecycle_realize.run_controller_with_wait(
     identity: identity, allocation_generation: binding.reservation.generation, plan: plan, subject: subject,
     await_workload: (live, launch) => {
-      let terminal = workspace_await_allocation(
+      let terminal = gunbc.workspace_allocation_wait.workspace_await_allocation(
         store: allocation_store, owner: binding.reservation.request.owner,
         idempotency_key: binding.reservation.request.idempotency_key,
         identity: live, launch: launch,
         observe_connection: (observed, started) => workspace_observe_admitted_connection(store: allocation_store, identity: observed, launch: started, owner: binding.reservation.request.owner),
       )
-      let measured = workspace_capture_runtime_metrics(store: workspace_metrics_store(binding: allocation_store), reservation: binding.reservation, identity: live, launch: launch)
+      let measured = gunbc.workspace_allocation_metrics.workspace_capture_runtime_metrics(store: gunbc.workspace_allocation_metrics.workspace_metrics_store(binding: allocation_store), reservation: binding.reservation, identity: live, launch: launch)
       if measured { terminal } else { terminal }
     },
   )
 }
 
-fn workspace_observe_admitted_connection(store: FabricStorageBinding, identity: AttemptIdentity, launch: AttemptLaunch, owner: PrincipalRef) -> WorkspaceConnectionReading {
-  match workspace_enrolled_ssh_access(owner: owner) {
-    Absent => WorkspaceConnectionUnavailable { reason: "workspace owner has no admitted SSH access policy" }
-    Present { value: access } => match access {
-      WorkspaceSshFromHost { identity_file } => workspace_observe_connection(identity: identity, launch: launch,
-        route: WorkspaceDirectSsh { slot: identity.attempt.slot, identity_file: identity_file })
-      WorkspaceSshThroughGateway => match workspace_fleet_gateway(slot: identity.attempt.slot) {
-        Absent => WorkspaceConnectionUnavailable { reason: "fleet tailnet gateway is unconfigured" }
-        Present { value: gateway } => match clock_now_probed_at() {
-          Absent => WorkspaceConnectionUnavailable { reason: "gateway admission clock is unreadable" }
-          Present { value: now } => match workspace_current_gateway_connection(store: workspace_gateway_store(binding: store), slot: identity.attempt.slot, now: now) {
-            WorkspaceGatewayUnavailable { reason } => WorkspaceConnectionUnavailable { reason: reason as String }
-            WorkspaceGatewayReady { known_host } => workspace_observe_connection(identity: identity, launch: launch,
-              route: WorkspaceGatewaySsh { gateway: gateway, known_host: known_host })
+fn workspace_observe_admitted_connection(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, launch: gunbc.runner.runner_microvm_lifecycle_realize.AttemptLaunch, owner: gunbc.principal_projection.PrincipalRef) -> gunbc.runner.workspace_microvm_access.WorkspaceConnectionReading {
+  match gunbc.workspace_allocation_policy.workspace_enrolled_ssh_access(owner: owner) {
+    std.optional.Absent => gunbc.runner.workspace_microvm_access.WorkspaceConnectionUnavailable { reason: "workspace owner has no admitted SSH access policy" }
+    std.optional.Present { value: access } => match access {
+      gunbc.workspace_ssh_access.WorkspaceSshFromHost { identity_file } => gunbc.runner.workspace_microvm_access.workspace_observe_connection(identity: identity, launch: launch,
+        route: gunbc.workspace_ssh_access.WorkspaceDirectSsh { slot: identity.attempt.slot, identity_file: identity_file })
+      gunbc.workspace_ssh_access.WorkspaceSshThroughGateway => match gunbc.workspace_gateway.workspace_fleet_gateway(slot: identity.attempt.slot) {
+        std.optional.Absent => gunbc.runner.workspace_microvm_access.WorkspaceConnectionUnavailable { reason: "fleet tailnet gateway is unconfigured" }
+        std.optional.Present { value: gateway } => match gunbc.clock_read.clock_now_probed_at() {
+          std.optional.Absent => gunbc.runner.workspace_microvm_access.WorkspaceConnectionUnavailable { reason: "gateway admission clock is unreadable" }
+          std.optional.Present { value: now } => match gunbc.workspace_gateway_store.workspace_current_gateway_connection(store: gunbc.workspace_gateway_store.workspace_gateway_store(binding: store), slot: identity.attempt.slot, now: now) {
+            gunbc.workspace_gateway_store.WorkspaceGatewayUnavailable { reason } => gunbc.runner.workspace_microvm_access.WorkspaceConnectionUnavailable { reason: reason as String }
+            gunbc.workspace_gateway_store.WorkspaceGatewayReady { known_host } => gunbc.runner.workspace_microvm_access.workspace_observe_connection(identity: identity, launch: launch,
+              route: gunbc.workspace_ssh_access.WorkspaceGatewaySsh { gateway: gateway, known_host: known_host })
           }
         }
       }
@@ -611,51 +463,51 @@ fn workspace_observe_admitted_connection(store: FabricStorageBinding, identity: 
   }
 }
 
-fn slot_controller_dispatch(instance: String, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
+fn slot_controller_dispatch(instance: String, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
   match environment_value(name: "CREDENTIALS_DIRECTORY") {
-    Absent => slot_controller(instance: instance, release_dir: release_dir, invocation_id: invocation_id)
-    Present { value: directory } => {
-      let path = join([directory, "/", workspace_launch_credential_id as String], "")
-      let read = Filesystem.Read(path: path)
-      match filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
-        FilesystemExactPathAbsent { path: _ } => slot_controller(instance: instance, release_dir: release_dir, invocation_id: invocation_id)
-        FilesystemExactPathRead { path: _, content: text } => workspace_slot_dispatch_directive(text: text, instance: instance, release_dir: release_dir, invocation_id: invocation_id)
-        FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => workspace_slot_refused(reason: "workspace invocation credential is present but unreadable")
-        FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => workspace_slot_refused(reason: "workspace invocation credential is present but unreadable")
+    std.optional.Absent => slot_controller(instance: instance, release_dir: release_dir, invocation_id: invocation_id)
+    std.optional.Present { value: directory } => {
+      let path = join([directory, "/", gunbc.runner.runner_microvm_slot_unit.workspace_launch_credential_id as String], "")
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+        extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => slot_controller(instance: instance, release_dir: release_dir, invocation_id: invocation_id)
+        extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: text } => workspace_slot_dispatch_directive(text: text, instance: instance, release_dir: release_dir, invocation_id: invocation_id)
+        extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => workspace_slot_refused(reason: "workspace invocation credential is present but unreadable")
+        extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => workspace_slot_refused(reason: "workspace invocation credential is present but unreadable")
       }
     }
   }
 }
 
-fn workspace_slot_dispatch_directive(text: String, instance: String, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
-  let commissioning = match parse_json_document(s: text) {
-    JsonDocumentParsed { value: body } => match json_field_string(obj: body, key: "schema") {
-      FieldRead { value: schema } => schema == "workspace-commissioning/v1"
+fn workspace_slot_dispatch_directive(text: String, instance: String, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
+  let commissioning = match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: body } => match extdeps.languages.json.parse.json_field_string(obj: body, key: "schema") {
+      extdeps.languages.json.parse.FieldRead { value: schema } => schema == "workspace-commissioning/v1"
       FieldAbsent => false
-      FieldMalformed { cause: _ } => false
+      extdeps.languages.json.parse.FieldMalformed { cause: _ } => false
     }
-    JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
   }
   if commissioning {
-    match workspace_commissioning_directive_from_text(text: text) {
-      WorkspaceCommissioningDirectiveRefused { reason } => workspace_commissioning_slot_refused(reason: reason)
-      WorkspaceCommissioningDirectiveReady { provenance } => match slot_of_instance(instance: instance) {
-        Absent => workspace_commissioning_slot_refused(reason: "unit instance is not a fabric slot")
-        Present { value: slot } => if slot != provenance.slot {
+    match gunbc.workspace_commissioning_directive.workspace_commissioning_directive_from_text(text: text) {
+      gunbc.workspace_commissioning_directive.WorkspaceCommissioningDirectiveRefused { reason } => workspace_commissioning_slot_refused(reason: reason)
+      gunbc.workspace_commissioning_directive.WorkspaceCommissioningDirectiveReady { provenance } => match slot_of_instance(instance: instance) {
+        std.optional.Absent => workspace_commissioning_slot_refused(reason: "unit instance is not a fabric slot")
+        std.optional.Present { value: slot } => if slot != provenance.slot {
           workspace_commissioning_slot_refused(reason: "credential names a different slot from its unit")
         } else { match bind_slot_host(slot: slot) {
-          MicrovmHostBindingRefused { cause } => workspace_commissioning_slot_refused(reason: microvm_host_binding_refusal_text(c: cause))
-          MicrovmHostBound { spec, host: _ } => match resolve_network_subject(slot: slot) {
+          gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause } => workspace_commissioning_slot_refused(reason: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: cause))
+          gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec, host: _ } => match resolve_network_subject(slot: slot) {
             NetworkSubjectRefused { refusal } => workspace_commissioning_slot_refused(reason: refusal_text(r: refusal))
-            NetworkSubjectResolved { subject } => match workspace_observe_commissioning_admission(
-              provenance: provenance, release_dir: release_dir as NonEmptyStr, login: spec.job_user, network: subject) {
-              WorkspaceCommissioningRefused { reason } => workspace_commissioning_slot_refused(reason: reason)
-              WorkspaceCommissioningReady { commissioned } => match workspace_executor_claim_controller(provenance: provenance, invocation: invocation_id) {
-                WorkspaceExecutorControllerRefused { reason } => workspace_commissioning_slot_refused(reason: reason)
-                WorkspaceExecutorControllerAdmitted { permit } => match workspace_commissioning_reconcile(
+            NetworkSubjectResolved { subject } => match gunbc.workspace_commissioning_admission_observe.workspace_observe_commissioning_admission(
+              provenance: provenance, release_dir: release_dir as std.types.NonEmptyStr, login: spec.job_user, network: subject) {
+              gunbc.workspace_commissioning.WorkspaceCommissioningRefused { reason } => workspace_commissioning_slot_refused(reason: reason)
+              gunbc.workspace_commissioning.WorkspaceCommissioningReady { commissioned } => match gunbc.workspace_commissioning_executor_fence.workspace_executor_claim_controller(provenance: provenance, invocation: invocation_id) {
+                gunbc.workspace_commissioning_executor_fence.WorkspaceExecutorControllerRefused { reason } => workspace_commissioning_slot_refused(reason: reason)
+                gunbc.workspace_commissioning_executor_fence.WorkspaceExecutorControllerAdmitted { permit } => match gunbc.workspace_commissioning_controller.workspace_commissioning_reconcile(
                 admitted: commissioned, provenance: provenance, network: subject, execution: permit) {
-                WorkspaceCommissioningComplete => SlotControllerCommissioned
-                WorkspaceCommissioningReconciliationRefused { reason } => workspace_commissioning_slot_refused(reason: reason)
+                gunbc.workspace_commissioning_controller.WorkspaceCommissioningComplete => SlotControllerCommissioned
+                gunbc.workspace_commissioning_controller.WorkspaceCommissioningReconciliationRefused { reason } => workspace_commissioning_slot_refused(reason: reason)
                 WorkspaceCommissioningProgress => workspace_commissioning_slot_refused(reason: "commissioning has an outstanding phase")
               }
               }
@@ -671,24 +523,24 @@ fn workspace_commissioning_slot_refused(reason: String) -> SlotControllerOutcome
   SlotControllerRefused { refusal: WorkloadAdmissionRefused { detail: concat("commissioning: ", reason) } }
 }
 
-fn workspace_slot_dispatch_launch(text: String, instance: String, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
-  match workspace_launch_directive_from_text(text: text) {
-    WorkspaceLaunchDirectiveRefused { reason } => workspace_slot_refused(reason: reason)
-    WorkspaceLaunchDirectiveReady { directive } => match slot_of_instance(instance: instance) {
-      Absent => SlotControllerRefused { refusal: SlotNotAFabricMember { instance: instance } }
-      Present { value: slot } => match bind_slot_host(slot: slot) {
-        MicrovmHostBindingRefused { cause: c } => SlotControllerRefused { refusal: SlotHostBindingRefused { cause: c } }
-        MicrovmHostBound { spec: _, host: _ } => {
-          let store = fabric_state_storage_binding()
-          match workspace_installed_policy() {
-          WorkspacePolicyRefused { reason } => workspace_slot_refused(reason: reason)
-          WorkspacePolicyAdmitted { policy } => match workspace_owner_enrollment(policy: policy, owner: directive.allocation.request.owner) {
-            Absent => workspace_slot_refused(reason: "workspace directive owner is not enrolled by the installed allocation policy")
-            Present { value: enrollment } => match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: enrollment.principal) {
-              WorkspaceStoreUnreadable { reason } => workspace_slot_refused(reason: reason)
-              WorkspaceStoreReadOk { snapshot: ledger } =>
-                if workspace_launch_directive_matches(directive: directive, observed: ledger, authorized_owner: enrollment.principal,
-                  host: slot.host as NonEmptyStr, slot_instance: instance as NonEmptyStr, release_dir: release_dir as NonEmptyStr, fabric_root: fabric_allocation_store_path(tree: host_state_tree())) {
+fn workspace_slot_dispatch_launch(text: String, instance: String, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
+  match gunbc.workspace_allocation_launch_directive.workspace_launch_directive_from_text(text: text) {
+    gunbc.workspace_allocation_launch_directive.WorkspaceLaunchDirectiveRefused { reason } => workspace_slot_refused(reason: reason)
+    gunbc.workspace_allocation_launch_directive.WorkspaceLaunchDirectiveReady { directive } => match slot_of_instance(instance: instance) {
+      std.optional.Absent => SlotControllerRefused { refusal: SlotNotAFabricMember { instance: instance } }
+      std.optional.Present { value: slot } => match bind_slot_host(slot: slot) {
+        gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: c } => SlotControllerRefused { refusal: SlotHostBindingRefused { cause: c } }
+        gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: _, host: _ } => {
+          let store = gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding()
+          match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+          gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason } => workspace_slot_refused(reason: reason)
+          gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } => match gunbc.workspace_allocation_admission.workspace_owner_enrollment(policy: policy, owner: directive.allocation.request.owner) {
+            std.optional.Absent => workspace_slot_refused(reason: "workspace directive owner is not enrolled by the installed allocation policy")
+            std.optional.Present { value: enrollment } => match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: enrollment.principal) {
+              gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason } => workspace_slot_refused(reason: reason)
+              gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: ledger } =>
+                if gunbc.workspace_allocation_launch_directive.workspace_launch_directive_matches(directive: directive, observed: ledger, authorized_owner: enrollment.principal,
+                  host: slot.host as std.types.NonEmptyStr, slot_instance: instance as std.types.NonEmptyStr, release_dir: release_dir as std.types.NonEmptyStr, fabric_root: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.host_state_tree())) {
                   workspace_slot_apply_if_needed(allocation: directive.allocation, slot: slot, store: store, release_dir: release_dir, invocation_id: invocation_id)
                 } else { workspace_slot_refused(reason: "workspace invocation contradicts its planned owner revision, allocation, host, slot or installed artifact") }
             }
@@ -704,61 +556,61 @@ fn workspace_slot_refused(reason: String) -> SlotControllerOutcome {
   SlotControllerRefused { refusal: ShapeRefused { detail: reason } }
 }
 
-fn workspace_slot_from_ledger(allocation: WorkspaceAllocation, store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
-  match clock_now_probed_at() {
-    Absent => workspace_slot_refused(reason: "workspace desired-state clock is unreadable")
-    Present { value: now } => match workspace_record_expiry(store: store, owner: allocation.request.owner,
+fn workspace_slot_from_ledger(allocation: gunbc.workspace_allocation_store.WorkspaceAllocation, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
+  match gunbc.clock_read.clock_now_probed_at() {
+    std.optional.Absent => workspace_slot_refused(reason: "workspace desired-state clock is unreadable")
+    std.optional.Present { value: now } => match gunbc.workspace_allocation_lease.workspace_record_expiry(store: store, owner: allocation.request.owner,
       idempotency_key: allocation.request.idempotency_key, observed_at: now) {
-      WorkspaceStoreWritten { allocation: current } => workspace_slot_from_current_ledger(allocation: current, store: store, release_dir: release_dir, invocation_id: invocation_id)
-      WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace deadline reconciliation refused; hold retained")
-      WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace deadline reconciliation refused; hold retained")
+      gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: current } => workspace_slot_from_current_ledger(allocation: current, store: store, release_dir: release_dir, invocation_id: invocation_id)
+      gunbc.workspace_allocation_store.WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace deadline reconciliation refused; hold retained")
+      gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace deadline reconciliation refused; hold retained")
     }
   }
 }
 
-fn workspace_observe_held_cell(prepared: WorkspaceReservationPlan, held: WorkspaceReservation) -> RequiredBuildCellObservation {
-  let key = fabric_cell_allocation_key(slot: held.slot)
-  match fabric_allocation_store(tree: host_state_tree()) {
-    FabricAllocationStoreUnready { detail } => ReservationUnreadable { slot_key: key, cause: CasUnreadableReadRefused { detail: detail } }
-    FabricAllocationStoreReady { store: cells } =>
+fn workspace_observe_held_cell(prepared: gunbc.workspace_reservation_record.WorkspaceReservationPlan, held: gunbc.workspace_allocation.WorkspaceReservation) -> gunbc.fabric.fabric_required_build_cell.RequiredBuildCellObservation {
+  let key = gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: held.slot)
+  match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => gunbc.fabric.fabric_required_build_cell.ReservationUnreadable { slot_key: key, cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: detail } }
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: cells } =>
       if prepared.root != cells.root {
-        ReservationUnreadable { slot_key: key, cause: CasUnreadableReadRefused { detail: "the prepared plan names another allocation store" } }
+        gunbc.fabric.fabric_required_build_cell.ReservationUnreadable { slot_key: key, cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "the prepared plan names another allocation store" } }
       } else {
-        observe_required_build_cell_for_identity(store: cells, host: held.slot.host, slot: held.slot,
+        gunbc.fabric.fabric_required_build_cell.observe_required_build_cell_for_identity(store: cells, host: held.slot.host, slot: held.slot,
           work: held.work, demand: held.demand, offer: held.offer, executor: key)
       }
   }
 }
 
-fn workspace_slot_from_current_ledger(allocation: WorkspaceAllocation, store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
+fn workspace_slot_from_current_ledger(allocation: gunbc.workspace_allocation_store.WorkspaceAllocation, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
   match allocation.reservation {
-    Absent => workspace_slot_refused(reason: "workspace has no committed reservation")
-    Present { value: held } => match allocation.plan {
-      Absent => workspace_slot_refused(reason: "workspace has no durable prepared reservation")
-      Present { value: prepared } => {
-        let reservation = workspace_reservation_plan_reservation(plan: prepared)
+    std.optional.Absent => workspace_slot_refused(reason: "workspace has no committed reservation")
+    std.optional.Present { value: held } => match allocation.plan {
+      std.optional.Absent => workspace_slot_refused(reason: "workspace has no durable prepared reservation")
+      std.optional.Present { value: prepared } => {
+        let reservation = gunbc.workspace_reservation_record.workspace_reservation_plan_reservation(plan: prepared)
         match workspace_observe_held_cell(prepared: prepared, held: held) {
-          RequiredBuildCellObserved { snapshot: live } => if live.generation != held.generation || reservation.generation != held.generation {
+          gunbc.fabric.fabric_required_build_cell.RequiredBuildCellObserved { snapshot: live } => if live.generation != held.generation || reservation.generation != held.generation {
             workspace_slot_refused(reason: "workspace reservation generation is stale")
           } else { match resolve_network_subject(slot: held.slot) {
             NetworkSubjectRefused { refusal: r } => SlotControllerRefused { refusal: r }
             NetworkSubjectResolved { subject } => match workspace_slot_readiness_route(
-              readiness: cell_incarnation_admission(store: read_cell_readiness_store(), cell: live.cell, allocation_generation: held.generation),
+              readiness: gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: gunbc.runner.runner_microvm_cell_readiness_store.read_cell_readiness_store(), cell: live.cell, allocation_generation: held.generation),
               desired: allocation.desired) {
-              WorkspaceSlotRecover { bound } => workspace_settle_controller_outcome(reservation: held, store: store, outcome: ControllerRecovered { teardown: run_teardown(bound: bound, subject: subject, trigger: ControllerLost) })
+              WorkspaceSlotRecover { bound } => workspace_settle_controller_outcome(reservation: held, store: store, outcome: gunbc.runner.runner_microvm_lifecycle_realize.ControllerRecovered { teardown: gunbc.runner.runner_microvm_lifecycle_realize.run_teardown(bound: bound, subject: subject, trigger: gunbc.runner.runner_microvm_lifecycle.ControllerLost) })
               WorkspaceSlotRetire => workspace_retire_reserved_slot(reservation: held, subject: subject, store: store, release_dir: release_dir, invocation_id: invocation_id)
               WorkspaceSlotLaunch => workspace_slot_launch_observed(reservation: held, live: live, subject: subject, store: store, release_dir: release_dir, invocation_id: invocation_id)
               WorkspaceSlotWithdrawn => workspace_slot_refused(reason: "cell readiness is withdrawn; the reserved slot is not admitted for a new workspace incarnation")
             }
           } }
-          ReservationAbsent { slot_key: _ } => workspace_slot_recover_released(reservation: held, store: store)
-          ReservationUnreadable { slot_key: k, cause: c } => SlotControllerRefused { refusal: ReservationNotObserved { observation: ReservationUnreadable { slot_key: k, cause: c } } }
-          ReservationPayloadUndecodable { slot_key: k, detail: d } => SlotControllerRefused { refusal: ReservationNotObserved { observation: ReservationPayloadUndecodable { slot_key: k, detail: d } } }
-          ReservationPayloadWorkMismatch { slot_key: k } => SlotControllerRefused { refusal: ReservationNotObserved { observation: ReservationPayloadWorkMismatch { slot_key: k } } }
-          ReservationHeldPreCutover { slot_key: k, generation: g } => SlotControllerRefused { refusal: ReservationNotObserved { observation: ReservationHeldPreCutover { slot_key: k, generation: g } } }
-          SelectedOfferCellMismatch { slot_key: k, executor: e } => SlotControllerRefused { refusal: ReservationNotObserved { observation: SelectedOfferCellMismatch { slot_key: k, executor: e } } }
-          CellSubstrateNotConverged { cell: c } => SlotControllerRefused { refusal: ReservationNotObserved { observation: CellSubstrateNotConverged { cell: c } } }
-          UnownedCell { cell: c } => SlotControllerRefused { refusal: ReservationNotObserved { observation: UnownedCell { cell: c } } }
+          gunbc.fabric.fabric_required_build_cell.ReservationAbsent { slot_key: _ } => workspace_slot_recover_released(reservation: held, store: store)
+          gunbc.fabric.fabric_required_build_cell.ReservationUnreadable { slot_key: k, cause: c } => SlotControllerRefused { refusal: ReservationNotObserved { observation: gunbc.fabric.fabric_required_build_cell.ReservationUnreadable { slot_key: k, cause: c } } }
+          gunbc.fabric.fabric_required_build_cell.ReservationPayloadUndecodable { slot_key: k, detail: d } => SlotControllerRefused { refusal: ReservationNotObserved { observation: gunbc.fabric.fabric_required_build_cell.ReservationPayloadUndecodable { slot_key: k, detail: d } } }
+          gunbc.fabric.fabric_required_build_cell.ReservationPayloadWorkMismatch { slot_key: k } => SlotControllerRefused { refusal: ReservationNotObserved { observation: gunbc.fabric.fabric_required_build_cell.ReservationPayloadWorkMismatch { slot_key: k } } }
+          gunbc.fabric.fabric_required_build_cell.ReservationHeldPreCutover { slot_key: k, generation: g } => SlotControllerRefused { refusal: ReservationNotObserved { observation: gunbc.fabric.fabric_required_build_cell.ReservationHeldPreCutover { slot_key: k, generation: g } } }
+          gunbc.fabric.fabric_required_build_cell.SelectedOfferCellMismatch { slot_key: k, executor: e } => SlotControllerRefused { refusal: ReservationNotObserved { observation: gunbc.fabric.fabric_required_build_cell.SelectedOfferCellMismatch { slot_key: k, executor: e } } }
+          gunbc.fabric.fabric_required_build_cell.CellSubstrateNotConverged { cell: c } => SlotControllerRefused { refusal: ReservationNotObserved { observation: gunbc.fabric.fabric_required_build_cell.CellSubstrateNotConverged { cell: c } } }
+          gunbc.fabric.fabric_required_build_cell.UnownedCell { cell: c } => SlotControllerRefused { refusal: ReservationNotObserved { observation: gunbc.fabric.fabric_required_build_cell.UnownedCell { cell: c } } }
         }
       }
     }
@@ -766,68 +618,68 @@ fn workspace_slot_from_current_ledger(allocation: WorkspaceAllocation, store: Fa
 }
 
 type WorkspaceSlotRoute
-  = WorkspaceSlotRecover { bound: CellBoundAttempt }
+  = WorkspaceSlotRecover { bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt }
   | WorkspaceSlotRetire
   | WorkspaceSlotLaunch
   | WorkspaceSlotWithdrawn
 
-fn workspace_slot_readiness_route(readiness: CellIncarnationAdmission, desired: WorkspaceDesired) -> WorkspaceSlotRoute {
+fn workspace_slot_readiness_route(readiness: gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmission, desired: gunbc.workspace_allocation_store.WorkspaceDesired) -> WorkspaceSlotRoute {
   match readiness {
-    CellRecoveryRequired { bound } => WorkspaceSlotRecover { bound: bound }
-    CellIncarnationAdmitted { cell: _, generation: _ } => match desired {
-      WorkspaceWanted => WorkspaceSlotLaunch
-      WorkspaceRetired => WorkspaceSlotRetire
+    gunbc.runner.runner_microvm_cell_readiness.CellRecoveryRequired { bound } => WorkspaceSlotRecover { bound: bound }
+    gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: _, generation: _ } => match desired {
+      gunbc.workspace_allocation_store.WorkspaceWanted => WorkspaceSlotLaunch
+      gunbc.workspace_allocation_store.WorkspaceRetired => WorkspaceSlotRetire
     }
-    CellWithdrawn { cell: _, withdrawal: _ } => match desired {
-      WorkspaceWanted => WorkspaceSlotWithdrawn
-      WorkspaceRetired => WorkspaceSlotRetire
+    gunbc.runner.runner_microvm_cell_readiness.CellWithdrawn { cell: _, withdrawal: _ } => match desired {
+      gunbc.workspace_allocation_store.WorkspaceWanted => WorkspaceSlotWithdrawn
+      gunbc.workspace_allocation_store.WorkspaceRetired => WorkspaceSlotRetire
     }
-    HostWithdrawn { withdrawal: _ } => match desired {
-      WorkspaceWanted => WorkspaceSlotWithdrawn
-      WorkspaceRetired => WorkspaceSlotRetire
+    gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: _ } => match desired {
+      gunbc.workspace_allocation_store.WorkspaceWanted => WorkspaceSlotWithdrawn
+      gunbc.workspace_allocation_store.WorkspaceRetired => WorkspaceSlotRetire
     }
   }
 }
 
-fn workspace_slot_launch_observed(reservation: WorkspaceReservation, live: RequiredBuildCellSnapshot, subject: SlotNetworkSanitationSubject,
-  store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
-  let owner = concat("workspace-controller:", invocation_id as String) as DurableHoldOwnerRef
-  match workspace_slot_mutation_acquire(slot_key: fabric_cell_allocation_key(slot: reservation.slot), owner: owner) {
-    WorkspaceSlotMutationRefused { reason } => workspace_slot_refused(reason: reason as String)
-    WorkspaceSlotMutationAdmitted { lease } => {
+fn workspace_slot_launch_observed(reservation: gunbc.workspace_allocation.WorkspaceReservation, live: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot, subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
+  store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
+  let owner = concat("workspace-controller:", invocation_id as String) as std.durable_exclusive_hold.DurableHoldOwnerRef
+  match gunbc.workspace_slot_mutation.workspace_slot_mutation_acquire(slot_key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot), owner: owner) {
+    gunbc.workspace_slot_mutation.WorkspaceSlotMutationRefused { reason } => workspace_slot_refused(reason: reason as String)
+    gunbc.workspace_slot_mutation.WorkspaceSlotMutationAdmitted { lease } => {
       let outcome = workspace_slot_launch_under_exclusion(reservation: reservation, live: live, subject: subject,
         store: store, release_dir: release_dir, invocation_id: invocation_id)
-      if workspace_slot_mutation_release(lease: lease) { outcome }
+      if gunbc.workspace_slot_mutation.workspace_slot_mutation_release(lease: lease) { outcome }
       else { workspace_slot_refused(reason: "workspace controller returned but its mutation exclusion remains unsettled; recover this invocation") }
     }
   }
 }
 
-fn workspace_slot_launch_under_exclusion(reservation: WorkspaceReservation, live: RequiredBuildCellSnapshot, subject: SlotNetworkSanitationSubject,
-  store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "workspace_slot_launch_observed")]
+fn workspace_slot_launch_under_exclusion(reservation: gunbc.workspace_allocation.WorkspaceReservation, live: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot, subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
+  store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_controller", decl_name: "workspace_slot_launch_observed")]
 {
   let bins = locus_binaries(release_dir: release_dir)
   if !path_is_executable(path: bins.firecracker) { SlotControllerRefused { refusal: ReleaseLocusIncomplete { path: bins.firecracker } } }
   else if !path_is_executable(path: bins.jailer) { SlotControllerRefused { refusal: ReleaseLocusIncomplete { path: bins.jailer } } }
-  else { match workspace_installed_image(release_dir: release_dir, identity: reservation.request.image) {
-    WorkspaceImageRefused { reason } => workspace_slot_refused(reason: reason)
-    WorkspaceImageVerified { image } => match microvm_attempt(slot: reservation.slot, attempt_id: reservation.grant.attempt.key as String) {
-      MicroVmAttemptRefused { refusal } => workspace_slot_refused(reason: attempt_segment_refusal_text(r: refusal))
-      MicroVmAttemptAccepted { attempt } => match workspace_installed_policy() {
-      WorkspacePolicyRefused { reason } => workspace_slot_refused(reason: reason)
-      WorkspacePolicyAdmitted { policy } => match workspace_owner_public_key(policy: policy,
+  else { match gunbc.runner.workspace_guest_image.workspace_installed_image(release_dir: release_dir, identity: reservation.request.image) {
+    gunbc.runner.workspace_guest_image.WorkspaceImageRefused { reason } => workspace_slot_refused(reason: reason)
+    gunbc.runner.workspace_guest_image.WorkspaceImageVerified { image } => match gunbc.runner.runner_microvm_attempt_identity.microvm_attempt(slot: reservation.slot, attempt_id: reservation.grant.attempt.key as String) {
+      gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptRefused { refusal } => workspace_slot_refused(reason: gunbc.runner.runner_microvm_attempt_identity.attempt_segment_refusal_text(r: refusal))
+      gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt } => match gunbc.workspace_allocation_policy.workspace_installed_policy() {
+      gunbc.workspace_allocation_admission.WorkspacePolicyRefused { reason } => workspace_slot_refused(reason: reason)
+      gunbc.workspace_allocation_admission.WorkspacePolicyAdmitted { policy } => match gunbc.runner.workspace_microvm.workspace_owner_public_key(policy: policy,
         owner: reservation.request.owner, reference: reservation.request.public_key_ref) {
-      WorkspacePublicKeyNotAdmitted { reason } => workspace_slot_refused(reason: reason)
-      WorkspacePublicKeyAdmitted { key: owner_key } => match clock_unix_millis_read() {
-        ClockUnixMillisObserved { millis } => match bind_workspace_launch(reservation: reservation, snapshot: live, attempt: attempt,
-          image: image, public_key: owner_key, now_unix: epoch_secs_of_millis(millis: millis)) {
-          WorkspaceLaunchRefused { reason } => workspace_slot_refused(reason: reason)
-          WorkspaceLaunchBound { binding } => workspace_settle_controller_outcome(reservation: reservation, store: store,
+      gunbc.runner.workspace_microvm.WorkspacePublicKeyNotAdmitted { reason } => workspace_slot_refused(reason: reason)
+      gunbc.runner.workspace_microvm.WorkspacePublicKeyAdmitted { key: owner_key } => match extdeps.clock.clock_unix_millis_read() {
+        extdeps.clock.ClockUnixMillisObserved { millis } => match gunbc.runner.workspace_microvm.bind_workspace_launch(reservation: reservation, snapshot: live, attempt: attempt,
+          image: image, public_key: owner_key, now_unix: extdeps.clock.epoch_secs_of_millis(millis: millis)) {
+          gunbc.runner.workspace_microvm.WorkspaceLaunchRefused { reason } => workspace_slot_refused(reason: reason)
+          gunbc.runner.workspace_microvm.WorkspaceLaunchBound { binding } => workspace_settle_controller_outcome(reservation: reservation, store: store,
               outcome: run_workspace_slot(binding: binding, subject: subject, bins: bins,
                 invocation_id: invocation_id, allocation_store: store))
         }
-        ClockUnixMillisRefused { detail: _ } => workspace_slot_refused(reason: "workspace launch clock is unreadable")
+        extdeps.clock.ClockUnixMillisRefused { detail: _ } => workspace_slot_refused(reason: "workspace launch clock is unreadable")
       }
       }
       }
@@ -835,34 +687,34 @@ fn workspace_slot_launch_under_exclusion(reservation: WorkspaceReservation, live
   } }
 }
 
-fn workspace_slot_apply_if_needed(allocation: WorkspaceAllocation, slot: RunnerSlotIdentity, store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
+fn workspace_slot_apply_if_needed(allocation: gunbc.workspace_allocation_store.WorkspaceAllocation, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
   match allocation.reservation {
-    Present { value: _ } => workspace_slot_from_ledger(allocation: allocation, store: store, release_dir: release_dir, invocation_id: invocation_id)
-    Absent => if (allocation.desired == WorkspaceRetired && allocation.phase != WorkspaceAcquiring) {
-      match clock_now_probed_at() {
-        Absent => workspace_slot_refused(reason: "workspace retirement clock is unreadable")
-        Present { value: now } => match workspace_settle_unstarted_retirement(store: workspace_allocation_store(binding: store), owner: allocation.request.owner,
+    std.optional.Present { value: _ } => workspace_slot_from_ledger(allocation: allocation, store: store, release_dir: release_dir, invocation_id: invocation_id)
+    std.optional.Absent => if (allocation.desired == gunbc.workspace_allocation_store.WorkspaceRetired && allocation.phase != gunbc.workspace_allocation_store.WorkspaceAcquiring) {
+      match gunbc.clock_read.clock_now_probed_at() {
+        std.optional.Absent => workspace_slot_refused(reason: "workspace retirement clock is unreadable")
+        std.optional.Present { value: now } => match gunbc.workspace_allocation_store.workspace_settle_unstarted_retirement(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: allocation.request.owner,
           idempotency_key: allocation.request.idempotency_key, observed_at: now) {
-          WorkspaceStoreWritten { allocation: _ } => SlotControllerSettledWithoutLaunch { reason: "workspace retired before acquisition" }
-          WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace retirement has an unresolved acquisition obligation")
-          WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace retirement has an unresolved acquisition obligation")
+          gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: _ } => SlotControllerSettledWithoutLaunch { reason: "workspace retired before acquisition" }
+          gunbc.workspace_allocation_store.WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace retirement has an unresolved acquisition obligation")
+          gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace retirement has an unresolved acquisition obligation")
         }
       }
     } else { match allocation.plan {
-      Absent => workspace_slot_refused(reason: "workspace has no durable reservation plan")
-      Present { value: prepared } => {
-        let proposed = workspace_reservation_plan_reservation(plan: prepared)
-        if proposed.slot.host != slot.host || proposed.slot.slot_index != slot.slot_index || prepared.root != fabric_allocation_store_path(tree: host_state_tree()) {
+      std.optional.Absent => workspace_slot_refused(reason: "workspace has no durable reservation plan")
+      std.optional.Present { value: prepared } => {
+        let proposed = gunbc.workspace_reservation_record.workspace_reservation_plan_reservation(plan: prepared)
+        if proposed.slot.host != slot.host || proposed.slot.slot_index != slot.slot_index || prepared.root != gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.host_state_tree()) {
           workspace_slot_refused(reason: "workspace plan is not bound to this host, slot and allocation authority")
-        } else { match clock_now_probed_at() {
-          Absent => workspace_slot_refused(reason: "workspace reservation clock is unreadable")
-          Present { value: now } => match fabric_allocation_store(tree: host_state_tree()) {
-          FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "the allocation store is unready; durable plan retained for recovery")
-          FabricAllocationStoreReady { store: cells } => match workspace_apply_recorded_plan(store: store, cells: cells,
+        } else { match gunbc.clock_read.clock_now_probed_at() {
+          std.optional.Absent => workspace_slot_refused(reason: "workspace reservation clock is unreadable")
+          std.optional.Present { value: now } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+          gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "the allocation store is unready; durable plan retained for recovery")
+          gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: cells } => match gunbc.workspace_allocation_acquisition.workspace_apply_recorded_plan(store: store, cells: cells,
             owner: allocation.request.owner, idempotency_key: allocation.request.idempotency_key, observed_at: now) {
-            WorkspaceStoreWritten { allocation: recorded } => workspace_slot_from_ledger(allocation: recorded, store: store, release_dir: release_dir, invocation_id: invocation_id)
-            WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace reservation apply refused; durable plan retained for recovery")
-            WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace reservation apply refused; durable plan retained for recovery")
+            gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: recorded } => workspace_slot_from_ledger(allocation: recorded, store: store, release_dir: release_dir, invocation_id: invocation_id)
+            gunbc.workspace_allocation_store.WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace reservation apply refused; durable plan retained for recovery")
+            gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace reservation apply refused; durable plan retained for recovery")
           }
           }
         } }
@@ -871,73 +723,73 @@ fn workspace_slot_apply_if_needed(allocation: WorkspaceAllocation, slot: RunnerS
   }
 }
 
-fn workspace_settle_controller_outcome(reservation: WorkspaceReservation, store: FabricStorageBinding, outcome: ControllerOutcome) -> SlotControllerOutcome {
+fn workspace_settle_controller_outcome(reservation: gunbc.workspace_allocation.WorkspaceReservation, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, outcome: gunbc.runner.runner_microvm_lifecycle_realize.ControllerOutcome) -> SlotControllerOutcome {
   match outcome {
-    ControllerRanAttempt { launch: _, trigger: _, bring_up: _, teardown: completed } => match fabric_allocation_store(tree: host_state_tree()) {
-      FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
-      FabricAllocationStoreReady { store: cells } => workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: completed)
+    gunbc.runner.runner_microvm_lifecycle_realize.ControllerRanAttempt { launch: _, trigger: _, bring_up: _, teardown: completed } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: cells } => workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: completed)
     }
-    ControllerRecovered { teardown: recovered } => match fabric_allocation_store(tree: host_state_tree()) {
-      FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
-      FabricAllocationStoreReady { store: cells } => workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: recovered)
+    gunbc.runner.runner_microvm_lifecycle_realize.ControllerRecovered { teardown: recovered } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: cells } => workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: recovered)
     }
     other => SlotControllerRan { outcome: other }
   }
 }
 
-fn workspace_settle_teardown_result(reservation: WorkspaceReservation, store: FabricStorageBinding, cells: FabricAllocationStore, outcome: ControllerOutcome, teardown: TeardownRun) -> SlotControllerOutcome {
-  match clock_now_probed_at() {
-    Absent => workspace_slot_refused(reason: "teardown completed but release clock is unreadable; reservation remains held")
-    Present { value: now } => match workspace_complete_teardown(store: store, cells: cells,
+fn workspace_settle_teardown_result(reservation: gunbc.workspace_allocation.WorkspaceReservation, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, outcome: gunbc.runner.runner_microvm_lifecycle_realize.ControllerOutcome, teardown: gunbc.runner.runner_microvm_lifecycle_realize.TeardownRun) -> SlotControllerOutcome {
+  match gunbc.clock_read.clock_now_probed_at() {
+    std.optional.Absent => workspace_slot_refused(reason: "teardown completed but release clock is unreadable; reservation remains held")
+    std.optional.Present { value: now } => match gunbc.workspace_allocation_lifecycle.workspace_complete_teardown(store: store, cells: cells,
       reservation: reservation, teardown: teardown, observed_at: now) {
-      WorkspaceStoreWritten { allocation: observed } => if (observed.phase == WorkspaceReleased) { SlotControllerRan { outcome: outcome } }
+      gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: observed } => if (observed.phase == gunbc.workspace_allocation_store.WorkspaceReleased) { SlotControllerRan { outcome: outcome } }
         else { workspace_slot_refused(reason: concat("workspace cleanup remains outstanding: ", observed.reason)) }
-      WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace teardown settlement remains unconfirmed; recovery must retain owner quota")
-      WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace teardown settlement remains unconfirmed; recovery must retain owner quota")
+      gunbc.workspace_allocation_store.WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace teardown settlement remains unconfirmed; recovery must retain owner quota")
+      gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace teardown settlement remains unconfirmed; recovery must retain owner quota")
     }
   }
 }
 
-fn workspace_slot_recover_released(reservation: WorkspaceReservation, store: FabricStorageBinding) -> SlotControllerOutcome {
-  match clock_now_probed_at() {
-    Absent => workspace_slot_refused(reason: "release recovery clock is unreadable")
-    Present { value: now } => match fabric_allocation_store(tree: host_state_tree()) {
-    FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "release recovery found the allocation store unready")
-    FabricAllocationStoreReady { store: cells } => match workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: now) {
-      WorkspaceStoreWritten { allocation: observed } => if (observed.phase == WorkspaceReleased) {
+fn workspace_slot_recover_released(reservation: gunbc.workspace_allocation.WorkspaceReservation, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> SlotControllerOutcome {
+  match gunbc.clock_read.clock_now_probed_at() {
+    std.optional.Absent => workspace_slot_refused(reason: "release recovery clock is unreadable")
+    std.optional.Present { value: now } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "release recovery found the allocation store unready")
+    gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: cells } => match gunbc.workspace_allocation_lifecycle.workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: now) {
+      gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: observed } => if (observed.phase == gunbc.workspace_allocation_store.WorkspaceReleased) {
         SlotControllerSettledWithoutLaunch { reason: "recovered the observed reservation release and sanitized readiness" }
       } else { workspace_slot_refused(reason: "release recovery did not establish Released") }
-      WorkspaceStoreConflict => workspace_slot_refused(reason: "absent hold has no matching durable release and sanitation proof")
-      WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "absent hold has no matching durable release and sanitation proof")
+      gunbc.workspace_allocation_store.WorkspaceStoreConflict => workspace_slot_refused(reason: "absent hold has no matching durable release and sanitation proof")
+      gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "absent hold has no matching durable release and sanitation proof")
     }
     }
   }
 }
 
-fn workspace_retire_reserved_slot(reservation: WorkspaceReservation, subject: SlotNetworkSanitationSubject, store: FabricStorageBinding, release_dir: String, invocation_id: NonEmptyStr) -> SlotControllerOutcome {
+fn workspace_retire_reserved_slot(reservation: gunbc.workspace_allocation.WorkspaceReservation, subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
   let bins = locus_binaries(release_dir: release_dir)
-  match workspace_retirement_identity(reservation: reservation, invocation_id: invocation_id, firecracker_binary: bins.firecracker) {
-    Absent => workspace_slot_refused(reason: "retired reservation has no valid cleanup identity")
-    Present { value: identity } => workspace_settle_controller_outcome(reservation: reservation, store: store,
-      outcome: run_controller(identity: identity, allocation_generation: reservation.generation,
-        plan: LaunchWithdrawn { reason: "workspace retirement requested before launch" }, subject: subject))
+  match gunbc.runner.workspace_microvm.workspace_retirement_identity(reservation: reservation, invocation_id: invocation_id, firecracker_binary: bins.firecracker) {
+    std.optional.Absent => workspace_slot_refused(reason: "retired reservation has no valid cleanup identity")
+    std.optional.Present { value: identity } => workspace_settle_controller_outcome(reservation: reservation, store: store,
+      outcome: gunbc.runner.runner_microvm_lifecycle_realize.run_controller(identity: identity, allocation_generation: reservation.generation,
+        plan: gunbc.runner.runner_attempt_launch.LaunchWithdrawn { reason: "workspace retirement requested before launch" }, subject: subject))
   }
 }
 
-fn workspace_initial_sanitation_observe_wet(instance: String) -> ProcessExit {
+fn workspace_initial_sanitation_observe_wet(instance: String) -> std.process.ProcessExit {
   match slot_of_instance(instance: instance) {
-    Absent => exit_failure(reason: "initial sanitation instance is not a fabric member")
-    Present { value: slot } => match bind_slot_host(slot: slot) {
-      MicrovmHostBindingRefused { cause } => exit_failure(reason: microvm_host_binding_refusal_text(c: cause))
-      MicrovmHostBound { spec: _, host: _ } => match resolve_network_subject(slot: slot) {
-        NetworkSubjectRefused { refusal } => exit_failure(reason: refusal_text(r: refusal))
-        NetworkSubjectResolved { subject } => match workspace_observe_initial_sanitation(subject: subject) {
-          WorkspaceInitialSanitationUnavailable { reason } => exit_failure(reason: reason)
-          WorkspaceInitialSanitationReadback { observation } => match cell_readiness_from_observations(
-            cell: runner_slot_instance_name(slot: slot) as CellId,
-            network_scope: SlotScopedNetwork, observations: observation.observations) {
-            CellReady { cell: _ } => ExitSuccess
-            unready => exit_failure(reason: to_string(unready))
+    std.optional.Absent => std.process.exit_failure(reason: "initial sanitation instance is not a fabric member")
+    std.optional.Present { value: slot } => match bind_slot_host(slot: slot) {
+      gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause } => std.process.exit_failure(reason: gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: cause))
+      gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: _, host: _ } => match resolve_network_subject(slot: slot) {
+        NetworkSubjectRefused { refusal } => std.process.exit_failure(reason: refusal_text(r: refusal))
+        NetworkSubjectResolved { subject } => match gunbc.workspace_initial_sanitation.workspace_observe_initial_sanitation(subject: subject) {
+          gunbc.workspace_initial_sanitation.WorkspaceInitialSanitationUnavailable { reason } => std.process.exit_failure(reason: reason)
+          gunbc.workspace_initial_sanitation.WorkspaceInitialSanitationReadback { observation } => match product.fabric.sanitation.cell_readiness_from_observations(
+            cell: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as product.fabric.sanitation.CellId,
+            network_scope: product.fabric.sanitation.SlotScopedNetwork, observations: observation.observations) {
+            product.fabric.sanitation.CellReady { cell: _ } => std.process.ExitSuccess
+            unready => std.process.exit_failure(reason: to_string(unready))
           }
         }
       }

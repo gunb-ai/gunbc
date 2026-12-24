@@ -1,126 +1,39 @@
 module gunbc.host.network_install
 
-import std.types {
-  Bool,
-  List,
-  NonEmptyStr,
-  String,
-  EpochMs,
-  Milliseconds
-}
-import std.optional { Optional, Present, Absent }
-import std.durable_fence { Fence }
-import std.list { list_member, first_where }
-import product.host_identity {
-  HostIdentity
-}
-import extdeps.bmc.capability {
-  BmcFirmwareReleaseCapabilityRow,
-  CapabilityPowerControl,
-  CapabilityBootSourceOverride,
-}
-import gunbc.machine_intake.oob_boot_handoff {
-  OobBootHandoffOutcome,
-  BootControlIssued,
-  BootSelectionRefused,
-  BootSelectionNotApplied,
-  BootSelectionUnverifiable,
-  BootSelectionFlagInvalid,
-  BootSelectionNotOneShot,
-  BootSelectionFirmwareMismatch,
-  PowerStateReadFailed,
-  PowerCommandRefused,
-  PowerCommandAcceptedNoTransition,
-  BootHandoffNotAdmitted,
-}
-import gunbc.host.install_boot_subject {
-  InstallBootSubject,
-  InstallBootSubjectAdmitted,
-  InstallBootSubjectRefused,
-  InstallBootSubjectRefusalCause,
-  admit_install_boot_subject,
-  install_boot_drive_handoff,
-  InstallBootHandoffDriven,
-  InstallBootHandoffCredentialMissing,
-}
-import extdeps.storage.device_identification { device_identification_token_text }
-import gunbc.provisioning.install_target_disk {
-  TargetDiskReading,
-  InstallTargetDisk,
-  InstallTargetDiskAdmitted,
-  InstallTargetDiskWithheld,
-  InstallTargetDiskWithheldCause,
-  admit_install_target_disk,
-  install_target_disk_pin
-}
-import extdeps.os.ubuntu_autoinstall {
-  AutoinstallDiskPin,
-  autoinstall_disk_pin_serial,
-  autoinstall_disk_pin_model,
-}
-import gunbc.machine_intake.arrival_subject { ArrivalConvergePopulationRow }
-import gunbc.machine_intake.bmc_write_controller { BmcWriteRoute }
-import extdeps.bmc.access_profile { BmcAccessObservationStanding }
-import gunbc.machine_intake.bmc_secure { BmcSecureStanding }
-import extdeps.board_authority { BoardAuthorityRef }
-import gunbc.runner.runner_throughput_qualification { RunnerThroughputAssessment }
-import gunbc.durable_cas_file_store { cas_generation_of_digits }
-import std.durable_compare_and_set { cas_generation_count }
-import gunbc.fleet.fleet_host_identity { operator_host_srv15 }
-import gunbc.machine_intake.srv15_host_nic_observation { srv15_host_nic_mac }
-import extdeps.network.mac { MacParsed, MacParseFailed, parse_mac_address, render_mac_address }
-import gunbc.fleet.machine_target_disk_observations {
-  target_disk_reading_for,
-  site_pxe_edge_disk_identity_admission_window,
-}
-import gunbc.fleet.site_pxe_edge_converge {
-  SitePxeEdgeInstallRequest,
-  site_pxe_edge_binding_mac,
-}
-import gunbc.provisioning.network_install_receipt {
-  NetworkInstallReceipt,
-  NetworkInstallReadings,
-  NetworkInstallSubject,
-  NetworkInstallGap,
-  InstalledToDisk,
-  InstallNotEstablished,
-  network_install_receipt,
-}
-import std.algebra { FreeSemigroup, non_empty_to_list }
 
 type DiskContentsReader = LsblkBlockDeviceReport | SfdiskPartitionTableReport
 
 type TargetDiskContents
   = NoPartitionTableOrFilesystemReported {
-      captured_in: NonEmptyStr
-      read_at: EpochMs
-      readers: List<DiskContentsReader>
+      captured_in: std.types.NonEmptyStr
+      read_at: std.types.EpochMs
+      readers: std.types.List<DiskContentsReader>
     }
   | PartitionTableOrFilesystemReported {
-      captured_in: NonEmptyStr
-      read_at: EpochMs
-      readers: List<DiskContentsReader>
+      captured_in: std.types.NonEmptyStr
+      read_at: std.types.EpochMs
+      readers: std.types.List<DiskContentsReader>
     }
-  | ContentsNotRead { reason: NonEmptyStr }
-  | ContentsEvidenceFromAnotherArtifact { reported: NonEmptyStr, identity: NonEmptyStr }
+  | ContentsNotRead { reason: std.types.NonEmptyStr }
+  | ContentsEvidenceFromAnotherArtifact { reported: std.types.NonEmptyStr, identity: std.types.NonEmptyStr }
 
 type DiskContentsReport {
-  captured_in: NonEmptyStr
-  read_at: EpochMs
+  captured_in: std.types.NonEmptyStr
+  read_at: std.types.EpochMs
   partition_table_reported: Bool
-  filesystems_reported: List<NonEmptyStr>
-  readers: List<DiskContentsReader>
+  filesystems_reported: std.types.List<std.types.NonEmptyStr>
+  readers: std.types.List<DiskContentsReader>
 }
 
 type TargetDiskContentsAdmission
   = TargetDiskContentsAdmitted { contents: TargetDiskContents }
   | TargetDiskContentsRefused { contents: TargetDiskContents }
 
-fn target_disk_reading_captured_in(reading: TargetDiskReading) -> Optional<NonEmptyStr> {
+fn target_disk_reading_captured_in(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> std.optional.Optional<std.types.NonEmptyStr> {
   match reading {
-    DiskReported { captured_in: captured_in } => Present { value: captured_in }
-    NoDiskReported { captured_in: captured_in } => Present { value: captured_in }
-    NotRead { host: _ } => Absent
+    DiskReported { captured_in: captured_in } => std.optional.Present { value: captured_in }
+    NoDiskReported { captured_in: captured_in } => std.optional.Present { value: captured_in }
+    NotRead { host: _ } => std.optional.Absent
   }
 }
 
@@ -129,11 +42,11 @@ fn disk_contents_reader_eq(a: DiskContentsReader, b: DiskContentsReader) -> Bool
 }
 
 fn disk_contents_report_has_reader(report: DiskContentsReport, reader: DiskContentsReader) -> Bool {
-  list_member(xs: report.readers, x: reader, eq: disk_contents_reader_eq)
+  std.list.list_member(xs: report.readers, x: reader, eq: disk_contents_reader_eq)
 }
 
 fn admit_target_disk_contents(
-  report: DiskContentsReport, identity_captured_in: NonEmptyStr
+  report: DiskContentsReport, identity_captured_in: std.types.NonEmptyStr
 ) -> TargetDiskContentsAdmission {
   if disk_contents_report_has_reader(report: report, reader: LsblkBlockDeviceReport) == false {
     TargetDiskContentsRefused {
@@ -176,49 +89,49 @@ fn admit_target_disk_contents(
   }
 }
 
-data network_install_journal_slot_prefix: NonEmptyStr = "network-install-completion/"
+data network_install_journal_slot_prefix: std.types.NonEmptyStr = "network-install-completion/"
 
-fn network_install_journal_slot_key(host: HostIdentity, serial: NonEmptyStr) -> NonEmptyStr {
+fn network_install_journal_slot_key(host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   concat(network_install_journal_slot_prefix, host as String, "/", serial)
 }
 
 type NetworkInstallJournalReading
   = JournalSlotAbsent
-  | JournalSlotCompleted { completed_at: EpochMs }
+  | JournalSlotCompleted { completed_at: std.types.EpochMs }
   | JournalSlotUnreadable { detail: String }
   | JournalSlotMalformed { payload: String }
 
-fn network_install_journal_reading(payload: Optional<String>) -> NetworkInstallJournalReading {
+fn network_install_journal_reading(payload: std.optional.Optional<String>) -> NetworkInstallJournalReading {
   match payload {
-    Absent => JournalSlotAbsent
-    Present { value: text } => match cas_generation_of_digits(s: text) {
-      Absent => JournalSlotMalformed { payload: text }
-      Present { value: digits } => JournalSlotCompleted { completed_at: cas_generation_count(g: digits) }
+    std.optional.Absent => JournalSlotAbsent
+    std.optional.Present { value: text } => match gunbc.durable_cas_file_store.cas_generation_of_digits(s: text) {
+      std.optional.Absent => JournalSlotMalformed { payload: text }
+      std.optional.Present { value: digits } => JournalSlotCompleted { completed_at: std.durable_compare_and_set.cas_generation_count(g: digits) }
     }
   }
 }
 
 type NetworkInstallCompletion sole_constructor {
-  host: HostIdentity
-  serial: NonEmptyStr
-  completed_at: EpochMs
-  install_receipt: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  serial: std.types.NonEmptyStr
+  completed_at: std.types.EpochMs
+  install_receipt: std.types.NonEmptyStr
   withdrawal_verified: Bool
 }
 
 type NetworkInstallCompletionAdmission
   = NetworkInstallCompletionAdmitted { completion: NetworkInstallCompletion }
-  | NetworkInstallCompletionRefusedInstallUnread { host: HostIdentity }
-  | NetworkInstallCompletionRefusedBindingNotWithdrawn { host: HostIdentity, path: NonEmptyStr }
+  | NetworkInstallCompletionRefusedInstallUnread { host: product.host_identity.HostIdentity }
+  | NetworkInstallCompletionRefusedBindingNotWithdrawn { host: product.host_identity.HostIdentity, path: std.types.NonEmptyStr }
 
 fn admit_network_install_completion(
-  host: HostIdentity,
-  serial: NonEmptyStr,
-  completed_at: EpochMs,
-  install_receipt: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  serial: std.types.NonEmptyStr,
+  completed_at: std.types.EpochMs,
+  install_receipt: std.types.NonEmptyStr,
   install_read_back: Bool,
   binding_withdrawn_verified: Bool,
-  binding_path: NonEmptyStr
+  binding_path: std.types.NonEmptyStr
 ) -> NetworkInstallCompletionAdmission {
   if install_read_back == false {
     NetworkInstallCompletionRefusedInstallUnread { host: host }
@@ -241,35 +154,35 @@ fn network_install_journal_payload(completion: NetworkInstallCompletion) -> Stri
   completion.completed_at as String
 }
 
-fn network_install_completion_host(completion: NetworkInstallCompletion) -> HostIdentity {
+fn network_install_completion_host(completion: NetworkInstallCompletion) -> product.host_identity.HostIdentity {
   completion.host
 }
 
-fn network_install_completion_serial(completion: NetworkInstallCompletion) -> NonEmptyStr {
+fn network_install_completion_serial(completion: NetworkInstallCompletion) -> std.types.NonEmptyStr {
   completion.serial
 }
 
-fn network_install_completion_instant(completion: NetworkInstallCompletion) -> EpochMs {
+fn network_install_completion_instant(completion: NetworkInstallCompletion) -> std.types.EpochMs {
   completion.completed_at
 }
 
 type NetworkInstallHoldReading
   = HoldFree
-  | HoldAcquired { fence: Fence }
-  | HoldHeldBy { owner: NonEmptyStr }
+  | HoldAcquired { fence: std.durable_fence.Fence }
+  | HoldHeldBy { owner: std.types.NonEmptyStr }
   | HoldUnreadable { detail: String }
 
 type NetworkInstallReleaseAuthority
-  = ReleaseAgainstAcquisition { fence: Fence }
+  = ReleaseAgainstAcquisition { fence: std.durable_fence.Fence }
   | ReleaseReattachToObservedHold
 
 type NetworkInstallBindingEvidence
-  = BindingStagedAndReadBack { client: NonEmptyStr, path: NonEmptyStr }
-  | BindingAbsent { client: NonEmptyStr }
-  | BindingWriteFailed { client: NonEmptyStr, reason: NonEmptyStr }
-  | BindingReadBackMismatch { client: NonEmptyStr, path: NonEmptyStr, reason: NonEmptyStr }
+  = BindingStagedAndReadBack { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr }
+  | BindingAbsent { client: std.types.NonEmptyStr }
+  | BindingWriteFailed { client: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | BindingReadBackMismatch { client: std.types.NonEmptyStr, path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
-fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> NonEmptyStr {
+fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.types.NonEmptyStr {
   match binding {
     BindingStagedAndReadBack { client: _, path: path } => path
     BindingReadBackMismatch { client: _, path: path, reason: _ } => path
@@ -279,57 +192,57 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> NonEm
 }
 
 type NetworkInstallOsObservation
-  = InstalledOsObserved { host: HostIdentity, evidence: NonEmptyStr }
+  = InstalledOsObserved { host: product.host_identity.HostIdentity, evidence: std.types.NonEmptyStr }
   | InstalledOsNotObserved
   | InstalledOsUnreadable { detail: String }
 
 type NetworkInstallDispatchRefusalCause
-  = InstallAlreadyCompleted { host: HostIdentity, serial: NonEmptyStr, completed_at: EpochMs }
-  | JournalUnreadable { host: HostIdentity, serial: NonEmptyStr, detail: String }
-  | JournalPayloadMalformed { host: HostIdentity, serial: NonEmptyStr, payload: String }
-  | HostHeldByAnotherDispatch { host: HostIdentity, owner: NonEmptyStr }
-  | HostHoldUnreadable { host: HostIdentity, detail: String }
-  | BootSubjectRefused { cause: InstallBootSubjectRefusalCause }
-  | DiskAdmissionWithheld { cause: InstallTargetDiskWithheldCause }
-  | TargetNamesNoSingleDisk { host: HostIdentity }
-  | TargetDiskIsNotTheDispatchedOne { host: HostIdentity, expected: NonEmptyStr, reported: NonEmptyStr }
-  | TargetDiskReadingCarriesNoArtifact { host: HostIdentity }
+  = InstallAlreadyCompleted { host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr, completed_at: std.types.EpochMs }
+  | JournalUnreadable { host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr, detail: String }
+  | JournalPayloadMalformed { host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr, payload: String }
+  | HostHeldByAnotherDispatch { host: product.host_identity.HostIdentity, owner: std.types.NonEmptyStr }
+  | HostHoldUnreadable { host: product.host_identity.HostIdentity, detail: String }
+  | BootSubjectRefused { cause: gunbc.host.install_boot_subject.InstallBootSubjectRefusalCause }
+  | DiskAdmissionWithheld { cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause }
+  | TargetNamesNoSingleDisk { host: product.host_identity.HostIdentity }
+  | TargetDiskIsNotTheDispatchedOne { host: product.host_identity.HostIdentity, expected: std.types.NonEmptyStr, reported: std.types.NonEmptyStr }
+  | TargetDiskReadingCarriesNoArtifact { host: product.host_identity.HostIdentity }
   | ContentsNotAdmitted { contents: TargetDiskContents }
-  | EdgeBindingNotStaged { host: HostIdentity, client: NonEmptyStr, reason: String }
-  | InstallClientUnknown { host: HostIdentity }
-  | BootCredentialMissing { host: HostIdentity }
-  | InstalledOsAlreadyObserved { host: HostIdentity, evidence: NonEmptyStr }
+  | EdgeBindingNotStaged { host: product.host_identity.HostIdentity, client: std.types.NonEmptyStr, reason: String }
+  | InstallClientUnknown { host: product.host_identity.HostIdentity }
+  | BootCredentialMissing { host: product.host_identity.HostIdentity }
+  | InstalledOsAlreadyObserved { host: product.host_identity.HostIdentity, evidence: std.types.NonEmptyStr }
 
 type NetworkInstallDispatch
   = NetworkInstallDispatchAdmitted {
-      host: HostIdentity
-      subject: InstallBootSubject
-      disk: InstallTargetDisk
-      serial: NonEmptyStr
-      model: Optional<NonEmptyStr>
-      decided_at: EpochMs
+      host: product.host_identity.HostIdentity
+      subject: gunbc.host.install_boot_subject.InstallBootSubject
+      disk: gunbc.provisioning.install_target_disk.InstallTargetDisk
+      serial: std.types.NonEmptyStr
+      model: std.optional.Optional<std.types.NonEmptyStr>
+      decided_at: std.types.EpochMs
       binding: NetworkInstallBindingEvidence
     }
   | NetworkInstallDispatchRefused { cause: NetworkInstallDispatchRefusalCause }
 
 fn network_install_dispatch_admission(
-  population: List<ArrivalConvergePopulationRow>,
-  managed: List<HostIdentity>,
-  host: HostIdentity,
-  expected_serial: NonEmptyStr,
-  dispatch_owner: NonEmptyStr,
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
+  host: product.host_identity.HostIdentity,
+  expected_serial: std.types.NonEmptyStr,
+  dispatch_owner: std.types.NonEmptyStr,
   intended_controller: BmcControllerEndpoint,
-  observed: BmcAccessObservationStanding,
-  secured: BmcSecureStanding,
-  board: BoardAuthorityRef?,
-  route: BmcWriteRoute,
-  capability_row: BmcFirmwareReleaseCapabilityRow,
-  qualification: RunnerThroughputAssessment<HostIdentity>?,
+  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
   journal: NetworkInstallJournalReading,
   hold: NetworkInstallHoldReading,
-  reading: TargetDiskReading,
-  decided_at: EpochMs,
-  window: Milliseconds,
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  decided_at: std.types.EpochMs,
+  window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
   binding: NetworkInstallBindingEvidence,
   os_observation: NetworkInstallOsObservation
@@ -337,60 +250,60 @@ fn network_install_dispatch_admission(
   match network_install_journal_and_hold_gate(
     journal: journal, hold: hold, host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner
   ) {
-    Absent => network_install_admit_subject(
+    std.optional.Absent => network_install_admit_subject(
       population: population, managed: managed, host: host, expected_serial: expected_serial,
       intended_controller: intended_controller, observed: observed, secured: secured, board: board,
       route: route, capability_row: capability_row, qualification: qualification,
       reading: reading, decided_at: decided_at,
       window: window, contents_report: contents_report, binding: binding, os_observation: os_observation
     )
-    Present { value: cause } => NetworkInstallDispatchRefused { cause: cause }
+    std.optional.Present { value: cause } => NetworkInstallDispatchRefused { cause: cause }
   }
 }
 
 fn network_install_journal_and_hold_gate(
   journal: NetworkInstallJournalReading,
   hold: NetworkInstallHoldReading,
-  host: HostIdentity,
-  expected_serial: NonEmptyStr,
-  dispatch_owner: NonEmptyStr
-) -> Optional<NetworkInstallDispatchRefusalCause> {
+  host: product.host_identity.HostIdentity,
+  expected_serial: std.types.NonEmptyStr,
+  dispatch_owner: std.types.NonEmptyStr
+) -> std.optional.Optional<NetworkInstallDispatchRefusalCause> {
   match journal {
     JournalSlotCompleted { completed_at: completed_at } =>
-      Present { value: InstallAlreadyCompleted { host: host, serial: expected_serial, completed_at: completed_at } }
+      std.optional.Present { value: InstallAlreadyCompleted { host: host, serial: expected_serial, completed_at: completed_at } }
     JournalSlotUnreadable { detail: detail } =>
-      Present { value: JournalUnreadable { host: host, serial: expected_serial, detail: detail } }
+      std.optional.Present { value: JournalUnreadable { host: host, serial: expected_serial, detail: detail } }
     JournalSlotMalformed { payload: payload } =>
-      Present { value: JournalPayloadMalformed { host: host, serial: expected_serial, payload: payload } }
+      std.optional.Present { value: JournalPayloadMalformed { host: host, serial: expected_serial, payload: payload } }
     JournalSlotAbsent => match hold {
       HoldHeldBy { owner: owner } =>
         if owner == dispatch_owner {
-          Absent
+          std.optional.Absent
         } else {
-          Present { value: HostHeldByAnotherDispatch { host: host, owner: owner } }
+          std.optional.Present { value: HostHeldByAnotherDispatch { host: host, owner: owner } }
         }
-      HoldUnreadable { detail: detail } => Present { value: HostHoldUnreadable { host: host, detail: detail } }
-      HoldFree => Absent
-      HoldAcquired { fence: _ } => Absent
+      HoldUnreadable { detail: detail } => std.optional.Present { value: HostHoldUnreadable { host: host, detail: detail } }
+      HoldFree => std.optional.Absent
+      HoldAcquired { fence: _ } => std.optional.Absent
     }
   }
 }
 
 fn network_install_admit_subject(
-  population: List<ArrivalConvergePopulationRow>,
-  managed: List<HostIdentity>,
-  host: HostIdentity,
-  expected_serial: NonEmptyStr,
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
+  host: product.host_identity.HostIdentity,
+  expected_serial: std.types.NonEmptyStr,
   intended_controller: BmcControllerEndpoint,
-  observed: BmcAccessObservationStanding,
-  secured: BmcSecureStanding,
-  board: BoardAuthorityRef?,
-  route: BmcWriteRoute,
-  capability_row: BmcFirmwareReleaseCapabilityRow,
-  qualification: RunnerThroughputAssessment<HostIdentity>?,
-  reading: TargetDiskReading,
-  decided_at: EpochMs,
-  window: Milliseconds,
+  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  decided_at: std.types.EpochMs,
+  window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
   binding: NetworkInstallBindingEvidence,
   os_observation: NetworkInstallOsObservation
@@ -409,19 +322,19 @@ fn network_install_admit_subject(
         reason: concat("the staged file did not read back as written: ", reason),
       }
     }
-    BindingStagedAndReadBack { client: _, path: _ } => match admit_install_boot_subject(
+    BindingStagedAndReadBack { client: _, path: _ } => match gunbc.host.install_boot_subject.admit_install_boot_subject(
       population: population, managed: managed, subject: host, intended_controller: intended_controller,
       observed: observed, secured: secured, board: board, route: route, capability_row: capability_row,
       qualification: qualification
     ) {
-      InstallBootSubjectRefused { cause: cause } =>
+      gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
         NetworkInstallDispatchRefused { cause: BootSubjectRefused { cause: cause } }
-      InstallBootSubjectAdmitted { subject: subject } => match admit_install_target_disk(
+      gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(
         reading: reading, decided_at: decided_at, window: window
       ) {
-        InstallTargetDiskWithheld { host: _, cause: cause } =>
+        gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } =>
           NetworkInstallDispatchRefused { cause: DiskAdmissionWithheld { cause: cause } }
-        InstallTargetDiskAdmitted { target: disk } => network_install_check_pin(
+        gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: disk } => network_install_check_pin(
           host: host, subject: subject, disk: disk, expected_serial: expected_serial, reading: reading,
           contents_report: contents_report, os_observation: os_observation, binding: binding,
           decided_at: decided_at
@@ -432,18 +345,18 @@ fn network_install_admit_subject(
 }
 
 fn network_install_check_pin(
-  host: HostIdentity,
-  subject: InstallBootSubject,
-  disk: InstallTargetDisk,
-  expected_serial: NonEmptyStr,
-  reading: TargetDiskReading,
+  host: product.host_identity.HostIdentity,
+  subject: gunbc.host.install_boot_subject.InstallBootSubject,
+  disk: gunbc.provisioning.install_target_disk.InstallTargetDisk,
+  expected_serial: std.types.NonEmptyStr,
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
   contents_report: DiskContentsReport,
   os_observation: NetworkInstallOsObservation,
   binding: NetworkInstallBindingEvidence,
-  decided_at: EpochMs
+  decided_at: std.types.EpochMs
 ) -> NetworkInstallDispatch {
-  let pin = install_target_disk_pin(disk: disk)
-  let reported_serial = device_identification_token_text(token: autoinstall_disk_pin_serial(pin: pin))
+  let pin = gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: disk)
+  let reported_serial = extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin))
   if (reported_serial as String) == "" {
     NetworkInstallDispatchRefused { cause: TargetNamesNoSingleDisk { host: host } }
   } else if (reported_serial as String) != (expected_serial as String) {
@@ -454,8 +367,8 @@ fn network_install_check_pin(
     }
   } else {
     match target_disk_reading_captured_in(reading: reading) {
-      Absent => NetworkInstallDispatchRefused { cause: TargetDiskReadingCarriesNoArtifact { host: host } }
-      Present { value: identity_artifact } => match admit_target_disk_contents(
+      std.optional.Absent => NetworkInstallDispatchRefused { cause: TargetDiskReadingCarriesNoArtifact { host: host } }
+      std.optional.Present { value: identity_artifact } => match admit_target_disk_contents(
         report: contents_report, identity_captured_in: identity_artifact
       ) {
         TargetDiskContentsRefused { contents: contents } =>
@@ -478,78 +391,78 @@ fn network_install_check_pin(
 }
 
 fn network_install_admitted_dispatch(
-  host: HostIdentity,
-  subject: InstallBootSubject,
-  disk: InstallTargetDisk,
-  pin: AutoinstallDiskPin,
-  decided_at: EpochMs,
+  host: product.host_identity.HostIdentity,
+  subject: gunbc.host.install_boot_subject.InstallBootSubject,
+  disk: gunbc.provisioning.install_target_disk.InstallTargetDisk,
+  pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin,
+  decided_at: std.types.EpochMs,
   binding: NetworkInstallBindingEvidence
 ) -> NetworkInstallDispatch {
   NetworkInstallDispatchAdmitted {
     host: host,
     subject: subject,
     disk: disk,
-    serial: device_identification_token_text(token: autoinstall_disk_pin_serial(pin: pin)) as String,
+    serial: extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin)) as String,
     model: network_install_pin_model_text(pin: pin),
     decided_at: decided_at,
     binding: binding,
   }
 }
 
-fn network_install_pin_model_text(pin: AutoinstallDiskPin) -> Optional<NonEmptyStr> {
-  match autoinstall_disk_pin_model(pin: pin) {
-    Absent => Absent
-    Present { value: model } => Present { value: device_identification_token_text(token: model) }
+fn network_install_pin_model_text(pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_model(pin: pin) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: model } => std.optional.Present { value: extdeps.storage.device_identification.device_identification_token_text(token: model) }
   }
 }
 
 type NetworkInstallBootVerdict
-  = InstallBootProceeds { selected: NonEmptyStr }
+  = InstallBootProceeds { selected: std.types.NonEmptyStr }
   | InstallBootWithheld { reason: String, readback: String }
 
-fn network_install_boot_verdict(outcome: OobBootHandoffOutcome) -> NetworkInstallBootVerdict {
+fn network_install_boot_verdict(outcome: gunbc.machine_intake.oob_boot_handoff.OobBootHandoffOutcome) -> NetworkInstallBootVerdict {
   match outcome {
-    BootControlIssued { selected: selected, power: _, admitted: _ } => InstallBootProceeds {
+    gunbc.machine_intake.oob_boot_handoff.BootControlIssued { selected: selected, power: _, admitted: _ } => InstallBootProceeds {
       selected: selected
     }
-    BootSelectionRefused => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionRefused => InstallBootWithheld {
       reason: "the controller would not accept the boot-device write at all",
       readback: "no-readback",
     }
-    BootSelectionNotApplied { requested: requested, readback: readback } => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: requested, readback: readback } => InstallBootWithheld {
       reason: concat("the override for ", requested as String, " did not take effect"),
       readback: readback,
     }
-    BootSelectionUnverifiable { requested: requested, readback: readback } => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: requested, readback: readback } => InstallBootWithheld {
       reason: concat("the read-back for ", requested as String, " could not be decoded"),
       readback: readback,
     }
-    BootSelectionFlagInvalid { requested: requested, readback: readback } => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: requested, readback: readback } => InstallBootWithheld {
       reason: concat("the boot flags reported for ", requested as String, " are not valid"),
       readback: readback,
     }
-    BootSelectionNotOneShot { requested: requested, readback: readback } => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: requested, readback: readback } => InstallBootWithheld {
       reason: concat("the override reported for ", requested as String, " is not one-shot"),
       readback: readback,
     }
-    BootSelectionFirmwareMismatch { requested: requested, readback: readback } => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: requested, readback: readback } => InstallBootWithheld {
       reason: concat("the firmware cannot apply ", requested as String),
       readback: readback,
     }
-    PowerStateReadFailed { selected: selected, observed_state: _ } => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.PowerStateReadFailed { selected: selected, observed_state: _ } => InstallBootWithheld {
       reason: concat("the chassis state before ", selected as String, " could not be read"),
       readback: "no-readback",
     }
-    PowerCommandRefused { selected: selected, action: _ } => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandRefused { selected: selected, action: _ } => InstallBootWithheld {
       reason: concat("the power action for ", selected as String, " was refused"),
       readback: "no-readback",
     }
-    PowerCommandAcceptedNoTransition { selected: selected, action: _, progress: _, last_observed: _ } =>
+    gunbc.machine_intake.oob_boot_handoff.PowerCommandAcceptedNoTransition { selected: selected, action: _, progress: _, last_observed: _ } =>
       InstallBootWithheld {
         reason: concat("the chassis never showed the transition for ", selected as String),
         readback: "no-readback",
       }
-    BootHandoffNotAdmitted { admission: _ } => InstallBootWithheld {
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } => InstallBootWithheld {
       reason: "the boot handoff was not admitted for this controller or release",
       readback: "no-readback",
     }
@@ -557,11 +470,11 @@ fn network_install_boot_verdict(outcome: OobBootHandoffOutcome) -> NetworkInstal
 }
 
 type NetworkInstallRunReceipt {
-  host: HostIdentity
-  serial: NonEmptyStr
-  model: Optional<NonEmptyStr>
-  decided_at: EpochMs
-  binding_path: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  serial: std.types.NonEmptyStr
+  model: std.optional.Optional<std.types.NonEmptyStr>
+  decided_at: std.types.EpochMs
+  binding_path: std.types.NonEmptyStr
   boot_issued: Bool
   boot_readback: String
   install_read_back: Bool
@@ -572,13 +485,13 @@ type NetworkInstallRunReceipt {
   refusal: String
 }
 
-fn network_install_receipt_lines(receipt: NetworkInstallRunReceipt) -> List<String> {
+fn network_install_receipt_lines(receipt: NetworkInstallRunReceipt) -> std.types.List<String> {
   [
     concat("host=", receipt.host as String),
     concat("target_serial=", receipt.serial),
     match receipt.model {
-      Absent => "target_model=<not reported: serial-only pin>"
-      Present { value: model } => concat("target_model=", model as String)
+      std.optional.Absent => "target_model=<not reported: serial-only pin>"
+      std.optional.Present { value: model } => concat("target_model=", model as String)
     },
     concat("install_decided_at=", receipt.decided_at as String),
     concat("edge_binding_path=", receipt.binding_path),
@@ -593,11 +506,11 @@ fn network_install_receipt_lines(receipt: NetworkInstallRunReceipt) -> List<Stri
   ]
 }
 
-fn network_install_refused_receipt(host: HostIdentity, serial: NonEmptyStr, decided_at: EpochMs, refusal: String) -> NetworkInstallRunReceipt {
+fn network_install_refused_receipt(host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr, decided_at: std.types.EpochMs, refusal: String) -> NetworkInstallRunReceipt {
   NetworkInstallRunReceipt {
     host: host,
     serial: serial,
-    model: Absent,
+    model: std.optional.Absent,
     decided_at: decided_at,
     binding_path: "none",
     boot_issued: false,
@@ -612,83 +525,83 @@ fn network_install_refused_receipt(host: HostIdentity, serial: NonEmptyStr, deci
 }
 
 type NetworkInstallClientRow {
-  host: HostIdentity
-  mac: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  mac: std.types.NonEmptyStr
   architecture: Architecture
 }
 
-data network_install_client_bindings: List<NetworkInstallClientRow> = [
+data network_install_client_bindings: std.types.List<NetworkInstallClientRow> = [
   NetworkInstallClientRow {
-    host: operator_host_srv15,
-    mac: srv15_host_nic_mac,
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    mac: gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac,
     architecture: Aarch64,
   },
 ]
 
-fn network_install_client_for(host: HostIdentity) -> Optional<NetworkInstallClientRow> {
-  match first_where(xs: network_install_client_bindings, keep: row => row.host == host) {
-    Present { value: row } =>
+fn network_install_client_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<NetworkInstallClientRow> {
+  match std.list.first_where(xs: network_install_client_bindings, keep: row => row.host == host) {
+    std.optional.Present { value: row } =>
       if count(filter(network_install_client_bindings, other => other.host == host)) == 1 {
-        Present { value: row }
+        std.optional.Present { value: row }
       } else {
-        Absent
+        std.optional.Absent
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn network_install_request_for(host: HostIdentity) -> Optional<SitePxeEdgeInstallRequest> {
+fn network_install_request_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest> {
   match network_install_client_for(host: host) {
-    Absent => Absent
-    Present { value: row } =>
-      let client = parse_mac_address(text: row.mac as String)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } =>
+      let client = extdeps.network.mac.parse_mac_address(text: row.mac as String)
       match client {
-        MacParsed { address: _ } => Present {
-          value: SitePxeEdgeInstallRequest {
+        extdeps.network.mac.MacParsed { address: _ } => std.optional.Present {
+          value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
             client: client,
-            target_disk: target_disk_reading_for(host: host),
-            disk_admission_window: site_pxe_edge_disk_identity_admission_window,
+            target_disk: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
+            disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
             architecture: row.architecture,
           }
         }
-        MacParseFailed { error: _ } => Absent
+        extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
       }
   }
 }
 
-fn network_install_requests_for(host: HostIdentity) -> List<SitePxeEdgeInstallRequest> {
+fn network_install_requests_for(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest> {
   match network_install_request_for(host: host) {
-    Present { value: request } => [request]
-    Absent => []
+    std.optional.Present { value: request } => [request]
+    std.optional.Absent => []
   }
 }
 
 type NetworkInstallJournalQuery {
-  host: HostIdentity
-  serial: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  serial: std.types.NonEmptyStr
 }
 
 type NetworkInstallHoldRequest {
-  host: HostIdentity
-  owner: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  owner: std.types.NonEmptyStr
 }
 
 type NetworkInstallInstallQuery {
-  host: HostIdentity
-  serial: NonEmptyStr
-  decided_at: EpochMs
-  subject: NetworkInstallSubject
+  host: product.host_identity.HostIdentity
+  serial: std.types.NonEmptyStr
+  decided_at: std.types.EpochMs
+  subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject
 }
 
 type NetworkInstallRunPorts {
   read_journal: fn(NetworkInstallJournalQuery) -> NetworkInstallJournalReading
-  read_hold: fn(HostIdentity) -> NetworkInstallHoldReading
+  read_hold: fn(product.host_identity.HostIdentity) -> NetworkInstallHoldReading
   acquire_hold: fn(NetworkInstallHoldRequest) -> NetworkInstallHoldReading
-  stage_binding: fn(SitePxeEdgeInstallRequest) -> NetworkInstallBindingEvidence
-  withdraw_binding: fn(HostIdentity) -> Bool
-  observe_install: fn(NetworkInstallInstallQuery) -> NetworkInstallReadings
+  stage_binding: fn(gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> NetworkInstallBindingEvidence
+  withdraw_binding: fn(product.host_identity.HostIdentity) -> Bool
+  observe_install: fn(NetworkInstallInstallQuery) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings
   commit_completion: fn(NetworkInstallCompletion) -> Bool
-  release_hold: fn(HostIdentity, NonEmptyStr, NetworkInstallReleaseAuthority) -> Bool
+  release_hold: fn(product.host_identity.HostIdentity, std.types.NonEmptyStr, NetworkInstallReleaseAuthority) -> Bool
 }
 
 type NetworkInstallRunOutcome
@@ -698,7 +611,7 @@ type NetworkInstallRunOutcome
 
 type NetworkInstallRunCarried {
   outcome: NetworkInstallRunOutcome,
-  acquired_fence: Fence?,
+  acquired_fence: std.durable_fence.Fence?,
 }
 
 fn network_install_run_completed(outcome: NetworkInstallRunOutcome) -> Bool {
@@ -719,24 +632,24 @@ fn network_install_run_receipt(outcome: NetworkInstallRunOutcome) -> NetworkInst
 
 fn network_install_run(
   ports: NetworkInstallRunPorts,
-  host: HostIdentity,
-  install_subject: NetworkInstallSubject,
-  expected_serial: NonEmptyStr,
-  dispatch_owner: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject,
+  expected_serial: std.types.NonEmptyStr,
+  dispatch_owner: std.types.NonEmptyStr,
   password_file_raw: String,
-  request: SitePxeEdgeInstallRequest?,
-  population: List<ArrivalConvergePopulationRow>,
-  managed: List<HostIdentity>,
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: BmcControllerEndpoint,
-  observed: BmcAccessObservationStanding,
-  secured: BmcSecureStanding,
-  board: BoardAuthorityRef?,
-  route: BmcWriteRoute,
-  capability_row: BmcFirmwareReleaseCapabilityRow,
-  qualification: RunnerThroughputAssessment<HostIdentity>?,
-  reading: TargetDiskReading,
-  decided_at: EpochMs,
-  window: Milliseconds,
+  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  decided_at: std.types.EpochMs,
+  window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
   os_observation: NetworkInstallOsObservation
 ) -> NetworkInstallRunCarried {
@@ -745,7 +658,7 @@ fn network_install_run(
   match network_install_journal_and_hold_gate(
     journal: journal, hold: hold, host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner
   ) {
-    Present { value: cause } => NetworkInstallRunCarried {
+    std.optional.Present { value: cause } => NetworkInstallRunCarried {
       outcome: NetworkInstallRunRefused {
         receipt: network_install_cause_refused_receipt(
           host: host, serial: expected_serial, decided_at: decided_at, cause: cause
@@ -753,7 +666,7 @@ fn network_install_run(
       },
       acquired_fence: none,
     }
-    Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
+    std.optional.Absent => match ports.acquire_hold(request: NetworkInstallHoldRequest { host: host, owner: dispatch_owner }) {
       HoldAcquired { fence: fence } => NetworkInstallRunCarried {
         outcome: network_install_run_staged(
           ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
@@ -763,7 +676,7 @@ fn network_install_run(
           decided_at: decided_at, window: window, contents_report: contents_report,
           os_observation: os_observation, journal: journal
         ),
-        acquired_fence: Present { value: fence },
+        acquired_fence: std.optional.Present { value: fence },
       }
       HoldHeldBy { owner: owner } =>
         if owner == dispatch_owner {
@@ -815,36 +728,36 @@ fn network_install_run(
 
 fn network_install_run_staged(
   ports: NetworkInstallRunPorts,
-  host: HostIdentity,
-  install_subject: NetworkInstallSubject,
-  expected_serial: NonEmptyStr,
-  dispatch_owner: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject,
+  expected_serial: std.types.NonEmptyStr,
+  dispatch_owner: std.types.NonEmptyStr,
   password_file_raw: String,
-  request: SitePxeEdgeInstallRequest?,
-  population: List<ArrivalConvergePopulationRow>,
-  managed: List<HostIdentity>,
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: BmcControllerEndpoint,
-  observed: BmcAccessObservationStanding,
-  secured: BmcSecureStanding,
-  board: BoardAuthorityRef?,
-  route: BmcWriteRoute,
-  capability_row: BmcFirmwareReleaseCapabilityRow,
-  qualification: RunnerThroughputAssessment<HostIdentity>?,
-  reading: TargetDiskReading,
-  decided_at: EpochMs,
-  window: Milliseconds,
+  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  decided_at: std.types.EpochMs,
+  window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
   os_observation: NetworkInstallOsObservation,
   journal: NetworkInstallJournalReading
 ) -> NetworkInstallRunOutcome {
   match request {
-    Absent => NetworkInstallRunRefused {
+    std.optional.Absent => NetworkInstallRunRefused {
       receipt: network_install_cause_refused_receipt(
         host: host, serial: expected_serial, decided_at: decided_at,
         cause: InstallClientUnknown { host: host }
       ),
     }
-    Present { value: one_request } =>
+    std.optional.Present { value: one_request } =>
       network_install_after_binding(
         provision_subject: install_subject,
         dispatch: network_install_dispatch_admission(
@@ -868,11 +781,11 @@ fn network_install_run_staged(
 fn network_install_after_binding(
   dispatch: NetworkInstallDispatch,
   ports: NetworkInstallRunPorts,
-  provision_subject: NetworkInstallSubject,
-  host: HostIdentity,
-  serial: NonEmptyStr,
+  provision_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject,
+  host: product.host_identity.HostIdentity,
+  serial: std.types.NonEmptyStr,
   password_file_raw: String,
-  decided_at: EpochMs
+  decided_at: std.types.EpochMs
 ) -> NetworkInstallRunOutcome {
   match dispatch {
     NetworkInstallDispatchRefused { cause: cause } => match cause {
@@ -890,14 +803,14 @@ fn network_install_after_binding(
       model: model,
       decided_at: admitted_at,
       binding: binding,
-    } => match install_boot_drive_handoff(subject: subject, password_file_raw: password_file_raw) {
-      InstallBootHandoffCredentialMissing { subject: _ } => NetworkInstallRunWithheld {
+    } => match gunbc.host.install_boot_subject.install_boot_drive_handoff(subject: subject, password_file_raw: password_file_raw) {
+      gunbc.host.install_boot_subject.InstallBootHandoffCredentialMissing { subject: _ } => NetworkInstallRunWithheld {
         receipt: network_install_withdrawn_refusal(
           ports: ports, host: host, serial: serial, decided_at: admitted_at,
           cause: BootCredentialMissing { host: host }
         ),
       }
-      InstallBootHandoffDriven { subject: _, outcome: outcome } =>
+      gunbc.host.install_boot_subject.InstallBootHandoffDriven { subject: _, outcome: outcome } =>
         match network_install_boot_verdict(outcome: outcome) {
           InstallBootWithheld { reason: reason, readback: readback } => NetworkInstallRunWithheld {
             receipt: network_install_withdrawn_boot_receipt(
@@ -916,16 +829,16 @@ fn network_install_after_binding(
 
 fn network_install_after_boot(
   ports: NetworkInstallRunPorts,
-  host: HostIdentity,
-  subject: NetworkInstallSubject,
-  serial: NonEmptyStr,
-  model: Optional<NonEmptyStr>,
-  decided_at: EpochMs,
+  host: product.host_identity.HostIdentity,
+  subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject,
+  serial: std.types.NonEmptyStr,
+  model: std.optional.Optional<std.types.NonEmptyStr>,
+  decided_at: std.types.EpochMs,
   binding: NetworkInstallBindingEvidence,
-  selected: NonEmptyStr
+  selected: std.types.NonEmptyStr
 ) -> NetworkInstallRunOutcome {
   let binding_path = network_install_binding_path(binding: binding)
-  let fold = network_install_receipt(
+  let fold = gunbc.provisioning.network_install_receipt.network_install_receipt(
     subject: subject,
     readings: ports.observe_install(query: NetworkInstallInstallQuery {
       host: host,
@@ -1022,9 +935,9 @@ fn network_install_after_boot(
 
 fn network_install_withdrawn_refusal(
   ports: NetworkInstallRunPorts,
-  host: HostIdentity,
-  serial: NonEmptyStr,
-  decided_at: EpochMs,
+  host: product.host_identity.HostIdentity,
+  serial: std.types.NonEmptyStr,
+  decided_at: std.types.EpochMs,
   cause: NetworkInstallDispatchRefusalCause
 ) -> NetworkInstallRunReceipt {
   let receipt = network_install_cause_refused_receipt(host: host, serial: serial, decided_at: decided_at, cause: cause)
@@ -1047,10 +960,10 @@ fn network_install_withdrawn_refusal(
 
 fn network_install_withdrawn_boot_receipt(
   ports: NetworkInstallRunPorts,
-  host: HostIdentity,
-  serial: NonEmptyStr,
-  model: Optional<NonEmptyStr>,
-  decided_at: EpochMs,
+  host: product.host_identity.HostIdentity,
+  serial: std.types.NonEmptyStr,
+  model: std.optional.Optional<std.types.NonEmptyStr>,
+  decided_at: std.types.EpochMs,
   binding: NetworkInstallBindingEvidence,
   readback: String,
   reason: String
@@ -1104,7 +1017,7 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
   }
 }
 
-fn network_install_boot_subject_cause_text(cause: InstallBootSubjectRefusalCause) -> String {
+fn network_install_boot_subject_cause_text(cause: gunbc.host.install_boot_subject.InstallBootSubjectRefusalCause) -> String {
   match cause {
     ArrivalNotAdmitted { subject: subject, cause: _ } =>
       concat("the unit is not an admitted arrival subject for this door (", subject as String, ")")
@@ -1119,7 +1032,7 @@ fn network_install_boot_subject_cause_text(cause: InstallBootSubjectRefusalCause
   }
 }
 
-fn network_install_disk_cause_text(cause: InstallTargetDiskWithheldCause) -> String {
+fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause) -> String {
   match cause {
     TargetDiskNeverRead { host: host, why: why } =>
       concat("the target disk was never read (", host as String, ": ", why, ")")
@@ -1150,9 +1063,9 @@ fn network_install_contents_cause_text(contents: TargetDiskContents) -> String {
 }
 
 fn network_install_cause_refused_receipt(
-  host: HostIdentity,
-  serial: NonEmptyStr,
-  decided_at: EpochMs,
+  host: product.host_identity.HostIdentity,
+  serial: std.types.NonEmptyStr,
+  decided_at: std.types.EpochMs,
   cause: NetworkInstallDispatchRefusalCause
 ) -> NetworkInstallRunReceipt {
   network_install_refused_receipt(
@@ -1163,9 +1076,9 @@ fn network_install_cause_refused_receipt(
   )
 }
 
-fn network_install_fold_established(fold: NetworkInstallReceipt) -> Bool {
+fn network_install_fold_established(fold: gunbc.provisioning.network_install_receipt.NetworkInstallReceipt) -> Bool {
   match fold {
-    InstalledToDisk {
+    gunbc.provisioning.network_install_receipt.InstalledToDisk {
       subject: _,
       client_class: _,
       root_chain: _,
@@ -1176,13 +1089,13 @@ fn network_install_fold_established(fold: NetworkInstallReceipt) -> Bool {
       trust: _,
       observed_at: _,
     } => true
-    InstallNotEstablished { subject: _, gaps: gaps } => false
+    gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: _, gaps: gaps } => false
   }
 }
 
-fn network_install_fold_evidence(fold: NetworkInstallReceipt) -> String {
+fn network_install_fold_evidence(fold: gunbc.provisioning.network_install_receipt.NetworkInstallReceipt) -> String {
   match fold {
-    InstalledToDisk {
+    gunbc.provisioning.network_install_receipt.InstalledToDisk {
       subject: _,
       client_class: _,
       root_chain: _,
@@ -1193,10 +1106,10 @@ fn network_install_fold_evidence(fold: NetworkInstallReceipt) -> String {
       trust: _,
       observed_at: _,
     } => match disk {
-      Present { value: value } => concat("installed-to-disk root-disk-serial=", value)
-      Absent => concat("installed-to-disk root-created-at=", created as String)
+      std.optional.Present { value: value } => concat("installed-to-disk root-disk-serial=", value)
+      std.optional.Absent => concat("installed-to-disk root-created-at=", created as String)
     }
-    InstallNotEstablished { subject: _, gaps: gaps } => "install-not-established"
+    gunbc.provisioning.network_install_receipt.InstallNotEstablished { subject: _, gaps: gaps } => "install-not-established"
   }
 }
 
@@ -1207,24 +1120,24 @@ type NetworkInstallRunRelease
 
 fn network_install_run_and_release(
   ports: NetworkInstallRunPorts,
-  host: HostIdentity,
-  install_subject: NetworkInstallSubject,
-  expected_serial: NonEmptyStr,
-  dispatch_owner: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject,
+  expected_serial: std.types.NonEmptyStr,
+  dispatch_owner: std.types.NonEmptyStr,
   password_file_raw: String,
-  request: SitePxeEdgeInstallRequest?,
-  population: List<ArrivalConvergePopulationRow>,
-  managed: List<HostIdentity>,
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: BmcControllerEndpoint,
-  observed: BmcAccessObservationStanding,
-  secured: BmcSecureStanding,
-  board: BoardAuthorityRef?,
-  route: BmcWriteRoute,
-  capability_row: BmcFirmwareReleaseCapabilityRow,
-  qualification: RunnerThroughputAssessment<HostIdentity>?,
-  reading: TargetDiskReading,
-  decided_at: EpochMs,
-  window: Milliseconds,
+  observed: extdeps.bmc.access_profile.BmcAccessObservationStanding,
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding,
+  board: extdeps.board_authority.BoardAuthorityRef?,
+  route: gunbc.machine_intake.bmc_write_controller.BmcWriteRoute,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
+  qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  decided_at: std.types.EpochMs,
+  window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
   os_observation: NetworkInstallOsObservation
 ) -> NetworkInstallRunRelease {
@@ -1253,12 +1166,12 @@ fn network_install_run_and_release(
   )
   let outcome = carried.outcome
   match carried.acquired_fence {
-    Present { value: fence } =>
+    std.optional.Present { value: fence } =>
       match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseAgainstAcquisition { fence: fence }) {
         true => RunHoldReleased { outcome: outcome }
         false => RunHoldReleaseRefused { outcome: outcome }
       }
-    Absent => match ports.read_hold(host: host) {
+    std.optional.Absent => match ports.read_hold(host: host) {
       HoldHeldBy { owner: owner } =>
         if (owner as String) == (dispatch_owner as String) {
           match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseReattachToObservedHold) {

@@ -1,107 +1,72 @@
 module v2.compiler.source_authority_read
 
-import std.types { List }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.algebra { Empty, list_snoc_item, fold_list }
-import std.content_hash {
-  ContentHash,
-  ContentHashEqual,
-  ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-  compare_content_hash,
-  content_hash_of_value,
-  serialize_content_hash
-}
-import v2.compiler.source_authority {
-  DagSourceReadWitness,
-  SourceRef,
-  SourceRootIngest
-}
-import v2.std.cross_tree.import_model { SourceRootRef }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  Unavailable,
-  invariant_port_locus,
-  outcome_accepted,
-  outcome_rejected,
-  textual_whole_file_locus
-}
-import v2.std.node { Symbol, symbol_intern_lexeme }
-import v2.std.text { String }
 
-fn source_ref_for_observed_storage_path(path: String, source_root: SourceRootRef) -> SourceRef {
-  let read = Filesystem.Read(path: path)
-  SourceRef {
+fn source_ref_for_observed_storage_path(path: String, source_root: v2.std.cross_tree.import_model.SourceRootRef) -> v2.compiler.source_authority.SourceRef {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  v2.compiler.source_authority.SourceRef {
     path: path,
     source_root: source_root,
     content_hash: if read.success {
       dag_source_content_hash_for_text(text: read.content)
     } else {
-      content_hash_of_value(value: "filesystem-read-failed" as NonEmptyStr)
+      std.content_hash.content_hash_of_value(value: "filesystem-read-failed" as std.types.NonEmptyStr)
     }
   }
 }
 
-data source_ref_read_refused: Symbol = ^source_ref_read_refused
+data source_ref_read_refused: v2.std.node.Symbol = ^source_ref_read_refused
 
-data source_ref_content_hash_mismatch: Symbol = ^source_ref_content_hash_mismatch
+data source_ref_content_hash_mismatch: v2.std.node.Symbol = ^source_ref_content_hash_mismatch
 
-fn source_ref_read_failed_diagnostic(path: String, error: String) -> NonEmptyDiagnostics {
-  NonEmptyDiagnostics {
-    head: Diagnostic {
+fn source_ref_read_failed_diagnostic(path: String, error: String) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.NonEmptyDiagnostics {
+    head: v2.std.diagnostic.Diagnostic {
       reason: source_ref_read_refused,
-      at: textual_whole_file_locus(file: symbol_intern_lexeme(lexeme: path)),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.textual_whole_file_locus(file: v2.std.node.symbol_intern_lexeme(lexeme: path)),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     },
     tail: [
-      Diagnostic {
+      v2.std.diagnostic.Diagnostic {
         reason: source_ref_read_refused,
-        at: invariant_port_locus(
-          port: symbol_intern_lexeme(lexeme: error),
+        at: v2.std.diagnostic.invariant_port_locus(
+          port: v2.std.node.symbol_intern_lexeme(lexeme: error),
           invariant: source_ref_read_refused
         ),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     ]
   }
 }
 
 fn source_ref_content_hash_mismatch_diagnostic(
-  ref: SourceRef,
-  observed: ContentHash
-) -> NonEmptyDiagnostics {
+  ref: v2.compiler.source_authority.SourceRef,
+  observed: std.content_hash.ContentHash
+) -> v2.std.diagnostic.NonEmptyDiagnostics {
   let detail =
     concat(
       concat(
         concat(
           "expected=",
-          serialize_content_hash(hash: ref.content_hash) as String
+          std.content_hash.serialize_content_hash(hash: ref.content_hash) as String
         ),
         " observed="
       ),
-      serialize_content_hash(hash: observed) as String
+      std.content_hash.serialize_content_hash(hash: observed) as String
     )
-  NonEmptyDiagnostics {
-    head: Diagnostic {
+  v2.std.diagnostic.NonEmptyDiagnostics {
+    head: v2.std.diagnostic.Diagnostic {
       reason: source_ref_content_hash_mismatch,
-      at: textual_whole_file_locus(file: symbol_intern_lexeme(lexeme: ref.path)),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.textual_whole_file_locus(file: v2.std.node.symbol_intern_lexeme(lexeme: ref.path)),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     },
     tail: [
-      Diagnostic {
+      v2.std.diagnostic.Diagnostic {
         reason: source_ref_content_hash_mismatch,
-        at: invariant_port_locus(
-          port: symbol_intern_lexeme(lexeme: detail),
+        at: v2.std.diagnostic.invariant_port_locus(
+          port: v2.std.node.symbol_intern_lexeme(lexeme: detail),
           invariant: source_ref_content_hash_mismatch
         ),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     ]
   }
@@ -109,41 +74,41 @@ fn source_ref_content_hash_mismatch_diagnostic(
 
 type SourceRefReadResult
   = SourceRefReadAccepted {
-      witness: DagSourceReadWitness,
-      observed_hash: ContentHash
+      witness: v2.compiler.source_authority.DagSourceReadWitness,
+      observed_hash: std.content_hash.ContentHash
     }
-  | SourceRefFilesystemReadRefused { ref: SourceRef, error: String }
+  | SourceRefFilesystemReadRefused { ref: v2.compiler.source_authority.SourceRef, error: String }
   | SourceRefReadHashMismatch {
-      ref: SourceRef,
-      expected: ContentHash,
-      observed: ContentHash
+      ref: v2.compiler.source_authority.SourceRef,
+      expected: std.content_hash.ContentHash,
+      observed: std.content_hash.ContentHash
     }
 
 fn dag_source_witness_from_observed_text(
   path: String,
-  source_root: SourceRootRef,
+  source_root: v2.std.cross_tree.import_model.SourceRootRef,
   text: String
-) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: text, fidelity: Lossless },
-    artifact: Artifact {
-      kind: SourceFile,
-      id: symbol_intern_lexeme(lexeme: path),
+) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: text, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact {
+      kind: v2.std.artifact.SourceFile,
+      id: v2.std.node.symbol_intern_lexeme(lexeme: path),
       file_path: path
     },
-    compilation_unit: symbol_intern_lexeme(lexeme: path),
+    compilation_unit: v2.std.node.symbol_intern_lexeme(lexeme: path),
     source_root: source_root
   }
 }
 
-fn dag_source_read_result_from_ref(ref: SourceRef) -> SourceRefReadResult {
-  let read = Filesystem.Read(path: ref.path)
+fn dag_source_read_result_from_ref(ref: v2.compiler.source_authority.SourceRef) -> SourceRefReadResult {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: ref.path)
   if !read.success {
     SourceRefFilesystemReadRefused { ref: ref, error: read.error }
   } else {
     let observed = dag_source_content_hash_for_text(text: read.content)
-    match compare_content_hash(left: ref.content_hash, right: observed) {
-      ContentHashEqual =>
+    match std.content_hash.compare_content_hash(left: ref.content_hash, right: observed) {
+      std.content_hash.ContentHashEqual =>
         SourceRefReadAccepted {
           witness: dag_source_witness_from_observed_text(
             path: ref.path,
@@ -152,24 +117,24 @@ fn dag_source_read_result_from_ref(ref: SourceRef) -> SourceRefReadResult {
           ),
           observed_hash: observed
         }
-      ContentHashDifferent =>
+      std.content_hash.ContentHashDifferent =>
         SourceRefReadHashMismatch { ref: ref, expected: ref.content_hash, observed: observed }
-      ContentHashCrossFamilyIncomparable =>
+      std.content_hash.ContentHashCrossFamilyIncomparable =>
         SourceRefReadHashMismatch { ref: ref, expected: ref.content_hash, observed: observed }
     }
   }
 }
 
-fn source_ref_read_result_to_outcome(result: SourceRefReadResult) -> Outcome<DagSourceReadWitness> {
+fn source_ref_read_result_to_outcome(result: SourceRefReadResult) -> v2.std.diagnostic.Outcome<v2.compiler.source_authority.DagSourceReadWitness> {
   match result {
     SourceRefReadAccepted { witness: witness, observed_hash: _ } =>
-      outcome_accepted(value: witness)
+      v2.std.diagnostic.outcome_accepted(value: witness)
     SourceRefFilesystemReadRefused { ref: ref, error: error } =>
-      Rejected {
+      v2.std.diagnostic.Rejected {
         diagnostics: source_ref_read_failed_diagnostic(path: ref.path, error: error)
       }
     SourceRefReadHashMismatch { ref: ref, expected: _, observed: observed } =>
-      Rejected {
+      v2.std.diagnostic.Rejected {
         diagnostics: source_ref_content_hash_mismatch_diagnostic(
           ref: ref,
           observed: observed
@@ -178,28 +143,28 @@ fn source_ref_read_result_to_outcome(result: SourceRefReadResult) -> Outcome<Dag
   }
 }
 
-fn dag_source_content_hash_for_text(text: String) -> ContentHash {
-  content_hash_of_value(value: text)
+fn dag_source_content_hash_for_text(text: String) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: text)
 }
 
-fn dag_source_read_witness_from_source_ref(ref: SourceRef) -> Outcome<DagSourceReadWitness> {
+fn dag_source_read_witness_from_source_ref(ref: v2.compiler.source_authority.SourceRef) -> v2.std.diagnostic.Outcome<v2.compiler.source_authority.DagSourceReadWitness> {
   source_ref_read_result_to_outcome(result: dag_source_read_result_from_ref(ref: ref))
 }
 
 type ObservedSourceRead {
-  source_ref: SourceRef,
-  witness: DagSourceReadWitness
+  source_ref: v2.compiler.source_authority.SourceRef,
+  witness: v2.compiler.source_authority.DagSourceReadWitness
 }
 
-fn observe_source_file(path: String, source_root: SourceRootRef) -> Outcome<ObservedSourceRead> {
-  let read = Filesystem.Read(path: path)
+fn observe_source_file(path: String, source_root: v2.std.cross_tree.import_model.SourceRootRef) -> v2.std.diagnostic.Outcome<ObservedSourceRead> {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success {
     let failure = source_ref_read_failed_diagnostic(path: path, error: read.error)
-    Rejected { diagnostics: failure }
+    v2.std.diagnostic.Rejected { diagnostics: failure }
   } else {
-    outcome_accepted(
+    v2.std.diagnostic.outcome_accepted(
       value: ObservedSourceRead {
-        source_ref: SourceRef {
+        source_ref: v2.compiler.source_authority.SourceRef {
           path: path,
           source_root: source_root,
           content_hash: dag_source_content_hash_for_text(text: read.content)
@@ -215,15 +180,15 @@ fn observe_source_file(path: String, source_root: SourceRootRef) -> Outcome<Obse
 }
 
 type SourceRootIngestBuild
-  = SourceRootIngestBuildOk { ingest: SourceRootIngest }
+  = SourceRootIngestBuildOk { ingest: v2.compiler.source_authority.SourceRootIngest }
   | SourceRootIngestBuildReadFailed { result: SourceRefReadResult }
 
 fn source_root_ingest_build_from_source_refs(
-  refs: List<SourceRef>
+  refs: std.types.List<v2.compiler.source_authority.SourceRef>
 ) -> SourceRootIngestBuild {
-  match fold_list(
+  match std.algebra.fold_list(
     xs: refs,
-    empty: SourceRootIngestBuildOk { ingest: Empty },
+    empty: SourceRootIngestBuildOk { ingest: std.algebra.Empty },
     cons: fn(acc, ref) {
       match acc {
         SourceRootIngestBuildReadFailed { result: _ } => acc
@@ -231,7 +196,7 @@ fn source_root_ingest_build_from_source_refs(
           match dag_source_read_result_from_ref(ref: ref) {
             SourceRefReadAccepted { witness: witness, observed_hash: _ } =>
               SourceRootIngestBuildOk {
-                ingest: list_snoc_item(xs: prior, item: witness)
+                ingest: std.algebra.list_snoc_item(xs: prior, item: witness)
               }
             failed =>
               SourceRootIngestBuildReadFailed { result: failed }
@@ -246,13 +211,13 @@ fn source_root_ingest_build_from_source_refs(
   }
 }
 
-fn source_root_ingest_from_source_refs(refs: List<SourceRef>) -> Outcome<SourceRootIngest> {
+fn source_root_ingest_from_source_refs(refs: std.types.List<v2.compiler.source_authority.SourceRef>) -> v2.std.diagnostic.Outcome<v2.compiler.source_authority.SourceRootIngest> {
   match source_root_ingest_build_from_source_refs(refs: refs) {
     SourceRootIngestBuildReadFailed { result: r } =>
       match source_ref_read_result_to_outcome(result: r) {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: _, diagnostics: _ } =>
-          Rejected {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+          v2.std.diagnostic.Rejected {
             diagnostics: source_ref_read_failed_diagnostic(
               path: "source-root-ingest-build-impossible",
               error: "internal: read-through accepted without ingest row"
@@ -260,6 +225,6 @@ fn source_root_ingest_from_source_refs(refs: List<SourceRef>) -> Outcome<SourceR
           }
       }
     SourceRootIngestBuildOk { ingest: ingest } =>
-      outcome_accepted(value: ingest)
+      v2.std.diagnostic.outcome_accepted(value: ingest)
   }
 }

@@ -1,57 +1,46 @@
 module v2.std.symbol_index
 
 
-import std.types { List, Map }
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, contains, fold_list, is_empty, length, list_head, empty_map, map_insert, map_contains_key, map_lookup }
-import v2.std.witness { map_get_checked }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node_query { arrow_constant_member_codomain }
-import v2.std.node { node_same_occurrence, Arrow, Atom, ComputationNode, Conj, Disj, Instantiation, Node, Symbol, TypeNode }
-import v2.std.type_binder { AliasRenaming, GenericTypeDecl, NotARenaming, NotATypeDecl, OpaqueTypeDecl, PlainTypeDecl, PureRenamingOf, TypeAlias, binder_conj_names, refinement_declaration_of_node, type_alias_renaming, type_decl_view }
-import std.occurrence_identity { CallableOccurrence, ConstructorOccurrence, LexicalValueOccurrence, NamespaceSegmentOccurrence, OccurrenceCategory, TypeOccurrence }
-import std.occurrence_binding_resolve { OccurrenceCategoryBindingAdmissible, OccurrenceCategoryBindingInadmissible, occurrence_category_binding_verdict }
-import v2.std.qualified_name { QualifiedName, qualified_name_init, qualified_name_last_segment, qualified_name_snoc }
 
 type GlobalBareBindingState
-  = GlobalBareUnique { node: Node, path: QualifiedName }
-  | GlobalBareAmbiguous { paths: FreeMonoid<QualifiedName> }
+  = GlobalBareUnique { node: v2.std.node.Node, path: v2.std.qualified_name.QualifiedName }
+  | GlobalBareAmbiguous { paths: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName> }
 
 type GlobalBareLookup
-  = GlobalBareHit { node: Node, path: QualifiedName }
-  | GlobalBareLookupAmbiguous { paths: FreeMonoid<QualifiedName> }
+  = GlobalBareHit { node: v2.std.node.Node, path: v2.std.qualified_name.QualifiedName }
+  | GlobalBareLookupAmbiguous { paths: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName> }
   | GlobalBareLookupUnbound
 
 type LexicalBindingCandidate {
-  path: QualifiedName
-  node: Node
+  path: v2.std.qualified_name.QualifiedName
+  node: v2.std.node.Node
 }
 
 type LexicalLookup
-  = LexicalHit { node: Node, path: QualifiedName }
-  | LexicalAmbiguous { candidates: FreeMonoid<LexicalBindingCandidate> }
+  = LexicalHit { node: v2.std.node.Node, path: v2.std.qualified_name.QualifiedName }
+  | LexicalAmbiguous { candidates: std.algebra.FreeMonoid<LexicalBindingCandidate> }
   | LexicalUnbound
 
 type SymbolIndex {
-  entries: Map<QualifiedName, Node>
-  global_bare: Map<Symbol, GlobalBareBindingState>
-  bound_declarings: Map<QualifiedName, FreeMonoid<QualifiedName>>
-  declared_payloads: Map<QualifiedName, DeclaredPayloadKind>
-  renaming_aliases: Map<QualifiedName, Symbol>
-  declared_type_params: Map<QualifiedName, Node>
-  declared_resources: Map<QualifiedName, ResourceDeclared>
-  namespace_bodies: Map<QualifiedName, NamespaceBodyDeclared>
-  module_roots: Map<QualifiedName, ModuleRootDeclared>
-  primitive_contracts: Map<QualifiedName, PrimitiveContractDeclared>
-  realization_entries: Map<QualifiedName, OperationRealization>
-  service_payloads: Map<QualifiedName, ServicePayloadDeclared>
+  entries: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.node.Node>
+  global_bare: std.types.Map<v2.std.node.Symbol, GlobalBareBindingState>
+  bound_declarings: std.types.Map<v2.std.qualified_name.QualifiedName, std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>>
+  declared_payloads: std.types.Map<v2.std.qualified_name.QualifiedName, DeclaredPayloadKind>
+  renaming_aliases: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.node.Symbol>
+  declared_type_params: std.types.Map<v2.std.qualified_name.QualifiedName, v2.std.node.Node>
+  declared_resources: std.types.Map<v2.std.qualified_name.QualifiedName, ResourceDeclared>
+  namespace_bodies: std.types.Map<v2.std.qualified_name.QualifiedName, NamespaceBodyDeclared>
+  module_roots: std.types.Map<v2.std.qualified_name.QualifiedName, ModuleRootDeclared>
+  primitive_contracts: std.types.Map<v2.std.qualified_name.QualifiedName, PrimitiveContractDeclared>
+  realization_entries: std.types.Map<v2.std.qualified_name.QualifiedName, OperationRealization>
+  service_payloads: std.types.Map<v2.std.qualified_name.QualifiedName, ServicePayloadDeclared>
 }
 
 type ServicePayloadDeclared {}
 
 type OperationRealization
   = OperationRealizable
-  | OperationUnrealizable { reason: Symbol, at: Node }
+  | OperationUnrealizable { reason: v2.std.node.Symbol, at: v2.std.node.Node }
 
 type DeclaredPayloadKind
   = VariantArmPayload
@@ -63,35 +52,35 @@ type NamespaceBodyDeclared {}
 
 type ModuleRootDeclared {}
 
-type PrimitiveContractDeclared {}
+type PrimitiveContractDeclared { row: v2.std.node.Node }
 
 fn empty_symbol_index() -> SymbolIndex {
   SymbolIndex {
-    entries: empty_map(),
-    global_bare: empty_map(),
-    bound_declarings: empty_map(),
-    declared_payloads: empty_map(),
-    renaming_aliases: empty_map(),
-    declared_type_params: empty_map(),
-    declared_resources: empty_map(),
-    namespace_bodies: empty_map(),
-    module_roots: empty_map(),
-    primitive_contracts: empty_map(),
-    realization_entries: empty_map(),
-    service_payloads: empty_map()
+    entries: std.algebra.empty_map(),
+    global_bare: std.algebra.empty_map(),
+    bound_declarings: std.algebra.empty_map(),
+    declared_payloads: std.algebra.empty_map(),
+    renaming_aliases: std.algebra.empty_map(),
+    declared_type_params: std.algebra.empty_map(),
+    declared_resources: std.algebra.empty_map(),
+    namespace_bodies: std.algebra.empty_map(),
+    module_roots: std.algebra.empty_map(),
+    primitive_contracts: std.algebra.empty_map(),
+    realization_entries: std.algebra.empty_map(),
+    service_payloads: std.algebra.empty_map()
   }
 }
 
-fn symbol_index_entry_at(index: SymbolIndex, qualified_path: QualifiedName) -> Optional<Node> {
-  match map_get_checked(index.entries, qualified_path) {
-    Accepted { value: opt, diagnostics: _ } => opt
-    Rejected { diagnostics: _ } => optional_absent()
+fn symbol_index_entry_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.witness.map_get_checked(index.entries, qualified_path) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => opt
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
-fn symbol_index_lookup(index: SymbolIndex, qualified_path: QualifiedName) -> Optional<Node> {
-  if length(xs: symbol_index_bound_declarings(index: index, binding_path: qualified_path)) > 1 {
-    optional_absent()
+fn symbol_index_lookup(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
+  if std.algebra.length(xs: symbol_index_bound_declarings(index: index, binding_path: qualified_path)) > 1 {
+    std.optional.optional_absent()
   } else {
     symbol_index_entry_at(index: index, qualified_path: qualified_path)
   }
@@ -99,14 +88,14 @@ fn symbol_index_lookup(index: SymbolIndex, qualified_path: QualifiedName) -> Opt
 
 fn symbol_index_absolute_candidates(
   index: SymbolIndex,
-  qualified_path: QualifiedName
-) -> FreeMonoid<LexicalBindingCandidate> {
-  match qualified_name_last_segment(qn: qualified_path) {
-    Absent => Empty
-    Present { value: leaf } =>
+  qualified_path: v2.std.qualified_name.QualifiedName
+) -> std.algebra.FreeMonoid<LexicalBindingCandidate> {
+  match v2.std.qualified_name.qualified_name_last_segment(qn: qualified_path) {
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: leaf } =>
       symbol_index_candidates_at(
         index: index,
-        position: qualified_name_init(qn: qualified_path),
+        position: v2.std.qualified_name.qualified_name_init(qn: qualified_path),
         name: leaf
       )
   }
@@ -114,21 +103,21 @@ fn symbol_index_absolute_candidates(
 
 fn symbol_index_track_global_bare(
   index: SymbolIndex,
-  qualified_path: QualifiedName,
-  resolved: Node
+  qualified_path: v2.std.qualified_name.QualifiedName,
+  resolved: v2.std.node.Node
 ) -> SymbolIndex {
-  match qualified_name_last_segment(qn: qualified_path) {
-    Absent => index
-    Present { value: leaf } =>
-      match map_get_checked(index.global_bare, leaf) {
-        Accepted { value: opt, diagnostics: _ } => match opt {
-          Present { value: GlobalBareAmbiguous { paths: paths } } =>
+  match v2.std.qualified_name.qualified_name_last_segment(qn: qualified_path) {
+    std.optional.Absent => index
+    std.optional.Present { value: leaf } =>
+      match v2.std.witness.map_get_checked(index.global_bare, leaf) {
+        v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => match opt {
+          std.optional.Present { value: GlobalBareAmbiguous { paths: paths } } =>
             SymbolIndex {
               entries: index.entries,
-              global_bare: map_insert(
+              global_bare: std.algebra.map_insert(
                 m: index.global_bare,
                 key: leaf,
-                value: GlobalBareAmbiguous { paths: Cons { head: qualified_path, tail: paths } }
+                value: GlobalBareAmbiguous { paths: std.algebra.Cons { head: qualified_path, tail: paths } }
               ),
               bound_declarings: index.bound_declarings,
               declared_payloads: index.declared_payloads,
@@ -141,17 +130,17 @@ fn symbol_index_track_global_bare(
               realization_entries: index.realization_entries,
               service_payloads: index.service_payloads
             }
-          Present { value: GlobalBareUnique { node: existing, path: existing_path } } =>
-            if existing_path == qualified_path && node_same_occurrence(a: existing, b: resolved) {
+          std.optional.Present { value: GlobalBareUnique { node: existing, path: existing_path } } =>
+            if existing_path == qualified_path && v2.std.node.node_same_occurrence(a: existing, b: resolved) {
               index
             } else {
               SymbolIndex {
                 entries: index.entries,
-                global_bare: map_insert(
+                global_bare: std.algebra.map_insert(
                   m: index.global_bare,
                   key: leaf,
                   value: GlobalBareAmbiguous {
-                    paths: Cons { head: qualified_path, tail: Cons { head: existing_path, tail: Empty } }
+                    paths: std.algebra.Cons { head: qualified_path, tail: std.algebra.Cons { head: existing_path, tail: std.algebra.Empty } }
                   }
                 ),
                 bound_declarings: index.bound_declarings,
@@ -166,10 +155,10 @@ fn symbol_index_track_global_bare(
                 service_payloads: index.service_payloads
               }
             }
-          Absent =>
+          std.optional.Absent =>
             SymbolIndex {
               entries: index.entries,
-              global_bare: map_insert(
+              global_bare: std.algebra.map_insert(
                 m: index.global_bare,
                 key: leaf,
                 value: GlobalBareUnique { node: resolved, path: qualified_path }
@@ -186,18 +175,18 @@ fn symbol_index_track_global_bare(
               service_payloads: index.service_payloads
             }
         }
-        Rejected { diagnostics: _ } => index
+        v2.std.diagnostic.Rejected { diagnostics: _ } => index
       }
   }
 }
 
-fn symbol_index_renaming_alias_at(index: SymbolIndex, qualified_path: QualifiedName) -> Optional<Symbol> {
-  map_lookup(m: index.renaming_aliases, key: qualified_path)
+fn symbol_index_renaming_alias_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Symbol> {
+  std.algebra.map_lookup(m: index.renaming_aliases, key: qualified_path)
 }
 
-fn symbol_index_insert(index: SymbolIndex, qualified_path: QualifiedName, resolved: Node) -> SymbolIndex {
+fn symbol_index_insert(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, resolved: v2.std.node.Node) -> SymbolIndex {
   let with_entry = SymbolIndex {
-    entries: map_insert(
+    entries: std.algebra.map_insert(
       m: index.entries,
       key: qualified_path,
       value: resolved
@@ -205,9 +194,9 @@ fn symbol_index_insert(index: SymbolIndex, qualified_path: QualifiedName, resolv
     global_bare: index.global_bare,
     bound_declarings: index.bound_declarings,
     declared_payloads: index.declared_payloads,
-    renaming_aliases: match type_alias_renaming(target: resolved) {
-      PureRenamingOf { head: head } => map_insert(m: index.renaming_aliases, key: qualified_path, value: head)
-      NotARenaming => index.renaming_aliases
+    renaming_aliases: match v2.std.type_binder.type_alias_renaming(target: resolved) {
+      v2.std.type_binder.PureRenamingOf { head: head } => std.algebra.map_insert(m: index.renaming_aliases, key: qualified_path, value: head)
+      v2.std.type_binder.NotARenaming => index.renaming_aliases
     },
     declared_type_params: index.declared_type_params,
     declared_resources: index.declared_resources,
@@ -224,12 +213,12 @@ fn symbol_index_insert(index: SymbolIndex, qualified_path: QualifiedName, resolv
   )
 }
 
-fn symbol_index_mark_declared_payload(index: SymbolIndex, qualified_path: QualifiedName, kind: DeclaredPayloadKind) -> SymbolIndex {
+fn symbol_index_mark_declared_payload(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, kind: DeclaredPayloadKind) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
     bound_declarings: index.bound_declarings,
-    declared_payloads: map_insert(m: index.declared_payloads, key: qualified_path, value: kind),
+    declared_payloads: std.algebra.map_insert(m: index.declared_payloads, key: qualified_path, value: kind),
     renaming_aliases: index.renaming_aliases,
     declared_type_params: index.declared_type_params,
     declared_resources: index.declared_resources,
@@ -241,11 +230,11 @@ fn symbol_index_mark_declared_payload(index: SymbolIndex, qualified_path: Qualif
   }
 }
 
-fn symbol_index_declared_payload_at(index: SymbolIndex, qualified_path: QualifiedName) -> Optional<DeclaredPayloadKind> {
-  map_lookup(m: index.declared_payloads, key: qualified_path)
+fn symbol_index_declared_payload_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<DeclaredPayloadKind> {
+  std.algebra.map_lookup(m: index.declared_payloads, key: qualified_path)
 }
 
-fn symbol_index_mark_declared_resource(index: SymbolIndex, qualified_path: QualifiedName) -> SymbolIndex {
+fn symbol_index_mark_declared_resource(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
@@ -253,7 +242,7 @@ fn symbol_index_mark_declared_resource(index: SymbolIndex, qualified_path: Quali
     declared_payloads: index.declared_payloads,
     renaming_aliases: index.renaming_aliases,
     declared_type_params: index.declared_type_params,
-    declared_resources: map_insert(m: index.declared_resources, key: qualified_path, value: ResourceDeclared {}),
+    declared_resources: std.algebra.map_insert(m: index.declared_resources, key: qualified_path, value: ResourceDeclared {}),
     namespace_bodies: index.namespace_bodies,
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
@@ -262,7 +251,7 @@ fn symbol_index_mark_declared_resource(index: SymbolIndex, qualified_path: Quali
   }
 }
 
-fn symbol_index_mark_namespace_body(index: SymbolIndex, qualified_path: QualifiedName) -> SymbolIndex {
+fn symbol_index_mark_namespace_body(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
@@ -271,7 +260,7 @@ fn symbol_index_mark_namespace_body(index: SymbolIndex, qualified_path: Qualifie
     renaming_aliases: index.renaming_aliases,
     declared_type_params: index.declared_type_params,
     declared_resources: index.declared_resources,
-    namespace_bodies: map_insert(m: index.namespace_bodies, key: qualified_path, value: NamespaceBodyDeclared {}),
+    namespace_bodies: std.algebra.map_insert(m: index.namespace_bodies, key: qualified_path, value: NamespaceBodyDeclared {}),
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
@@ -279,7 +268,7 @@ fn symbol_index_mark_namespace_body(index: SymbolIndex, qualified_path: Qualifie
   }
 }
 
-fn symbol_index_mark_module_root(index: SymbolIndex, qualified_path: QualifiedName) -> SymbolIndex {
+fn symbol_index_mark_module_root(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
@@ -289,63 +278,63 @@ fn symbol_index_mark_module_root(index: SymbolIndex, qualified_path: QualifiedNa
     declared_type_params: index.declared_type_params,
     declared_resources: index.declared_resources,
     namespace_bodies: index.namespace_bodies,
-    module_roots: map_insert(m: index.module_roots, key: qualified_path, value: ModuleRootDeclared {}),
+    module_roots: std.algebra.map_insert(m: index.module_roots, key: qualified_path, value: ModuleRootDeclared {}),
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
     service_payloads: index.service_payloads
   }
 }
 
-fn symbol_index_is_module_root_at(index: SymbolIndex, qualified_path: QualifiedName) -> Bool {
-  map_contains_key(m: index.module_roots, key: qualified_path)
+fn symbol_index_is_module_root_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.map_contains_key(m: index.module_roots, key: qualified_path)
 }
 
-fn symbol_index_owning_module_of(index: SymbolIndex, path: QualifiedName) -> Optional<QualifiedName> {
+fn symbol_index_owning_module_of(index: SymbolIndex, path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match path {
-    Empty => optional_absent()
-    Cons { head: _, tail: _ } =>
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: _, tail: _ } =>
       if symbol_index_is_module_root_at(index: index, qualified_path: path) {
-        optional_present(value: path)
+        std.optional.optional_present(value: path)
       } else {
-        symbol_index_owning_module_of(index: index, path: qualified_name_init(qn: path))
+        symbol_index_owning_module_of(index: index, path: v2.std.qualified_name.qualified_name_init(qn: path))
       }
   }
 }
 
-fn symbol_index_enclosing_declaration_paths(index: SymbolIndex, path: QualifiedName) -> List<QualifiedName> {
+fn symbol_index_enclosing_declaration_paths(index: SymbolIndex, path: v2.std.qualified_name.QualifiedName) -> std.types.List<v2.std.qualified_name.QualifiedName> {
   match symbol_index_owning_module_of(index: index, path: path) {
-    Absent => Cons { head: path, tail: Empty }
-    Present { value: owner } => symbol_index_paths_below(owner: owner, path: path)
+    std.optional.Absent => std.algebra.Cons { head: path, tail: std.algebra.Empty }
+    std.optional.Present { value: owner } => symbol_index_paths_below(owner: owner, path: path)
   }
 }
 
-fn symbol_index_paths_below(owner: QualifiedName, path: QualifiedName) -> List<QualifiedName> {
+fn symbol_index_paths_below(owner: v2.std.qualified_name.QualifiedName, path: v2.std.qualified_name.QualifiedName) -> std.types.List<v2.std.qualified_name.QualifiedName> {
   if path == owner {
-    Empty
+    std.algebra.Empty
   } else {
     match path {
-      Empty => Empty
-      Cons { head: _, tail: _ } => Cons { head: path, tail: symbol_index_paths_below(owner: owner, path: qualified_name_init(qn: path)) }
+      std.algebra.Empty => std.algebra.Empty
+      std.algebra.Cons { head: _, tail: _ } => std.algebra.Cons { head: path, tail: symbol_index_paths_below(owner: owner, path: v2.std.qualified_name.qualified_name_init(qn: path)) }
     }
   }
 }
 
-fn symbol_index_binds_namespace_body_at(index: SymbolIndex, qualified_path: QualifiedName) -> Bool {
-  map_contains_key(m: index.namespace_bodies, key: qualified_path)
+fn symbol_index_binds_namespace_body_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.map_contains_key(m: index.namespace_bodies, key: qualified_path)
 }
 
-fn symbol_index_declares_resource_at(index: SymbolIndex, qualified_path: QualifiedName) -> Bool {
-  map_contains_key(m: index.declared_resources, key: qualified_path)
+fn symbol_index_declares_resource_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.map_contains_key(m: index.declared_resources, key: qualified_path)
 }
 
-fn symbol_index_mark_declared_type_params(index: SymbolIndex, qualified_path: QualifiedName, params: Node) -> SymbolIndex {
+fn symbol_index_mark_declared_type_params(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, params: v2.std.node.Node) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
     bound_declarings: index.bound_declarings,
     declared_payloads: index.declared_payloads,
     renaming_aliases: index.renaming_aliases,
-    declared_type_params: map_insert(m: index.declared_type_params, key: qualified_path, value: params),
+    declared_type_params: std.algebra.map_insert(m: index.declared_type_params, key: qualified_path, value: params),
     declared_resources: index.declared_resources,
     namespace_bodies: index.namespace_bodies,
     module_roots: index.module_roots,
@@ -355,38 +344,38 @@ fn symbol_index_mark_declared_type_params(index: SymbolIndex, qualified_path: Qu
   }
 }
 
-fn symbol_index_declared_type_params_at(index: SymbolIndex, qualified_path: QualifiedName) -> List<Symbol> {
+fn symbol_index_declared_type_params_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.types.List<v2.std.node.Symbol> {
   match symbol_index_declared_binders_at(index: index, qualified_path: qualified_path) {
-    Present { value: binders } => binder_conj_names(conj: binders)
-    Absent => Empty
+    std.optional.Present { value: binders } => v2.std.type_binder.binder_conj_names(conj: binders)
+    std.optional.Absent => std.algebra.Empty
   }
 }
 
-fn symbol_index_declared_binders_at(index: SymbolIndex, qualified_path: QualifiedName) -> Optional<Node> {
-  map_lookup(m: index.declared_type_params, key: qualified_path)
+fn symbol_index_declared_binders_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.map_lookup(m: index.declared_type_params, key: qualified_path)
 }
 
-fn symbol_index_global_unique_lookup(index: SymbolIndex, name: Symbol) -> GlobalBareLookup {
-  match map_get_checked(index.global_bare, name) {
-    Accepted { value: opt, diagnostics: _ } => match opt {
-      Present { value: GlobalBareUnique { node: n, path: p } } => GlobalBareHit { node: n, path: p }
-      Present { value: GlobalBareAmbiguous { paths: paths } } => GlobalBareLookupAmbiguous { paths: paths }
-      Absent => GlobalBareLookupUnbound
+fn symbol_index_global_unique_lookup(index: SymbolIndex, name: v2.std.node.Symbol) -> GlobalBareLookup {
+  match v2.std.witness.map_get_checked(index.global_bare, name) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => match opt {
+      std.optional.Present { value: GlobalBareUnique { node: n, path: p } } => GlobalBareHit { node: n, path: p }
+      std.optional.Present { value: GlobalBareAmbiguous { paths: paths } } => GlobalBareLookupAmbiguous { paths: paths }
+      std.optional.Absent => GlobalBareLookupUnbound
     }
-    Rejected { diagnostics: _ } => GlobalBareLookupUnbound
+    v2.std.diagnostic.Rejected { diagnostics: _ } => GlobalBareLookupUnbound
   }
 }
 
 
 fn symbol_index_claimants_at(
   index: SymbolIndex,
-  binding_path: QualifiedName
-) -> FreeMonoid<QualifiedName> {
+  binding_path: v2.std.qualified_name.QualifiedName
+) -> std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName> {
   let recorded = symbol_index_bound_declarings(index: index, binding_path: binding_path)
-  if is_empty(xs: recorded) {
+  if std.algebra.is_empty(xs: recorded) {
     match symbol_index_entry_at(index: index, qualified_path: binding_path) {
-      Present { value: _ } => Cons { head: binding_path, tail: Empty }
-      Absent => Empty
+      std.optional.Present { value: _ } => std.algebra.Cons { head: binding_path, tail: std.algebra.Empty }
+      std.optional.Absent => std.algebra.Empty
     }
   } else {
     recorded
@@ -394,42 +383,42 @@ fn symbol_index_claimants_at(
 }
 
 type MentionDeclaringIdentity
-  = MentionDeclaringUnique { declaring: QualifiedName }
+  = MentionDeclaringUnique { declaring: v2.std.qualified_name.QualifiedName }
   | MentionDeclaringUnavailable
-  | MentionDeclaringContested { claimants: FreeMonoid<QualifiedName> }
+  | MentionDeclaringContested { claimants: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName> }
 
 fn symbol_index_declaring_path_of(
   index: SymbolIndex,
-  target: QualifiedName
+  target: v2.std.qualified_name.QualifiedName
 ) -> MentionDeclaringIdentity {
   match symbol_index_claimants_at(index: index, binding_path: target) {
-    Empty => MentionDeclaringUnavailable
-    Cons { head: declaring, tail: rest } =>
+    std.algebra.Empty => MentionDeclaringUnavailable
+    std.algebra.Cons { head: declaring, tail: rest } =>
       match rest {
-        Empty => MentionDeclaringUnique { declaring: declaring }
-        Cons { head: _, tail: _ } =>
-          MentionDeclaringContested { claimants: Cons { head: declaring, tail: rest } }
+        std.algebra.Empty => MentionDeclaringUnique { declaring: declaring }
+        std.algebra.Cons { head: _, tail: _ } =>
+          MentionDeclaringContested { claimants: std.algebra.Cons { head: declaring, tail: rest } }
       }
   }
 }
 
 fn symbol_index_bind_at(
   index: SymbolIndex,
-  binding_path: QualifiedName,
-  declaring_path: QualifiedName,
-  resolved: Node
+  binding_path: v2.std.qualified_name.QualifiedName,
+  declaring_path: v2.std.qualified_name.QualifiedName,
+  resolved: v2.std.node.Node
 ) -> SymbolIndex {
   let prior = symbol_index_claimants_at(index: index, binding_path: binding_path)
-  if contains(xs: prior, item: declaring_path, eq: fn(a, b) { a == b }) {
+  if std.algebra.contains(xs: prior, item: declaring_path, eq: fn(a, b) { a == b }) {
     index
   } else {
     let recorded = SymbolIndex {
       entries: index.entries,
       global_bare: index.global_bare,
-      bound_declarings: map_insert(
+      bound_declarings: std.algebra.map_insert(
         m: index.bound_declarings,
         key: binding_path,
-        value: list_snoc_item(xs: prior, item: declaring_path)
+        value: std.algebra.list_snoc_item(xs: prior, item: declaring_path)
       ),
       declared_payloads: index.declared_payloads,
       renaming_aliases: index.renaming_aliases,
@@ -441,9 +430,9 @@ fn symbol_index_bind_at(
       realization_entries: index.realization_entries,
       service_payloads: index.service_payloads
     }
-    if is_empty(xs: prior) {
+    if std.algebra.is_empty(xs: prior) {
       SymbolIndex {
-        entries: map_insert(m: recorded.entries, key: binding_path, value: resolved),
+        entries: std.algebra.map_insert(m: recorded.entries, key: binding_path, value: resolved),
         global_bare: recorded.global_bare,
         bound_declarings: recorded.bound_declarings,
         declared_payloads: recorded.declared_payloads,
@@ -464,45 +453,45 @@ fn symbol_index_bind_at(
 
 fn symbol_index_bound_declarings(
   index: SymbolIndex,
-  binding_path: QualifiedName
-) -> FreeMonoid<QualifiedName> {
-  match map_get_checked(index.bound_declarings, binding_path) {
-    Accepted { value: opt, diagnostics: _ } => match opt {
-      Present { value: declarings } => declarings
-      Absent => Empty
+  binding_path: v2.std.qualified_name.QualifiedName
+) -> std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName> {
+  match v2.std.witness.map_get_checked(index.bound_declarings, binding_path) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => match opt {
+      std.optional.Present { value: declarings } => declarings
+      std.optional.Absent => std.algebra.Empty
     }
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
 fn symbol_index_candidates_at(
   index: SymbolIndex,
-  position: QualifiedName,
-  name: Symbol
-) -> FreeMonoid<LexicalBindingCandidate> {
-  let binding_path = qualified_name_snoc(qn: position, segment: name)
+  position: v2.std.qualified_name.QualifiedName,
+  name: v2.std.node.Symbol
+) -> std.algebra.FreeMonoid<LexicalBindingCandidate> {
+  let binding_path = v2.std.qualified_name.qualified_name_snoc(qn: position, segment: name)
   let bound = symbol_index_bound_declarings(index: index, binding_path: binding_path)
-  if is_empty(xs: bound) {
+  if std.algebra.is_empty(xs: bound) {
     match symbol_index_entry_at(index: index, qualified_path: binding_path) {
-      Present { value: node } =>
-        Cons {
+      std.optional.Present { value: node } =>
+        std.algebra.Cons {
           head: LexicalBindingCandidate { path: binding_path, node: node },
-          tail: Empty
+          tail: std.algebra.Empty
         }
-      Absent => Empty
+      std.optional.Absent => std.algebra.Empty
     }
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: bound,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, declaring) {
         match symbol_index_entry_at(index: index, qualified_path: declaring) {
-          Present { value: node } =>
-            list_snoc_item(
+          std.optional.Present { value: node } =>
+            std.algebra.list_snoc_item(
               xs: acc,
               item: LexicalBindingCandidate { path: declaring, node: node }
             )
-          Absent => acc
+          std.optional.Absent => acc
         }
       }
     )
@@ -511,31 +500,31 @@ fn symbol_index_candidates_at(
 
 fn symbol_index_lexical_collect(
   index: SymbolIndex,
-  position: QualifiedName,
-  name: Symbol,
-  acc: FreeMonoid<LexicalBindingCandidate>
-) -> FreeMonoid<LexicalBindingCandidate> {
+  position: v2.std.qualified_name.QualifiedName,
+  name: v2.std.node.Symbol,
+  acc: std.algebra.FreeMonoid<LexicalBindingCandidate>
+) -> std.algebra.FreeMonoid<LexicalBindingCandidate> {
   let with_current = if symbol_index_binds_namespace_body_at(index: index, qualified_path: position) {
     acc
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: symbol_index_candidates_at(index: index, position: position, name: name),
       empty: acc,
       cons: fn(a, candidate) {
         if symbol_index_binds_namespace_body_at(index: index, qualified_path: candidate.path) {
           a
         } else {
-          if contains(xs: a, item: candidate, eq: fn(seen, c) { seen.path == c.path }) { a } else { list_snoc_item(xs: a, item: candidate) }
+          if std.algebra.contains(xs: a, item: candidate, eq: fn(seen, c) { seen.path == c.path }) { a } else { std.algebra.list_snoc_item(xs: a, item: candidate) }
         }
       }
     )
   }
-  if is_empty(xs: position) || symbol_index_is_module_root_at(index: index, qualified_path: position) {
+  if std.algebra.is_empty(xs: position) || symbol_index_is_module_root_at(index: index, qualified_path: position) {
     with_current
   } else {
     symbol_index_lexical_collect(
       index: index,
-      position: qualified_name_init(qn: position),
+      position: v2.std.qualified_name.qualified_name_init(qn: position),
       name: name,
       acc: with_current
     )
@@ -543,15 +532,15 @@ fn symbol_index_lexical_collect(
 }
 
 fn symbol_index_lexical_selection(
-  candidates: FreeMonoid<LexicalBindingCandidate>
+  candidates: std.algebra.FreeMonoid<LexicalBindingCandidate>
 ) -> LexicalLookup {
-  match length(xs: candidates) {
+  match std.algebra.length(xs: candidates) {
     0 => LexicalUnbound
     1 =>
-      match list_head(xs: candidates) {
-        Present { value: candidate } =>
+      match std.algebra.list_head(xs: candidates) {
+        std.optional.Present { value: candidate } =>
           LexicalHit { node: candidate.node, path: candidate.path }
-        Absent => LexicalUnbound
+        std.optional.Absent => LexicalUnbound
       }
     _ => LexicalAmbiguous { candidates: candidates }
   }
@@ -559,15 +548,15 @@ fn symbol_index_lexical_selection(
 
 fn symbol_index_lexical_lookup(
   index: SymbolIndex,
-  position: QualifiedName,
-  name: Symbol
+  position: v2.std.qualified_name.QualifiedName,
+  name: v2.std.node.Symbol
 ) -> LexicalLookup {
   symbol_index_lexical_selection(
     candidates: symbol_index_lexical_collect(
       index: index,
       position: position,
       name: name,
-      acc: Empty
+      acc: std.algebra.Empty
     )
   )
 }
@@ -584,73 +573,73 @@ type TypeDeclChildWalk
   = TypeDeclChildrenTypeOccurrence
   | TypeDeclChildrenInherited
 
-fn type_decl_member_shape(index: SymbolIndex, path: QualifiedName, node: Node) -> TypeDeclMemberShape {
-  match type_decl_view(target: node) {
-    GenericTypeDecl { binders: _, member: _ } => TypeDeclShapeBinderWrapper
-    TypeAlias { binders: _, aliased: _ } => TypeDeclShapeBinderWrapper
-    OpaqueTypeDecl { binders: _ } => TypeDeclShapeBinderWrapper
-    NotATypeDecl =>
-      match arrow_constant_member_codomain(arrow: node) {
-        Present { value: _ } => TypeDeclShapeValue
-        Absent =>
+fn type_decl_member_shape(index: SymbolIndex, path: v2.std.qualified_name.QualifiedName, node: v2.std.node.Node) -> TypeDeclMemberShape {
+  match v2.std.type_binder.type_decl_view(target: node) {
+    v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => TypeDeclShapeBinderWrapper
+    v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => TypeDeclShapeBinderWrapper
+    v2.std.type_binder.OpaqueTypeDecl { binders: _ } => TypeDeclShapeBinderWrapper
+    v2.std.type_binder.NotATypeDecl =>
+      match v2.std.node_query.arrow_constant_member_codomain(arrow: node) {
+        std.optional.Present { value: _ } => TypeDeclShapeValue
+        std.optional.Absent =>
           match node.kind {
-            TypeNode { connective: Arrow } => TypeDeclShapeCallable
-            TypeNode { connective: _ } => TypeDeclShapeValue
-            ComputationNode { behavior: _ } => TypeDeclShapeValue
+            v2.std.node.TypeNode { connective: v2.std.node.Arrow } => TypeDeclShapeCallable
+            v2.std.node.TypeNode { connective: _ } => TypeDeclShapeValue
+            v2.std.node.ComputationNode { behavior: _ } => TypeDeclShapeValue
           }
       }
-    PlainTypeDecl { member: member } =>
+    v2.std.type_binder.PlainTypeDecl { member: member } =>
       match member.kind {
-        TypeNode { connective: Conj } =>
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
           match symbol_index_declared_payload_at(index: index, qualified_path: path) {
-            Present { value: RecordTypePayload } => TypeDeclShapeRecordOrCoproduct
-            Present { value: VariantArmPayload } => TypeDeclShapeValue
-            Absent =>
-              match refinement_declaration_of_node(decl: member) {
-                Present { value: _ } => TypeDeclShapeRefinement
-                Absent => TypeDeclShapeValue
+            std.optional.Present { value: RecordTypePayload } => TypeDeclShapeRecordOrCoproduct
+            std.optional.Present { value: VariantArmPayload } => TypeDeclShapeValue
+            std.optional.Absent =>
+              match v2.std.type_binder.refinement_declaration_of_node(decl: member) {
+                std.optional.Present { value: _ } => TypeDeclShapeRefinement
+                std.optional.Absent => TypeDeclShapeValue
               }
           }
-        TypeNode { connective: Disj } => TypeDeclShapeRecordOrCoproduct
-        TypeNode { connective: Instantiation } => TypeDeclShapeRecordOrCoproduct
-        TypeNode { connective: Atom { identity: _ } } => TypeDeclShapeAliasAtom
-        TypeNode { connective: Arrow } => TypeDeclShapeCallable
-        ComputationNode { behavior: _ } => TypeDeclShapeValue
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } => TypeDeclShapeRecordOrCoproduct
+        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => TypeDeclShapeRecordOrCoproduct
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => TypeDeclShapeAliasAtom
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => TypeDeclShapeCallable
+        v2.std.node.ComputationNode { behavior: _ } => TypeDeclShapeValue
       }
   }
 }
 
-fn type_decl_member_occurrence_category(shape: TypeDeclMemberShape) -> OccurrenceCategory {
+fn type_decl_member_occurrence_category(shape: TypeDeclMemberShape) -> std.occurrence_identity.OccurrenceCategory {
   match shape {
-    TypeDeclShapeRecordOrCoproduct => TypeOccurrence
-    TypeDeclShapeAliasAtom => TypeOccurrence
-    TypeDeclShapeBinderWrapper => TypeOccurrence
-    TypeDeclShapeRefinement => TypeOccurrence
-    TypeDeclShapeCallable => CallableOccurrence
-    TypeDeclShapeValue => LexicalValueOccurrence
+    TypeDeclShapeRecordOrCoproduct => std.occurrence_identity.TypeOccurrence
+    TypeDeclShapeAliasAtom => std.occurrence_identity.TypeOccurrence
+    TypeDeclShapeBinderWrapper => std.occurrence_identity.TypeOccurrence
+    TypeDeclShapeRefinement => std.occurrence_identity.TypeOccurrence
+    TypeDeclShapeCallable => std.occurrence_identity.CallableOccurrence
+    TypeDeclShapeValue => std.occurrence_identity.LexicalValueOccurrence
   }
 }
 
 fn type_decl_member_child_walk(shape: TypeDeclMemberShape) -> TypeDeclChildWalk {
   match shape {
     TypeDeclShapeRecordOrCoproduct => TypeDeclChildrenTypeOccurrence
+    TypeDeclShapeAliasAtom => TypeDeclChildrenTypeOccurrence
     TypeDeclShapeBinderWrapper => TypeDeclChildrenTypeOccurrence
-    TypeDeclShapeAliasAtom => TypeDeclChildrenInherited
+    TypeDeclShapeRefinement => TypeDeclChildrenTypeOccurrence
     TypeDeclShapeCallable => TypeDeclChildrenInherited
     TypeDeclShapeValue => TypeDeclChildrenInherited
-    TypeDeclShapeRefinement => TypeDeclChildrenInherited
   }
 }
 
-fn symbol_index_candidate_category(index: SymbolIndex, candidate: LexicalBindingCandidate) -> OccurrenceCategory {
+fn symbol_index_candidate_category(index: SymbolIndex, candidate: LexicalBindingCandidate) -> std.occurrence_identity.OccurrenceCategory {
   match symbol_index_declared_payload_at(index: index, qualified_path: candidate.path) {
-    Present { value: VariantArmPayload } => ConstructorOccurrence
-    Present { value: RecordTypePayload } => TypeOccurrence
-    Absent =>
+    std.optional.Present { value: VariantArmPayload } => std.occurrence_identity.ConstructorOccurrence
+    std.optional.Present { value: RecordTypePayload } => std.occurrence_identity.TypeOccurrence
+    std.optional.Absent =>
       if symbol_index_binds_namespace_body_at(index: index, qualified_path: candidate.path) {
-        NamespaceSegmentOccurrence
+        std.occurrence_identity.NamespaceSegmentOccurrence
       } else if symbol_index_declares_resource_at(index: index, qualified_path: candidate.path) {
-        TypeOccurrence
+        std.occurrence_identity.TypeOccurrence
       } else {
         type_decl_member_occurrence_category(shape: type_decl_member_shape(index: index, path: candidate.path, node: candidate.node))
       }
@@ -659,29 +648,29 @@ fn symbol_index_candidate_category(index: SymbolIndex, candidate: LexicalBinding
 
 fn symbol_index_lexical_eligible(
   index: SymbolIndex,
-  required: OccurrenceCategory,
-  candidates: FreeMonoid<LexicalBindingCandidate>
-) -> FreeMonoid<LexicalBindingCandidate> {
+  required: std.occurrence_identity.OccurrenceCategory,
+  candidates: std.algebra.FreeMonoid<LexicalBindingCandidate>
+) -> std.algebra.FreeMonoid<LexicalBindingCandidate> {
   symbol_index_eligibility_partition(index: index, required: required, candidates: candidates).eligible
 }
 
 fn symbol_index_eligibility_partition(
   index: SymbolIndex,
-  required: OccurrenceCategory,
-  candidates: FreeMonoid<LexicalBindingCandidate>
+  required: std.occurrence_identity.OccurrenceCategory,
+  candidates: std.algebra.FreeMonoid<LexicalBindingCandidate>
 ) -> EligibilityPartition {
-  fold_list(
+  std.algebra.fold_list(
     xs: candidates,
-    empty: EligibilityPartition { eligible: Empty, excluded: Empty },
+    empty: EligibilityPartition { eligible: std.algebra.Empty, excluded: std.algebra.Empty },
     cons: fn(acc, candidate) {
       let declared = symbol_index_candidate_category(index: index, candidate: candidate)
-      match occurrence_category_binding_verdict(reference: required, declaration: declared) {
-        OccurrenceCategoryBindingAdmissible =>
-          EligibilityPartition { eligible: list_snoc_item(xs: acc.eligible, item: candidate), excluded: acc.excluded }
-        OccurrenceCategoryBindingInadmissible { reference: _, declaration: _ } =>
+      match std.occurrence_binding_resolve.occurrence_category_binding_verdict(reference: required, declaration: declared) {
+        std.occurrence_binding_resolve.OccurrenceCategoryBindingAdmissible =>
+          EligibilityPartition { eligible: std.algebra.list_snoc_item(xs: acc.eligible, item: candidate), excluded: acc.excluded }
+        std.occurrence_binding_resolve.OccurrenceCategoryBindingInadmissible { reference: _, declaration: _ } =>
           EligibilityPartition {
             eligible: acc.eligible,
-            excluded: list_snoc_item(xs: acc.excluded, item: ExcludedCandidate { candidate: candidate, category: declared })
+            excluded: std.algebra.list_snoc_item(xs: acc.excluded, item: ExcludedCandidate { candidate: candidate, category: declared })
           }
       }
     }
@@ -690,16 +679,16 @@ fn symbol_index_eligibility_partition(
 
 fn symbol_index_lexical_eligible_declared_payload(
   index: SymbolIndex,
-  candidates: FreeMonoid<LexicalBindingCandidate>
-) -> FreeMonoid<LexicalBindingCandidate> {
-  fold_list(
+  candidates: std.algebra.FreeMonoid<LexicalBindingCandidate>
+) -> std.algebra.FreeMonoid<LexicalBindingCandidate> {
+  std.algebra.fold_list(
     xs: candidates,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, candidate) {
       match symbol_index_declared_payload_at(index: index, qualified_path: candidate.path) {
-        Present { value: RecordTypePayload } => list_snoc_item(xs: acc, item: candidate)
-        Present { value: VariantArmPayload } => list_snoc_item(xs: acc, item: candidate)
-        Absent => acc
+        std.optional.Present { value: RecordTypePayload } => std.algebra.list_snoc_item(xs: acc, item: candidate)
+        std.optional.Present { value: VariantArmPayload } => std.algebra.list_snoc_item(xs: acc, item: candidate)
+        std.optional.Absent => acc
       }
     }
   )
@@ -707,28 +696,28 @@ fn symbol_index_lexical_eligible_declared_payload(
 
 type ExcludedCandidate {
   candidate: LexicalBindingCandidate
-  category: OccurrenceCategory
+  category: std.occurrence_identity.OccurrenceCategory
 }
 
 type EligibilityPartition {
-  eligible: FreeMonoid<LexicalBindingCandidate>
-  excluded: FreeMonoid<ExcludedCandidate>
+  eligible: std.algebra.FreeMonoid<LexicalBindingCandidate>
+  excluded: std.algebra.FreeMonoid<ExcludedCandidate>
 }
 
 type LexicalEligibility
   = EligibleLookup { lookup: LexicalLookup }
-  | ExcludedByCategory { required: OccurrenceCategory, excluded: FreeMonoid<ExcludedCandidate> }
+  | ExcludedByCategory { required: std.occurrence_identity.OccurrenceCategory, excluded: std.algebra.FreeMonoid<ExcludedCandidate> }
 
 fn symbol_index_lexical_eligibility(
   index: SymbolIndex,
-  position: QualifiedName,
-  name: Symbol,
-  required: OccurrenceCategory
+  position: v2.std.qualified_name.QualifiedName,
+  name: v2.std.node.Symbol,
+  required: std.occurrence_identity.OccurrenceCategory
 ) -> LexicalEligibility {
-  let part = symbol_index_eligibility_partition(index: index, required: required, candidates: symbol_index_lexical_collect(index: index, position: position, name: name, acc: Empty))
-  match length(xs: part.eligible) {
+  let part = symbol_index_eligibility_partition(index: index, required: required, candidates: symbol_index_lexical_collect(index: index, position: position, name: name, acc: std.algebra.Empty))
+  match std.algebra.length(xs: part.eligible) {
     0 =>
-      if is_empty(xs: part.excluded) {
+      if std.algebra.is_empty(xs: part.excluded) {
         EligibleLookup { lookup: LexicalUnbound }
       } else {
         ExcludedByCategory { required: required, excluded: part.excluded }
@@ -739,9 +728,9 @@ fn symbol_index_lexical_eligibility(
 
 fn symbol_index_lexical_lookup_for(
   index: SymbolIndex,
-  position: QualifiedName,
-  name: Symbol,
-  required: OccurrenceCategory
+  position: v2.std.qualified_name.QualifiedName,
+  name: v2.std.node.Symbol,
+  required: std.occurrence_identity.OccurrenceCategory
 ) -> LexicalLookup {
   match symbol_index_lexical_eligibility(index: index, position: position, name: name, required: required) {
     EligibleLookup { lookup: lookup } => lookup
@@ -751,8 +740,8 @@ fn symbol_index_lexical_lookup_for(
 
 fn symbol_index_lexical_lookup_for_declared_payload(
   index: SymbolIndex,
-  position: QualifiedName,
-  name: Symbol
+  position: v2.std.qualified_name.QualifiedName,
+  name: v2.std.node.Symbol
 ) -> LexicalLookup {
   symbol_index_lexical_selection(
     candidates: symbol_index_lexical_eligible_declared_payload(
@@ -761,13 +750,13 @@ fn symbol_index_lexical_lookup_for_declared_payload(
         index: index,
         position: position,
         name: name,
-        acc: Empty
+        acc: std.algebra.Empty
       )
     )
   )
 }
 
-fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: QualifiedName) -> SymbolIndex {
+fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, row: v2.std.node.Node) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
@@ -778,17 +767,24 @@ fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: Qual
     declared_resources: index.declared_resources,
     namespace_bodies: index.namespace_bodies,
     module_roots: index.module_roots,
-    primitive_contracts: map_insert(m: index.primitive_contracts, key: qualified_path, value: PrimitiveContractDeclared {}),
+    primitive_contracts: std.algebra.map_insert(m: index.primitive_contracts, key: qualified_path, value: PrimitiveContractDeclared { row: row }),
     realization_entries: index.realization_entries,
     service_payloads: index.service_payloads
   }
 }
 
-fn symbol_index_declares_primitive_contract_at(index: SymbolIndex, qualified_path: QualifiedName) -> Bool {
-  map_contains_key(m: index.primitive_contracts, key: qualified_path)
+fn symbol_index_declares_primitive_contract_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.map_contains_key(m: index.primitive_contracts, key: qualified_path)
 }
 
-fn symbol_index_mark_operation_realization(index: SymbolIndex, qualified_path: QualifiedName, realization: OperationRealization) -> SymbolIndex {
+fn symbol_index_primitive_contract_row_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.map_lookup(m: index.primitive_contracts, key: qualified_path) {
+    std.optional.Present { value: declared } => std.optional.optional_present(value: declared.row)
+    std.optional.Absent => std.optional.optional_absent()
+  }
+}
+
+fn symbol_index_mark_operation_realization(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName, realization: OperationRealization) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
@@ -800,16 +796,16 @@ fn symbol_index_mark_operation_realization(index: SymbolIndex, qualified_path: Q
     namespace_bodies: index.namespace_bodies,
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
-    realization_entries: map_insert(m: index.realization_entries, key: qualified_path, value: realization),
+    realization_entries: std.algebra.map_insert(m: index.realization_entries, key: qualified_path, value: realization),
     service_payloads: index.service_payloads
   }
 }
 
-fn symbol_index_operation_realization_at(index: SymbolIndex, qualified_path: QualifiedName) -> Optional<OperationRealization> {
-  map_lookup(m: index.realization_entries, key: qualified_path)
+fn symbol_index_operation_realization_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<OperationRealization> {
+  std.algebra.map_lookup(m: index.realization_entries, key: qualified_path)
 }
 
-fn symbol_index_mark_service_payload(index: SymbolIndex, qualified_path: QualifiedName) -> SymbolIndex {
+fn symbol_index_mark_service_payload(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
   SymbolIndex {
     entries: index.entries,
     global_bare: index.global_bare,
@@ -822,10 +818,10 @@ fn symbol_index_mark_service_payload(index: SymbolIndex, qualified_path: Qualifi
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
-    service_payloads: map_insert(m: index.service_payloads, key: qualified_path, value: ServicePayloadDeclared {})
+    service_payloads: std.algebra.map_insert(m: index.service_payloads, key: qualified_path, value: ServicePayloadDeclared {})
   }
 }
 
-fn symbol_index_declares_service_payload_at(index: SymbolIndex, qualified_path: QualifiedName) -> Bool {
-  map_contains_key(m: index.service_payloads, key: qualified_path)
+fn symbol_index_declares_service_payload_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.map_contains_key(m: index.service_payloads, key: qualified_path)
 }

@@ -1,46 +1,19 @@
 module test.claim.roadmap.roadmap_standings_document_test
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { String, Bool, List, NonEmptyStr, FilePath }
-import gunbc.roadmap.roadmap_model { RoadmapNode, section_group }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_authority {
-  declared_roadmap_nodes, RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
-}
-import gunbc.roadmap.roadmap_event_log {
-  NodeStandingRow, NodeForked, NodeRetired, LegacyEmailPrincipal, roadmap_assignment_empty,
-}
-import gunbc.roadmap.roadmap_standings_document {
-  RoadmapStandingsDocumentRow, roadmap_standings_document_rows,
-  roadmap_standings_document_json, roadmap_standings_document_refusal_json,
-  roadmap_standings_document_schema, ServedReleaseIdentity,
-}
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import std.content_hash { Fnv1a64Structural }
-import gunbc.roadmap.roadmap_served_observation {
-  served_observation_kind_of_key, served_observation_kind_key, served_observation_kind_url_path,
-  ServedObservationKindDecoded, ServedObservationKindUnknown, StandingsJson,
-  served_observation_standings_surface_for_instance,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import extdeps.languages.json.emit { serialize_json }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonString, JsonArray, JsonObject, JsonBool, JsonNull, JsonNumber }
 
-fn declared_pair() -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => (n.node as String) == "2-scm-git-upstream-model" || (n.node as String) == "2-scm-mercurial-upstream-model")
+fn declared_pair() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => (n.node as String) == "2-scm-git-upstream-model" || (n.node as String) == "2-scm-mercurial-upstream-model")
 }
 
-fn declared_named(id: String) -> List<RoadmapNode> {
-  filter(declared_roadmap_nodes(), n => (n.node as String) == id)
+fn declared_named(id: String) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  filter(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(), n => (n.node as String) == id)
 }
 
-fn plan_without_mercurial() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjected {
-    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
+fn plan_without_mercurial() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected {
+    doc: gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [gunbc.roadmap.roadmap_document.RoadmapSection {
       title: "witness",
-      elements: [section_group(label: "", nodes: concat(declared_named(id: "2-scm-git-upstream-model"), declared_named(id: "2-scm-pijul-upstream-model")), edges: [])],
+      elements: [gunbc.roadmap.roadmap_model.section_group(label: "", nodes: concat(declared_named(id: "2-scm-git-upstream-model"), declared_named(id: "2-scm-pijul-upstream-model")), edges: [])],
     }] },
     accepted: [],
     withheld: [],
@@ -48,32 +21,42 @@ fn plan_without_mercurial() -> RoadmapAuthorityProjection {
   }
 }
 
-fn plan_refused() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjectionRefused { detail: "plan refused in the witness" }
+fn plan_refused() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: "plan refused in the witness" }
 }
 
-fn forked_row(node: String) -> NodeStandingRow {
-  NodeStandingRow { node_id: node, standing: NodeForked { heads: [] }, assignment: roadmap_assignment_empty() }
+fn forked_row(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_event_log.NodeStandingRow {
+  gunbc.roadmap.roadmap_event_log.NodeStandingRow { identity: identity, standing: gunbc.roadmap.roadmap_event_log.NodeForked { heads: [] }, assignment: gunbc.roadmap.roadmap_event_log.roadmap_assignment_empty() }
 }
 
-fn retired_row(node: String) -> NodeStandingRow {
-  NodeStandingRow {
-    node_id: node,
-    standing: NodeRetired {
-      by: LegacyEmailPrincipal { email: "witness@example.invalid" as NonEmptyStr, authentication_unestablished: true },
-      reason: "superseded in the witness" as NonEmptyStr,
+fn retired_row(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_event_log.NodeStandingRow {
+  gunbc.roadmap.roadmap_event_log.NodeStandingRow {
+    identity: identity,
+    standing: gunbc.roadmap.roadmap_event_log.NodeRetired {
+      by: gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: "witness@example.invalid" as std.types.NonEmptyStr, authentication_unestablished: true },
+      reason: "superseded in the witness" as std.types.NonEmptyStr,
     },
-    assignment: roadmap_assignment_empty(),
+    assignment: gunbc.roadmap.roadmap_event_log.roadmap_assignment_empty(),
   }
 }
 
-fn row_for(rows: List<RoadmapStandingsDocumentRow>, node: String) -> RoadmapStandingsDocumentRow? {
+fn forked_rows_of_declared(node: String) -> std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow> {
+  map(declared_named(id: node), n => forked_row(identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)))
+}
+
+fn retired_rows_of_declared(node: String) -> std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow> {
+  map(declared_named(id: node), n => retired_row(identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)))
+}
+
+data dropped_identity: String = "rn_FIXTURE_ROADMAP_DROPPED"
+
+fn row_for(rows: std.types.List<gunbc.roadmap.roadmap_standings_document.RoadmapStandingsDocumentRow>, node: String) -> gunbc.roadmap.roadmap_standings_document.RoadmapStandingsDocumentRow? {
   (filter(rows, r => r.node == node)).first()
 }
 
-fn member(v: JsonValue, key: String) -> JsonValue? {
+fn member(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
   match v {
-    JsonObject { members } => match (filter(members, m => m.key == key)).first() {
+    extdeps.languages.json.emit.JsonObject { members } => match (filter(members, m => m.key == key)).first() {
       Present { value: m } => Present { value: m.value }
       Absent => none
     }
@@ -81,9 +64,9 @@ fn member(v: JsonValue, key: String) -> JsonValue? {
   }
 }
 
-fn string_member_is(v: JsonValue, key: String, want: String) -> Bool {
+fn string_member_is(v: extdeps.languages.json.emit.JsonValue, key: String, want: String) -> Bool {
   match member(v: v, key: key) {
-    Present { value: JsonString { value } } => value == want
+    Present { value: extdeps.languages.json.emit.JsonString { value } } => value == want
     _ => false
   }
 }
@@ -93,7 +76,7 @@ test fn witness_standings_declared_pair_resolves() -> Bool {
 }
 
 test fn witness_standings_declared_node_without_events_is_open() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [], plan: plan_refused())
+  let rows = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_rows(declared: declared_pair(), rows: [], plan: plan_refused())
   match row_for(rows: rows, node: "2-scm-git-upstream-model") {
     Present { value: r } => r.standing_key == "open" && r.declared
     Absent => false
@@ -101,32 +84,32 @@ test fn witness_standings_declared_node_without_events_is_open() -> Bool {
 }
 
 test fn witness_standings_event_bearing_node_carries_the_fold_not_open() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [forked_row(node: "2-scm-git-upstream-model"), retired_row(node: "2-scm-mercurial-upstream-model")], plan: plan_refused())
+  let rows = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_rows(declared: declared_pair(), rows: concat(forked_rows_of_declared(node: "2-scm-git-upstream-model"), retired_rows_of_declared(node: "2-scm-mercurial-upstream-model")), plan: plan_refused())
   let git = match row_for(rows: rows, node: "2-scm-git-upstream-model") { Present { value: r } => r.standing_key  Absent => "" }
   let hg = match row_for(rows: rows, node: "2-scm-mercurial-upstream-model") { Present { value: r } => r.standing_key  Absent => "" }
   git == "forked" && hg == "retired"
 }
 
 test fn witness_standings_undeclared_log_node_is_listed_after_declared_and_marked() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [retired_row(node: "a-node-the-roadmap-dropped")], plan: plan_refused())
-  let dropped = filter(rows, r => r.node == "a-node-the-roadmap-dropped")
+  let rows = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_rows(declared: declared_pair(), rows: [retired_row(identity: dropped_identity as gunbc.planning.piece.MintedIdentity)], plan: plan_refused())
+  let dropped = filter(rows, r => r.node == dropped_identity)
   count(rows) == 3
     && count(dropped) == 1
     && all(dropped, r => !r.declared && r.standing_key == "retired")
     && count(filter(rows, r => r.declared)) == 2
-    && (match rows.skip(n: 2).first() { Present { value: r } => r.node == "a-node-the-roadmap-dropped"  Absent => false })
+    && (match rows.skip(n: 2).first() { Present { value: r } => r.node == dropped_identity  Absent => false })
 }
 
 test fn witness_standings_document_carries_schema_log_head_and_observed_at() -> Bool {
-  match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
     Present { value: oid } => {
-      let doc = roadmap_standings_document_json(log_head: "10bf77aa512883ad7aeb6e2f2c42dfceab502480" as NonEmptyStr, observed_at: "2026-11-11T23:00:00Z", declared: declared_pair(), rows: [], plan: plan_without_mercurial(), identity: ServedReleaseIdentity { revision: oid, surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } })
-      string_member_is(v: doc, key: "schema", want: roadmap_standings_document_schema)
+      let doc = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_json(log_head: "10bf77aa512883ad7aeb6e2f2c42dfceab502480" as std.types.NonEmptyStr, observed_at: "2026-11-11T23:00:00Z", declared: declared_pair(), rows: [], plan: plan_without_mercurial(), identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity { revision: oid, surface: std.content_hash.Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as std.types.NonEmptyStr } })
+      string_member_is(v: doc, key: "schema", want: gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_schema)
         && string_member_is(v: doc, key: "observed_at", want: "2026-11-11T23:00:00Z")
         && string_member_is(v: doc, key: "log_head", want: "10bf77aa512883ad7aeb6e2f2c42dfceab502480")
         && (match member(v: doc, key: "standings") {
-          Present { value: JsonArray { elements } } => count(elements) == 3
-            && (match elements.first() { Present { value: first } => (match member(v: first, key: "issue_page") { Present { value: JsonBool { value } } => value  _ => false })  Absent => false })
+          Present { value: extdeps.languages.json.emit.JsonArray { elements } } => count(elements) == 3
+            && (match elements.first() { Present { value: first } => (match member(v: first, key: "issue_page") { Present { value: extdeps.languages.json.emit.JsonBool { value } } => value  _ => false })  Absent => false })
           _ => false
         })
     }
@@ -137,9 +120,9 @@ test fn witness_standings_document_carries_schema_log_head_and_observed_at() -> 
 test fn witness_standings_document_names_the_serving_pair() -> Bool {
   let head = "3333333333333333333333333333333333333333"
   let digest = "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"
-  match git_object_id_from_untagged_hex(hex: head) {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head) {
     Present { value: oid } => {
-      let doc = roadmap_standings_document_json(log_head: "10bf77aa512883ad7aeb6e2f2c42dfceab502480" as NonEmptyStr, observed_at: "2026-11-11T23:00:00Z", declared: declared_pair(), rows: [], plan: plan_without_mercurial(), identity: ServedReleaseIdentity { revision: oid, surface: Fnv1a64Structural { digest: digest as NonEmptyStr } })
+      let doc = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_json(log_head: "10bf77aa512883ad7aeb6e2f2c42dfceab502480" as std.types.NonEmptyStr, observed_at: "2026-11-11T23:00:00Z", declared: declared_pair(), rows: [], plan: plan_without_mercurial(), identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity { revision: oid, surface: std.content_hash.Fnv1a64Structural { digest: digest as std.types.NonEmptyStr } })
       string_member_is(v: doc, key: "source_head", want: head)
         && string_member_is(v: doc, key: "release_identity", want: digest)
         && head != digest
@@ -149,7 +132,7 @@ test fn witness_standings_document_names_the_serving_pair() -> Bool {
 }
 
 test fn witness_standings_issue_page_is_the_plans_not_the_declarations() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [], plan: plan_without_mercurial())
+  let rows = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_rows(declared: declared_pair(), rows: [], plan: plan_without_mercurial())
   let git = row_for(rows: rows, node: "2-scm-git-upstream-model")
   let hg = row_for(rows: rows, node: "2-scm-mercurial-upstream-model")
   let pijul = row_for(rows: rows, node: "2-scm-pijul-upstream-model")
@@ -160,41 +143,41 @@ test fn witness_standings_issue_page_is_the_plans_not_the_declarations() -> Bool
     && (match rows.skip(n: 2).first() { Present { value: r } => r.node == "2-scm-pijul-upstream-model"  Absent => false })
 }
 
-fn witness_instance() -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "standings-plan-witness" as NonEmptyStr),
-    instance_id: "standings-plan-witness" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: "/nonexistent/gunbc-standings-plan-witness" as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn witness_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "standings-plan-witness" as std.types.NonEmptyStr),
+    instance_id: "standings-plan-witness" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: "/nonexistent/gunbc-standings-plan-witness" as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18099,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
 test fn witness_standings_refused_plan_refuses_the_document_at_plan() -> Bool {
-  match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
     Present { value: oid } => {
       let observed_at = "2026-12-06T01:49:49Z"
-      let surface = served_observation_standings_surface_for_instance(
+      let surface = gunbc.roadmap.roadmap_served_observation.served_observation_standings_surface_for_instance(
         instance: witness_instance(),
         plan: plan_refused(),
         observed_at: observed_at,
-        identity: ServedReleaseIdentity { revision: oid, surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } },
+        identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity { revision: oid, surface: std.content_hash.Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as std.types.NonEmptyStr } },
       )
       surface.status == 503
-        && served_observation_kind_key(kind: surface.kind) == served_observation_kind_key(kind: StandingsJson)
-        && surface.body == serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: "plan", reason: "plan refused in the witness"))
+        && gunbc.roadmap.roadmap_served_observation.served_observation_kind_key(kind: surface.kind) == gunbc.roadmap.roadmap_served_observation.served_observation_kind_key(kind: gunbc.roadmap.roadmap_served_observation.StandingsJson)
+        && surface.body == extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_refusal_json(observed_at: observed_at, step: "plan", reason: "plan refused in the witness"))
     }
     Absent => false
   }
 }
 
 test fn witness_standings_refusal_is_located_and_has_no_standings() -> Bool {
-  let doc = roadmap_standings_document_refusal_json(observed_at: "2026-11-11T23:00:00Z", step: "sync/fetch", reason: "exit 128: could not read from remote")
+  let doc = gunbc.roadmap.roadmap_standings_document.roadmap_standings_document_refusal_json(observed_at: "2026-11-11T23:00:00Z", step: "sync/fetch", reason: "exit 128: could not read from remote")
   (match member(v: doc, key: "standings") { Present { value: _ } => false  Absent => true })
     && (match member(v: doc, key: "refused") {
       Present { value: refused } => string_member_is(v: refused, key: "step", want: "sync/fetch") && string_member_is(v: refused, key: "reason", want: "exit 128: could not read from remote")
@@ -203,9 +186,9 @@ test fn witness_standings_refusal_is_located_and_has_no_standings() -> Bool {
 }
 
 test fn witness_standings_surface_kind_decodes_and_names_its_route() -> Bool {
-  served_observation_kind_url_path(kind: StandingsJson) == "/standings.json"
-    && (match served_observation_kind_of_key(key: served_observation_kind_key(kind: StandingsJson)) {
-      ServedObservationKindDecoded { kind } => served_observation_kind_url_path(kind: kind) == "/standings.json"
-      ServedObservationKindUnknown { key: _ } => false
+  gunbc.roadmap.roadmap_served_observation.served_observation_kind_url_path(kind: gunbc.roadmap.roadmap_served_observation.StandingsJson) == "/standings.json"
+    && (match gunbc.roadmap.roadmap_served_observation.served_observation_kind_of_key(key: gunbc.roadmap.roadmap_served_observation.served_observation_kind_key(kind: gunbc.roadmap.roadmap_served_observation.StandingsJson)) {
+      gunbc.roadmap.roadmap_served_observation.ServedObservationKindDecoded { kind } => gunbc.roadmap.roadmap_served_observation.served_observation_kind_url_path(kind: kind) == "/standings.json"
+      gunbc.roadmap.roadmap_served_observation.ServedObservationKindUnknown { key: _ } => false
     })
 }

@@ -1,256 +1,271 @@
 module gunbc.fleet.gpu_device_observation
 
-import std.types { Bool, List, NonEmptyStr }
-import std.optional { Absent, Present }
-import std.measure { Watt, watt }
-import product.host_identity { HostIdentity, host_identity_eq }
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import extdeps.pci.identity { PciAddress }
-import extdeps.linux.amdgpu_hwmon { AmdgpuHwmonPowerAttribute, Power1Cap }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv4, operator_host_srv14, operator_host_6ce85c, operator_host_e2d4b7, operator_host_ba61f9 }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_02, gpu_board_03, gpu_board_04, gpu_board_05, gpu_board_06, gpu_board_07, gpu_board_08, gpu_board_09, gpu_board_10 , gpu_board_11, gpu_board_12, gpu_board_13, gpu_board_14, gpu_board_15, gpu_board_16 }
 
 type GpuDeviceObservation
   = GpuDeviceEnumerated {
-      host: HostIdentity
-      board: PhysicalAssetIdentity
-      gpu_uuid: NonEmptyStr?
-      pci_address: PciAddress
-      power_limit_minimum: Watt
-      power_limit_maximum: Watt
-      power_limit_current: Watt
-      power_limit_default: Watt?
+      host: product.host_identity.HostIdentity
+      board: product.placement_supply.PhysicalAssetIdentity
+      gpu_uuid: std.types.NonEmptyStr?
+      pci_address: extdeps.pci.identity.PciAddress
+      power_limit_minimum: std.measure.Watt
+      power_limit_maximum: std.measure.Watt
+      power_limit_current: std.measure.Watt
+      power_limit_default: std.measure.Watt?
       power_limit_control: GpuPowerLimitControl
-      read_on: NonEmptyStr
+      read_on: std.types.NonEmptyStr
     }
   | GpuDeviceNotEnumerated {
-      host: HostIdentity
-      board: PhysicalAssetIdentity
-      cause: NonEmptyStr
-      read_on: NonEmptyStr
+      host: product.host_identity.HostIdentity
+      board: product.placement_supply.PhysicalAssetIdentity
+      cause: std.types.NonEmptyStr
+      read_on: std.types.NonEmptyStr
     }
 
 type GpuPowerLimitControl
   = NvidiaSmiPowerLimit
-  | AmdgpuHwmonPowerCap { attribute: AmdgpuHwmonPowerAttribute }
+  | AmdgpuHwmonPowerCap { attribute: extdeps.linux.amdgpu_hwmon.AmdgpuHwmonPowerAttribute }
 
-fn gpu_device_observation_board(o: GpuDeviceObservation) -> PhysicalAssetIdentity {
+fn gpu_device_observation_board(o: GpuDeviceObservation) -> product.placement_supply.PhysicalAssetIdentity {
   match o {
     GpuDeviceEnumerated { host: _, board: b, gpu_uuid: _, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } => b
     GpuDeviceNotEnumerated { host: _, board: b, cause: _, read_on: _ } => b
   }
 }
 
-fn gpu_device_observation_host(o: GpuDeviceObservation) -> HostIdentity {
+fn gpu_device_observation_host(o: GpuDeviceObservation) -> product.host_identity.HostIdentity {
   match o {
     GpuDeviceEnumerated { host: h, board: _, gpu_uuid: _, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } => h
     GpuDeviceNotEnumerated { host: h, board: _, cause: _, read_on: _ } => h
   }
 }
 
-fn gpu_device_observation_default(o: GpuDeviceObservation) -> Watt? {
+fn gpu_device_observation_default(o: GpuDeviceObservation) -> std.measure.Watt? {
   match o {
     GpuDeviceEnumerated { host: _, board: _, gpu_uuid: _, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: d, power_limit_control: _, read_on: _ } => d
-    GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => Absent
+    GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => std.optional.Absent
   }
 }
 
-data current_gpu_device_observations: List<GpuDeviceObservation> = [
+data current_gpu_device_observations: std.types.List<GpuDeviceObservation> = [
   GpuDeviceEnumerated {
-    host: operator_host_srv1,
-    board: gpu_board_04,
-    gpu_uuid: Present { value: "GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3" as NonEmptyStr },
-    pci_address: "0001:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 250),
-    power_limit_maximum: watt(count: 325),
-    power_limit_current: watt(count: 300),
-    power_limit_default: Present { value: watt(count: 300) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    gpu_uuid: std.optional.Present { value: "GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3" as std.types.NonEmptyStr },
+    pci_address: "0001:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 250),
+    power_limit_maximum: std.measure.watt(count: 325),
+    power_limit_current: std.measure.watt(count: 300),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 300) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-08 srv1 nvidia-smi, re-read unchanged at the 2026-11-24 22:03-22:05 UTC ssh pass (nvidia-smi power.limit 300.00 W; the operator asked whether srv1 had changed and it had not)" as NonEmptyStr,
+    read_on: "2026-11-08 srv1 nvidia-smi, re-read unchanged at the 2026-11-24 22:03-22:05 UTC ssh pass (nvidia-smi power.limit 300.00 W; the operator asked whether srv1 had changed and it had not)" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_srv1,
-    board: gpu_board_01,
-    gpu_uuid: Present { value: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" as NonEmptyStr },
-    pci_address: "0004:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 150),
-    power_limit_maximum: watt(count: 600),
-    power_limit_current: watt(count: 300),
-    power_limit_default: Present { value: watt(count: 600) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+    gpu_uuid: std.optional.Present { value: "GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750" as std.types.NonEmptyStr },
+    pci_address: "0004:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 150),
+    power_limit_maximum: std.measure.watt(count: 600),
+    power_limit_current: std.measure.watt(count: 300),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 600) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-08 srv1 nvidia-smi, re-read unchanged at the 2026-11-24 22:03-22:05 UTC ssh pass (nvidia-smi power.limit 300.00 W; the operator asked whether srv1 had changed and it had not)" as NonEmptyStr,
+    read_on: "2026-11-08 srv1 nvidia-smi, re-read unchanged at the 2026-11-24 22:03-22:05 UTC ssh pass (nvidia-smi power.limit 300.00 W; the operator asked whether srv1 had changed and it had not)" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_srv4,
-    board: gpu_board_05,
-    gpu_uuid: Absent,
-    pci_address: "0000:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 30),
-    power_limit_maximum: watt(count: 70),
-    power_limit_current: watt(count: 30),
-    power_limit_default: Present { value: watt(count: 70) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_05,
+    gpu_uuid: std.optional.Absent,
+    pci_address: "0000:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 30),
+    power_limit_maximum: std.measure.watt(count: 70),
+    power_limit_current: std.measure.watt(count: 30),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 70) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "nvidia-smi power.limit over ssh, 2026-11-24 22:03-22:05 UTC pass (30.00 W); range and its 2026-11-07 15:35Z fleet-survey origin unchanged since; default 70 W from the 2026-11-07 survey (fleet_physical_inventory's account of it) and the operator's session's read-only relay of 2026-11-27 (30 W current, 30 W min, 70 W default on both cards)" as NonEmptyStr,
+    read_on: "nvidia-smi power.limit over ssh, 2026-11-24 22:03-22:05 UTC pass (30.00 W); range and its 2026-11-07 15:35Z fleet-survey origin unchanged since; default 70 W from the 2026-11-07 survey (fleet_physical_inventory's account of it) and the operator's session's read-only relay of 2026-11-27 (30 W current, 30 W min, 70 W default on both cards)" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_srv4,
-    board: gpu_board_06,
-    gpu_uuid: Absent,
-    pci_address: "0004:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 30),
-    power_limit_maximum: watt(count: 70),
-    power_limit_current: watt(count: 30),
-    power_limit_default: Present { value: watt(count: 70) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_06,
+    gpu_uuid: std.optional.Absent,
+    pci_address: "0004:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 30),
+    power_limit_maximum: std.measure.watt(count: 70),
+    power_limit_current: std.measure.watt(count: 30),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 70) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "nvidia-smi power.limit over ssh, 2026-11-24 22:03-22:05 UTC pass (30.00 W); range and its 2026-11-07 15:35Z fleet-survey origin unchanged since; default 70 W from the 2026-11-07 survey (fleet_physical_inventory's account of it) and the operator's session's read-only relay of 2026-11-27 (30 W current, 30 W min, 70 W default on both cards)" as NonEmptyStr,
+    read_on: "nvidia-smi power.limit over ssh, 2026-11-24 22:03-22:05 UTC pass (30.00 W); range and its 2026-11-07 15:35Z fleet-survey origin unchanged since; default 70 W from the 2026-11-07 survey (fleet_physical_inventory's account of it) and the operator's session's read-only relay of 2026-11-27 (30 W current, 30 W min, 70 W default on both cards)" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_6ce85c,
-    board: gpu_board_02,
-    gpu_uuid: Absent,
-    pci_address: "0000:83:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 210),
-    power_limit_maximum: watt(count: 300),
-    power_limit_current: watt(count: 210),
-    power_limit_default: Present { value: watt(count: 300) },
-    power_limit_control: AmdgpuHwmonPowerCap { attribute: Power1Cap },
-    read_on: "2026-11-12 host-6ce85c amdgpu sysfs/hwmon (read_r9700_device.sh); the 2026-11-24 22:03-22:05 UTC ssh pass found the cap unchanged at the card's 210 W floor" as NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_02,
+    gpu_uuid: std.optional.Absent,
+    pci_address: "0000:83:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 210),
+    power_limit_maximum: std.measure.watt(count: 300),
+    power_limit_current: std.measure.watt(count: 210),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 300) },
+    power_limit_control: AmdgpuHwmonPowerCap { attribute: extdeps.linux.amdgpu_hwmon.Power1Cap },
+    read_on: "2026-11-12 host-6ce85c amdgpu sysfs/hwmon (read_r9700_device.sh); the 2026-11-24 22:03-22:05 UTC ssh pass found the cap unchanged at the card's 210 W floor" as std.types.NonEmptyStr,
   },
   GpuDeviceNotEnumerated {
-    host: operator_host_6ce85c,
-    board: gpu_board_03,
-    cause: "installed (operator, 2026-11-12) and no second 1002:7551 function is on the bus; its power feed and slot state are unread" as NonEmptyStr,
-    read_on: "2026-11-12 host-6ce85c lspci and amdgpu sysfs" as NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_03,
+    cause: "installed (operator, 2026-11-12) and no second 1002:7551 function is on the bus; its power feed and slot state are unread" as std.types.NonEmptyStr,
+    read_on: "2026-11-12 host-6ce85c lspci and amdgpu sysfs" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_e2d4b7,
-    board: gpu_board_11,
-    gpu_uuid: Present { value: "GPU-c4177907-3dc8-12be-4146-431ea120f818" },
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_11,
+    gpu_uuid: std.optional.Present { value: "GPU-c4177907-3dc8-12be-4146-431ea120f818" },
     pci_address: "0000:01:00.0",
-    power_limit_minimum: watt(count: 100),
-    power_limit_maximum: watt(count: 150),
-    power_limit_current: watt(count: 100),
-    power_limit_default: Present { value: watt(count: 150) },
+    power_limit_minimum: std.measure.watt(count: 100),
+    power_limit_maximum: std.measure.watt(count: 150),
+    power_limit_current: std.measure.watt(count: 100),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 150) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-18 ken nvidia-smi -q -d POWER and --query-gpu=pci.bus_id,uuid,serial" as NonEmptyStr,
+    read_on: "2026-11-18 ken nvidia-smi -q -d POWER and --query-gpu=pci.bus_id,uuid,serial" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_e2d4b7,
-    board: gpu_board_12,
-    gpu_uuid: Present { value: "GPU-8327ce9a-6011-f8cf-0012-4af9596c3124" },
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_12,
+    gpu_uuid: std.optional.Present { value: "GPU-8327ce9a-6011-f8cf-0012-4af9596c3124" },
     pci_address: "0000:81:00.0",
-    power_limit_minimum: watt(count: 100),
-    power_limit_maximum: watt(count: 150),
-    power_limit_current: watt(count: 100),
-    power_limit_default: Present { value: watt(count: 150) },
+    power_limit_minimum: std.measure.watt(count: 100),
+    power_limit_maximum: std.measure.watt(count: 150),
+    power_limit_current: std.measure.watt(count: 100),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 150) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-18 ken nvidia-smi -q -d POWER and --query-gpu=pci.bus_id,uuid,serial" as NonEmptyStr,
+    read_on: "2026-11-18 ken nvidia-smi -q -d POWER and --query-gpu=pci.bus_id,uuid,serial" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_e2d4b7,
-    board: gpu_board_13,
-    gpu_uuid: Present { value: "GPU-a56f81eb-df65-ec75-e5ee-06c01ce8509e" },
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_13,
+    gpu_uuid: std.optional.Present { value: "GPU-a56f81eb-df65-ec75-e5ee-06c01ce8509e" },
     pci_address: "0000:c1:00.0",
-    power_limit_minimum: watt(count: 100),
-    power_limit_maximum: watt(count: 150),
-    power_limit_current: watt(count: 100),
-    power_limit_default: Present { value: watt(count: 150) },
+    power_limit_minimum: std.measure.watt(count: 100),
+    power_limit_maximum: std.measure.watt(count: 150),
+    power_limit_current: std.measure.watt(count: 100),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 150) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-18 ken nvidia-smi -q -d POWER and --query-gpu=pci.bus_id,uuid,serial" as NonEmptyStr,
+    read_on: "2026-11-18 ken nvidia-smi -q -d POWER and --query-gpu=pci.bus_id,uuid,serial" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_ba61f9,
-    board: gpu_board_14,
-    gpu_uuid: Present { value: "GPU-d36a26ba-52e6-3e47-e7fa-a9ca371c97b9" as NonEmptyStr },
-    pci_address: "0000:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 150),
-    power_limit_maximum: watt(count: 300),
-    power_limit_current: watt(count: 150),
-    power_limit_default: Present { value: watt(count: 300) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_14,
+    gpu_uuid: std.optional.Present { value: "GPU-d36a26ba-52e6-3e47-e7fa-a9ca371c97b9" as std.types.NonEmptyStr },
+    pci_address: "0000:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 150),
+    power_limit_maximum: std.measure.watt(count: 300),
+    power_limit_current: std.measure.watt(count: 150),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 300) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-28T00:44:49Z john nvidia-smi --query-gpu (Tesla V100-SXM2-16GB, VBIOS 88.00.4F.00.09, driver 580.178.04) and -q -d POWER" as NonEmptyStr,
+    read_on: "2026-11-28T00:44:49Z john nvidia-smi --query-gpu (Tesla V100-SXM2-16GB, VBIOS 88.00.4F.00.09, driver 580.178.04) and -q -d POWER" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_ba61f9,
-    board: gpu_board_15,
-    gpu_uuid: Present { value: "GPU-08e9f79b-1389-b4e8-e3e3-b3eb6f2c4a27" as NonEmptyStr },
-    pci_address: "0000:81:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 125),
-    power_limit_maximum: watt(count: 250),
-    power_limit_current: watt(count: 125),
-    power_limit_default: Present { value: watt(count: 250) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_15,
+    gpu_uuid: std.optional.Present { value: "GPU-08e9f79b-1389-b4e8-e3e3-b3eb6f2c4a27" as std.types.NonEmptyStr },
+    pci_address: "0000:81:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 125),
+    power_limit_maximum: std.measure.watt(count: 250),
+    power_limit_current: std.measure.watt(count: 125),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 250) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-28T00:44:49Z john nvidia-smi --query-gpu (Tesla P100-PCIE-16GB, VBIOS 86.00.41.00.06, driver 580.178.04) and -q -d POWER" as NonEmptyStr,
+    read_on: "2026-11-28T00:44:49Z john nvidia-smi --query-gpu (Tesla P100-PCIE-16GB, VBIOS 86.00.41.00.06, driver 580.178.04) and -q -d POWER" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_ba61f9,
-    board: gpu_board_16,
-    gpu_uuid: Present { value: "GPU-4c63477e-61ff-9348-7969-4b0c3bb9fd01" as NonEmptyStr },
-    pci_address: "0000:c1:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 100),
-    power_limit_maximum: watt(count: 250),
-    power_limit_current: watt(count: 100),
-    power_limit_default: Present { value: watt(count: 250) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_16,
+    gpu_uuid: std.optional.Present { value: "GPU-4c63477e-61ff-9348-7969-4b0c3bb9fd01" as std.types.NonEmptyStr },
+    pci_address: "0000:c1:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 100),
+    power_limit_maximum: std.measure.watt(count: 250),
+    power_limit_current: std.measure.watt(count: 100),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 250) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-28T00:44:49Z john nvidia-smi --query-gpu (Tesla PG500-216, PCI device 0x1DF0, VBIOS 88.00.9C.00.01, driver 580.178.04) and -q -d POWER" as NonEmptyStr,
+    read_on: "2026-11-28T00:44:49Z john nvidia-smi --query-gpu (Tesla PG500-216, PCI device 0x1DF0, VBIOS 88.00.9C.00.01, driver 580.178.04) and -q -d POWER" as std.types.NonEmptyStr,
+  },
+  GpuDeviceEnumerated {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_17,
+    gpu_uuid: std.optional.Present { value: "GPU-18d7308a-e1fe-ffe6-c8e2-93c1d19b2b45" as std.types.NonEmptyStr },
+    pci_address: "0000:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 30),
+    power_limit_maximum: std.measure.watt(count: 70),
+    power_limit_current: std.measure.watt(count: 40),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 70) },
+    power_limit_control: NvidiaSmiPowerLimit,
+    read_on: "2026-12-20 srv3 nvidia-smi --query-gpu over ssh (NVIDIA RTX 2000 Ada Generation, VBIOS 95.07.4D.00.05; serial and UUID read with the power range, 40.00 W current)" as std.types.NonEmptyStr,
+  },
+  GpuDeviceEnumerated {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_18,
+    gpu_uuid: std.optional.Present { value: "GPU-c6bf0f02-41ba-691d-b36d-45b8c97b038e" as std.types.NonEmptyStr },
+    pci_address: "0004:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 30),
+    power_limit_maximum: std.measure.watt(count: 70),
+    power_limit_current: std.measure.watt(count: 40),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 70) },
+    power_limit_control: NvidiaSmiPowerLimit,
+    read_on: "2026-12-20 srv3 nvidia-smi --query-gpu over ssh (NVIDIA RTX 2000 Ada Generation, VBIOS 95.07.4D.00.05; serial and UUID read with the power range, 40.00 W current)" as std.types.NonEmptyStr,
   },
 ]
 
-data retired_gpu_device_observations: List<GpuDeviceObservation> = [
+data retired_gpu_device_observations: std.types.List<GpuDeviceObservation> = [
   GpuDeviceEnumerated {
-    host: operator_host_srv14,
-    board: gpu_board_07,
-    gpu_uuid: Present { value: "GPU-c7080fc0-73f7-5c2d-0412-c5041edd95f4" as NonEmptyStr },
-    pci_address: "0000:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 35),
-    power_limit_maximum: watt(count: 60),
-    power_limit_current: watt(count: 35),
-    power_limit_default: Present { value: watt(count: 60) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_07,
+    gpu_uuid: std.optional.Present { value: "GPU-c7080fc0-73f7-5c2d-0412-c5041edd95f4" as std.types.NonEmptyStr },
+    pci_address: "0000:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 35),
+    power_limit_maximum: std.measure.watt(count: 60),
+    power_limit_current: std.measure.watt(count: 35),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 60) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-10 srv14/butch nvidia-smi -q -d POWER (driver 595.91.07)" as NonEmptyStr,
+    read_on: "2026-11-10 srv14/butch nvidia-smi -q -d POWER (driver 595.91.07)" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_srv14,
-    board: gpu_board_08,
-    gpu_uuid: Present { value: "GPU-d6551356-b835-59e5-8ea9-542098216e6f" as NonEmptyStr },
-    pci_address: "0001:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 35),
-    power_limit_maximum: watt(count: 60),
-    power_limit_current: watt(count: 35),
-    power_limit_default: Present { value: watt(count: 60) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_08,
+    gpu_uuid: std.optional.Present { value: "GPU-d6551356-b835-59e5-8ea9-542098216e6f" as std.types.NonEmptyStr },
+    pci_address: "0001:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 35),
+    power_limit_maximum: std.measure.watt(count: 60),
+    power_limit_current: std.measure.watt(count: 35),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 60) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-10 srv14/butch nvidia-smi -q -d POWER (driver 595.91.07)" as NonEmptyStr,
+    read_on: "2026-11-10 srv14/butch nvidia-smi -q -d POWER (driver 595.91.07)" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_srv14,
-    board: gpu_board_09,
-    gpu_uuid: Present { value: "GPU-63e42447-95fe-67cb-afde-3e2e80e4e389" as NonEmptyStr },
-    pci_address: "0004:01:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 35),
-    power_limit_maximum: watt(count: 60),
-    power_limit_current: watt(count: 35),
-    power_limit_default: Present { value: watt(count: 60) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_09,
+    gpu_uuid: std.optional.Present { value: "GPU-63e42447-95fe-67cb-afde-3e2e80e4e389" as std.types.NonEmptyStr },
+    pci_address: "0004:01:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 35),
+    power_limit_maximum: std.measure.watt(count: 60),
+    power_limit_current: std.measure.watt(count: 35),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 60) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-10 srv14/butch nvidia-smi -q -d POWER (driver 595.91.07)" as NonEmptyStr,
+    read_on: "2026-11-10 srv14/butch nvidia-smi -q -d POWER (driver 595.91.07)" as std.types.NonEmptyStr,
   },
   GpuDeviceEnumerated {
-    host: operator_host_srv14,
-    board: gpu_board_10,
-    gpu_uuid: Present { value: "GPU-b44c2926-091a-b3ac-3d11-bda9613c67fb" as NonEmptyStr },
-    pci_address: "0004:02:00.0" as PciAddress,
-    power_limit_minimum: watt(count: 35),
-    power_limit_maximum: watt(count: 60),
-    power_limit_current: watt(count: 35),
-    power_limit_default: Present { value: watt(count: 60) },
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_10,
+    gpu_uuid: std.optional.Present { value: "GPU-b44c2926-091a-b3ac-3d11-bda9613c67fb" as std.types.NonEmptyStr },
+    pci_address: "0004:02:00.0" as extdeps.pci.identity.PciAddress,
+    power_limit_minimum: std.measure.watt(count: 35),
+    power_limit_maximum: std.measure.watt(count: 60),
+    power_limit_current: std.measure.watt(count: 35),
+    power_limit_default: std.optional.Present { value: std.measure.watt(count: 60) },
     power_limit_control: NvidiaSmiPowerLimit,
-    read_on: "2026-11-10 srv14/butch nvidia-smi -q -d POWER (driver 595.91.07)" as NonEmptyStr,
+    read_on: "2026-11-10 srv14/butch nvidia-smi -q -d POWER (driver 595.91.07)" as std.types.NonEmptyStr,
   },
 ]
 
-fn retired_gpu_device_observations_of(board: PhysicalAssetIdentity) -> List<GpuDeviceObservation> {
-  filter(retired_gpu_device_observations, o => physical_asset_identity_eq(a: gpu_device_observation_board(o: o), b: board))
+fn retired_gpu_device_observations_of(board: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<GpuDeviceObservation> {
+  filter(retired_gpu_device_observations, o => product.placement_supply.physical_asset_identity_eq(a: gpu_device_observation_board(o: o), b: board))
 }
 
-fn current_gpu_device_observations_of(board: PhysicalAssetIdentity) -> List<GpuDeviceObservation> {
-  filter(current_gpu_device_observations, o => physical_asset_identity_eq(a: gpu_device_observation_board(o: o), b: board))
+fn current_gpu_device_observations_of(board: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<GpuDeviceObservation> {
+  filter(current_gpu_device_observations, o => product.placement_supply.physical_asset_identity_eq(a: gpu_device_observation_board(o: o), b: board))
 }

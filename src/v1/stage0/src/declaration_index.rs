@@ -106,6 +106,10 @@
     clippy::items_after_test_module,  // 1
 )]
 
+use crate::citation_site_roster_seed_projection_generated::{
+    CitationSiteRow, FIXTURE_CARRIER_CITATION_EXEMPTIONS, NEXT_RUNG_TRIGGER_CITATIONS,
+    PLANTED_CONTROL_CITATIONS, PRE_EXISTING_CITATION_DEBT,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -183,12 +187,6 @@ pub struct ModuleDeclarationRecord {
     pub declared: BTreeSet<String>,
     /// Coproduct variant names, which the import surface also exports.
     pub variants: BTreeSet<String>,
-    /// The SAME variant names at DECLARATION grain: coproduct name -> its arm set. `variants`
-    /// is this map's flattened value union and stays because the import surface is answered at
-    /// module grain; a consumer asking "did THIS coproduct's arm set change" cannot be answered
-    /// from the union (two coproducts trading an arm leave the union fixed), so the grain the
-    /// question is asked at is carried rather than re-derived from a walk.
-    pub coproduct_arms: BTreeMap<String, BTreeSet<String>>,
     /// Names this module re-exports because its own imports list them. Kept apart from
     /// `declared`: an import member may legitimately be a re-export, while a CITATION naming
     /// a re-export names the wrong authority (gunbc.design_argument::single_authority — a fact's home is the declaring module).
@@ -198,17 +196,12 @@ pub struct ModuleDeclarationRecord {
     pub decl_fields: BTreeMap<String, BTreeSet<String>>,
     pub imports: Vec<ImportClaim>,
     pub cited: Vec<CitedSymbol>,
-    /// Top-level `data` declarations in source order: (name, declared-type spelling), the
-    /// spelling from `coproduct_reflection::data_item_declared_type_name`. Recorded from the
-    /// sweep's own parse so the rostered-row join reads it here instead of parsing the pool
-    /// again.
-    pub data_decl_types: Vec<(String, String)>,
     /// Callee spellings authored in this module. Used only to partition cited authorities by
     /// whether the citing module also calls the cited declaration; it is not a resolver.
     pub called: BTreeSet<String>,
     /// CALL OCCURRENCES at declaration grain: `(in_declaration, callee spelling)` for every call
     /// reference the parser stamped, minus any a lexical binding in scope shadows (the same
-    /// containment authority as `value_occurrences`), a peer of `matched_arms`. A call is a genuine read of its callee -- unlike a name
+    /// containment authority as `value_occurrences`). A call is a genuine read of its callee -- unlike a name
     /// occurrence it cannot be a binder or a label -- so an EMPTY candidate set here is the
     /// global-bare channel the compiler resolves a unique top-level fn through after local and
     /// import lookup miss, and it plans its module.
@@ -265,62 +258,6 @@ pub struct ModuleDeclarationRecord {
     /// wanting every authored reference takes the union without knowing which channel supplied
     /// which row.
     pub authored_type_references: BTreeSet<(String, String)>,
-    /// MATCH-ARM CONSTRUCTOR OCCURRENCES, kept apart from `referenced` at the one site that
-    /// reads them (the `VariantPattern` head in `collect_reference_occurrences`). `referenced`
-    /// already carries the same spelling, but not the fact that it was a PATTERN HEAD -- and
-    /// that fact is what decides whether a module carries a `match` over a coproduct, which is
-    /// the consumer the required floor must plan when that coproduct's arm set changes. Keyed
-    /// `(enclosing declaration, constructor spelling)` like its peers; a wildcard or binder
-    /// pattern contributes nothing, because a match with one stays exhaustive under growth.
-    pub matched_arms: BTreeSet<(String, String)>,
-    /// DECLARATION INTERFACES: declaration name -> its authored text with the BODY elided and
-    /// whitespace runs collapsed. What a consumer can depend on -- a type's fields and arms with
-    /// their payload types, an alias target, a function's parameters and result -- and nothing
-    /// a consumer cannot: a function body, a data value. Two sides of a diff compare it to decide
-    /// whether a declaration's INTERFACE changed (`namespace_baseline`
-    /// `interface_changed_consumers`), so a body-only edit plans no reverse consumer.
-    ///
-    /// TEXT OVER THE PARSED SPANS, NOT A RE-SCAN: the region is the parser's item span minus
-    /// its body span, so it is exactly as wide as the parse says the declaration is. A
-    /// formatting-only edit inside a signature over-reports a change and plans the consumers
-    /// anyway -- the safe direction, and bounded by the consumer relation, never widened to
-    /// every importer.
-    pub declaration_interfaces: BTreeMap<String, String>,
-    /// AUTHORED TYPE REFERENCES INSIDE AN INTERFACE: the subset of the parser's type
-    /// occurrences (`authored_type_references`' source) whose span lies inside a declaration's
-    /// interface region and outside its body. Keyed `(declaration, spelling)`. This is what lets
-    /// an interface change PROPAGATE -- a product whose field is a re-branded alias has itself
-    /// changed -- while a body reference does not.
-    pub interface_references: BTreeSet<(String, String)>,
-    /// The subset of `interface_references` in an INPUT position: every interface occurrence
-    /// except those inside a function's return type, when that return type contains no function
-    /// type. A value is admitted into a type through an input position -- a constructor field, a
-    /// parameter, an alias target, or a parameter of a function a caller receives -- and only
-    /// through one; a plain return type is an output, and reading `b.f` supplies nothing. A refinement change
-    /// propagates through these alone (`namespace_baseline` `RefinementPredicatesChanged`).
-    pub input_interface_references: BTreeSet<(String, String)>,
-    /// WHERE-REFINED ALIASES: declaration -> (its refinement predicates, serialized canonically
-    /// from the parser's predicate nodes; its interface text with those predicates left out).
-    /// The v1 parser mints predicate nodes with no source position, so they are keyed on the
-    /// parser's own nodes, never on a re-scan of the text. Two sides whose second halves are
-    /// equal and whose first halves differ changed ONLY which values inhabit the alias.
-    pub where_refinements: BTreeMap<String, (String, String)>,
-    /// CALLER ADMISSIONS: function name -> the `(module_path, decl_name)` callers its
-    /// `admit_callers:` roster admits. Kept OUT of `declaration_interfaces` because the two move
-    /// different populations: growing a roster strands no caller, while narrowing one strands
-    /// exactly the callers it dropped -- so a narrowing plans those callers' modules and nobody
-    /// else, instead of every reader of the function.
-    pub admitted_callers: BTreeMap<String, BTreeSet<(String, String)>>,
-    /// ARM INTERFACES: `(coproduct, arm)` -> the arm's authored text, whitespace-collapsed. Lets
-    /// a reader of an arm-set change tell PURE GROWTH (every surviving arm's payload unchanged,
-    /// none removed -- only an exhaustive `match` can go stale) from a change that can break a
-    /// constructor too.
-    pub arm_interfaces: BTreeMap<(String, String), String>,
-    /// COPRODUCT RESIDUALS: coproduct -> its interface text BEFORE its first arm (name, generic
-    /// parameters, anything the arms do not carry). Growth is PURE only when this is unchanged
-    /// too: `Result<T> = Ok` -> `Result<T, E> = Ok | Err` adds an arm AND changes the arity every
-    /// `Result<Int>` reader spells.
-    pub coproduct_residuals: BTreeMap<String, String>,
     pub declares_construction_justification: bool,
     /// Whether this module is a witness or fixture carrier. See `module_is_fixture_carrier`.
     pub is_fixture_carrier: bool,
@@ -341,6 +278,8 @@ pub fn import_surface_has(record: &ModuleDeclarationRecord, name: &str) -> bool 
 pub enum DeclarationIntegrityKind {
     /// `import m { X }` and `m` declares, re-exports and varies no `X`.
     ImportMemberAbsent,
+    /// Authored imports have been removed from the governed source roots.
+    AuthoredImport,
     /// An authored `DeclarationRef` whose module path names no module in the corpus.
     CitedModuleAbsent,
     /// An authored `DeclarationRef` whose module exists and declares no such symbol.
@@ -364,6 +303,7 @@ pub enum DeclarationIntegrityKind {
 pub fn integrity_kind_label(kind: &DeclarationIntegrityKind) -> &'static str {
     match kind {
         DeclarationIntegrityKind::ImportMemberAbsent => "IMPORT-MEMBER-ABSENT",
+        DeclarationIntegrityKind::AuthoredImport => "AUTHORED-IMPORT",
         DeclarationIntegrityKind::CitedModuleAbsent => "CITED-MODULE-ABSENT",
         DeclarationIntegrityKind::CitedDeclarationAbsent => "CITED-DECLARATION-ABSENT",
         DeclarationIntegrityKind::CitedFieldAbsent => "CITED-FIELD-ABSENT",
@@ -502,7 +442,11 @@ fn bound_value(node: &Rc<Node>) -> Option<&Rc<Node>> {
 /// `citation_sites` and `resolvable_citations` are reported separately so a green names both
 /// denominators.
 fn citation_from_record_literal(node: &Rc<Node>, in_declaration: &str) -> Option<CitedSymbol> {
-    if node.name != DECLARATION_REF_TYPE || !is_record_literal(node) {
+    if !matches!(
+        node.name.as_str(),
+        DECLARATION_REF_TYPE | "std.decl_ref.DeclarationRef"
+    ) || !is_record_literal(node)
+    {
         return None;
     }
     let mut module_path = None;
@@ -528,7 +472,10 @@ fn citation_from_record_literal(node: &Rc<Node>, in_declaration: &str) -> Option
 
 /// `NamedField { field_name: "x" }` -> `Some("x")`; `WholeDeclaration` -> `None`.
 fn named_field_name(value: &Rc<Node>) -> Option<String> {
-    if value.name != "NamedField" {
+    if !matches!(
+        value.name.as_str(),
+        "NamedField" | "std.decl_ref.NamedField"
+    ) {
         return None;
     }
     value
@@ -541,20 +488,37 @@ fn named_field_name(value: &Rc<Node>) -> Option<String> {
 
 /// `decl_ref(m, n)` / `decl_field_ref(m, n, f)` — the constructors `std.decl_ref` owns.
 /// Arguments are read positionally OR by name, because both spellings are authored.
-fn citation_from_constructor_call(node: &Rc<Node>, in_declaration: &str) -> Option<CitedSymbol> {
-    if !is_call(node) {
-        return None;
-    }
+fn citation_from_constructor_call(
+    node: &Rc<Node>,
+    in_declaration: &str,
+    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<CitedSymbol> {
     let with_field = match node.name.as_str() {
         DECL_REF_FN => false,
         DECL_FIELD_REF_FN => true,
         _ => return None,
     };
+    // A qualified call has the module as child zero. Strip that child
+    // only for the actual declaration-reference constructors.
+    let offset = match &*node.expr_data {
+        ExprData::ExprCall { .. } => 0,
+        ExprData::ExprMethodCall { .. }
+            if dotted_chain(node.children.first()?, source_indices)?.as_str() == "std.decl_ref" =>
+        {
+            1
+        }
+        _ => return None,
+    };
     let arg = |index: usize, name: &str| -> Option<String> {
         node.children
             .iter()
+            .skip(offset)
             .find(|a| a.name == name)
-            .or_else(|| node.children.get(index).filter(|a| a.name.is_empty()))
+            .or_else(|| {
+                node.children
+                    .get(index + offset)
+                    .filter(|a| a.name.is_empty())
+            })
             .and_then(bound_value)
             .and_then(|v| expr_literal_string_optional(v.clone()))
     };
@@ -630,7 +594,7 @@ fn declaration_field_names(
 ///     VALUE is still walked, because that is where a reference lives.
 ///   * A FIELD PROJECTION'S MEMBER NAME. `f.widget` names a field of the value `f`, not a
 ///     declaration `widget`. The SPELLING is kept — `dotted_chain` records `f.widget` whole,
-///     which `module_prefix_of` needs to tell a module-qualified reference
+///     which lets a reader distinguish a module-qualified reference
 ///     (`probe.home.widget`) from an ordinary projection; the wall keys on the last segment
 ///     either way, so a qualified reference keeps its leaf.
 ///
@@ -663,7 +627,6 @@ fn collect_reference_occurrences(
     in_declaration: &str,
     ident_is_a_binder_or_label: bool,
     out: &mut BTreeSet<(String, String)>,
-    matched: &mut BTreeSet<(String, String)>,
 ) {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let is_projection_member = matches!(&*node.expr_data, ExprData::ExprFieldAccess { .. });
@@ -694,26 +657,25 @@ fn collect_reference_occurrences(
                 in_declaration,
                 children_are_field_labels,
                 out,
-                matched,
             );
         }
         for c in node.params.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, true, out, matched);
+            collect_reference_occurrences(c, source_indices, in_declaration, true, out);
         }
         for c in node.properties.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(c, source_indices, in_declaration, false, out);
         }
         for c in node.uses.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(c, source_indices, in_declaration, false, out);
         }
         if let Some(b) = node.body.as_ref() {
-            collect_reference_occurrences(b, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(b, source_indices, in_declaration, false, out);
         }
         if let Some(t) = node.transport.as_ref() {
-            collect_reference_occurrences(t, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(t, source_indices, in_declaration, false, out);
         }
         if let Some(t) = node.type_annotation.as_ref() {
-            collect_reference_occurrences(t, source_indices, in_declaration, false, out, matched);
+            collect_reference_occurrences(t, source_indices, in_declaration, false, out);
         }
 
         // THE VARIANT-PATTERN CONSTRUCTOR NAME -- THE ONE AUTHORED REFERENCE WITH NO
@@ -765,7 +727,6 @@ fn collect_reference_occurrences(
             if let MatchPattern::VariantPattern { name, .. } = &**pattern {
                 if !name.is_empty() {
                     out.insert((in_declaration.to_string(), name.clone()));
-                    matched.insert((in_declaration.to_string(), name.clone()));
                 }
             }
         }
@@ -833,373 +794,59 @@ fn authored_type_references_from_transport(
     out
 }
 
-/// One module-scope declaration's INTERFACE REGION: its item span, minus its body span when it
-/// has one. Positions only; the text is read from the newline index by `interface_text`.
-#[derive(Clone)]
-struct InterfaceRegion {
-    declaration: String,
-    file: String,
-    start: i64,
-    end: i64,
-    /// Ranges inside the region that are NOT interface, sorted and disjoint: the body, and an
-    /// `admit_callers:` roster (a caller admission is its own fact -- see
-    /// `ModuleDeclarationRecord::admitted_callers` -- and growing it strands no caller).
-    elided: Vec<(i64, i64)>,
-    /// What the parser attached to the interface WITHOUT a source position -- a refinement
-    /// predicate is minted with a synthetic span, so `where brand("G")` has no text in the
-    /// region. Its names and string literals are carried here in tree order so a brand or a
-    /// refinement change is still an interface change.
-    unpositioned: Vec<String>,
-}
-
-/// The EXTENT of a subtree in its own file: the least start and greatest end over every span
-/// the parser stamped on it -- the node's own, its name's, and every child, parameter, type
-/// annotation, `uses` entry, property and body below it. An item's own `span` is only its
-/// keyword, so the declaration's text is the extent of its tree, not its span.
-fn subtree_extent(node: &Rc<Node>, file: &str, extent: &mut Option<(i64, i64)>) {
-    let mut widen = |span: &SourceSpan| {
-        if span.file != file || span.end <= span.start {
-            return;
-        }
-        *extent = Some(match *extent {
-            Some((start, end)) => (start.min(span.start), end.max(span.end)),
-            None => (span.start, span.end),
-        });
-    };
-    widen(&node.span);
-    if let Some(ident) = node.ident_span.as_ref() {
-        widen(ident);
-    }
-    for child in node
-        .children
-        .iter()
-        .chain(node.params.iter())
-        .chain(node.uses.iter())
-        .chain(node.properties.iter())
-        .chain(node.type_annotation.iter())
-        .chain(node.body.iter())
-    {
-        subtree_extent(child, file, extent);
-    }
-    // A declared type the parser parked in the `inferred` slot is authored text too.
-    if let Some(inferred) = node.inferred.as_ref() {
-        if let crate::v1_std_core::InferredNode::Resolved { node: parked } = inferred.as_ref() {
-            subtree_extent(parked, file, extent);
-        }
-    }
-}
-
-/// Widen each region to cover the parser's type occurrences it encloses by containment -- the
-/// transport sees authored type positions the `Node` walk can miss, and a region that stops short
-/// of its last field type would compare equal across a retype of that field.
-fn widen_regions_by_type_occurrences(
-    occurrences: &ModuleOccurrences<'_>,
-    regions: &mut [InterfaceRegion],
-) {
-    for (reference, projection) in projected_type_references(occurrences) {
-        let span = &projection.diagnostic_span;
-        let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
-            continue;
-        };
-        for region in regions
-            .iter_mut()
-            .filter(|r| r.declaration == enclosing && r.file == span.file)
-        {
-            region.start = region.start.min(span.start);
-            region.end = region.end.max(span.end);
-        }
-    }
-}
-
-fn is_admit_callers_property(property: &Rc<Node>) -> bool {
-    property.name == "admit_callers"
-}
-
-/// The callers a function's `admit_callers:` roster admits, as `(module_path, decl_name)`. An
-/// entry the compiler cannot interpret is refused there (`AdmitCallersEntryNotDeclRef`) and
-/// contributes nothing here.
-fn admitted_callers_of(
-    item: &Rc<Node>,
-    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<BTreeSet<(String, String)>> {
-    let entries = crate::v1_std_core::fn_admit_callers(item.clone(), source_indices.clone())?;
-    Some(
-        entries
-            .iter()
-            .filter_map(|entry| match entry.as_ref() {
-                crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords { coords } => {
-                    Some((coords.module_path.clone(), coords.decl_name.clone()))
-                }
-                crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryUninterpretable {
-                    ..
-                } => None,
-            })
-            .collect(),
-    )
-}
-
-/// The names and string literals of the unpositioned nodes below `node`, body excluded, in tree
-/// order. See `InterfaceRegion::unpositioned`.
-fn unpositioned_interface_parts(node: &Rc<Node>, file: &str, out: &mut Vec<String>) {
-    unpositioned_interface_parts_skipping(node, file, None, out);
-}
-
-fn interface_region(item: &Rc<Node>, declaration: &str) -> InterfaceRegion {
-    let file = item.span.file.clone();
-    let mut whole: Option<(i64, i64)> = None;
-    subtree_extent(item, &file, &mut whole);
-    let (start, end) = whole.unwrap_or((item.span.start, item.span.end));
-    // The body's own extent, and every `admit_callers:` roster's, elided only where it lies
-    // inside the item's: anything else is not part of THIS declaration and eliding it would hide
-    // interface text.
-    let mut elided: Vec<(i64, i64)> = item
-        .body
-        .iter()
-        .chain(
-            item.properties
-                .iter()
-                .filter(|p| is_admit_callers_property(p)),
-        )
-        .filter_map(|part| {
-            let mut extent: Option<(i64, i64)> = None;
-            subtree_extent(part, &file, &mut extent);
-            extent.filter(|(p_start, p_end)| *p_start >= start && *p_end <= end)
-        })
-        .collect();
-    elided.sort();
-    // Disjoint by construction of the parse (a roster precedes its body); merged anyway so a
-    // nested range cannot make the text reader step backwards.
-    let mut merged: Vec<(i64, i64)> = Vec::new();
-    for (e_start, e_end) in elided {
-        match merged.last_mut() {
-            Some(last) if e_start <= last.1 => last.1 = last.1.max(e_end),
-            _ => merged.push((e_start, e_end)),
-        }
-    }
-    let mut unpositioned = Vec::new();
-    unpositioned_interface_parts(item, &file, &mut unpositioned);
-    InterfaceRegion {
-        declaration: declaration.to_string(),
-        file,
-        start,
-        end,
-        elided: merged,
-        unpositioned,
-    }
-}
-
-fn region_contains(region: &InterfaceRegion, span: &SourceSpan) -> bool {
-    span.file == region.file
-        && span.start >= region.start
-        && span.end <= region.end
-        && !region
-            .elided
-            .iter()
-            .any(|(start, end)| span.start >= *start && span.end <= *end)
-}
-
-/// The region's text with its elided ranges (body, caller admission) elided and every whitespace run collapsed to one space. A
-/// region whose file has no newline index reads as empty on both sides and so never reports a
-/// change it cannot see -- the sweep indexes every file it records, so this arm is unreached.
-fn interface_text(
-    region: &InterfaceRegion,
-    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    let Some(index) = source_indices.get(&region.file) else {
-        return String::new();
-    };
-    let read = |start: i64, end: i64| {
-        crate::v1_std_core::source_text_at(
-            index.clone(),
-            Rc::new(SourceSpan {
-                file: region.file.clone(),
-                start,
-                end,
-            }),
-        )
-    };
-    // A declaration with an elided part (a body, a caller roster) is interface only UP TO the
-    // first of them: the signature. Everything after -- the roster's delimiters, `=`, the body,
-    // its closing brace -- is not interface, and the parser's subtree extents do not cover the
-    // delimiters, so reading around the elided ranges would leave `)]` or `=` behind and make a
-    // roster's presence alone read as a signature change.
-    let raw = match region.elided.first() {
-        Some((first_elided, _)) => read(region.start, *first_elided),
-        None => read(region.start, region.end),
-    };
-    let mut words: Vec<&str> = raw.split_whitespace().collect();
-    // The token that opens a body (`=` or `{`) is delimiter syntax: a roster before the body
-    // hides it, a bare body shows it, and neither is interface.
-    if !region.elided.is_empty() && matches!(words.last(), Some(&"=") | Some(&"{")) {
-        words.pop();
-    }
-    let text = words.join(" ");
-    if region.unpositioned.is_empty() {
-        text
-    } else {
-        format!("{text} [unpositioned: {}]", region.unpositioned.join(" "))
-    }
-}
-
-/// A where-refined alias's predicate node. A type declaration carries its target on the parser's
-/// resolved node (`InferredNode::Resolved`), and a where-refined target is `Conj` over one child
-/// with a type annotation -- the shape v1.compiler.infer `is_where_refinement_type` reads.
-fn where_refinement_annotation(item: &Rc<Node>) -> Option<&Rc<Node>> {
-    if item.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction {
-        return None;
-    }
-    let refined = |node: &'_ Rc<Node>| -> bool {
-        node.connective == Connective::Conj
-            && node.children.len() == 1
-            && node.type_annotation.is_some()
-    };
-    if refined(item) {
-        return item.type_annotation.as_ref();
-    }
-    match item.inferred.as_ref().map(|i| i.as_ref()) {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: parked }) if refined(parked) => {
-            parked.type_annotation.as_ref()
-        }
-        _ => None,
-    }
-}
-
-/// A function's OUTPUT position: the extent of its declared return type, in its own file. The
-/// parser parks a function's return type on its resolved node, as it does a type's target.
-fn function_output_extent(item: &Rc<Node>) -> Option<(String, i64, i64)> {
-    if item.module_item_kind != crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction {
-        return None;
-    }
-    let returns = match item.inferred.as_ref().map(|i| i.as_ref()) {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: parked }) => parked,
-        _ => return None,
-    };
-    // A RETURNED FUNCTION'S PARAMETERS ARE INPUTS: a caller of `fn mk() -> fn(Tag) -> Int`
-    // admits a value into `Tag` through the closure it receives. Telling that function type's
-    // parameters from its result would be a variance judgment this index does not make, so a
-    // return type containing any function type is not an output at all -- the sound direction.
-    if contains_function_type(returns) {
-        return None;
-    }
-    let file = item.span.file.clone();
-    let mut extent: Option<(i64, i64)> = None;
-    subtree_extent(returns, &file, &mut extent);
-    extent.map(|(start, end)| (file, start, end))
-}
-
-/// Whether a type subtree contains a function type (`Arrow`) anywhere.
-fn contains_function_type(node: &Rc<Node>) -> bool {
-    node.connective == Connective::Arrow
-        || node
-            .children
-            .iter()
-            .chain(node.params.iter())
-            .chain(node.type_annotation.iter())
-            .any(contains_function_type)
-        || matches!(
-            node.inferred.as_ref().map(|i| i.as_ref()),
-            Some(crate::v1_std_core::InferredNode::Resolved { node: parked }) if contains_function_type(parked)
-        )
-}
-
-/// The one walk behind `unpositioned_interface_parts`: optionally with ONE node -- an alias's
-/// where predicates -- left out, compared by identity so nothing else that happens to look like
-/// it is dropped.
-fn unpositioned_interface_parts_skipping(
-    node: &Rc<Node>,
-    file: &str,
-    skip: Option<&Rc<Node>>,
-    out: &mut Vec<String>,
-) {
-    if skip.is_some_and(|skipped| Rc::ptr_eq(node, skipped)) {
-        return;
-    }
-    // An unpositioned node is serialized CANONICALLY: its name, its literal of EVERY kind (a
-    // `range(min: 1, max: 5)` bound is an Int, and a string-only reading made 5 -> 6 invisible),
-    // and its children inside brackets so argument position and nesting are part of the reading.
-    // A positioned node contributes nothing itself -- its text is already in the region.
-    let positioned = node.span.file == file && node.span.end > node.span.start;
-    if !positioned {
-        out.push("(".to_string());
-        if !node.name.is_empty() {
-            out.push(node.name.clone());
-        }
-        match node.expr_data.as_ref() {
-            ExprData::ExprLiteral { value } | ExprData::ExprElaboratedLiteral { value, .. } => {
-                out.push(format!("{value:?}"));
-            }
-            _ => {}
-        }
-    }
-    for child in node
-        .children
-        .iter()
-        .chain(node.params.iter())
-        .chain(node.uses.iter())
-        .chain(
-            node.properties
-                .iter()
-                .filter(|p| !is_admit_callers_property(p)),
-        )
-        .chain(node.type_annotation.iter())
-    {
-        unpositioned_interface_parts_skipping(child, file, skip, out);
-    }
-    if let Some(inferred) = node.inferred.as_ref() {
-        if let crate::v1_std_core::InferredNode::Resolved { node: parked } = inferred.as_ref() {
-            unpositioned_interface_parts_skipping(parked, file, skip, out);
-        }
-    }
-    if !positioned {
-        out.push(")".to_string());
-    }
-}
-
-#[derive(Default)]
-struct InterfaceReferences {
-    all: BTreeSet<(String, String)>,
-    inputs: BTreeSet<(String, String)>,
-}
-
-/// Attribute each type occurrence by span, after widening the regions. Classify
-/// before deduplicating: `fn f(x: Tag) -> Tag` has an input even though the
-/// return position contributes the same (declaration, spelling) pair.
-fn interface_type_references(
-    occurrences: &ModuleOccurrences<'_>,
-    regions: &[InterfaceRegion],
-    output_extents: &BTreeMap<String, (String, i64, i64)>,
-) -> InterfaceReferences {
-    let mut references = InterfaceReferences::default();
-    for (_, projection) in projected_type_references(occurrences) {
-        let spelling = &projection.authored_name;
-        let span = &projection.diagnostic_span;
-        if spelling.is_empty() {
-            continue;
-        }
-        for region in regions.iter().filter(|r| region_contains(r, span)) {
-            references
-                .all
-                .insert((region.declaration.clone(), spelling.clone()));
-            let is_output =
-                output_extents
-                    .get(&region.declaration)
-                    .is_some_and(|(file, start, end)| {
-                        &span.file == file && span.start >= *start && span.end <= *end
-                    });
-            if !is_output {
-                references
-                    .inputs
-                    .insert((region.declaration.clone(), spelling.clone()));
-            }
-        }
-    }
-    references
-}
-
 #[derive(Default)]
 struct LexicalReads {
     calls: BTreeSet<(String, String)>,
     values: BTreeSet<(String, String)>,
+}
+
+/// The same lexical environments protect short reads and newly introduced path heads.
+pub struct LexicalScopes<'a>(HashMap<&'a str, Vec<Vec<OccurrenceId>>>);
+
+impl<'a> LexicalScopes<'a> {
+    pub fn new(transport: &'a OccurrenceTransport) -> Self {
+        Self::from_occurrences(&module_occurrences(transport))
+    }
+
+    fn from_occurrences(occurrences: &ModuleOccurrences<'a>) -> Self {
+        let transport = occurrences.transport;
+        // In Wrap { inner: u }, the parser stamps u under the field binding.
+        // Its scope is the whole arm, so peel one such ancestor per nesting level.
+        let field_bindings: HashSet<_> = transport
+            .declarations
+            .iter()
+            .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
+            .map(|d| d.occurrence)
+            .collect();
+        let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
+        for binder in transport.declarations.iter() {
+            if binder.category != OccurrenceCategory::LexicalValueOccurrence {
+                continue;
+            }
+            let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
+                continue;
+            };
+            let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
+            while scope.last().is_some_and(|id| field_bindings.contains(id)) {
+                scope.pop();
+            }
+            scopes
+                .entry(&projection.authored_name)
+                .or_default()
+                .push(scope);
+        }
+
+        Self(scopes)
+    }
+
+    pub fn shadows(&self, spelling: &str, reference: &ReferenceOccurrence) -> bool {
+        let path = &reference.containment.ancestors;
+        self.0.get(spelling).is_some_and(|candidates| {
+            candidates
+                .iter()
+                .any(|scope| path.iter().take(scope.len()).eq(scope))
+        })
+    }
 }
 
 /// A local value shadows both reads of its name and calls through that name.
@@ -1209,31 +856,7 @@ fn lexical_reads_from_transport(
     declared: &BTreeSet<String>,
 ) -> LexicalReads {
     let transport = occurrences.transport;
-    // In Wrap { inner: u }, the parser stamps u under the field binding.
-    // Its scope is the whole arm, so peel one such ancestor per nesting level.
-    let field_bindings: HashSet<_> = transport
-        .declarations
-        .iter()
-        .filter(|d| d.category == OccurrenceCategory::FieldOccurrence)
-        .map(|d| d.occurrence)
-        .collect();
-    let mut scopes: HashMap<&str, Vec<Vec<OccurrenceId>>> = HashMap::new();
-    for binder in transport.declarations.iter() {
-        if binder.category != OccurrenceCategory::LexicalValueOccurrence {
-            continue;
-        }
-        let Some(projection) = occurrences.by_id.get(&binder.occurrence) else {
-            continue;
-        };
-        let mut scope: Vec<_> = binder.containment.ancestors.iter().copied().collect();
-        while scope.last().is_some_and(|id| field_bindings.contains(id)) {
-            scope.pop();
-        }
-        scopes
-            .entry(&projection.authored_name)
-            .or_default()
-            .push(scope);
-    }
+    let scopes = LexicalScopes::from_occurrences(occurrences);
 
     // The first argument inherits the call's role. Visit parents first so
     // take(label: convert(x)) counts take and convert, skipping the argument
@@ -1281,12 +904,7 @@ fn lexical_reads_from_transport(
         if !declared.contains(enclosing) {
             continue;
         }
-        let path = &reference.containment.ancestors;
-        let shadowed = scopes.get(spelling).is_some_and(|candidates| {
-            candidates
-                .iter()
-                .any(|scope| path.iter().take(scope.len()).eq(scope))
-        });
+        let shadowed = scopes.shadows(spelling, reference);
         if !shadowed {
             out.insert((enclosing.to_owned(), spelling.to_owned()));
         }
@@ -1304,66 +922,17 @@ pub fn record_from_module(
     let module_path = authored_name_at(source_indices.clone(), module.clone());
     let mut declared = BTreeSet::new();
     let mut variants = BTreeSet::new();
-    let mut coproduct_arms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut decl_fields = BTreeMap::new();
-    let mut interface_regions: Vec<InterfaceRegion> = Vec::new();
-    let mut admitted_callers: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
-    let mut arm_interfaces: BTreeMap<(String, String), String> = BTreeMap::new();
-    let mut coproduct_residuals: BTreeMap<String, String> = BTreeMap::new();
-    let mut where_predicate_items: BTreeMap<String, (String, Rc<Node>)> = BTreeMap::new();
-    let mut output_extents: BTreeMap<String, (String, i64, i64)> = BTreeMap::new();
-    let mut data_decl_types: Vec<(String, String)> = Vec::new();
     for item in module_items(module.clone()).iter() {
         let name = authored_name_at(source_indices.clone(), item.clone());
         if name.is_empty() {
             continue;
         }
-        if crate::v1_compiler_infer_items::item_kind(item.clone())
-            == crate::v1_compiler_infer_items::ItemKind::DataItem
-        {
-            data_decl_types.push((
-                name.clone(),
-                crate::coproduct_reflection::data_item_declared_type_name(item, source_indices),
-            ));
-        }
-        interface_regions.push(interface_region(item, &name));
-        if let Some(annotation) = where_refinement_annotation(item) {
-            let mut predicates = Vec::new();
-            unpositioned_interface_parts(annotation, "", &mut predicates);
-            where_predicate_items.insert(name.clone(), (predicates.join(" "), item.clone()));
-        }
-        if let Some(extent) = function_output_extent(item) {
-            output_extents.insert(name.clone(), extent);
-        }
-        if let Some(admitted) = admitted_callers_of(item, source_indices) {
-            admitted_callers.insert(name.clone(), admitted);
-        }
         if item.connective == Connective::Disj {
-            let mut residual = interface_region(item, &name);
-            residual.elided.clear();
-            residual.unpositioned.clear();
-            for v in item.children.iter() {
-                let mut extent: Option<(i64, i64)> = None;
-                subtree_extent(v, &residual.file, &mut extent);
-                if let Some((arm_start, _)) = extent {
-                    if arm_start > residual.start {
-                        residual.end = residual.end.min(arm_start);
-                    }
-                }
-            }
-            coproduct_residuals.insert(name.clone(), interface_text(&residual, source_indices));
-            let arms = coproduct_arms.entry(name.clone()).or_default();
             for v in item.children.iter() {
                 let vname = authored_name_at(source_indices.clone(), v.clone());
                 if !vname.is_empty() {
-                    variants.insert(vname.clone());
-                    let mut region = interface_region(v, &vname);
-                    region.elided.clear();
-                    arm_interfaces.insert(
-                        (name.clone(), vname.clone()),
-                        interface_text(&region, source_indices),
-                    );
-                    arms.insert(vname);
+                    variants.insert(vname);
                 }
             }
         }
@@ -1372,36 +941,6 @@ pub fn record_from_module(
     }
 
     let occurrences = module_occurrences(transport);
-    widen_regions_by_type_occurrences(&occurrences, &mut interface_regions);
-    let declaration_interfaces: BTreeMap<String, String> = interface_regions
-        .iter()
-        .map(|region| {
-            (
-                region.declaration.clone(),
-                interface_text(region, source_indices),
-            )
-        })
-        .collect();
-    let where_refinements: BTreeMap<String, (String, String)> = interface_regions
-        .iter()
-        .filter_map(|region| {
-            let (predicates, item) = where_predicate_items.get(&region.declaration)?;
-            let annotation = where_refinement_annotation(item)?;
-            let mut without = region.clone();
-            without.unpositioned = Vec::new();
-            unpositioned_interface_parts_skipping(
-                item,
-                &region.file,
-                Some(annotation),
-                &mut without.unpositioned,
-            );
-            Some((
-                region.declaration.clone(),
-                (predicates.clone(), interface_text(&without, source_indices)),
-            ))
-        })
-        .collect();
-
     let mut reexported = BTreeSet::new();
     let mut imports = Vec::new();
     for imp in module_imports(module.clone()).iter() {
@@ -1445,7 +984,7 @@ pub fn record_from_module(
         let in_declaration = authored_name_at(source_indices.clone(), item.clone());
         for_each_node(item, &mut |node| {
             if let Some(c) = citation_from_record_literal(node, &in_declaration)
-                .or_else(|| citation_from_constructor_call(node, &in_declaration))
+                .or_else(|| citation_from_constructor_call(node, &in_declaration, source_indices))
             {
                 cited.push(c);
             }
@@ -1453,7 +992,6 @@ pub fn record_from_module(
     }
 
     let mut referenced = BTreeSet::new();
-    let mut matched_arms = BTreeSet::new();
     let mut called = BTreeSet::new();
     for item in module_items(module.clone()).iter() {
         let in_declaration = authored_name_at(source_indices.clone(), item.clone());
@@ -1463,7 +1001,6 @@ pub fn record_from_module(
             &in_declaration,
             false,
             &mut referenced,
-            &mut matched_arms,
         );
         for_each_node(item, &mut |node| {
             if is_call(node) && !node.name.is_empty() {
@@ -1475,34 +1012,23 @@ pub fn record_from_module(
         });
     }
 
-    let interfaces = interface_type_references(&occurrences, &interface_regions, &output_extents);
     let reads = lexical_reads_from_transport(&occurrences, &declared);
     ModuleDeclarationRecord {
         referenced,
-        matched_arms,
         called,
         called_occurrences: reads.calls,
         value_occurrences: reads.values,
         authored_type_references: authored_type_references_from_transport(&occurrences, &declared),
-        interface_references: interfaces.all,
-        input_interface_references: interfaces.inputs,
-        where_refinements,
-        declaration_interfaces,
-        admitted_callers,
-        arm_interfaces,
-        coproduct_residuals,
         declares_construction_justification: declared.contains(CONSTRUCTION_JUSTIFICATION_DECL),
         is_fixture_carrier: module_is_fixture_carrier(&module_path),
         module_path,
         rel_path: rel_path.to_string(),
         declared,
         variants,
-        coproduct_arms,
         reexported,
         decl_fields,
         imports,
         cited,
-        data_decl_types,
     }
 }
 
@@ -1591,22 +1117,7 @@ pub fn index_get<'a>(
     index.modules.get(module_path)
 }
 
-/// Identity-grain complement of a required lane's semantic-resolution population.
-///
-/// Both inputs name observations made by the lane: `admitted_module_identities` comes from
-/// source-root ingest, while `judged_module_identities` names modules for which the lane completed
-/// strict semantic resolution and typechecking to a typed verdict, whether positive or negative.
-/// A module that aborts before producing a typed result is not judged. The caller keeps in-run
-/// judgments distinct from content-addressed cross-process judgments. The broader parse-sweep
-/// index is deliberately not a denominator, and import edges are deliberately absent: neither
-/// establishes that the lane judged a module.
-pub fn modules_outside_lane_subject(
-    admitted_module_identities: Vec<String>,
-    judged_module_identities: &[String],
-) -> Vec<String> {
-    module_identity_difference(admitted_module_identities, judged_module_identities)
-}
-
+#[cfg(test)]
 fn module_identity_difference(
     declared_module_identities: Vec<String>,
     judged_module_identities: &[String],
@@ -1642,10 +1153,6 @@ mod lane_resolution_join_tests {
             vec!["probe.beta".to_string()]
         );
     }
-}
-
-pub fn index_records(index: &DeclarationIndex) -> Vec<&ModuleDeclarationRecord> {
-    index.modules.values().collect()
 }
 
 pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation {
@@ -1727,7 +1234,7 @@ pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation 
             .modules
             .values()
             .flat_map(|r| r.cited.iter().map(move |c| (r, c)))
-            .filter(|(r, c)| citation_in_roster(&r.module_path, c, PRE_EXISTING_CITATION_DEBT))
+            .filter(|(r, c)| citation_in_roster(&r.module_path, c, &PRE_EXISTING_CITATION_DEBT))
             .count(),
         citations_in_fixtures: index
             .modules
@@ -1878,619 +1385,6 @@ pub fn import_member_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegr
     out
 }
 
-/// THE PRE-EXISTING CITATION DEBT, ENUMERATED AT SITE GRAIN.
-///
-/// WHY A ROSTER EXISTS. Nothing has checked an authored citation since 2026-08-23, when the
-/// operator removed the `cited-symbol` job (DESIGN records the drop and states its future
-/// exposure as unbounded). This wall's first execution lands on a corpus accumulating exactly
-/// the class gunbc.design_argument::single_authority's rule names; every row is a REAL DEFECT, a citation naming a declaration that
-/// does not exist. Measured on the live tree: 42 sites, each named by its authoring module and
-/// declaration.
-///
-/// WHY NOT REPAIRED HERE. A citation's repair is a judgement about what its author MEANT, and
-/// guessing is how a stale citation becomes a confidently wrong one.
-/// `extdeps.docker.container_stats` `Stats` is probably `ContainerStats`; `gunbc.ci_workflow`
-/// was deleted by the floor cut and its citation may want a different module or none. 38
-/// subjects with 38 owners, bundled into the wall's own change, would make the wall
-/// unreviewable.
-///
-/// WHY A DEBT CONTRACT AND NOT A QUIETER SNAPSHOT. gunbc.design_argument::fail_closed admits a monotone debt contract
-/// on four conditions, all met: the subject universe is INDEPENDENTLY DISCOVERED (by this
-/// index, from the corpus's own text); CLOSED (every authored citation in a non-fixture
-/// module); membership checked at IDENTITY GRAIN, not count; direction one-way — see
-/// `citation_debt_findings`, which REFUSES a row that no longer reproduces. That is the teeth:
-/// repairing a citation forces deleting its row, so the roster only shrinks, and a rotted
-/// roster stops the line like a violation.
-///
-/// THE FOUR PLANTED CONTROLS ARE NOT IN THIS ROSTER, AND THE PROSE THAT SAID THEY WERE WAS
-/// FALSE. An earlier revision read "FOUR ROWS AT THE END ARE NOT DEBT ... they are the DELETED
-/// census's own planted controls ... they leave when the lens does". Enumerating all 38 rows
-/// finds no such row — no `G1_planted` target, no `synthetic` namespace; the last four are
-/// ordinary debt. The rows were described, never added.
-///
-/// Caught by the wall's first corpus run, which reported all four controls as ordinary
-/// refusals: `synthetic.g1_planted_module_absent_control_RED`, two `v2.std.node` declarations
-/// and one `NodeKind` field. Recording the claim as FALSE rather than silently correcting it is
-/// the point — a stale statement inside the carrier built to stop stale statements is the
-/// specimen.
-///
-/// They now live in `PLANTED_CONTROL_CITATIONS`, a different KIND of roster: debt shrinks to
-/// empty, controls never retire, and the two arms read one trigger in opposite directions.
-
-/// THE LENS IS DELETED AS OF 2026-08-26, AND THE HAND-OFF THIS COMMENT LEFT WAS HALF RIGHT.
-/// It read "its deletion cascades through sixteen witnesses ... they delete with the lens, not
-/// before it"; the staged form was correct — the wall and its predecessor's funeral belonged
-/// in separate diffs — but the population was wrong.
-///
-/// SIXTEEN WAS THE COUNT AT #7707, when the lens landed. The file grew twice after (#8673
-/// enrolled roster_registry, #8775 the two instance-gap carriers) and carried 27 `test fn`
-/// identities when this comment was written beside it.
-///
-/// AND "DEAD" WAS TRUE OF THE LENS AND FALSE OF ITS WITNESSES. Of the 27, only 6 touch one of
-/// the seven symbols the witness file imported FROM the lens. Six more call
-/// `resolve_declaration_ref` directly — in `v2.std.decl_ref_resolution`, which SURVIVES with
-/// four other consumers — so they are the only executing evidence for a live authority's
-/// five-arm refusal, and gunbc.design_argument::guarantee_ladder (dissolution on climb) keeps them enrolled; they moved to
-/// `test.claim.long.decl_ref_resolution_witness`. The remaining 15 are population and
-/// projection claims about the carriers that PROJECT `DeclarationRef`s, moved to
-/// `test.claim.long.carrier_reference_integrity_witness`.
-///
-/// So the disposition is three-way where this comment admitted two: the lens dies, six
-/// witnesses die with it, twelve rehome onto subjects that outlive it.
-/// Citations INSIDE fixture and witness carriers that do not resolve, enumerated at identity
-/// grain because carrier identity is not a licence.
-///
-/// WHY THIS EXISTS, AND WHY WHAT IT REPLACED WAS WRONG (review 55939). Both citation arms used
-/// to skip every citation in a module `module_is_fixture_carrier` answered true for. The
-/// justification was real — a witness proving the resolver refuses an absent symbol must author
-/// one, so its false citation is evidence, not defect — but the EXEMPTION WAS KEYED ON THE
-/// MODULE while the justification is a property of the CITATION. Carrier identity establishes
-/// that SOME citations there are deliberately false, never ALL.
-///
-/// THE ROWS ARE DERIVED FROM THE INDEX, NOT FROM DIAGNOSTIC TEXT; the first attempt parsed
-/// rendered messages and silently dropped the FIELD, because a `CitedDeclarationAbsent`
-/// message never prints one. Rows for `NamedField` citations whose DECLARATION is absent then
-/// matched nothing, and the corpus run reported the citation as refusing AND its row as spent —
-/// the paired-inverse-arm desynchronization this module documents, firing on its author. Five
-/// further identities are deliberately NOT here: they refuse but are enrolled in
-/// `PRE_EXISTING_CITATION_DEBT` or `PLANTED_CONTROL_CITATIONS`, and a second row would be
-/// duplicate authority with a double stale-arm report.
-///
-/// MEASURED, WHICH SETTLED IT: of 161 citations authored inside fixture carriers, 128 RESOLVE
-/// — ordinary citations of real authorities that happen to live in a test module. The
-/// module-grained skip shielded all 128 to protect at most 33. Counting the excluded
-/// population as `in_fixtures` did not restore integrity; a counted hole is still a hole.
-///
-/// AND THE HOLE WAS OCCUPIED, not merely reachable — a defect, not a disclosed boundary. Two
-/// rows below are ordinary staleness unrelated to fixture intent:
-///   - `dag.test.claim.witness_purpose_taxonomy_witness` is a `dag.`-prefixed module path no
-///     module declares; the real module is `test.claim.witness_purpose_taxonomy_witness`. A
-///     plain typo, invisible while the skip stood.
-///   - `std.disposition` `Disposition` `marker` names a real authority and declaration with
-///     an absent field, cited twice from `v2.lens.disposition_redundancy`.
-///
-/// WHAT THIS ROSTER IS AND IS NOT. An identity-grain exemption, not a debt contract — the
-/// difference is condition 3 of gunbc.design_argument::fail_closed's four: a debt roster's terminal state is EMPTY and this
-/// one's is not (a planted control such as `NoSuchDecl_G1_RED` is permanent by design). What it
-/// shares with the debt contract is what makes either safe: MONOTONE, and REFUSES WHEN SPENT.
-/// A row whose citation stops refusing is reported by the same inverse arm that polices
-/// `PRE_EXISTING_CITATION_DEBT`, so the roster cannot rot into things that used to be true,
-/// and deleting a row while its citation still refuses turns it into an ordinary finding that
-/// stops the line.
-///
-/// THE ROWS ARE NOT CLASSIFIED into deliberate-control versus genuine-staleness: the two
-/// specimens above are decidable by inspection; the rest are not sorted, because deciding what
-/// a witness's author MEANT is the judgement gunbc.design_argument::fail_closed warns turns a stale citation into a confidently
-/// wrong one. Next rung: a witness declaring its planted controls as typed rows, at which point
-/// the deliberate half becomes derivable and only the genuine half survives here as debt.
-///
-/// ALSO THIS KIND, 2026-09-07: `v2.test.claim.construction_justification.outside_modeled_guarantee_witness`
-/// `nonexistent_capability_ref` cites `v2.lens.cost` `capability_absent_from_decl_facts`. The
-/// cited name is never a next-rung capability and is never supposed to be authored; the probe
-/// is that the join still treats absence as outside. Same shape as `test.claim.altra_placement_witness`
-/// citing `some_other_board` and `test.claim.annotation_carrier` citing a one-letter miss.
-/// It does not belong on `NEXT_RUNG_TRIGGER_CITATIONS`: that roster's arm reds when a citation
-/// stops refusing because the named capability was authored — the stamp firing as designed.
-/// For this probe a resolving citation would mean the control had lost its discriminating
-/// power. The two directions do not coincide, so the citation stays false on purpose with
-/// the other fixture carriers.
-// FROZEN: no new rows. The native decl-ref resolution judges these
-// citations against `v2.compiler.decl_ref_disposition_roster` (typed reason per row, shrink-only). This
-// seed roster is retained only until the seed-side wall is deleted; dissolve-on: substrate construction
-// refuses unresolvable DeclarationRef literals.
-const FIXTURE_CARRIER_CITATION_EXEMPTIONS: &[(&str, &str, &str, &str, &str)] = &[
-    (
-        "test.claim.altra_placement_witness",
-        "w_a_plan_from_another_design_is_refused_as_incomparable",
-        "product.altra_motherboard.minimal_design",
-        "some_other_board",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "bound_condition_does_not_fire_on_a_near_miss_ref",
-        "extdeps.network.mac",
-        "parse_mac_addres",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "bound_condition_does_not_fire_on_a_near_miss_ref",
-        "extdeps.network.max",
-        "parse_mac_address",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "planted_bound_row_ref",
-        "test.fixture.frontier",
-        "planted_bound_trigger",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "planted_rows",
-        "test.fixture.frontier",
-        "planted_subject",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "planted_rows",
-        "test.fixture.frontier",
-        "planted_unbound_subject",
-        "",
-    ),
-    (
-        "test.claim.annotation_carrier",
-        "frontier_expiry_fired_trigger_absent_from_rows_is_clean",
-        "test.fixture.frontier",
-        "never_a_trigger_here",
-        "",
-    ),
-    (
-        "test.claim.capability_binding_witness",
-        "witness_the_bob_requirement_is_still_provisional",
-        "gunbc.capability_binding",
-        "x",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "live_discriminator_rows",
-        "test.claim.dissolution_census_mechanism_witness",
-        "absent_subject_row",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "live_discriminator_rows",
-        "test.claim.dissolution_census_mechanism_witness",
-        "present_subject_row",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "live_discriminator_rows",
-        "test.fixture.dissolution_live_discriminator.subject",
-        "absent_subject_declaration",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_bound_ref",
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_bound_target",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_retires_ref",
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_retires_target",
-        "",
-    ),
-    (
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_rows",
-        "test.claim.dissolution_census_mechanism_witness",
-        "planted_unbound_target",
-        "",
-    ),
-    (
-        "test.claim.language_target_subject_registration",
-        "red_unregistered_subject_ref_is_not_reported_as_present",
-        "extdeps.languages.nonexistent.subject",
-        "nonexistent_language",
-        "",
-    ),
-    (
-        "test.claim.long.carrier_reference_integrity_witness",
-        "carrier_ref_refusal_count_red_on_dangling_fixture",
-        "v2.std.node",
-        "NoSuchDecl_G1_RED",
-        "",
-    ),
-    (
-        "test.claim.decl_ref_keyed_read_agreement_witness",
-        "keyed_and_population_routes_agree_on_declaration_absent",
-        "test.fixture.decl_facts_reflection.specimens",
-        "no_such_declaration_KEYED_RED",
-        "",
-    ),
-    (
-        "test.claim.decl_ref_keyed_read_agreement_witness",
-        "keyed_and_population_routes_agree_on_field_absent",
-        "test.fixture.decl_facts_reflection.specimens",
-        "disposition_scaffold",
-        "no_such_field_KEYED_RED",
-    ),
-    (
-        "test.claim.long.decl_ref_resolution_witness",
-        "decl_ref_refuses_ambiguous_binding",
-        "v2.std.node",
-        "g1_ambiguous",
-        "",
-    ),
-    (
-        "test.claim.long.decl_ref_resolution_witness",
-        "decl_ref_refuses_declaration_absent",
-        "v2.std.node",
-        "NoSuchDecl_G1_RED",
-        "",
-    ),
-    (
-        "test.claim.long.decl_ref_resolution_witness",
-        "decl_ref_refuses_named_field_absent",
-        "v2.std.node",
-        "NodeKind",
-        "NoSuchField_G1_RED",
-    ),
-    (
-        "test.claim.long.carrier_reference_integrity_witness",
-        "instance_gap_carrier_dangling_caller_red_control_refuses",
-        "v2.compiler.parse",
-        "G1_planted_instance_gap_caller_control_RED",
-        "",
-    ),
-    (
-        "test.claim.long.carrier_reference_integrity_witness",
-        "instance_gap_membership_dangling_producer_red_control_refuses",
-        "gunbc.publication_policy",
-        "G1_planted_instance_gap_producer_control_RED",
-        "",
-    ),
-    (
-        "test.claim.long.v1_complexity_capability_census_resolution",
-        "census_absent_declaration_refuses",
-        "v1.compiler.complexity",
-        "this_declaration_does_not_exist_in_the_seed",
-        "",
-    ),
-    (
-        "test.claim.long.v1_complexity_capability_census_resolution",
-        "census_absent_module_refuses",
-        "v1.compiler.this_module_does_not_exist",
-        "classify_complexity",
-        "",
-    ),
-    (
-        "test.claim.long.v1_complexity_capability_census_resolution",
-        "census_prose_only_name_does_not_resolve",
-        "v1.compiler.complexity",
-        "Derived",
-        "",
-    ),
-    (
-        "test.claim.primitive_identity_join_witness",
-        "w_unknown_realization_refuses",
-        "std.primitive_identity",
-        "missing_handler",
-        "",
-    ),
-    (
-        "test.claim.primitive_projection_authority_witness",
-        "planted_registry_row",
-        "test.fixture",
-        "planted",
-        "",
-    ),
-    (
-        "test.claim.repository_census_observation_witness",
-        "witness_a_declaration_field_selector_reaches_the_identity",
-        "test.claim.repository_census_observation_witness",
-        "census_witness_classifier",
-        "rows",
-    ),
-    (
-        "test.fixture.decl_facts_reflection.specimens",
-        "scaffold_named_field_bind",
-        "test.fixture.decl_facts_reflection.specimens",
-        "named_field_anchor",
-        "dissolves_to",
-    ),
-    (
-        "test.fixture.scaffold_disposition_census.pool.specimens",
-        "dangling_bind_target_specimen",
-        "test.fixture.scaffold_disposition_census.pool.specimens",
-        "no_such_declaration_G1_dangling_bind_control_RED",
-        "",
-    ),
-    (
-        "v2.test.claim.construction_justification.outside_modeled_guarantee_witness",
-        "nonexistent_capability_ref",
-        "v2.lens.cost",
-        "capability_absent_from_decl_facts",
-        "",
-    ),
-    (
-        "v2.test.lens_cost.valuation",
-        "effect_operation",
-        "v2.test.lens_cost.valuation",
-        "unmodelled_effect_specimen",
-        "",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_present_successor_locator",
-        "std.disposition",
-        "Disposition",
-        "marker",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_red_scaffold",
-        "std.disposition",
-        "Disposition",
-        "marker",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_region1_real_successor_present",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicTextBlock",
-        "cache_control",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_region_budget_per_service_overhead_locator",
-        "gunbc.ci.ci_floor_measurement",
-        "gunbc_ci_managed_host_quiescent_meminfo_read",
-        "",
-    ),
-    (
-        "v2.test.lens_disposition_redundancy.disposition_redundancy",
-        "redundancy_region_bytes_synthetic_present",
-        "std.bytes",
-        "builtin_function_registry",
-        "",
-    ),
-];
-
-// FROZEN: no new rows. The native decl-ref resolution judges these
-// citations against `v2.compiler.decl_ref_disposition_roster` (typed reason per row, shrink-only). This
-// seed roster is retained only until the seed-side wall is deleted; dissolve-on: substrate construction
-// refuses unresolvable DeclarationRef literals.
-const PRE_EXISTING_CITATION_DEBT: &[(&str, &str, &str, &str, &str)] = &[
-    (
-        "extdeps.docker.container_inspect",
-        "container_inspect_error_responses_frontier_rows",
-        "extdeps.docker.container_inspect",
-        "Inspect",
-        "",
-    ),
-    (
-        "extdeps.docker.container_stats",
-        "container_stats_error_responses_frontier_rows",
-        "extdeps.docker.container_stats",
-        "Stats",
-        "",
-    ),
-    (
-        "extdeps.docker.container_stats",
-        "cpu_percent_ratio_carrier_frontier_rows",
-        "extdeps.docker.container_stats",
-        "ContainerStats",
-        "cpu_percent",
-    ),
-    // RE-KEYED, NOT GROWN (DCH-1). These five rows are the same debt they were: the shape they
-    // cite moved WHOLE from `extdeps.llm.anthropic` to `extdeps.llm.anthropic_messages_api`, so
-    // the citing and cited module names changed and the debt did not. Row count, subject and
-    // dissolution are identical; deleting them instead would have left five CITED-FIELD-ABSENT
-    // refusals, and paying them here would have folded an unrelated modeling climb into a
-    // replacement migration. They still retire the one way this roster allows — when the cited
-    // optional fields are modeled on the specification's blocks.
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicImageBlock",
-        "cache_control",
-    ),
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicTextBlock",
-        "cache_control",
-    ),
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicTextBlock",
-        "citations",
-    ),
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "AnthropicToolReferenceBlock",
-        "cache_control",
-    ),
-    (
-        "extdeps.llm.anthropic_messages_api",
-        "structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads",
-        "extdeps.llm.anthropic_messages_api",
-        "CacheControl",
-        "ttl",
-    ),
-    (
-        "extdeps.network.ipv6",
-        "ipv6_text_codec_staged_frontier_rows",
-        "extdeps.network.ipv6",
-        "parse_ipv6_address",
-        "",
-    ),
-    (
-        "extdeps.tcgplayer.store",
-        "tcgplayer_store_money_measure_grounding_disposition",
-        "extdeps.tcgplayer.store",
-        "UpdateSkuPrice",
-        "price",
-    ),
-    (
-        "gunbc.claude_setup_token_enrollment",
-        "claude_enrollment_exact_version_read_back_scaffold",
-        "extdeps.cloud.gcp.secret_manager",
-        "AccessVersion",
-        "",
-    ),
-    (
-        "gunbc.claude_setup_token_enrollment",
-        "claude_enrollment_secret_manager_add_version_scaffold",
-        "extdeps.cloud.gcp.secret_manager",
-        "AddVersion",
-        "",
-    ),
-    (
-        "gunbc.emit_summary_map_consumer_partition",
-        "emit_summary_map_consumers",
-        "v1.compiler.infer_emit_info",
-        "type_summary_reaches_fn",
-        "",
-    ),
-    (
-        "gunbc.empty_decl_file_checkpoint_bypass",
-        "empty_decl_file_bypass_instances",
-        "v1.compiler.05_emit",
-        "emit_literal",
-        "",
-    ),
-    (
-        "gunbc.fabric.fabric_capacity_class_gap",
-        "no_class_carrier",
-        "product.fabric.supply",
-        "Offer",
-        "",
-    ),
-    (
-        "gunbc.fabric.fabric_capacity_class_gap",
-        "protection_has_no_reach",
-        "gunbc.ci.ci_runner_placement",
-        "ci_runner_placement_authority",
-        "",
-    ),
-    (
-        "gunbc.fabric.fabric_capacity_class_gap",
-        "protection_has_no_reach",
-        "gunbc.fleet.fleet_host_budget",
-        "fleet_host_budget_authority",
-        "",
-    ),
-    (
-        "gunbc.host.host_memory_observation",
-        "gunbc_ci_legacy_host_fixed_overhead_disposition",
-        "gunbc.ci.ci_floor_measurement",
-        "gunbc_ci_legacy_host_modeled_residents",
-        "",
-    ),
-    (
-        "gunbc.host.host_memory_observation",
-        "gunbc_ci_managed_host_fixed_overhead_disposition",
-        "gunbc.ci.ci_floor_measurement",
-        "gunbc_ci_managed_host_quiescent_meminfo_read",
-        "",
-    ),
-    (
-        "gunbc.language_source_scaffold_index",
-        "compiler_tests_harness_trigger",
-        "v2.test.workflow.claim_witness_corpus_ci_runner",
-        "ClaimWitnessCorpusClaimRunRow",
-        "",
-    ),
-    (
-        "gunbc.self_host_promotion_obligations",
-        "frontier_numerator_admits_seed_evidence",
-        "v2.compiler.self_host.emitter_producer_provenance",
-        "v2_self_hosted_promotions",
-        "",
-    ),
-    (
-        "gunbc.srv3.srv3_os_install_actuate_scope",
-        "srv3_os_install_actuate_credential_source_scaffold",
-        "gunbc.roadmap.roadmap_authority",
-        "roadmap_document",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "bandwidth_axis",
-        "product.build_selection",
-        "build_memory_bandwidth_axis",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "capacity_axis",
-        "product.build_selection",
-        "build_memory_capacity_axis",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "cash_axis",
-        "product.build_selection",
-        "build_incremental_cash_axis",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "ceiling_axis",
-        "product.build_selection",
-        "build_constructible_ceiling_axis",
-        "",
-    ),
-    (
-        "product.build_selection",
-        "wall_power_axis",
-        "product.build_selection",
-        "build_wall_power_axis",
-        "",
-    ),
-    (
-        "std.bytes",
-        "bytes_seam_host_realization_marker",
-        "std.bytes",
-        "builtin_function_registry",
-        "",
-    ),
-    (
-        "std.citation",
-        "citation_cit2_mediawiki_provider_observation_scaffold",
-        "extdeps.mediawiki",
-        "extdeps_external_authority_anchor",
-        "",
-    ),
-    (
-        "std.encoding",
-        "utf8_decode_bytes_host_realization_marker",
-        "std.bytes",
-        "builtin_function_registry",
-        "",
-    ),
-];
-
 /// Whether a citation names one of the enumerated pre-existing targets.
 /// Whether a citation is enrolled in `roster`, at SITE grain — the citing module included.
 /// See the module header for why the target alone is not an identity a roster may key on.
@@ -2500,7 +1394,7 @@ const PRE_EXISTING_CITATION_DEBT: &[(&str, &str, &str, &str, &str)] = &[
 fn citation_in_roster(
     citing_module: &str,
     cited: &CitedSymbol,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> bool {
     roster
         .iter()
@@ -2530,78 +1424,8 @@ fn citation_site<'a>(
 /// measurement. With it the roster is monotone by construction: removing a violation means
 /// repairing it AND deleting its row, and keeping a row means the violation is still there.
 pub fn citation_debt_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    citation_debt_findings_against(index, PRE_EXISTING_CITATION_DEBT)
+    citation_debt_findings_against(index, &PRE_EXISTING_CITATION_DEBT)
 }
-
-/// THE DELETED CENSUS'S PLANTED CONTROLS — DELIBERATELY FALSE CITATIONS, NOT DEBT.
-///
-/// `v2.lens.cited_symbol_resolution` authors citations that MUST NOT RESOLVE: the
-/// discriminating evidence that a resolver refuses, one per refusal arm;
-/// `cited_symbol_planted_control_home_note` records the operator ruling (2026-08-25) rehoming
-/// them there as machine evidence rather than documents. Refusing them would refuse the
-/// evidence for the wall's own mechanism.
-///
-/// THEY ARE NOT ENROLLED AS DEBT, AND THE DISTINCTION IS THE WHOLE POINT.
-/// `PRE_EXISTING_CITATION_DEBT` may only SHRINK: a row leaves when its citation is repaired.
-/// These never retire — gunbc.design_argument::guarantee_ladder (dissolution on climb): an expecting-red probe that greens flips to a permanent
-/// regression control rather than being deleted. In the debt roster they would make "only
-/// shrinks" false of four rows, and a contract with silent permanent members is not one.
-///
-/// SO THE STALENESS ARM IS INVERTED HERE, the carrier's whole content: a debt row refuses when
-/// its citation STOPS refusing; a control row refuses on the same event for the opposite
-/// reason — a resolving control is no longer discriminating and the mechanism it proves has
-/// quietly lost its evidence. Same trigger, opposite meaning: two carriers, not one with a
-/// flag.
-///
-/// THE NAMED TERMINUS HAS FIRED, 2026-08-26. What stood here said the four identities were a
-/// deliberate, transient second representation of controls `v2.lens.cited_symbol_resolution`
-/// also held, terminus that lens's deletion. This change IS that deletion: the lens is gone
-/// and these rows are the sole authority.
-///
-/// THE DEADNESS MEASUREMENT IS KEPT, because it licensed the cut and held up. Of the 27
-/// symbols unique to that lens, the only outside references were one prose row in
-/// `gunbc.roster_registry`, two prose mentions in fast witnesses (a `String` note and a `//`
-/// comment), and nine real uses in its own `long/`-homed witness — declined before the fold,
-/// never executing. NO EXECUTING witness called any function that lens declared. Dead, not
-/// competing; gunbc.design_argument::replacement_migration's attractor argument did not bite.
-///
-/// WHAT THE CUT OWED THIS ROSTER, AND PAID: the four identities are the SURVIVING authority.
-/// The deletion removed the dead copy and none of the evidence — gunbc.design_argument::guarantee_ladder (dissolution on climb) keeps a
-/// discriminating control enrolled when its machinery goes; treating the controls as part of
-/// the funeral would have erased the four probes proving this wall's refusal arms are real.
-/// The seven debt rows below were RE-POINTED rather than deleted in the same change: their
-/// citations are deliberately false and moved with their witnesses into
-/// `test.claim.long.decl_ref_resolution_witness` and
-/// `test.claim.long.carrier_reference_integrity_witness`. A deleted row would be a
-/// silently dropped obligation; a stale one would refuse, which is how the contract catches
-/// exactly this.
-///
-/// FOUND BY MEASUREMENT, AND THE PROSE THAT SHOULD HAVE SAID SO WAS FALSE. The roster's doc
-/// comment claimed "FOUR ROWS AT THE END ARE NOT DEBT ... the deleted census's own planted
-/// controls". Enumerating all 38 rows finds no such row: described, never added. The first
-/// corpus run reported all four controls as ordinary refusals, which caught the claim. A false
-/// statement inside the carrier built to stop false statements is the specimen this change
-/// exists to make impossible; recorded here rather than quietly corrected.
-///
-/// THOSE EMPTIED ROWS WERE TESTS OF THE CITATION WALL. A controlled fixture authoring both
-/// input and expected population is the stronger oracle (gunbc.design_argument::fail_closed); a planted row over the live
-/// corpus only asserted that one hand-authored citation still refuses. That climb still holds:
-/// the wall's refusal arms live in `tests/declaration_index_integrity.rs`. Re-occupying this
-/// roster with the same kind of row would undo that climb.
-///
-/// PRODUCTION NEXT-RUNG TRIGGER CITATIONS ARE NOT THIS KIND AND ARE NOT IN THIS ROSTER.
-/// They live in `NEXT_RUNG_TRIGGER_CITATIONS`. The two rosters read the same trigger (a
-/// citation that used to refuse now resolves) and they do not share a name, a kind, or a
-/// diagnostic: when a planted control resolves, the control has lost its discriminating
-/// power; when a trigger citation resolves, the `OutsideModeledGuarantee` stamp has fired as
-/// designed. One message cannot say both. Main's #10718 occupied PLANTED_CONTROL with the
-/// #10706 stamp sites; those rows belong here only if resolve means a lost control. They
-/// do not. The fixture absence `capability_absent_from_decl_facts` is on
-/// `FIXTURE_CARRIER_CITATION_EXEMPTIONS`.
-///
-/// THE ROSTER STAYS AND THE ARM STAYS. Occupancy is zero. The arm's own evidence lives in
-/// `planted_control_findings_against` fixtures, not in this constant.
-const PLANTED_CONTROL_CITATIONS: &[(&str, &str, &str, &str, &str)] = &[];
 
 /// Spent-roster join: citations that USED to refuse and now resolve.
 ///
@@ -2611,7 +1435,7 @@ const PLANTED_CONTROL_CITATIONS: &[(&str, &str, &str, &str, &str)] = &[];
 /// fourth authority for the same question (gunbc.design_argument::minimize_redundancy).
 fn resolved_roster_findings(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
     kind: DeclarationIntegrityKind,
     message: impl Fn(&str, &str, &str, &str, &str) -> String,
 ) -> Vec<DeclarationIntegrityFinding> {
@@ -2641,12 +1465,12 @@ fn citation_field_suffix(field: &str) -> String {
 /// A control that has STOPPED refusing has lost its discriminating power, and that is a red in
 /// its own right — the inverse of a spent debt row, and the reason these are a separate roster.
 pub fn planted_control_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    planted_control_findings_against(index, PLANTED_CONTROL_CITATIONS)
+    planted_control_findings_against(index, &PLANTED_CONTROL_CITATIONS)
 }
 
 pub fn planted_control_findings_against(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> Vec<DeclarationIntegrityFinding> {
     resolved_roster_findings(
         index,
@@ -2663,54 +1487,15 @@ pub fn planted_control_findings_against(
     )
 }
 
-/// PRODUCTION NEXT-RUNG TRIGGER CITATIONS, 2026-09-07. Three `OutsideModeledGuarantee` stamps
-/// name a `required_capability` that must not exist yet; authoring it is the climb that spends
-/// the stamp (`grounding_name_only_residual_boundary` says "then this stamp reds"). Each row
-/// is one SITE; two `DeclarationRef`s inside one stamp that name the same absent symbol share
-/// that identity.
-///
-/// NOT `PLANTED_CONTROL_CITATIONS`. That roster's diagnostic says a resolving control has lost
-/// its discriminating power. These rows resolve WHEN THE STAMP FIRES AS DESIGNED. Same
-/// underlying trigger (citation used to refuse, now does not), materially different contract,
-/// so a different name, kind, and message. A comment asserting direction coincidence is not
-/// a second contract.
-// FROZEN: no new rows. The native decl-ref resolution judges these
-// citations against `v2.compiler.decl_ref_disposition_roster` (typed reason per row, shrink-only). This
-// seed roster is retained only until the seed-side wall is deleted; dissolve-on: substrate construction
-// refuses unresolvable DeclarationRef literals.
-const NEXT_RUNG_TRIGGER_CITATIONS: &[(&str, &str, &str, &str, &str)] = &[
-    (
-        "v2.lens.enforcement.complexity_contract_subject",
-        "complexity_optimality_boundary",
-        "v2.lens.enforcement.complexity_contract_subject",
-        "unrestricted_semantic_complexity_equivalence_procedure",
-        "",
-    ),
-    (
-        "v2.lens.grounding",
-        "grounding_name_only_residual_boundary",
-        "v2.lens.grounding",
-        "confirm_judge_should_ground",
-        "",
-    ),
-    (
-        "v2.lens.synthesis",
-        "synthesis_rice_residual_boundary",
-        "v2.lens.synthesis",
-        "unrestricted_cheaper_equivalent",
-        "",
-    ),
-];
-
 pub fn next_rung_trigger_citation_findings(
     index: &DeclarationIndex,
 ) -> Vec<DeclarationIntegrityFinding> {
-    next_rung_trigger_citation_findings_against(index, NEXT_RUNG_TRIGGER_CITATIONS)
+    next_rung_trigger_citation_findings_against(index, &NEXT_RUNG_TRIGGER_CITATIONS)
 }
 
 pub fn next_rung_trigger_citation_findings_against(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> Vec<DeclarationIntegrityFinding> {
     resolved_roster_findings(
         index,
@@ -2739,7 +1524,7 @@ pub fn next_rung_trigger_citation_findings_against(
 /// unauthorable while the roster is baked in.
 pub fn citation_debt_findings_against(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> Vec<DeclarationIntegrityFinding> {
     citation_debt_findings_named(index, roster, "PRE_EXISTING_CITATION_DEBT")
 }
@@ -2748,7 +1533,7 @@ pub fn citation_debt_findings_against(
 /// reader must edit rather than sending them to a file that does not contain the row.
 pub fn citation_debt_findings_named(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
     roster_name: &str,
 ) -> Vec<DeclarationIntegrityFinding> {
     resolved_roster_findings(
@@ -2808,7 +1593,7 @@ pub fn cited_symbol_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegri
 /// roster names and requires the same tree refused unenrolled and suppressed enrolled.
 pub fn cited_symbol_findings_against(
     index: &DeclarationIndex,
-    roster: &[(&str, &str, &str, &str, &str)],
+    roster: &[CitationSiteRow],
 ) -> Vec<DeclarationIntegrityFinding> {
     let mut out = Vec::new();
     for record in index.modules.values() {
@@ -2909,6 +1694,30 @@ pub fn duplicate_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityF
         .collect()
 }
 
+/// These tests use the import itself as data. Removing an import-only edge,
+/// a re-export hop or the distinction between two arm lists erases the test.
+/// Ordinary claims and fixtures use the same policy as their subjects.
+pub fn import_syntax_specimen(path: &str) -> bool {
+    matches!(
+        path,
+        "dag/test/fixture/import_admission_pool_carrier.dag"
+            | "dag/test/fixture/import_view_union/wrapper.dag"
+            | "dag/test/fixture/imported_arms/relay_plain_fn.dag"
+            | "dag/test/fixture/imported_arms/relay_with_arms.dag"
+            | "dag/test/fixture/imported_arms/relay_without_arms.dag"
+            | "dag/test/fixture/reexport_owner_probe/b.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_both.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_import_only.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_type_imported.dag"
+            | "dag/test/fixture/unit_variant_binding/marker_relay.dag"
+            | "fixtures/native_emission_controls_optional_importer.dag"
+    ) || path.starts_with("test/fixture_roots/dependency_capture_import_spellings/")
+        || path.starts_with("test/fixture_roots/review_closure_import_spellings/")
+        || path.starts_with("test/fixture_roots/text_string_importer_census/")
+        || path.starts_with("test/fixture_roots/text_string_importer_census_literals/")
+        || path.starts_with("fixtures/free_call_pool_binding/")
+}
+
 /// Every finding, ordered so the report is stable across runs.
 /// Every finding DERIVABLE FROM THE INDEX ITSELF — the four arms whose subject is the tree
 /// that was swept, whatever tree that is.
@@ -2963,13 +1772,31 @@ pub fn index_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFindi
 pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
     let mut out = duplicate_findings(index);
     out.extend(import_member_findings(index));
+    // Source policy for the live corpus. Dedicated grammar fixtures and
+    // historical inputs still use the parser and its import-member checks.
+    for record in index.modules.values() {
+        if import_syntax_specimen(&record.rel_path) {
+            continue;
+        }
+        for import in &record.imports {
+            out.push(DeclarationIntegrityFinding {
+                kind: DeclarationIntegrityKind::AuthoredImport,
+                rel_path: record.rel_path.clone(),
+                offset: span_offset_in(&import.location, &record.rel_path),
+                message: format!(
+                    "qualify references to declarations in `{}` instead of importing the module",
+                    import.target
+                ),
+            });
+        }
+    }
     out.extend(cited_symbol_findings_against(
         index,
         &[
-            PRE_EXISTING_CITATION_DEBT,
-            PLANTED_CONTROL_CITATIONS,
-            NEXT_RUNG_TRIGGER_CITATIONS,
-            FIXTURE_CARRIER_CITATION_EXEMPTIONS,
+            &PRE_EXISTING_CITATION_DEBT[..],
+            &PLANTED_CONTROL_CITATIONS[..],
+            &NEXT_RUNG_TRIGGER_CITATIONS[..],
+            &FIXTURE_CARRIER_CITATION_EXEMPTIONS[..],
         ]
         .concat()[..],
     ));
@@ -2977,7 +1804,7 @@ pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFind
     out.extend(citation_debt_findings(index));
     out.extend(citation_debt_findings_named(
         index,
-        FIXTURE_CARRIER_CITATION_EXEMPTIONS,
+        &FIXTURE_CARRIER_CITATION_EXEMPTIONS,
         "FIXTURE_CARRIER_CITATION_EXEMPTIONS",
     ));
     out.extend(planted_control_findings(index));
@@ -3499,8 +2326,9 @@ mod import_binding_authority_tests {
     #[test]
     fn declared_candidate_rivals_the_builtin_discriminates_by_row_fidelity() {
         use crate::v1_compiler_infer_lookup::declared_candidate_rivals_the_builtin;
+        use crate::v1_compiler_infer_sigs::CallableCandidate;
         use crate::v1_compiler_infer_sigs::CallableIdentity::{BuiltinCallable, DeclaredCallable};
-        use crate::v1_compiler_infer_sigs::{CallableCandidate, DeclaredCallableIdentity};
+        use crate::v1_std_core::DeclaredCallableIdentity;
 
         let candidate_for = |owner: &str, decl: &str| {
             Rc::new(CallableCandidate {

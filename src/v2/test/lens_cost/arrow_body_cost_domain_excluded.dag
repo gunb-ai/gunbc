@@ -1,81 +1,59 @@
 module v2.test.lens_cost.arrow_body_cost_domain_excluded
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.arrow_signature { declared_signature }
-import v2.std.node_query { pattern_wildcard_name, binder_edge }
-import v2.lens.cost { SumCost, cost_lens, unit_cost }
-import v2.std.node {
-  Arrow,
-  Atom,
-  Instantiation,
-  ComputationNode,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  ArrowBodyEdge,
-  core_edge_label,
-  NotADeclaration
-}
-import v2.std.witness { Holds }
 
-data arrow_body_cost_domain_param: Node = Node {
-  kind: TypeNode { connective: Instantiation },
+data arrow_body_cost_domain_param: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
   children: [
-    Edge {
-      label: Positional,
-      target: Node {
-        kind: TypeNode { connective: Atom { identity: ^arrow_body_cost_domain_param_atom } },
+    v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^arrow_body_cost_domain_param_atom } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       },
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data arrow_body_cost_body: Node = Node {
-  kind: ComputationNode { behavior: Transform },
+data arrow_body_cost_body: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-fn arrow_body_cost_arrow() -> Node {
-  let signature = declared_signature(
-    params: [binder_edge(name: pattern_wildcard_name(), type_node: arrow_body_cost_domain_param)],
+fn arrow_body_cost_arrow() -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(
+    params: [v2.std.node_query.binder_edge(name: v2.std.node_query.pattern_wildcard_name(), type_node: arrow_body_cost_domain_param)],
     source: arrow_body_cost_domain_param
   )
-  Node {
-  kind: TypeNode { connective: Arrow },
+  v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
   children: [
     signature.domain,
-    Edge {
-      label: Positional,
-      target: Node {
-        kind: TypeNode { connective: Atom { identity: ^arrow_body_cost_return_type } },
+    v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^arrow_body_cost_return_type } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       },
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     },
     signature.order,
-    Edge { label: core_edge_label(marker: ArrowBodyEdge), target: arrow_body_cost_body, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge), target: arrow_body_cost_body, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn arrow_body_cost_domain_excluded_holds() -> Bool {
-  match cost_lens(n: arrow_body_cost_arrow()) {
-    Holds { value: actual } =>
-      actual == SumCost {
-        lhs: unit_cost(),
-        rhs: unit_cost()
+  match v2.lens.cost.cost_lens(n: arrow_body_cost_arrow()) {
+    v2.std.witness.Holds { value: actual } =>
+      actual == v2.lens.cost.SumCost {
+        lhs: v2.lens.cost.unit_cost(),
+        rhs: v2.lens.cost.unit_cost()
       }
     Violates { diagnostic: _ } => false
   }

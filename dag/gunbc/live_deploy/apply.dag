@@ -1,313 +1,86 @@
 module gunbc.live_deploy.apply
 
-import gunbc.fleet.fleet_converge_plan_revision { observe_actions_run_binding_at_checkout }
-import gunbc.fleet.fleet_plan_artifact_location {
-  FleetConvergePlanArtifactDirResolution,
-  Resolved,
-  EnvAbsent,
-  EnvEmpty,
-  resolve_fleet_converge_plan_artifact_dir,
-}
-import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
-import gunbc.runner.workspace_guest_image { workspace_installed_image, WorkspaceImageVerified, WorkspaceImageRefused }
 
-import gunbc.workspace_commissioning_executor_input { workspace_executor_installed_adapter_matches }
-import gunbc.workspace_commissioning_executor_unit { workspace_executor_unit_instance_name }
-import gunbc.runner.runner_microvm_slot_unit { microvm_controller_requires_ci_reservation_unit }
 
-import gunbc.runner.runner_microvm_cell_readiness_location { cell_readiness_store_location }
-import gunbc.workspace_commissioning_location { workspace_commissioning_store_location }
-import gunbc.runner.runner_microvm_cell_readiness_store { read_store_ownership, OwnershipRead, OwnershipUnread }
-import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRootOwned }
-import gunbc.live_deploy.deployed_tree_scope {
-  RepositoryTransitionRealization,
-  RepositoryTransitionAdmission,
-  RepositoryTransitionAdmitted,
-  LegacyGitFileSyncNotAdmitted,
-  deployed_tree_repository_transition,
-  repository_transition_admission,
-}
-import gunbc.live_deploy.spec {
-  DeploymentSpec,
-  DeploymentDependencyStep,
-  deployment_plan_listen_port,
-  deployment_plan_host_identity,
-  deployment_tailnet_door_socket,
-}
-import std.decl_ref { decl_ref }
-import gunbc.live_deploy.desired {
-  DesiredDeployment,
-  desired_deployment_for_instance_id,
-  selected_deployment_spec,
-  instance_id_text,
-  prod_role_desired_deployment,
-  ProdRoleDeploymentSelected,
-  ProdRoleDeploymentRefused,
-  ProdRoleDeploymentRosterRefused,
-  ProdRoleDeploymentHolderRowMismatch,
-  desired_roster_refusal_detail,
-  prod_role_deployment_mismatch_detail,
-  ProdRoleDeployment,
-  DesiredDeploymentFound,
-  DesiredDeploymentUnknownInstanceId,
-  DesiredDeploymentRosterRefused,
-  DesiredRosterSameHostCollision,
-  DesiredRosterDuplicateInstanceId,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization_refusal_detail }
-import gunbc.live_deploy.role_singleton_convergence {
-  assess_and_admit, role_singleton_refusal_detail, admitted_spec, admitted_decision,
-  RoleSingletonAdmission, RoleSingletonAdmitted, RoleSingletonNotAdmitted,
-  RoleSingletonNoop, RoleSingletonInPlace, RoleSingletonInstall, RoleSingletonRefused, RoleSingletonConvergence,
-}
-import gunbc.live_deploy.apply_warrant { warrant_live_deploy_apply, RouteApproval, RouteHoldsApproval, RouteHoldsNoApproval }
-import std.types { String, CommitSha, NonEmptyStr }
-import gunbc.live_deploy.candidate {
-  CandidateRelease,
-  CandidateObservation,
-  CandidateObserved,
-  CandidateUnobservable,
-  observe_candidate_release,
-  candidate_unobservable_detail,
-}
-import gunbc.live_deploy.pre_swap_admission {
-  live_deploy_pre_swap_for_deployment,
-  PreSwapAdmitted,
-  PreSwapRefused,
-}
-import gunbc.ci.ci_deploy_access {
-  ci_deploy_srv1_access,
-  DeployAccess,
-  DeployAccessActor,
-  deploy_access_preflight_pass_message,
-  deploy_access_decision_reason,
-  deploy_target_proof_from_access,
-  deploy_access_sudoers_install_scope,
-}
-import gunbc.ci.ci_deploy_access_observe {
-  deploy_mutation_gate,
-}
-import gunbc.ci.ci_deploy_target_host {
-  DeployTargetHostObservation,
-  deploy_target_ssh_proof_structurally_valid,
-}
-import std.optional { Present, Absent }
-import std.access { AccessDecision, Permit, Deny }
-import gunbc.host.host_effect {
-  HostEffect,
-  HostOs,
-  NodeControlPlane,
-  host_effect_identity_evidence,
-  HostEffectTransport,
-  HostEffectIntent,
-  HostEffectEvidence,
-  ShellEffectApplied,
-  LiveDeployApply,
-  LiveDeployRetract,
-  LiveDeployApprovalBrokerDarkInstall,
-  LiveDeployMicrovmControllerInstall,
-  LiveDeployEnsureDependency,
-  LiveDeployDispatchReadback,
-  LiveDeployServeRoute,
-  DeployAccessPreflight,
-  LocalShell,
-  FleetSsh,
-  host_effect_read_evidence,
-}
-import gunbc.host.host_effect_realize { host_effect_apply_gated, live_deploy_pre_mutation_access, host_effect_apply }
-import gunbc.ci.ci_deploy_access { deploy_access_read_principal_effect, deploy_access_principal_line }
-import gunbc.fleet.fleet_intent { srv1_host }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,SshTargetResolved, SshTargetRefused, ssh_target_refusal_text }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.runner.runner_host_file_converge { administrator_ssh_target, observe_deploy_slot_host_reading_on_the_slot }
-import gunbc.runner.runner_slot_job_role { srv1_deploy_route_switch_admitted }
-import gunbc.ci.deploy_slot_tenancy { deploy_slot_job_user, deploy_slot_runner_group_name, deploy_slot_selected_workflow, DeploySlotReading, deploy_slot_host_reading_line }
-import gunbc.fleet.org_actions_inspection { read_org_runner_groups, org_actions_organization }
-import gunbc.runner.runner_group_restriction_observation {
-  observe_runner_group_restriction, RunnerGroupRestrictedToWorkflow, RunnerGroupRestrictionRefused, runner_group_restriction_refusal_text,
-}
-import gunbc.fleet.srv1_root_mutation_approval_run {
-  srv1_root_mutation_inherited_grant, Srv1InheritedGrantAdmitted, Srv1InheritedGrantRefused,
-  microvm_controller_install_root_scopes,
-}
-import extdeps.tailscale.serve { TailscaleServeEndpoint }
-import gunbc.live_deploy.tailnet_door_cutover {
-  ServeCutoverEffects, ServeCutoverOutcome, CapturedServeBackend, CapturedRestorableBackend, CapturedNoRoute,
-  tailnet_door_cutover_run, serve_cutover_outcome_committed, serve_cutover_outcome_reason,
-}
-import gunbc.live_deploy.tailnet_door_cutover_host {
-  live_deploy_serve_route_observe, tailnet_door_cutover_binding, tailnet_door_cutover_journal_read, tailnet_door_cutover_journal_write, tailnet_door_cutover_store }
-import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.auth.approval_device_crypto_client { device_crypto_sidecar_readback, device_crypto_readback_expectation, SidecarReplied, SidecarReplyFailed }
-import gunbc.auth.approval_device_crypto_realization { DeviceCryptoExpectation, DeviceCryptoGate, DeviceCryptoGateOpen, DeviceCryptoGateRefused, device_crypto_gate, approval_device_crypto_realization }
-import gunbc.live_deploy.member_identity { MemberObserved, ExecutableIdentity }
-import gunbc.live_deploy.member_observe { observe_executable, OnTheHostItself, deployment_effect_plan, deployment_identity_readback, IdentityReadbackConverged, IdentityReadbackDrift, IdentityReadbackRefused }
-import gunbc.live_deploy.member_identity { EffectsDerived, EffectsRefused, decision_label }
-import gunbc.auth.approval_broker_cutover { CutoverAdmission, StageAdmitted, StageRefused, dark_install_release_discharged, cutover_refusal_reason }
-import gunbc.live_deploy.release_locus {
-  ReleaseTreeReceiptRead, observe_release_tree_receipt, release_locus_dir, release_locus_tree_receipt_path, RevisionBoundAtEmission, ReleaseRevisionBinding,
-  TreeReceiptUnreadable, TreeReceiptMalformed, TreeReceiptObserved,
-}
-import gunbc.live_deploy.readiness {
-  live_deploy_poll_until_service_ready_for_deploy, live_deploy_healthz_get_for_port, running_release_unidentified_detail,
-  live_deploy_liveness_get_local,
-  ServiceReadiness,
-  ServiceProbeUnanswered,
-  service_readiness_reason,
-  live_deploy_proxied_readiness,
-}
-import gunbc.live_deploy.service_ready {
-  approval_broker_readback_poll_bound,
-  live_deploy_service_ready_poll_cadence,
-}
-import gunbc.serve_liveness { ServeLivenessRead, ServeLivenessUnreachable }
-import gunbc.live_deploy.emit {
-  microvm_controller_vmm_receipt_path, device_crypto_sidecar_binary_path,
-}
-import gunbc.runner.runner_microvm_slot_unit {
-  microvm_controller_root, microvm_controller_vmm_name, microvm_controller_jailer_name,
-  microvm_slot_unit_instance_name, microvm_slot_reserve_unit_name,
-}
-import gunbc.runner.runner_slot_allocation { srv1_microvm_shakedown_slot, srv1_deploy_slot, microvm_slots_releasing_their_charge }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
-import extdeps.systemd { systemd_unit_property_wire, LoadState }
-import std.algebra { trim, length }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import std.measure { Second, second, second_count }
-import gunbc.readiness { Ready, Pending, Refused }
-import std.realization_reconcile { Reconciliation, reconciliation_converged, Converged, NotConverged }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import gunbc.command_runner { run_shell_commands }
-import extdeps.shell
-import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
-import gunbc.live_deploy.deployment_execution_lease {
-  DeploymentExecutionEntryVerdict,
-  ProceedUnlocked,
-  ChildAdmitted,
-  OuterRan,
-  OuterHeldByOther,
-  OuterFailed,
-  EntryRefused,
-  deployment_execution_lease_entry_gate,
-  deployment_execution_lease_child_role_env,
-  deployment_execution_lease_self_digest_env,
-}
-import std.integer { int_to_decimal_string }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.actions_run_binding {
-  ActionsRunBinding, ActionsRunBound, ActionsRunUnbound,
-  admit_optional_expected_revision, RunRevisionAdmitted, RunRevisionRefused,
-}
-import gunbc.fleet.fleet_converge_receipt {
-  read_fleet_converge_plan_receipt_at, FleetConvergePlanReceiptDecoded, FleetConvergePlanReceiptUnreadable,
-  read_fleet_converge_apply_receipt_at, FleetConvergeApplyReceiptDecoded, FleetConvergeApplyReceiptUnreadable,
-  fleet_converge_plan_receipt_identity_hex, fleet_converge_apply_receipt_identity_hex,
-  fleet_converge_plan_receipt_path, fleet_converge_apply_receipt_path,
-}
-import gunbc.live_deploy.apply_receipt {
-  LiveDeployApplyReceipt, LiveDeployFleetProvenance, LiveDeployApplyProvenance,
-  FleetTransactionProvenance, OperatorLocalApply,
-  LiveDeployApplyOutcome, LiveDeployReadinessOutcome,
-  read_live_deploy_fleet_provenance, FleetProvenancePresent, FleetProvenanceAbsent,
-  LiveDeployApplyConverged, LiveDeployApplyNotConverged,
-  LiveDeployReadinessObserved, LiveDeployReadinessRefused,
-  LiveDeployRoleSingletonDisposition, RoleSingletonsNoop, RoleSingletonsInPlace, RoleSingletonsInstalled, RoleSingletonsRefusedBeforeApply,
-  observe_candidate_root_tree_oid, CandidateTreeOidObserved, CandidateTreeOidUnobservable,
-  live_deploy_apply_receipt_json, live_deploy_apply_receipt_dir_for, live_deploy_apply_receipt_artifact_path_for,
-  LiveDeployTransactionRefusalReceipt, live_deploy_transaction_refusal_schema,
-  live_deploy_transaction_refusal_json, live_deploy_transaction_refusal_path_for,
-  LiveDeployTransactionOuterFailed, RetainChildReceipts, PublishNothingZeroReceipts, PublishNothingUnreadable,
-  live_deploy_transaction_outer_failed_observation,
-}
-import gunbc.roadmap.roadmap_site_surface_types { HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused }
-import gunbc.running_release_identity {
-  observe_running_release_identity, RunningReleaseIdentified, RunningReleaseUnidentified,
-}
 
-fn live_deploy_preflight_intent(access: DeployAccess) -> HostEffectIntent {
-  HostEffectIntent {
-    target: HostOs { node: access.host },
-    effect: DeployAccessPreflight {},
-    evidence: host_effect_identity_evidence,
+fn live_deploy_preflight_intent(access: gunbc.ci.ci_deploy_access.DeployAccess) -> gunbc.host.host_effect.HostEffectIntent {
+  gunbc.host.host_effect.HostEffectIntent {
+    target: gunbc.host.host_effect.HostOs { node: access.host },
+    effect: gunbc.host.host_effect.DeployAccessPreflight {},
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
     transport: access.transport,
     privilege_denial: none,
   }
 }
 
 type LiveDeployAppliedSubject {
-  spec: DeploymentSpec
-  candidate: CandidateRelease
+  spec: gunbc.live_deploy.spec.DeploymentSpec
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease
 }
 
-fn live_deploy_applied_subject(spec: DeploymentSpec, candidate: CandidateRelease) -> LiveDeployAppliedSubject {
+fn live_deploy_applied_subject(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease) -> LiveDeployAppliedSubject {
   LiveDeployAppliedSubject { spec: spec, candidate: candidate }
 }
 
 fn live_deploy_subject_of_fold(
-  r: Reconciliation<HostEffectIntent, HostEffectEvidence>,
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
+  r: std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence>,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> {
   let subject = live_deploy_applied_subject(spec: spec, candidate: candidate)
   match r {
-    Converged { evidence: e, applied: _ } => Converged { evidence: e, applied: subject }
-    NotConverged { reason: why, applied: _ } => NotConverged { reason: why, applied: subject }
+    std.realization_reconcile.Converged { evidence: e, applied: _ } => std.realization_reconcile.Converged { evidence: e, applied: subject }
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } => std.realization_reconcile.NotConverged { reason: why, applied: subject }
   }
 }
 
 fn live_deploy_mutation_denied(
-  target: NodeControlPlane,
-  effect: HostEffect,
-  transport: HostEffectTransport,
-  gate: AccessDecision
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  NotConverged {
-    reason: deploy_access_decision_reason(d: gate),
-    applied: HostEffectIntent {
+  target: gunbc.host.host_effect.NodeControlPlane,
+  effect: gunbc.host.host_effect.HostEffect,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  gate: std.access.AccessDecision
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  std.realization_reconcile.NotConverged {
+    reason: gunbc.ci.ci_deploy_access.deploy_access_decision_reason(d: gate),
+    applied: gunbc.host.host_effect.HostEffectIntent {
       target: target,
       effect: effect,
-      evidence: host_effect_identity_evidence,
+      evidence: gunbc.host.host_effect.host_effect_identity_evidence,
       transport: transport,
-      privilege_denial: Present { value: gate },
+      privilege_denial: std.optional.Present { value: gate },
     },
   }
 }
 
 fn live_deploy_fold(
-  spec: DeploymentSpec,
-  effect: HostEffect,
-  transport: HostEffectTransport,
-  access: DeployAccess,
-  fixture_actor: DeployAccessActor?,
-  fixture_host: DeployTargetHostObservation?
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  let target = HostOs { node: spec.target.host }
-  let gate_access = live_deploy_pre_mutation_access(effect: effect, access: access)
-  let gate = deploy_mutation_gate(
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  effect: gunbc.host.host_effect.HostEffect,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  fixture_actor: gunbc.ci.ci_deploy_access.DeployAccessActor?,
+  fixture_host: gunbc.ci.ci_deploy_target_host.DeployTargetHostObservation?
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  let target = gunbc.host.host_effect.HostOs { node: spec.target.host }
+  let gate_access = gunbc.host.host_effect_realize.live_deploy_pre_mutation_access(effect: effect, access: access)
+  let gate = gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
     access: gate_access,
     fixture_actor: fixture_actor,
     fixture_host: fixture_host
   )
   match gate {
-    Deny { refusal: _ } =>
+    std.access.Deny { refusal: _ } =>
       live_deploy_mutation_denied(
         target: target,
         effect: effect,
         transport: transport,
         gate: gate
       )
-    Permit =>
-      host_effect_apply_gated(
+    std.access.Permit =>
+      gunbc.host.host_effect_realize.host_effect_apply_gated(
         access: access,
         target: target,
         effect: effect,
-        evidence: host_effect_identity_evidence,
+        evidence: gunbc.host.host_effect.host_effect_identity_evidence,
         transport: transport,
         fixture_actor: fixture_actor
       )
@@ -315,57 +88,57 @@ fn live_deploy_fold(
 }
 
 fn live_deploy_ensure_dependency(
-  spec: DeploymentSpec,
-  dep: DeploymentDependencyStep,
-  transport: HostEffectTransport,
-  access: DeployAccess
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  dep: gunbc.live_deploy.spec.DeploymentDependencyStep,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   live_deploy_fold(
     spec: spec,
-    effect: LiveDeployEnsureDependency { dep: dep },
+    effect: gunbc.host.host_effect.LiveDeployEnsureDependency { dep: dep },
     transport: transport,
     access: access,
-    fixture_actor: Absent,
-    fixture_host: Absent
+    fixture_actor: std.optional.Absent,
+    fixture_host: std.optional.Absent
   )
 }
 
 fn live_deploy_apply_mutation_via_transport(
-  admission: RoleSingletonAdmission,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
-  approval: RouteApproval,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_admitted_via_transport"),
+  admission: gunbc.live_deploy.role_singleton_convergence.RoleSingletonAdmission,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_admitted_via_transport"),
 ] {
-  live_deploy_apply_member_plan_via_transport(spec: admitted_spec(admission: admission), candidate: candidate, transport: transport, access: access, approval: approval)
+  live_deploy_apply_member_plan_via_transport(spec: gunbc.live_deploy.role_singleton_convergence.admitted_spec(admission: admission), candidate: candidate, transport: transport, access: access, approval: approval)
 }
 
 fn live_deploy_apply_member_plan_via_transport(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
-  approval: RouteApproval,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_mutation_via_transport"),
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_mutation_via_transport"),
 ] {
-  match deployment_effect_plan(spec: spec, candidate: candidate, transport: transport) {
-    EffectsRefused { refusals } =>
-      NotConverged {
-        reason: join(["live_deploy: the deployment plan could not be derived from the host: ", join(map(refusals, d => decision_label(d: d)), "; ")], ""),
+  match gunbc.live_deploy.member_observe.deployment_effect_plan(spec: spec, candidate: candidate, transport: transport) {
+    gunbc.live_deploy.member_identity.EffectsRefused { refusals } =>
+      std.realization_reconcile.NotConverged {
+        reason: join(["live_deploy: the deployment plan could not be derived from the host: ", join(map(refusals, d => gunbc.live_deploy.member_identity.decision_label(d: d)), "; ")], ""),
         applied: live_deploy_applied_subject(spec: spec, candidate: candidate),
       }
-    EffectsDerived { plan } =>
+    gunbc.live_deploy.member_identity.EffectsDerived { plan } =>
       live_deploy_subject_of_fold(
         r: live_deploy_fold(
           spec: spec,
-          effect: LiveDeployApply { warrant: warrant_live_deploy_apply(spec: spec, candidate: candidate, plan: plan, approval: approval) },
+          effect: gunbc.host.host_effect.LiveDeployApply { warrant: gunbc.live_deploy.apply_warrant.warrant_live_deploy_apply(spec: spec, candidate: candidate, plan: plan, approval: approval) },
           transport: transport,
           access: access,
-          fixture_actor: Absent,
-          fixture_host: Absent
+          fixture_actor: std.optional.Absent,
+          fixture_host: std.optional.Absent
         ),
         spec: spec,
         candidate: candidate,
@@ -374,203 +147,203 @@ fn live_deploy_apply_member_plan_via_transport(
 }
 
 fn readiness_gate_not_converged(
-  mutation: Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence>,
-  readiness: ServiceReadiness,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
+  mutation: std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence>,
+  readiness: gunbc.live_deploy.readiness.ServiceReadiness,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> {
   let intent = match mutation {
-    Converged { evidence: _, applied: applied_intent } => applied_intent
-    NotConverged { reason: _, applied: applied_intent } => applied_intent
+    std.realization_reconcile.Converged { evidence: _, applied: applied_intent } => applied_intent
+    std.realization_reconcile.NotConverged { reason: _, applied: applied_intent } => applied_intent
   }
-  NotConverged { reason: service_readiness_reason(r: readiness), applied: intent }
+  std.realization_reconcile.NotConverged { reason: gunbc.live_deploy.readiness.service_readiness_reason(r: readiness), applied: intent }
 }
 
 fn live_deploy_apply_readiness_gate_with_readiness(
-  mutation: Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence>,
-  readiness: ServiceReadiness,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
-  if !reconciliation_converged(r: mutation) {
+  mutation: std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence>,
+  readiness: gunbc.live_deploy.readiness.ServiceReadiness,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> {
+  if !std.realization_reconcile.reconciliation_converged(r: mutation) {
     mutation
   } else {
     match readiness {
-      Ready { evidence: _ } => mutation
-      Pending { cause: _ } => readiness_gate_not_converged(mutation: mutation, readiness: readiness)
-      Refused { cause: _ } => readiness_gate_not_converged(mutation: mutation, readiness: readiness)
+      gunbc.readiness.Ready { evidence: _ } => mutation
+      gunbc.readiness.Pending { cause: _ } => readiness_gate_not_converged(mutation: mutation, readiness: readiness)
+      gunbc.readiness.Refused { cause: _ } => readiness_gate_not_converged(mutation: mutation, readiness: readiness)
     }
   }
 }
 
-fn serve_route_effect_refusal(r: Reconciliation<HostEffectIntent, HostEffectEvidence>) -> String {
+fn serve_route_effect_refusal(r: std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence>) -> String {
   match r {
-    Converged { evidence: _, applied: _ } => ""
-    NotConverged { reason: why, applied: _ } => if why == "" { "the serve route effect did not converge" } else { why }
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => ""
+    std.realization_reconcile.NotConverged { reason: why, applied: _ } => if why == "" { "the serve route effect did not converge" } else { why }
   }
 }
 
 fn live_deploy_serve_route_restore(
-  spec: DeploymentSpec,
-  prior: CapturedServeBackend,
-  transport: HostEffectTransport,
-  access: DeployAccess,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  prior: gunbc.live_deploy.tailnet_door_cutover.CapturedServeBackend,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
 ) -> String {
   let declared = spec.names.tailscale_serve_endpoint
   match prior {
-    CapturedNoRoute =>
-      serve_route_effect_refusal(r: live_deploy_fold(spec: spec, effect: LiveDeployServeRoute { endpoint: declared, enabled: false }, transport: transport, access: access, fixture_actor: Absent, fixture_host: Absent))
-    CapturedRestorableBackend { target: _, backend: backend } =>
+    gunbc.live_deploy.tailnet_door_cutover.CapturedNoRoute =>
+      serve_route_effect_refusal(r: live_deploy_fold(spec: spec, effect: gunbc.host.host_effect.LiveDeployServeRoute { endpoint: declared, enabled: false }, transport: transport, access: access, fixture_actor: std.optional.Absent, fixture_host: std.optional.Absent))
+    gunbc.live_deploy.tailnet_door_cutover.CapturedRestorableBackend { target: _, backend: backend } =>
       serve_route_effect_refusal(r: live_deploy_fold(
         spec: spec,
-        effect: LiveDeployServeRoute { endpoint: TailscaleServeEndpoint { https_port: declared.https_port, mount: declared.mount, backend: backend }, enabled: true },
-        transport: transport, access: access, fixture_actor: Absent, fixture_host: Absent,
+        effect: gunbc.host.host_effect.LiveDeployServeRoute { endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint { https_port: declared.https_port, mount: declared.mount, backend: backend }, enabled: true },
+        transport: transport, access: access, fixture_actor: std.optional.Absent, fixture_host: std.optional.Absent,
       ))
   }
 }
 
 fn live_deploy_tailnet_door_cutover_effects(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
-  journal: FabricStorageBinding,
-) -> ServeCutoverEffects {
-  let binding = tailnet_door_cutover_binding(spec: spec, candidate: candidate)
-  ServeCutoverEffects {
-    journal_read: fn() { tailnet_door_cutover_journal_read(store: tailnet_door_cutover_store(binding: journal), binding: binding) },
-    journal_write: fn(expected_generation, record) { tailnet_door_cutover_journal_write(store: tailnet_door_cutover_store(binding: journal), binding: binding, expected_generation: expected_generation, record: record) },
-    observe: fn(n) { live_deploy_serve_route_observe(spec: spec, transport: transport) },
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  journal: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+) -> gunbc.live_deploy.tailnet_door_cutover.ServeCutoverEffects {
+  let binding = gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_binding(spec: spec, candidate: candidate)
+  gunbc.live_deploy.tailnet_door_cutover.ServeCutoverEffects {
+    journal_read: fn() { gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_journal_read(store: gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_store(binding: journal), binding: binding) },
+    journal_write: fn(expected_generation, record) { gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_journal_write(store: gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_store(binding: journal), binding: binding, expected_generation: expected_generation, record: record) },
+    observe: fn(n) { gunbc.live_deploy.tailnet_door_cutover_host.live_deploy_serve_route_observe(spec: spec, transport: transport) },
     repoint: fn(permit) {
-      serve_route_effect_refusal(r: live_deploy_fold(spec: spec, effect: LiveDeployServeRoute { endpoint: spec.names.tailscale_serve_endpoint, enabled: true }, transport: transport, access: access, fixture_actor: Absent, fixture_host: Absent))
+      serve_route_effect_refusal(r: live_deploy_fold(spec: spec, effect: gunbc.host.host_effect.LiveDeployServeRoute { endpoint: spec.names.tailscale_serve_endpoint, enabled: true }, transport: transport, access: access, fixture_actor: std.optional.Absent, fixture_host: std.optional.Absent))
     },
-    proxied: fn() { live_deploy_proxied_readiness(spec: spec, candidate: candidate, transport: transport) },
+    proxied: fn() { gunbc.live_deploy.readiness.live_deploy_proxied_readiness(spec: spec, candidate: candidate, transport: transport) },
     restore: fn(prior) { live_deploy_serve_route_restore(spec: spec, prior: prior, transport: transport, access: access) },
   }
 }
 
 fn tailnet_door_cutover_reconciliation(
-  mutation: Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence>,
-  outcome: ServeCutoverOutcome,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
-  if serve_cutover_outcome_committed(outcome: outcome) {
+  mutation: std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence>,
+  outcome: gunbc.live_deploy.tailnet_door_cutover.ServeCutoverOutcome,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> {
+  if gunbc.live_deploy.tailnet_door_cutover.serve_cutover_outcome_committed(outcome: outcome) {
     mutation
   } else {
     match mutation {
-      Converged { evidence: _, applied: intent } => NotConverged { reason: serve_cutover_outcome_reason(outcome: outcome), applied: intent }
-      NotConverged { reason: why, applied: intent } => NotConverged { reason: join([why, "; ", serve_cutover_outcome_reason(outcome: outcome)], ""), applied: intent }
+      std.realization_reconcile.Converged { evidence: _, applied: intent } => std.realization_reconcile.NotConverged { reason: gunbc.live_deploy.tailnet_door_cutover.serve_cutover_outcome_reason(outcome: outcome), applied: intent }
+      std.realization_reconcile.NotConverged { reason: why, applied: intent } => std.realization_reconcile.NotConverged { reason: join([why, "; ", gunbc.live_deploy.tailnet_door_cutover.serve_cutover_outcome_reason(outcome: outcome)], ""), applied: intent }
     }
   }
 }
 
-fn tailnet_door_cutover_door_standing(mutation: Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence>, readiness: ServiceReadiness) -> ServiceReadiness {
-  if reconciliation_converged(r: mutation) {
+fn tailnet_door_cutover_door_standing(mutation: std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence>, readiness: gunbc.live_deploy.readiness.ServiceReadiness) -> gunbc.live_deploy.readiness.ServiceReadiness {
+  if std.realization_reconcile.reconciliation_converged(r: mutation) {
     readiness
   } else {
     tailnet_door_cutover_unpermitted_standing()
   }
 }
 
-fn tailnet_door_cutover_unpermitted_standing() -> ServiceReadiness {
-  Pending { cause: ServiceProbeUnanswered { detail: "the deployment mutation did not converge" } }
+fn tailnet_door_cutover_unpermitted_standing() -> gunbc.live_deploy.readiness.ServiceReadiness {
+  gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceProbeUnanswered { detail: "the deployment mutation did not converge" } }
 }
 
 fn live_deploy_tailnet_door_cutover_gate(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
-  readiness: ServiceReadiness,
-  mutation: Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence>,
-  journal: FabricStorageBinding,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
-  match deployment_tailnet_door_socket(names: spec.names) {
-    Absent => mutation
-    Present { value: _ } =>
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  readiness: gunbc.live_deploy.readiness.ServiceReadiness,
+  mutation: std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence>,
+  journal: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> {
+  match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
+    std.optional.Absent => mutation
+    std.optional.Present { value: _ } =>
       tailnet_door_cutover_reconciliation(
         mutation: mutation,
-        outcome: tailnet_door_cutover_run(
+        outcome: gunbc.live_deploy.tailnet_door_cutover.tailnet_door_cutover_run(
           door: readiness,
-          binding: tailnet_door_cutover_binding(spec: spec, candidate: candidate),
+          binding: gunbc.live_deploy.tailnet_door_cutover_host.tailnet_door_cutover_binding(spec: spec, candidate: candidate),
           effects: live_deploy_tailnet_door_cutover_effects(spec: spec, candidate: candidate, transport: transport, access: access, journal: journal),
         ).outcome,
       )
   }
 }
 
-fn live_deploy_dispatch_readback_effect(spec: DeploymentSpec) -> HostEffect {
-  LiveDeployDispatchReadback {
-    port: deployment_plan_listen_port(spec: spec),
+fn live_deploy_dispatch_readback_effect(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.host.host_effect.HostEffect {
+  gunbc.host.host_effect.LiveDeployDispatchReadback {
+    port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
   }
 }
 
 fn live_deploy_apply_dispatch_readback_via_transport(
-  spec: DeploymentSpec,
-  transport: HostEffectTransport,
-  access: DeployAccess,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   live_deploy_fold(
     spec: spec,
     effect: live_deploy_dispatch_readback_effect(spec: spec),
     transport: transport,
     access: access,
-    fixture_actor: Absent,
-    fixture_host: Absent
+    fixture_actor: std.optional.Absent,
+    fixture_host: std.optional.Absent
   )
 }
 
 fn live_deploy_apply_identity_readback_gate(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  mutation: Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence>,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  mutation: std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence>,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> {
   let subject = match mutation {
-    Converged { evidence: _, applied: i } => i
-    NotConverged { reason: _, applied: i } => i
+    std.realization_reconcile.Converged { evidence: _, applied: i } => i
+    std.realization_reconcile.NotConverged { reason: _, applied: i } => i
   }
-  match deployment_identity_readback(spec: spec, candidate: candidate, transport: transport) {
-    IdentityReadbackConverged => mutation
-    IdentityReadbackDrift { remaining } =>
-      NotConverged {
+  match gunbc.live_deploy.member_observe.deployment_identity_readback(spec: spec, candidate: candidate, transport: transport) {
+    gunbc.live_deploy.member_observe.IdentityReadbackConverged => mutation
+    gunbc.live_deploy.member_observe.IdentityReadbackDrift { remaining } =>
+      std.realization_reconcile.NotConverged {
         reason: join(["live_deploy: the apply completed and readiness held, but the host's member identities still differ from the release: ", join(remaining, "; ")], ""),
         applied: subject,
       }
-    IdentityReadbackRefused { refusals } =>
-      NotConverged {
-        reason: join(["live_deploy: the apply completed but the member identities could not be read back: ", join(map(refusals, d => decision_label(d: d)), "; ")], ""),
+    gunbc.live_deploy.member_observe.IdentityReadbackRefused { refusals } =>
+      std.realization_reconcile.NotConverged {
+        reason: join(["live_deploy: the apply completed but the member identities could not be read back: ", join(map(refusals, d => gunbc.live_deploy.member_identity.decision_label(d: d)), "; ")], ""),
         applied: subject,
       }
   }
 }
 
 fn live_deploy_apply_via_transport(
-  deployment: DesiredDeployment,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
-  approval: RouteApproval,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_with_access"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_with_access"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
 ] {
-  match assess_and_admit(deployment: deployment) {
-    RoleSingletonNotAdmitted { cause } =>
-      NotConverged {
-        reason: role_singleton_refusal_detail(cause: cause),
-        applied: live_deploy_applied_subject(spec: selected_deployment_spec(row: deployment), candidate: candidate),
+  match gunbc.live_deploy.role_singleton_convergence.assess_and_admit(deployment: deployment) {
+    gunbc.live_deploy.role_singleton_convergence.RoleSingletonNotAdmitted { cause } =>
+      std.realization_reconcile.NotConverged {
+        reason: gunbc.live_deploy.role_singleton_convergence.role_singleton_refusal_detail(cause: cause),
+        applied: live_deploy_applied_subject(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: deployment), candidate: candidate),
       }
-    RoleSingletonAdmitted { admission } => live_deploy_apply_admitted_via_transport(admission: admission, candidate: candidate, transport: transport, access: access, approval: approval)
+    gunbc.live_deploy.role_singleton_convergence.RoleSingletonAdmitted { admission } => live_deploy_apply_admitted_via_transport(admission: admission, candidate: candidate, transport: transport, access: access, approval: approval)
   }
 }
 
 fn live_deploy_apply_admitted_via_transport(
-  admission: RoleSingletonAdmission,
-  candidate: CandidateRelease,
-  transport: HostEffectTransport,
-  access: DeployAccess,
-  approval: RouteApproval,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
+  admission: gunbc.live_deploy.role_singleton_convergence.RoleSingletonAdmission,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
 ] {
-  let spec = admitted_spec(admission: admission)
+  let spec = gunbc.live_deploy.role_singleton_convergence.admitted_spec(admission: admission)
   let mutation = live_deploy_apply_mutation_via_transport(
     admission: admission,
     candidate: candidate,
@@ -578,8 +351,8 @@ fn live_deploy_apply_admitted_via_transport(
     access: access,
     approval: approval,
   )
-  let readiness = if reconciliation_converged(r: mutation) {
-    live_deploy_poll_until_service_ready_for_deploy(
+  let readiness = if std.realization_reconcile.reconciliation_converged(r: mutation) {
+    gunbc.live_deploy.readiness.live_deploy_poll_until_service_ready_for_deploy(
       spec: spec,
       candidate: candidate,
       transport: transport,
@@ -589,14 +362,14 @@ fn live_deploy_apply_admitted_via_transport(
   let cutover = live_deploy_tailnet_door_cutover_gate(
     spec: spec, candidate: candidate, transport: transport, access: access,
     readiness: tailnet_door_cutover_door_standing(mutation: mutation, readiness: readiness),
-    mutation: mutation, journal: fabric_state_storage_binding(),
+    mutation: mutation, journal: gunbc.fabric.fabric_storage_binding.fabric_state_storage_binding(),
   )
-  let gated = if !reconciliation_converged(r: cutover) {
+  let gated = if !std.realization_reconcile.reconciliation_converged(r: cutover) {
     cutover
   } else {
     live_deploy_apply_readiness_gate_with_readiness(mutation: cutover, readiness: readiness)
   }
-  if !reconciliation_converged(r: gated) {
+  if !std.realization_reconcile.reconciliation_converged(r: gated) {
     gated
   } else {
     let dispatch = live_deploy_apply_dispatch_readback_via_transport(
@@ -604,87 +377,87 @@ fn live_deploy_apply_admitted_via_transport(
       transport: transport,
       access: access,
     )
-    if reconciliation_converged(r: dispatch) {
+    if std.realization_reconcile.reconciliation_converged(r: dispatch) {
       live_deploy_apply_identity_readback_gate(spec: spec, candidate: candidate, transport: transport, mutation: gated)
     } else {
       match dispatch {
-        NotConverged { reason: why, applied: _ } =>
+        std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
           match gated {
-            Converged { evidence: _, applied: intent } =>
-              NotConverged { reason: why, applied: intent }
-            NotConverged { reason: _, applied: intent } =>
-              NotConverged { reason: why, applied: intent }
+            std.realization_reconcile.Converged { evidence: _, applied: intent } =>
+              std.realization_reconcile.NotConverged { reason: why, applied: intent }
+            std.realization_reconcile.NotConverged { reason: _, applied: intent } =>
+              std.realization_reconcile.NotConverged { reason: why, applied: intent }
           }
-        Converged { evidence: _, applied: _ } => gated
+        std.realization_reconcile.Converged { evidence: _, applied: _ } => gated
       }
     }
   }
 }
 
 fn live_deploy_retract_via_transport(
-  spec: DeploymentSpec,
-  transport: HostEffectTransport,
-  access: DeployAccess
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  access: gunbc.ci.ci_deploy_access.DeployAccess
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   live_deploy_fold(
     spec: spec,
-    effect: LiveDeployRetract { spec: spec },
+    effect: gunbc.host.host_effect.LiveDeployRetract { spec: spec },
     transport: transport,
     access: access,
-    fixture_actor: Absent,
-    fixture_host: Absent
+    fixture_actor: std.optional.Absent,
+    fixture_host: std.optional.Absent
   )
 }
 
-fn live_deploy_access_preflight_for(access: DeployAccess) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  let proof = deploy_target_proof_from_access(access: access)
+fn live_deploy_access_preflight_for(access: gunbc.ci.ci_deploy_access.DeployAccess) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  let proof = gunbc.ci.ci_deploy_access.deploy_target_proof_from_access(access: access)
   let intent = live_deploy_preflight_intent(access: access)
-  if !deploy_target_ssh_proof_structurally_valid(proof: proof) {
-    NotConverged {
+  if !gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(proof: proof) {
+    std.realization_reconcile.NotConverged {
       reason: "live_deploy: deploy target-host proof structurally invalid; fail-closed",
       applied: intent,
     }
   } else {
-    let gate = deploy_mutation_gate(
-      access: deploy_access_sudoers_install_scope(access: access),
-      fixture_actor: Absent,
-      fixture_host: Absent
+    let gate = gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
+      access: gunbc.ci.ci_deploy_access.deploy_access_sudoers_install_scope(access: access),
+      fixture_actor: std.optional.Absent,
+      fixture_host: std.optional.Absent
     )
     match gate {
-      Permit =>
-        Converged {
-          evidence: ShellEffectApplied {
+      std.access.Permit =>
+        std.realization_reconcile.Converged {
+          evidence: gunbc.host.host_effect.ShellEffectApplied {
             exit_code: 0,
-            stdout: deploy_access_preflight_pass_message(access: access),
+            stdout: gunbc.ci.ci_deploy_access.deploy_access_preflight_pass_message(access: access),
             stderr: "",
           },
           applied: intent,
         }
-      Deny { refusal: _ } =>
-        NotConverged {
-          reason: deploy_access_decision_reason(d: gate),
-          applied: HostEffectIntent {
+      std.access.Deny { refusal: _ } =>
+        std.realization_reconcile.NotConverged {
+          reason: gunbc.ci.ci_deploy_access.deploy_access_decision_reason(d: gate),
+          applied: gunbc.host.host_effect.HostEffectIntent {
             target: intent.target,
             effect: intent.effect,
             evidence: intent.evidence,
             transport: intent.transport,
-            privilege_denial: Present { value: gate },
+            privilege_denial: std.optional.Present { value: gate },
           },
         }
     }
   }
 }
 
-fn live_deploy_access_preflight() -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
-  live_deploy_access_preflight_for(access: ci_deploy_srv1_access)
+fn live_deploy_access_preflight() -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  live_deploy_access_preflight_for(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
 }
 
 fn live_deploy_apply_with_access(
-  deployment: DesiredDeployment,
-  access: DeployAccess,
-  approval: RouteApproval,
-  candidate: CandidateRelease,
-) -> Reconciliation<LiveDeployAppliedSubject, HostEffectEvidence> {
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+) -> std.realization_reconcile.Reconciliation<LiveDeployAppliedSubject, gunbc.host.host_effect.HostEffectEvidence> {
   live_deploy_apply_via_transport(
     deployment: deployment,
     candidate: candidate,
@@ -695,9 +468,9 @@ fn live_deploy_apply_with_access(
 }
 
 fn live_deploy_retract_with_access(
-  spec: DeploymentSpec,
-  access: DeployAccess,
-) -> Reconciliation<HostEffectIntent, HostEffectEvidence> {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
   live_deploy_retract_via_transport(
     spec: spec,
     transport: access.transport,
@@ -705,50 +478,50 @@ fn live_deploy_retract_with_access(
   )
 }
 
-fn live_deploy_reconciliation_exit<A>(r: Reconciliation<A, HostEffectEvidence>) -> ProcessExit {
-  if reconciliation_converged(r: r) {
-    ExitSuccess
+fn live_deploy_reconciliation_exit<A>(r: std.realization_reconcile.Reconciliation<A, gunbc.host.host_effect.HostEffectEvidence>) -> std.process.ProcessExit {
+  if std.realization_reconcile.reconciliation_converged(r: r) {
+    std.process.ExitSuccess
   } else {
     match r {
-      NotConverged { reason: why, applied: _ } => exit_failure(reason: why)
-      Converged { evidence: _, applied: _ } => ExitSuccess
+      std.realization_reconcile.NotConverged { reason: why, applied: _ } => std.process.exit_failure(reason: why)
+      std.realization_reconcile.Converged { evidence: _, applied: _ } => std.process.ExitSuccess
     }
   }
 }
 
 fn live_deploy_wet_with_access_for_realization(
-  deployment: DesiredDeployment,
-  access: DeployAccess,
-  approval: RouteApproval,
-  realization: RepositoryTransitionRealization,
-) -> ProcessExit {
-  match repository_transition_admission(realization: realization) {
-    LegacyGitFileSyncNotAdmitted { reason: why } => exit_failure(reason: why)
-    RepositoryTransitionAdmitted => live_deploy_admitted_wet_with_access(deployment: deployment, access: access, approval: approval)
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+  realization: gunbc.live_deploy.deployed_tree_scope.RepositoryTransitionRealization,
+) -> std.process.ProcessExit {
+  match gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: realization) {
+    gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSyncNotAdmitted { reason: why } => std.process.exit_failure(reason: why)
+    gunbc.live_deploy.deployed_tree_scope.RepositoryTransitionAdmitted => live_deploy_admitted_wet_with_access(deployment: deployment, access: access, approval: approval)
   }
 }
 
-fn live_deploy_wet_with_access(deployment: DesiredDeployment, access: DeployAccess, approval: RouteApproval) -> ProcessExit {
+fn live_deploy_wet_with_access(deployment: gunbc.live_deploy.desired.DesiredDeployment, access: gunbc.ci.ci_deploy_access.DeployAccess, approval: gunbc.live_deploy.apply_warrant.RouteApproval) -> std.process.ProcessExit {
   live_deploy_wet_with_access_for_realization(
     deployment: deployment,
     access: access,
     approval: approval,
-    realization: deployed_tree_repository_transition,
+    realization: gunbc.live_deploy.deployed_tree_scope.deployed_tree_repository_transition,
   )
 }
 
-fn live_deploy_admitted_wet_with_access(deployment: DesiredDeployment, access: DeployAccess, approval: RouteApproval) -> ProcessExit {
-  match observe_candidate_release() {
-    CandidateUnobservable { cause: why } =>
-      exit_failure(reason: candidate_unobservable_detail(cause: why))
-    CandidateObserved { candidate: candidate } =>
-      match resolve_fleet_converge_plan_artifact_dir() {
-        EnvAbsent { env_name } => exit_failure(reason: join(["live_deploy: ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], ""))
-        EnvEmpty { env_name } => exit_failure(reason: join(["live_deploy: ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], ""))
-        Resolved { dir: artifact_dir } =>
-          match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: artifact_dir) {
-            PreSwapRefused { reason } => exit_failure(reason: reason)
-            PreSwapAdmitted =>
+fn live_deploy_admitted_wet_with_access(deployment: gunbc.live_deploy.desired.DesiredDeployment, access: gunbc.ci.ci_deploy_access.DeployAccess, approval: gunbc.live_deploy.apply_warrant.RouteApproval) -> std.process.ProcessExit {
+  match gunbc.live_deploy.candidate.observe_candidate_release() {
+    gunbc.live_deploy.candidate.CandidateUnobservable { cause: why } =>
+      std.process.exit_failure(reason: gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: why))
+    gunbc.live_deploy.candidate.CandidateObserved { candidate: candidate } =>
+      match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+        gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => std.process.exit_failure(reason: join(["live_deploy: ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], ""))
+        gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => std.process.exit_failure(reason: join(["live_deploy: ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], ""))
+        gunbc.fleet.fleet_plan_artifact_location.Resolved { dir: artifact_dir } =>
+          match gunbc.live_deploy.pre_swap_admission.live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: artifact_dir) {
+            gunbc.live_deploy.pre_swap_admission.PreSwapRefused { reason } => std.process.exit_failure(reason: reason)
+            gunbc.live_deploy.pre_swap_admission.PreSwapAdmitted =>
               live_deploy_candidate_wet_with_access(deployment: deployment, access: access, approval: approval, candidate: candidate)
           }
       }
@@ -756,13 +529,13 @@ fn live_deploy_admitted_wet_with_access(deployment: DesiredDeployment, access: D
 }
 
 fn live_deploy_candidate_wet_with_access(
-  deployment: DesiredDeployment,
-  access: DeployAccess,
-  approval: RouteApproval,
-  candidate: CandidateRelease,
-) -> ProcessExit {
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+) -> std.process.ProcessExit {
   let preflight = live_deploy_access_preflight_for(access: access)
-  if !reconciliation_converged(r: preflight) {
+  if !std.realization_reconcile.reconciliation_converged(r: preflight) {
     live_deploy_reconciliation_exit(r: preflight)
   } else {
     live_deploy_reconciliation_exit(
@@ -771,9 +544,9 @@ fn live_deploy_candidate_wet_with_access(
   }
 }
 
-fn live_deploy_retract_wet_with_access(spec: DeploymentSpec, access: DeployAccess) -> ProcessExit {
+fn live_deploy_retract_wet_with_access(spec: gunbc.live_deploy.spec.DeploymentSpec, access: gunbc.ci.ci_deploy_access.DeployAccess) -> std.process.ProcessExit {
   let preflight = live_deploy_access_preflight_for(access: access)
-  if !reconciliation_converged(r: preflight) {
+  if !std.realization_reconcile.reconciliation_converged(r: preflight) {
     live_deploy_reconciliation_exit(r: preflight)
   } else {
     live_deploy_reconciliation_exit(
@@ -783,26 +556,26 @@ fn live_deploy_retract_wet_with_access(spec: DeploymentSpec, access: DeployAcces
 }
 
 fn approval_broker_dark_install_wet_with_access(
-  spec: DeploymentSpec,
-  access: DeployAccess,
-) -> ProcessExit {
-  match observe_candidate_release() {
-    CandidateUnobservable { cause: why } =>
-      exit_failure(reason: candidate_unobservable_detail(cause: why))
-    CandidateObserved { candidate: candidate } => {
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+) -> std.process.ProcessExit {
+  match gunbc.live_deploy.candidate.observe_candidate_release() {
+    gunbc.live_deploy.candidate.CandidateUnobservable { cause: why } =>
+      std.process.exit_failure(reason: gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: why))
+    gunbc.live_deploy.candidate.CandidateObserved { candidate: candidate } => {
       let preflight = live_deploy_access_preflight_for(access: access)
-      if !reconciliation_converged(r: preflight) {
+      if !std.realization_reconcile.reconciliation_converged(r: preflight) {
         live_deploy_reconciliation_exit(r: preflight)
       } else {
         let mutation = live_deploy_fold(
           spec: spec,
-          effect: LiveDeployApprovalBrokerDarkInstall { spec: spec, candidate: candidate },
+          effect: gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: spec, candidate: candidate },
           transport: access.transport,
           access: access,
-          fixture_actor: Absent,
-          fixture_host: Absent,
+          fixture_actor: std.optional.Absent,
+          fixture_host: std.optional.Absent,
         )
-        if !reconciliation_converged(r: mutation) {
+        if !std.realization_reconcile.reconciliation_converged(r: mutation) {
           live_deploy_reconciliation_exit(r: mutation)
         } else {
           approval_broker_dark_install_readback_exit(spec: spec, candidate: candidate)
@@ -813,27 +586,27 @@ fn approval_broker_dark_install_wet_with_access(
 }
 
 fn approval_broker_readback_poll_attempts() -> Int {
-  second_count(s: approval_broker_readback_poll_bound)
+  std.measure.second_count(s: gunbc.live_deploy.service_ready.approval_broker_readback_poll_bound)
 }
 
 fn approval_broker_liveness_poll(
-  spec: DeploymentSpec,
-  port: Port,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  port: std.types.Port,
   attempt: Int,
-  last: ServeLivenessRead,
-) -> ServeLivenessRead {
+  last: gunbc.serve_liveness.ServeLivenessRead,
+) -> gunbc.serve_liveness.ServeLivenessRead {
   if attempt >= approval_broker_readback_poll_attempts() {
     last
   } else {
-    let read = live_deploy_liveness_get_local(port: port, spec: spec)
+    let read = gunbc.live_deploy.readiness.live_deploy_liveness_get_local(port: port, spec: spec)
     match read {
-      ServeLivenessUnreachable { detail: _ } => {
-        let delay = sleep_delay_seconds_second_carrier_projection(duration: live_deploy_service_ready_poll_cadence)
+      gunbc.serve_liveness.ServeLivenessUnreachable { detail: _ } => {
+        let delay = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_cadence)
         if delay {
           approval_broker_liveness_poll(spec: spec, port: port, attempt: attempt + 1, last: read)
         } else {
-          ServeLivenessUnreachable {
-            detail: "sleep between broker liveness probes failed, so the poll cannot distinguish a slow bind from a dead unit" as NonEmptyStr
+          gunbc.serve_liveness.ServeLivenessUnreachable {
+            detail: "sleep between broker liveness probes failed, so the poll cannot distinguish a slow bind from a dead unit" as std.types.NonEmptyStr
           }
         }
       }
@@ -848,151 +621,151 @@ fn approval_broker_liveness_poll(
   }
 }
 
-fn device_crypto_sidecar_readback_exit(spec: DeploymentSpec, candidate: CandidateRelease) -> ProcessExit {
-  let installed = device_crypto_sidecar_binary_path(spec: spec, revision: RevisionBoundAtEmission { revision: candidate.revision })
-  match observe_executable(arm: OnTheHostItself, path: installed) {
-    MemberObserved { identity: ExecutableIdentity { digest: d } } =>
-      match device_crypto_readback_expectation(gate: device_crypto_gate(r: approval_device_crypto_realization), deployed_digest: d.hex) {
-        Absent => exit_failure(reason: "device-crypto sidecar readback: the broker's own realization is not bound, so it would answer 503 on every device route")
-        Present { value: expectation } =>
-          match device_crypto_sidecar_readback(expectation: expectation) {
-            SidecarReplied { answer: _, admission: _ } => ExitSuccess
-            SidecarReplyFailed { cause: c } =>
-              exit_failure(reason: join(["device-crypto sidecar readback: the running sidecar does not join the installed binary: ", c as String], ""))
+fn device_crypto_sidecar_readback_exit(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease) -> std.process.ProcessExit {
+  let installed = gunbc.live_deploy.emit.device_crypto_sidecar_binary_path(spec: spec, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: candidate.revision })
+  match gunbc.live_deploy.member_observe.observe_executable(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: installed) {
+    gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.ExecutableIdentity { digest: d } } =>
+      match gunbc.auth.approval_device_crypto_client.device_crypto_readback_expectation(gate: gunbc.auth.approval_device_crypto_realization.device_crypto_gate(r: gunbc.auth.approval_device_crypto_realization.approval_device_crypto_realization), deployed_digest: d.hex) {
+        std.optional.Absent => std.process.exit_failure(reason: "device-crypto sidecar readback: the broker's own realization is not bound, so it would answer 503 on every device route")
+        std.optional.Present { value: expectation } =>
+          match gunbc.auth.approval_device_crypto_client.device_crypto_sidecar_readback(expectation: expectation) {
+            gunbc.auth.approval_device_crypto_client.SidecarReplied { answer: _, admission: _ } => std.process.ExitSuccess
+            gunbc.auth.approval_device_crypto_client.SidecarReplyFailed { cause: c } =>
+              std.process.exit_failure(reason: join(["device-crypto sidecar readback: the running sidecar does not join the installed binary: ", c as String], ""))
           }
       }
-    other => exit_failure(reason: join(["device-crypto sidecar readback: the installed sidecar binary ", installed, " could not be observed"], ""))
+    other => std.process.exit_failure(reason: join(["device-crypto sidecar readback: the installed sidecar binary ", installed, " could not be observed"], ""))
   }
 }
 
-fn approval_broker_dark_install_readback_exit(spec: DeploymentSpec, candidate: CandidateRelease) -> ProcessExit {
+fn approval_broker_dark_install_readback_exit(spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease) -> std.process.ProcessExit {
   let port = spec.approval_broker.listen.port
   let read = approval_broker_liveness_poll(
     spec: spec,
     port: port,
     attempt: 0,
-    last: ServeLivenessUnreachable {
-      detail: "the broker liveness endpoint was never reached within the poll bound after the unit was restarted" as NonEmptyStr
+    last: gunbc.serve_liveness.ServeLivenessUnreachable {
+      detail: "the broker liveness endpoint was never reached within the poll bound after the unit was restarted" as std.types.NonEmptyStr
     },
   )
-  let receipt_path = release_locus_tree_receipt_path(
+  let receipt_path = gunbc.live_deploy.release_locus.release_locus_tree_receipt_path(
     root: spec.approval_broker.repo_root as String,
-    revision: RevisionBoundAtEmission { revision: candidate.revision },
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: candidate.revision },
   )
-  let receipt_read = Filesystem.Read(path: receipt_path)
-  let tree_receipt = observe_release_tree_receipt(
+  let receipt_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path)
+  let tree_receipt = gunbc.live_deploy.release_locus.observe_release_tree_receipt(
     success: receipt_read.success,
     body: receipt_read.content,
-    error: join(["reading ", receipt_path, ": ", receipt_read.error], "") as NonEmptyStr,
+    error: join(["reading ", receipt_path, ": ", receipt_read.error], "") as std.types.NonEmptyStr,
   )
-  match dark_install_release_discharged(
+  match gunbc.auth.approval_broker_cutover.dark_install_release_discharged(
     listening_port: port,
     read: read,
     tree_receipt: tree_receipt,
-    expected_release: candidate.revision as String as NonEmptyStr,
+    expected_release: candidate.revision as String as std.types.NonEmptyStr,
   ) {
-    StageAdmitted { stage: _ } => device_crypto_sidecar_readback_exit(spec: spec, candidate: candidate)
-    StageRefused { stage: _, cause: c } =>
-      exit_failure(reason: join([
+    gunbc.auth.approval_broker_cutover.StageAdmitted { stage: _ } => device_crypto_sidecar_readback_exit(spec: spec, candidate: candidate)
+    gunbc.auth.approval_broker_cutover.StageRefused { stage: _, cause: c } =>
+      std.process.exit_failure(reason: join([
         "approval broker install: the unit was written but the release readback (prove-release) refuses: ",
-        cutover_refusal_reason(c: c) as String,
+        gunbc.auth.approval_broker_cutover.cutover_refusal_reason(c: c) as String,
       ], ""))
   }
 }
 
 data microvm_controller_install_attempt_raw: String = "microvm-controller-install"
 
-fn microvm_controller_install_wet() -> ProcessExit
+fn microvm_controller_install_wet() -> std.process.ProcessExit
   uses net: std.resources.Network
 {
-  let releasing = microvm_slots_releasing_their_charge()
-  if length(xs: releasing) > 0 {
-    exit_failure(reason: join(["microvm_controller_install: refused; nothing ran: the realization rows still release the memory charge of ", join(map(releasing, s => runner_slot_instance_name(slot: s)), ", "), ", whose memory is committed to CI width; set those rows to MicrovmSlotRealized (or delete them) in gunbc.runner.runner_slot_allocation microvm_slot_realization_rows so the committed width drops first"], ""))
+  let releasing = gunbc.runner.runner_slot_allocation.microvm_slots_releasing_their_charge()
+  if std.algebra.length(xs: releasing) > 0 {
+    std.process.exit_failure(reason: join(["microvm_controller_install: refused; nothing ran: the realization rows still release the memory charge of ", join(map(releasing, s => gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: s)), ", "), ", whose memory is committed to CI width; set those rows to MicrovmSlotRealized (or delete them) in gunbc.runner.runner_slot_allocation microvm_slot_realization_rows so the committed width drops first"], ""))
   } else {
-  match srv1_root_mutation_inherited_grant(required: microvm_controller_install_root_scopes) {
-    Srv1InheritedGrantRefused { reason: r } => exit_failure(reason: concat("microvm_controller_install: not authorized; nothing ran: ", r))
-    Srv1InheritedGrantAdmitted { grant: _ } =>
-      match live_deploy_prod_role_apply_selection(access: ci_deploy_srv1_access) {
-        DesiredApplyRefused { reason } => exit_failure(reason: reason)
-        DesiredApplySelected { deployment } => microvm_controller_install_over_edge(spec: selected_deployment_spec(row: deployment))
+  match gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_inherited_grant(required: gunbc.fleet.srv1_root_mutation_approval_run.microvm_controller_install_root_scopes) {
+    gunbc.fleet.srv1_root_mutation_approval_run.Srv1InheritedGrantRefused { reason: r } => std.process.exit_failure(reason: concat("microvm_controller_install: not authorized; nothing ran: ", r))
+    gunbc.fleet.srv1_root_mutation_approval_run.Srv1InheritedGrantAdmitted { grant: _ } =>
+      match live_deploy_prod_role_apply_selection(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+        DesiredApplyRefused { reason } => std.process.exit_failure(reason: reason)
+        DesiredApplySelected { deployment } => microvm_controller_install_over_edge(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: deployment))
       }
   }
   }
 }
 
-fn microvm_controller_install_admission_wet() -> ProcessExit
+fn microvm_controller_install_admission_wet() -> std.process.ProcessExit
   uses net: std.resources.Network
 {
   match microvm_controller_install_job_user() {
-    Absent => exit_failure(reason: "microvm_controller_install admission: the job's effective user could not be read, so the deploy slot's tenancy is not confirmed; no key was loaded")
-    Present { value: u } =>
-      if (u as String) != (deploy_slot_job_user as String) {
-        exit_failure(reason: join(["microvm_controller_install admission: the job runs as ", u as String, ", not the deploy slot's ", deploy_slot_job_user as String, "; the administrator's key is loaded only on the deploy slot; no key was loaded"], ""))
+    std.optional.Absent => std.process.exit_failure(reason: "microvm_controller_install admission: the job's effective user could not be read, so the deploy slot's tenancy is not confirmed; no key was loaded")
+    std.optional.Present { value: u } =>
+      if (u as String) != (gunbc.ci.deploy_slot_tenancy.deploy_slot_job_user as String) {
+        std.process.exit_failure(reason: join(["microvm_controller_install admission: the job runs as ", u as String, ", not the deploy slot's ", gunbc.ci.deploy_slot_tenancy.deploy_slot_job_user as String, "; the administrator's key is loaded only on the deploy slot; no key was loaded"], ""))
       } else {
         let reading = microvm_controller_install_deploy_slot_reading()
-        if srv1_deploy_route_switch_admitted(reading: reading) {
-          ExitSuccess
+        if gunbc.runner.runner_slot_job_role.srv1_deploy_route_switch_admitted(reading: reading) {
+          std.process.ExitSuccess
         } else {
-          exit_failure(reason: concat("microvm_controller_install admission: srv1's deploy route is not admitted (gunbc.ci.deploy_route_requirement srv1_deploy_route_requirement): the reading is not the deploy slot's sole tenancy, so the administrator's key is not loaded and nothing runs: ", microvm_controller_install_reading_text(reading: reading)))
+          std.process.exit_failure(reason: concat("microvm_controller_install admission: srv1's deploy route is not admitted (gunbc.ci.deploy_route_requirement srv1_deploy_route_requirement): the reading is not the deploy slot's sole tenancy, so the administrator's key is not loaded and nothing runs: ", microvm_controller_install_reading_text(reading: reading)))
         }
       }
   }
 }
 
-fn microvm_controller_install_job_user() -> NonEmptyStr? {
-  match host_effect_apply(
-    target: HostOs { node: srv1_host },
-    effect: deploy_access_read_principal_effect(),
-    evidence: host_effect_read_evidence,
-    transport: LocalShell,
+fn microvm_controller_install_job_user() -> std.types.NonEmptyStr? {
+  match gunbc.host.host_effect_realize.host_effect_apply(
+    target: (gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host }),
+    effect: gunbc.ci.ci_deploy_access.deploy_access_read_principal_effect(),
+    evidence: gunbc.host.host_effect.host_effect_read_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
   ) {
-    Converged { evidence: ShellEffectApplied { exit_code: code, stdout: out, stderr: _ }, applied: _ } =>
-      deploy_access_principal_line(success: code == 0, stdout: out)
-    Converged { evidence: _, applied: _ } => none
-    NotConverged { reason: _, applied: _ } => none
+    std.realization_reconcile.Converged { evidence: gunbc.host.host_effect.ShellEffectApplied { exit_code: code, stdout: out, stderr: _ }, applied: _ } =>
+      gunbc.ci.ci_deploy_access.deploy_access_principal_line(success: code == 0, stdout: out)
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => none
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => none
   }
 }
 
-fn microvm_controller_install_deploy_slot_reading() -> DeploySlotReading
+fn microvm_controller_install_deploy_slot_reading() -> gunbc.ci.deploy_slot_tenancy.DeploySlotReading
   uses net: std.resources.Network
 {
-  DeploySlotReading {
-    group: observe_runner_group_restriction(
-      name: deploy_slot_runner_group_name,
-      selected_workflow: deploy_slot_selected_workflow(),
-      listed: read_org_runner_groups(organization: org_actions_organization),
+  gunbc.ci.deploy_slot_tenancy.DeploySlotReading {
+    group: gunbc.runner.runner_group_restriction_observation.observe_runner_group_restriction(
+      name: gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name,
+      selected_workflow: gunbc.ci.deploy_slot_tenancy.deploy_slot_selected_workflow(),
+      listed: gunbc.fleet.org_actions_inspection.read_org_runner_groups(organization: gunbc.fleet.org_actions_inspection.org_actions_organization),
     ),
-    host: observe_deploy_slot_host_reading_on_the_slot(slot: srv1_deploy_slot()),
+    host: gunbc.runner.runner_host_file_converge.observe_deploy_slot_host_reading_on_the_slot(slot: gunbc.runner.runner_slot_allocation.srv1_deploy_slot()),
   }
 }
 
-fn microvm_controller_install_reading_text(reading: DeploySlotReading) -> String {
+fn microvm_controller_install_reading_text(reading: gunbc.ci.deploy_slot_tenancy.DeploySlotReading) -> String {
   join([
     "group=", match reading.group {
-      RunnerGroupRestrictedToWorkflow { restriction: r } => join(["restricted id=", to_string(r.group.value), " workflow=", r.selected_workflow as String], "")
-      RunnerGroupRestrictionRefused { name: _, cause: c } => runner_group_restriction_refusal_text(cause: c)
+      gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictedToWorkflow { restriction: r } => join(["restricted id=", to_string(r.group.value), " workflow=", r.selected_workflow as String], "")
+      gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionRefused { name: _, cause: c } => gunbc.runner.runner_group_restriction_observation.runner_group_restriction_refusal_text(cause: c)
     },
-    " ", deploy_slot_host_reading_line(r: reading.host),
+    " ", gunbc.ci.deploy_slot_tenancy.deploy_slot_host_reading_line(r: reading.host),
   ], "")
 }
 
-fn microvm_controller_install_over_edge(spec: DeploymentSpec) -> ProcessExit {
-  match administrator_ssh_target(host: operator_host_srv1) {
-    SshTargetRefused { endpoint: e, refusal: why } => exit_failure(reason: concat("microvm_controller_install: the administrator edge has no target: ", ssh_target_refusal_text(endpoint: e, refusal: why)))
-    SshTargetResolved { target: target } =>
-      match prepare_fleet_ssh_agent_context(attempt_raw: microvm_controller_install_attempt_raw) {
-        FleetSshContextRefused { cause: c } => exit_failure(reason: concat("microvm_controller_install: the administrator edge refused before any leg: ", c))
-        FleetSshContextReady { context: context, receipt: _ } =>
-          match observe_candidate_release() {
-            CandidateUnobservable { cause: why } => exit_failure(reason: candidate_unobservable_detail(cause: why))
-            CandidateObserved { candidate: candidate } => {
-              let mutation = host_effect_apply(
-                target: HostOs { node: spec.target.host },
-                effect: LiveDeployMicrovmControllerInstall { candidate: candidate, elevated: FleetSsh {kind: ProvisioningLeg, target: target, context: context } },
-                evidence: host_effect_identity_evidence,
-                transport: LocalShell,
+fn microvm_controller_install_over_edge(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.process.ProcessExit {
+  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => std.process.exit_failure(reason: concat("microvm_controller_install: the administrator edge has no target: ", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why)))
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } =>
+      match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: microvm_controller_install_attempt_raw) {
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => std.process.exit_failure(reason: concat("microvm_controller_install: the administrator edge refused before any leg: ", c))
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
+          match gunbc.live_deploy.candidate.observe_candidate_release() {
+            gunbc.live_deploy.candidate.CandidateUnobservable { cause: why } => std.process.exit_failure(reason: gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: why))
+            gunbc.live_deploy.candidate.CandidateObserved { candidate: candidate } => {
+              let mutation = gunbc.host.host_effect_realize.host_effect_apply(
+                target: gunbc.host.host_effect.HostOs { node: spec.target.host },
+                effect: gunbc.host.host_effect.LiveDeployMicrovmControllerInstall { candidate: candidate, elevated: gunbc.host.host_effect.FleetSsh {kind: ProvisioningLeg, target: target, context: context } },
+                evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+                transport: gunbc.host.host_effect.LocalShell,
               )
-              if !reconciliation_converged(r: mutation) {
+              if !std.realization_reconcile.reconciliation_converged(r: mutation) {
                 live_deploy_reconciliation_exit(r: mutation)
               } else {
                 microvm_controller_install_readback_exit(candidate: candidate)
@@ -1003,117 +776,117 @@ fn microvm_controller_install_over_edge(spec: DeploymentSpec) -> ProcessExit {
   }
 }
 
-fn microvm_controller_install_readback_exit(candidate: CandidateRelease) -> ProcessExit {
-  let revision = RevisionBoundAtEmission { revision: candidate.revision }
-  let tree = Filesystem.Read(path: release_locus_tree_receipt_path(root: microvm_controller_root, revision: revision))
-  match observe_release_tree_receipt(success: tree.success, body: tree.content, error: tree.error as NonEmptyStr) {
-    TreeReceiptUnreadable { detail: d } =>
-      exit_failure(reason: join(["microvm_controller_install: the locus tree receipt could not be read, so the copy did not complete: ", d as String], ""))
-    TreeReceiptMalformed { detail: d } =>
-      exit_failure(reason: join(["microvm_controller_install: the locus tree receipt is malformed: ", d as String], ""))
-    TreeReceiptObserved { revision: r, installed_digest: _ } =>
+fn microvm_controller_install_readback_exit(candidate: gunbc.live_deploy.candidate_identity.CandidateRelease) -> std.process.ProcessExit {
+  let revision = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: candidate.revision }
+  let tree = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.release_locus.release_locus_tree_receipt_path(root: gunbc.runner.runner_microvm_slot_unit.microvm_controller_root, revision: revision))
+  match gunbc.live_deploy.release_locus.observe_release_tree_receipt(success: tree.success, body: tree.content, error: tree.error as std.types.NonEmptyStr) {
+    gunbc.live_deploy.release_locus.TreeReceiptUnreadable { detail: d } =>
+      std.process.exit_failure(reason: join(["microvm_controller_install: the locus tree receipt could not be read, so the copy did not complete: ", d as String], ""))
+    gunbc.live_deploy.release_locus.TreeReceiptMalformed { detail: d } =>
+      std.process.exit_failure(reason: join(["microvm_controller_install: the locus tree receipt is malformed: ", d as String], ""))
+    gunbc.live_deploy.release_locus.TreeReceiptObserved { revision: r, installed_digest: _ } =>
       if (r as String) != (candidate.revision as String) {
-        exit_failure(reason: join(["microvm_controller_install: the locus tree receipt names ", r as String, " and this install's candidate is ", candidate.revision as String], ""))
+        std.process.exit_failure(reason: join(["microvm_controller_install: the locus tree receipt names ", r as String, " and this install's candidate is ", candidate.revision as String], ""))
       } else {
         match microvm_controller_vmm_readback_exit(revision: revision) {
-          ExitSuccess => if workspace_executor_installed_adapter_matches(
-            release_dir: release_locus_dir(root: microvm_controller_root, revision: revision),
-            slot: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot())) {
-            match workspace_installed_image(release_dir: release_locus_dir(root: microvm_controller_root, revision: revision), identity: workspace_demo_image_identity()) {
-              WorkspaceImageVerified { image: _ } => ExitSuccess
-              WorkspaceImageRefused { reason } => exit_failure(reason: concat("microvm_controller_install: ", reason))
+          std.process.ExitSuccess => if gunbc.workspace_commissioning_executor_input.workspace_executor_installed_adapter_matches(
+            release_dir: gunbc.live_deploy.release_locus.release_locus_dir(root: gunbc.runner.runner_microvm_slot_unit.microvm_controller_root, revision: revision),
+            slot: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot())) {
+            match gunbc.runner.workspace_guest_image.workspace_installed_image(release_dir: gunbc.live_deploy.release_locus.release_locus_dir(root: gunbc.runner.runner_microvm_slot_unit.microvm_controller_root, revision: revision), identity: gunbc.workspace_artifact_policy.workspace_demo_image_identity()) {
+              gunbc.runner.workspace_guest_image.WorkspaceImageVerified { image: _ } => std.process.ExitSuccess
+              gunbc.runner.workspace_guest_image.WorkspaceImageRefused { reason } => std.process.exit_failure(reason: concat("microvm_controller_install: ", reason))
             }
-          } else { exit_failure(reason: "microvm_controller_install: executor scripts or loaded unit failed exact readback") }
+          } else { std.process.exit_failure(reason: "microvm_controller_install: executor scripts or loaded unit failed exact readback") }
           refused => refused
         }
       }
   }
 }
 
-fn microvm_controller_vmm_readback_exit(revision: ReleaseRevisionBinding) -> ProcessExit {
-  let vmm = Filesystem.Read(path: microvm_controller_vmm_receipt_path(revision: revision))
+fn microvm_controller_vmm_readback_exit(revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.process.ProcessExit {
+  let vmm = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.live_deploy.emit.microvm_controller_vmm_receipt_path(revision: revision))
   if !vmm.success {
-    exit_failure(reason: join(["microvm_controller_install: the VMM receipt could not be read, so the Firecracker and jailer installs did not complete: ", vmm.error], ""))
-  } else if !string_contains(s: vmm.content, pattern: microvm_controller_vmm_name) || !string_contains(s: vmm.content, pattern: microvm_controller_jailer_name) {
-    exit_failure(reason: join(["microvm_controller_install: the VMM receipt does not name both binaries: ", vmm.content], ""))
+    std.process.exit_failure(reason: join(["microvm_controller_install: the VMM receipt could not be read, so the Firecracker and jailer installs did not complete: ", vmm.error], ""))
+  } else if !string_contains(s: vmm.content, pattern: gunbc.runner.runner_microvm_slot_unit.microvm_controller_vmm_name) || !string_contains(s: vmm.content, pattern: gunbc.runner.runner_microvm_slot_unit.microvm_controller_jailer_name) {
+    std.process.exit_failure(reason: join(["microvm_controller_install: the VMM receipt does not name both binaries: ", vmm.content], ""))
   } else {
     microvm_readiness_store_substrate_readback_exit()
   }
 }
 
-fn microvm_readiness_store_substrate_readback_exit() -> ProcessExit {
-  match read_store_ownership(path: cell_readiness_store_location) {
-    OwnershipUnread { reason: detail } => exit_failure(reason: join(["microvm_controller_install: readiness directory unreadable: ", detail as String], ""))
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } =>
-      exit_failure(reason: "microvm_controller_install: readiness directory is not root-authoritative")
-    OwnershipRead { ownership: StoreRootOwned } => microvm_commissioning_store_substrate_readback_exit()
+fn microvm_readiness_store_substrate_readback_exit() -> std.process.ProcessExit {
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: gunbc.runner.runner_microvm_cell_readiness_location.cell_readiness_store_location) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: detail } => std.process.exit_failure(reason: join(["microvm_controller_install: readiness directory unreadable: ", detail as String], ""))
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } =>
+      std.process.exit_failure(reason: "microvm_controller_install: readiness directory is not root-authoritative")
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => microvm_commissioning_store_substrate_readback_exit()
   }
 }
 
-fn microvm_commissioning_store_substrate_readback_exit() -> ProcessExit {
-  match read_store_ownership(path: workspace_commissioning_store_location) {
-    OwnershipUnread { reason: detail } => exit_failure(reason: join(["microvm_controller_install: commissioning directory unreadable: ", detail as String], ""))
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } =>
-      exit_failure(reason: "microvm_controller_install: commissioning directory is not root-authoritative")
-    OwnershipRead { ownership: StoreRootOwned } => microvm_slot_unit_load_readback_exit()
+fn microvm_commissioning_store_substrate_readback_exit() -> std.process.ProcessExit {
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: gunbc.workspace_commissioning_location.workspace_commissioning_store_location) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: detail } => std.process.exit_failure(reason: join(["microvm_controller_install: commissioning directory unreadable: ", detail as String], ""))
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } =>
+      std.process.exit_failure(reason: "microvm_controller_install: commissioning directory is not root-authoritative")
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => microvm_slot_unit_load_readback_exit()
   }
 }
 
-fn microvm_slot_unit_load_readback_exit() -> ProcessExit {
-  match microvm_unit_load_readback(unit: microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot()))) {
-    ExitSuccess => match microvm_unit_load_readback(unit: workspace_executor_unit_instance_name(
-      slot: runner_slot_instance_name(slot: srv1_microvm_shakedown_slot()))) {
-      ExitSuccess => if microvm_controller_requires_ci_reservation_unit() {
-        microvm_unit_load_readback(unit: microvm_slot_reserve_unit_name)
-      } else { ExitSuccess }
+fn microvm_slot_unit_load_readback_exit() -> std.process.ProcessExit {
+  match microvm_unit_load_readback(unit: gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot()))) {
+    std.process.ExitSuccess => match microvm_unit_load_readback(unit: gunbc.workspace_commissioning_executor_unit.workspace_executor_unit_instance_name(
+      slot: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot()))) {
+      std.process.ExitSuccess => if gunbc.runner.runner_microvm_slot_unit.microvm_controller_requires_ci_reservation_unit() {
+        microvm_unit_load_readback(unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name)
+      } else { std.process.ExitSuccess }
       refused => refused
     }
     refused => refused
   }
 }
 
-fn microvm_unit_load_readback(unit: NonEmptyStr) -> ProcessExit {
-  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: LoadState))
+fn microvm_unit_load_readback(unit: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.LoadState))
   if !shown.success {
-    exit_failure(reason: join(["microvm_controller_install: LoadState of ", unit as String, " could not be read"], ""))
-  } else if trim(s: shown.value) != "loaded" {
-    exit_failure(reason: join(["microvm_controller_install: ", unit as String, " is not loaded after the install (LoadState=", trim(s: shown.value), ")"], ""))
+    std.process.exit_failure(reason: join(["microvm_controller_install: LoadState of ", unit as String, " could not be read"], ""))
+  } else if std.algebra.trim(s: shown.value) != "loaded" {
+    std.process.exit_failure(reason: join(["microvm_controller_install: ", unit as String, " is not loaded after the install (LoadState=", std.algebra.trim(s: shown.value), ")"], ""))
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-fn approval_broker_dark_install_wet() -> ProcessExit {
-  match live_deploy_prod_role_apply_selection(access: ci_deploy_srv1_access) {
-    DesiredApplyRefused { reason } => exit_failure(reason: reason)
+fn approval_broker_dark_install_wet() -> std.process.ProcessExit {
+  match live_deploy_prod_role_apply_selection(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+    DesiredApplyRefused { reason } => std.process.exit_failure(reason: reason)
     DesiredApplySelected { deployment } =>
       approval_broker_dark_install_wet_with_access(
-        spec: selected_deployment_spec(row: deployment),
-        access: ci_deploy_srv1_access,
+        spec: gunbc.live_deploy.desired.selected_deployment_spec(row: deployment),
+        access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
       )
   }
 }
 
 type DesiredApplySelection
-  = DesiredApplySelected { deployment: DesiredDeployment }
+  = DesiredApplySelected { deployment: gunbc.live_deploy.desired.DesiredDeployment }
   | DesiredApplyRefused { reason: String }
 
-fn live_deploy_desired_apply_selection(instance_id: String, access: DeployAccess) -> DesiredApplySelection {
-  match desired_deployment_for_instance_id(instance_id: instance_id) {
-    DesiredDeploymentUnknownInstanceId { instance_id: id } =>
+fn live_deploy_desired_apply_selection(instance_id: String, access: gunbc.ci.ci_deploy_access.DeployAccess) -> DesiredApplySelection {
+  match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance_id) {
+    gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id: id } =>
       DesiredApplyRefused { reason: join(["live_deploy apply: DesiredDeploymentUnknownInstanceId '", id, "' names no row of desired_deployment_roster"], "") }
-    DesiredDeploymentRosterRefused { refusal } =>
+    gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal } =>
       match refusal {
-        DesiredRosterSameHostCollision { host } =>
+        gunbc.live_deploy.desired.DesiredRosterSameHostCollision { host } =>
           DesiredApplyRefused { reason: join(["live_deploy apply: DesiredRosterSameHostCollision on host ", host], "") }
-        DesiredRosterDuplicateInstanceId { instance_id: dup } =>
+        gunbc.live_deploy.desired.DesiredRosterDuplicateInstanceId { instance_id: dup } =>
           DesiredApplyRefused { reason: join(["live_deploy apply: DesiredRosterDuplicateInstanceId ", dup], "") }
       }
-    DesiredDeploymentFound { row } => desired_apply_host_checked(row: row, instance_id: instance_id, access: access)
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row } => desired_apply_host_checked(row: row, instance_id: instance_id, access: access)
   }
 }
 
-fn desired_apply_host_checked(row: DesiredDeployment, instance_id: String, access: DeployAccess) -> DesiredApplySelection {
+fn desired_apply_host_checked(row: gunbc.live_deploy.desired.DesiredDeployment, instance_id: String, access: gunbc.ci.ci_deploy_access.DeployAccess) -> DesiredApplySelection {
   if (row.target.host.identity as String) != (access.host.identity as String) {
     DesiredApplyRefused { reason: join(["live_deploy apply: DesiredApplyHostMismatch — row '", instance_id, "' targets ", row.target.host.identity as String, " but the access reaches ", access.host.identity as String], "") }
   } else {
@@ -1121,49 +894,49 @@ fn desired_apply_host_checked(row: DesiredDeployment, instance_id: String, acces
   }
 }
 
-fn live_deploy_prod_role_apply_selection(access: DeployAccess) -> DesiredApplySelection {
-  live_deploy_prod_role_apply_selection_under(selected: prod_role_desired_deployment(), access: access)
+fn live_deploy_prod_role_apply_selection(access: gunbc.ci.ci_deploy_access.DeployAccess) -> DesiredApplySelection {
+  live_deploy_prod_role_apply_selection_under(selected: gunbc.live_deploy.desired.prod_role_desired_deployment(), access: access)
 }
 
-fn live_deploy_prod_role_apply_selection_under(selected: ProdRoleDeployment, access: DeployAccess) -> DesiredApplySelection {
+fn live_deploy_prod_role_apply_selection_under(selected: gunbc.live_deploy.desired.ProdRoleDeployment, access: gunbc.ci.ci_deploy_access.DeployAccess) -> DesiredApplySelection {
   match selected {
-    ProdRoleDeploymentRefused { cause } =>
-      DesiredApplyRefused { reason: join(["live_deploy apply: ", prod_role_realization_refusal_detail(cause: cause)], "") }
-    ProdRoleDeploymentRosterRefused { refusal } =>
-      DesiredApplyRefused { reason: join(["live_deploy apply: ", desired_roster_refusal_detail(refusal: refusal)], "") }
-    ProdRoleDeploymentHolderRowMismatch { holder, rostered } =>
-      DesiredApplyRefused { reason: join(["live_deploy apply: ", prod_role_deployment_mismatch_detail(holder: holder, rostered: rostered)], "") }
-    ProdRoleDeploymentSelected { deployment } =>
-      desired_apply_host_checked(row: deployment, instance_id: instance_id_text(id: deployment.instance.instance_id), access: access)
+    gunbc.live_deploy.desired.ProdRoleDeploymentRefused { cause } =>
+      DesiredApplyRefused { reason: join(["live_deploy apply: ", gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: cause)], "") }
+    gunbc.live_deploy.desired.ProdRoleDeploymentRosterRefused { refusal } =>
+      DesiredApplyRefused { reason: join(["live_deploy apply: ", gunbc.live_deploy.desired.desired_roster_refusal_detail(refusal: refusal)], "") }
+    gunbc.live_deploy.desired.ProdRoleDeploymentHolderRowMismatch { holder, rostered } =>
+      DesiredApplyRefused { reason: join(["live_deploy apply: ", gunbc.live_deploy.desired.prod_role_deployment_mismatch_detail(holder: holder, rostered: rostered)], "") }
+    gunbc.live_deploy.desired.ProdRoleDeploymentSelected { deployment } =>
+      desired_apply_host_checked(row: deployment, instance_id: gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id), access: access)
   }
 }
 
-data live_deploy_srv1_root_mutation_job_approval: RouteApproval = RouteHoldsApproval {
+data live_deploy_srv1_root_mutation_job_approval: gunbc.live_deploy.apply_warrant.RouteApproval = gunbc.live_deploy.apply_warrant.RouteHoldsApproval {
   route: "the srv1 root-mutation CI job",
   approval: "the job-filed approval (gunbc.design_ruling srv1_root_mutation_approval_is_filed_by_the_job)",
 }
 
-fn live_deploy_apply_prod_role_wet() -> ProcessExit {
+fn live_deploy_apply_prod_role_wet() -> std.process.ProcessExit {
   live_deploy_prod_role_wrapped_wet(
-    access: ci_deploy_srv1_access,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
     approval: live_deploy_srv1_root_mutation_job_approval,
     entry_function: "live_deploy_apply_prod_role_wet",
   )
 }
 
-fn live_deploy_apply_prod_role_operator_wet() -> ProcessExit {
-  exit_failure(
+fn live_deploy_apply_prod_role_operator_wet() -> std.process.ProcessExit {
+  std.process.exit_failure(
     reason: "OperatorLocalDeployDissolved: the operator-run srv1 apply route is retired (operator decision msg_1d9d597d) — its access files root effects over SshShell to srv1 while the deployment-execution lease is a LocalExec lock on the invoking host, so it could not be fenced where it mutates; the receipted CI transaction (live_deploy_apply_prod_role_transaction_wet) is the deploy path",
   )
 }
 
 fn live_deploy_prod_role_wrapped_wet(
-  access: DeployAccess,
-  approval: RouteApproval,
-  entry_function: NonEmptyStr,
-) -> ProcessExit {
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+  entry_function: std.types.NonEmptyStr,
+) -> std.process.ProcessExit {
   match live_deploy_prod_role_apply_selection(access: access) {
-    DesiredApplyRefused { reason } => exit_failure(reason: reason)
+    DesiredApplyRefused { reason } => std.process.exit_failure(reason: reason)
     DesiredApplySelected { deployment } => live_deploy_prod_role_gate_verdict_exit(
       deployment: deployment,
       access: access,
@@ -1174,23 +947,23 @@ fn live_deploy_prod_role_wrapped_wet(
 }
 
 fn live_deploy_prod_role_gate_verdict_exit(
-  deployment: DesiredDeployment,
-  access: DeployAccess,
-  approval: RouteApproval,
-  verdict: DeploymentExecutionEntryVerdict,
-) -> ProcessExit {
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+  verdict: gunbc.live_deploy.deployment_execution_lease.DeploymentExecutionEntryVerdict,
+) -> std.process.ProcessExit {
   match verdict {
-    ProceedUnlocked {} => live_deploy_wet_with_access(deployment: deployment, access: access, approval: approval)
-    ChildAdmitted { inode_identity: _ } => live_deploy_wet_with_access(deployment: deployment, access: access, approval: approval)
-    OuterRan {} => ExitSuccess
-    OuterHeldByOther {} =>
-      exit_failure(reason: "live_deploy prod-role apply: another writer of this deployment held the execution lease past the bounded wait — the fenced continuation provably never started and nothing was mutated (the next run re-arms)")
-    OuterFailed { exit_code: code, stderr: err } =>
-      exit_failure(
+    gunbc.live_deploy.deployment_execution_lease.ProceedUnlocked {} => live_deploy_wet_with_access(deployment: deployment, access: access, approval: approval)
+    gunbc.live_deploy.deployment_execution_lease.ChildAdmitted { inode_identity: _ } => live_deploy_wet_with_access(deployment: deployment, access: access, approval: approval)
+    gunbc.live_deploy.deployment_execution_lease.OuterRan {} => std.process.ExitSuccess
+    gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {} =>
+      std.process.exit_failure(reason: "live_deploy prod-role apply: another writer of this deployment held the execution lease past the bounded wait — the fenced continuation provably never started and nothing was mutated (the next run re-arms)")
+    gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code: code, stderr: err } =>
+      std.process.exit_failure(
         reason: join(
           [
             "live_deploy prod-role apply: the fenced continuation did not complete (exit ",
-            int_to_decimal_string(value: code),
+            std.integer.int_to_decimal_string(value: code),
             "): ",
             err,
             " — whether it started is not established (flock can fail before launching)",
@@ -1198,75 +971,68 @@ fn live_deploy_prod_role_gate_verdict_exit(
           "",
         ),
       )
-    EntryRefused { cause: cause } =>
-      exit_failure(reason: concat("live_deploy prod-role apply: the deployment-execution gate refused — no lease, no effects: ", cause))
+    gunbc.live_deploy.deployment_execution_lease.EntryRefused { cause: cause } =>
+      std.process.exit_failure(reason: concat("live_deploy prod-role apply: the deployment-execution gate refused — no lease, no effects: ", cause))
   }
 }
 
-data live_deploy_base_root_owner_root: NonEmptyStr = "root"
-data live_deploy_base_root_owner_ci_job_user: NonEmptyStr = "ghrunner"
-
-data live_deploy_apply_entry_file: NonEmptyStr = "dag/gunbc/live_deploy/apply.dag"
+data live_deploy_apply_entry_file: std.types.NonEmptyStr = "dag/gunbc/live_deploy/apply.dag"
 
 fn live_deploy_deployment_execution_gate(
-  deployment: DesiredDeployment,
-  entry_function: NonEmptyStr,
-) -> DeploymentExecutionEntryVerdict {
-  let spec = selected_deployment_spec(row: deployment)
-  deployment_execution_lease_entry_gate(
-    marker: shell.Env.Get(name: deployment_execution_lease_child_role_env as String).value,
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  entry_function: std.types.NonEmptyStr,
+) -> gunbc.live_deploy.deployment_execution_lease.DeploymentExecutionEntryVerdict {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: deployment)
+  gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_entry_gate(
+    marker: extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String).value,
     mode: deployment.pair_delivery,
     host_identity: deployment.instance.host_identity,
     deployment_name: deployment.instance.deployment.name,
     instance_id: deployment.instance.instance_id,
-    wait: belt_tick_run_bound,
+    wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound,
     expected_entry_file: live_deploy_apply_entry_file,
     expected_entry_function: entry_function,
-    allowed_base_root_owners: [
-      live_deploy_base_root_owner_root,
-      live_deploy_base_root_owner_ci_job_user,
-      spec.service.service_user,
-    ],
-    self_digest: shell.Env.Get(name: deployment_execution_lease_self_digest_env as String).value,
+    allowed_base_root_owners: gunbc.live_deploy.spec.deployment_allowed_base_root_owners(spec: spec),
+    self_digest: extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_self_digest_env as String).value,
   )
 }
 
-fn live_deploy_retract_prod_role_wet() -> ProcessExit {
-  live_deploy_prod_role_retract_wet_with_access(access: ci_deploy_srv1_access)
+fn live_deploy_retract_prod_role_wet() -> std.process.ProcessExit {
+  live_deploy_prod_role_retract_wet_with_access(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
 }
 
-fn live_deploy_prod_role_retract_wet_with_access(access: DeployAccess) -> ProcessExit {
+fn live_deploy_prod_role_retract_wet_with_access(access: gunbc.ci.ci_deploy_access.DeployAccess) -> std.process.ProcessExit {
   match live_deploy_prod_role_apply_selection(access: access) {
-    DesiredApplyRefused { reason } => exit_failure(reason: reason)
+    DesiredApplyRefused { reason } => std.process.exit_failure(reason: reason)
     DesiredApplySelected { deployment } =>
-      live_deploy_retract_wet_with_access(spec: selected_deployment_spec(row: deployment), access: access)
+      live_deploy_retract_wet_with_access(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: deployment), access: access)
   }
 }
 
 
-fn live_deploy_post_apply_readiness(spec: DeploymentSpec, access: DeployAccess) -> LiveDeployReadinessOutcome {
-  match live_deploy_healthz_get_for_port(port: deployment_plan_listen_port(spec: spec), spec: spec, transport: access.transport) {
-    HealthzProbeRefused { probe_error: e } => LiveDeployReadinessRefused { detail: e }
-    HealthzAnsweredUnhealthy { status, detail } =>
-      LiveDeployReadinessRefused { detail: join(["the post-apply healthz answered ", to_string(status) as String, " and named no release: ", detail], "") }
-    HealthzBodyRead { body: b } =>
-      match observe_running_release_identity(healthz_body: b) {
-        RunningReleaseIdentified { observation: o } =>
-          LiveDeployReadinessObserved { revision: o.revision as String, surface: o.surface_bundle_identity.digest as String }
-        RunningReleaseUnidentified { cause: c } => LiveDeployReadinessRefused { detail: running_release_unidentified_detail(cause: c) }
+fn live_deploy_post_apply_readiness(spec: gunbc.live_deploy.spec.DeploymentSpec, access: gunbc.ci.ci_deploy_access.DeployAccess) -> gunbc.live_deploy.apply_receipt.LiveDeployReadinessOutcome {
+  match gunbc.live_deploy.readiness.live_deploy_healthz_get_for_port(port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec), spec: spec, transport: access.transport) {
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: e } => gunbc.live_deploy.apply_receipt.LiveDeployReadinessRefused { detail: e }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status, detail } =>
+      gunbc.live_deploy.apply_receipt.LiveDeployReadinessRefused { detail: join(["the post-apply healthz answered ", to_string(status) as String, " and named no release: ", detail], "") }
+    gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: b } =>
+      match gunbc.running_release_identity.observe_running_release_identity(healthz_body: b) {
+        gunbc.running_release_identity.RunningReleaseIdentified { observation: o } =>
+          gunbc.live_deploy.apply_receipt.LiveDeployReadinessObserved { revision: o.revision as String, surface: o.surface_bundle_identity.digest as String }
+        gunbc.running_release_identity.RunningReleaseUnidentified { cause: c } => gunbc.live_deploy.apply_receipt.LiveDeployReadinessRefused { detail: gunbc.live_deploy.readiness.running_release_unidentified_detail(cause: c) }
       }
   }
 }
 
-fn live_deploy_write_apply_receipt(spec: DeploymentSpec, receipt: LiveDeployApplyReceipt, exit: ProcessExit) -> ProcessExit {
-  let dir = live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
-  let path = live_deploy_apply_receipt_artifact_path_for(instance_id: spec.instance_id as String)
-  match run_shell_commands(commands: [mkdir_parents_command(path: dir)], transport: LocalExec) {
-    ExitFailure { code: _, reason: why } => exit_failure(reason: join(["live_deploy apply: receipt dir refused: ", why], ""))
-    ExitSuccess => {
-      let wrote = Filesystem.Write(path: path, content: serialize_json(v: live_deploy_apply_receipt_json(r: receipt)))
+fn live_deploy_write_apply_receipt(spec: gunbc.live_deploy.spec.DeploymentSpec, receipt: gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt, exit: std.process.ProcessExit) -> std.process.ProcessExit {
+  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
+  let path = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_artifact_path_for(instance_id: spec.instance_id as String)
+  match gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.mkdir.mkdir_parents_command(path: dir)], transport: extdeps.exec.command.LocalExec) {
+    std.process.ExitFailure { code: _, reason: why } => std.process.exit_failure(reason: join(["live_deploy apply: receipt dir refused: ", why], ""))
+    std.process.ExitSuccess => {
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: receipt)))
       if !wrote.success {
-        exit_failure(reason: join(["live_deploy apply: receipt write refused at ", path, ": ", wrote.error], ""))
+        std.process.exit_failure(reason: join(["live_deploy apply: receipt write refused at ", path, ": ", wrote.error], ""))
       } else {
         exit
       }
@@ -1277,44 +1043,44 @@ fn live_deploy_write_apply_receipt(spec: DeploymentSpec, receipt: LiveDeployAppl
 data live_deploy_transaction_name: String = "live_deploy_apply_prod_role_transaction_wet"
 
 fn live_deploy_transaction_refused(
-  deployment: DesiredDeployment,
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
   arm: String,
   detail: String,
-  exit: ProcessExit,
-) -> ProcessExit {
+  exit: std.process.ProcessExit,
+) -> std.process.ProcessExit {
   live_deploy_refused_with_receipt(transaction: live_deploy_transaction_name, deployment: deployment, arm: arm, detail: detail, exit: exit)
 }
 
 fn live_deploy_refused_with_receipt(
   transaction: String,
-  deployment: DesiredDeployment,
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
   arm: String,
   detail: String,
-  exit: ProcessExit,
-) -> ProcessExit {
-  let spec = selected_deployment_spec(row: deployment)
-  let receipt = LiveDeployTransactionRefusalReceipt {
-    schema: live_deploy_transaction_refusal_schema,
+  exit: std.process.ProcessExit,
+) -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: deployment)
+  let receipt = gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
+    schema: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_schema,
     transaction: transaction,
-    target: deployment_plan_host_identity(spec: spec),
+    target: gunbc.live_deploy.spec.deployment_plan_host_identity(spec: spec),
     instance_id: spec.instance_id as String,
     arm: arm,
     detail: detail,
-    completed_at: clock_now_probed_at_or_unknown() as String,
+    completed_at: gunbc.clock_read.clock_now_probed_at_or_unknown() as String,
     receipt_identity: "",
   }
-  let dir = live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
-  let path = live_deploy_transaction_refusal_path_for(instance_id: spec.instance_id as String)
-  match run_shell_commands(commands: [mkdir_parents_command(path: dir)], transport: LocalExec) {
-    ExitFailure { code: _, reason: why } =>
-      exit_failure(reason: join(["live_deploy transaction: ", arm, " (", detail, "); refusal-receipt dir refused: ", why], ""))
-    ExitSuccess => {
-      let wrote = Filesystem.Write(
+  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
+  let path = gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_path_for(instance_id: spec.instance_id as String)
+  match gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.mkdir.mkdir_parents_command(path: dir)], transport: extdeps.exec.command.LocalExec) {
+    std.process.ExitFailure { code: _, reason: why } =>
+      std.process.exit_failure(reason: join(["live_deploy transaction: ", arm, " (", detail, "); refusal-receipt dir refused: ", why], ""))
+    std.process.ExitSuccess => {
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: path,
-        content: serialize_json(v: live_deploy_transaction_refusal_json(r: receipt)),
+        content: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_json(r: receipt)),
       )
       if !wrote.success {
-        exit_failure(
+        std.process.exit_failure(
           reason: join(["live_deploy transaction: ", arm, " (", detail, "); refusal-receipt write refused at ", path, ": ", wrote.error], ""),
         )
       } else {
@@ -1325,16 +1091,16 @@ fn live_deploy_refused_with_receipt(
 }
 
 fn live_deploy_apply_receipt_for(
-  spec: DeploymentSpec,
-  candidate: CandidateRelease,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
   candidate_tree: String,
-  apply_outcome: LiveDeployApplyOutcome,
-  role_singleton_disposition: LiveDeployRoleSingletonDisposition,
-  readiness: LiveDeployReadinessOutcome,
-  provenance: LiveDeployApplyProvenance,
-) -> LiveDeployApplyReceipt {
-  LiveDeployApplyReceipt {
-    target: deployment_plan_host_identity(spec: spec),
+  apply_outcome: gunbc.live_deploy.apply_receipt.LiveDeployApplyOutcome,
+  role_singleton_disposition: gunbc.live_deploy.apply_receipt.LiveDeployRoleSingletonDisposition,
+  readiness: gunbc.live_deploy.apply_receipt.LiveDeployReadinessOutcome,
+  provenance: gunbc.live_deploy.apply_receipt.LiveDeployApplyProvenance,
+) -> gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
+  gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
+    target: gunbc.live_deploy.spec.deployment_plan_host_identity(spec: spec),
     instance_id: spec.instance_id as String,
     candidate_revision: candidate.revision as String,
     candidate_surface_identity: candidate.expected_surface_identity.digest as String,
@@ -1343,56 +1109,56 @@ fn live_deploy_apply_receipt_for(
     role_singleton_disposition: role_singleton_disposition,
     readiness: readiness,
     provenance: provenance,
-    completed_at: clock_now_probed_at_or_unknown() as String,
+    completed_at: gunbc.clock_read.clock_now_probed_at_or_unknown() as String,
   }
 }
 
-fn role_singleton_disposition_of(admission: RoleSingletonAdmission) -> LiveDeployRoleSingletonDisposition admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
+fn role_singleton_disposition_of(admission: gunbc.live_deploy.role_singleton_convergence.RoleSingletonAdmission) -> gunbc.live_deploy.apply_receipt.LiveDeployRoleSingletonDisposition admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
 ] {
-  role_singleton_disposition_of_decision(decision: admitted_decision(admission: admission))
+  role_singleton_disposition_of_decision(decision: gunbc.live_deploy.role_singleton_convergence.admitted_decision(admission: admission))
 }
 
-fn role_singleton_disposition_of_decision(decision: RoleSingletonConvergence) -> LiveDeployRoleSingletonDisposition {
+fn role_singleton_disposition_of_decision(decision: gunbc.live_deploy.role_singleton_convergence.RoleSingletonConvergence) -> gunbc.live_deploy.apply_receipt.LiveDeployRoleSingletonDisposition {
   match decision {
-    RoleSingletonNoop => RoleSingletonsNoop
-    RoleSingletonInPlace { global_unobservable } => RoleSingletonsInPlace { global_unobservable: global_unobservable |> map(h => h as String) }
-    RoleSingletonInstall { holder } => RoleSingletonsInstalled { deployment: holder.instance.deployment.name as String, host: holder.instance.host_identity as String }
-    RoleSingletonRefused { cause } => RoleSingletonsRefusedBeforeApply { detail: role_singleton_refusal_detail(cause: cause) }
+    gunbc.live_deploy.role_singleton_convergence.RoleSingletonNoop => gunbc.live_deploy.apply_receipt.RoleSingletonsNoop
+    gunbc.live_deploy.role_singleton_convergence.RoleSingletonInPlace { global_unobservable } => gunbc.live_deploy.apply_receipt.RoleSingletonsInPlace { global_unobservable: global_unobservable |> map(h => h as String) }
+    gunbc.live_deploy.role_singleton_convergence.RoleSingletonInstall { holder } => gunbc.live_deploy.apply_receipt.RoleSingletonsInstalled { deployment: holder.instance.deployment.name as String, host: holder.instance.host_identity as String }
+    gunbc.live_deploy.role_singleton_convergence.RoleSingletonRefused { cause } => gunbc.live_deploy.apply_receipt.RoleSingletonsRefusedBeforeApply { detail: gunbc.live_deploy.role_singleton_convergence.role_singleton_refusal_detail(cause: cause) }
   }
 }
 
 fn live_deploy_receipted_decided(
-  deployment: DesiredDeployment,
-  access: DeployAccess,
-  approval: RouteApproval,
-  candidate: CandidateRelease,
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
   candidate_tree: String,
-  provenance: LiveDeployApplyProvenance,
-) -> ProcessExit {
-  let spec = selected_deployment_spec(row: deployment)
+  provenance: gunbc.live_deploy.apply_receipt.LiveDeployApplyProvenance,
+) -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: deployment)
   let preflight = live_deploy_access_preflight_for(access: access)
-  if !reconciliation_converged(r: preflight) {
+  if !std.realization_reconcile.reconciliation_converged(r: preflight) {
     live_deploy_write_apply_receipt(
       spec: spec,
-      receipt: live_deploy_apply_receipt_for(spec: spec, candidate: candidate, candidate_tree: candidate_tree, apply_outcome: LiveDeployApplyNotConverged { reason: (match preflight { NotConverged { reason: why, applied: _ } => why  Converged { evidence: _, applied: _ } => "preflight" }) }, role_singleton_disposition: RoleSingletonsRefusedBeforeApply { detail: "not assessed: the access preflight refused first" }, readiness: LiveDeployReadinessRefused { detail: "not observed: preflight refused" }, provenance: provenance),
+      receipt: live_deploy_apply_receipt_for(spec: spec, candidate: candidate, candidate_tree: candidate_tree, apply_outcome: gunbc.live_deploy.apply_receipt.LiveDeployApplyNotConverged { reason: (match preflight { std.realization_reconcile.NotConverged { reason: why, applied: _ } => why  std.realization_reconcile.Converged { evidence: _, applied: _ } => "preflight" }) }, role_singleton_disposition: gunbc.live_deploy.apply_receipt.RoleSingletonsRefusedBeforeApply { detail: "not assessed: the access preflight refused first" }, readiness: gunbc.live_deploy.apply_receipt.LiveDeployReadinessRefused { detail: "not observed: preflight refused" }, provenance: provenance),
       exit: live_deploy_reconciliation_exit(r: preflight),
     )
   } else {
-    match assess_and_admit(deployment: deployment) {
-      RoleSingletonNotAdmitted { cause } => {
-        let why = role_singleton_refusal_detail(cause: cause)
+    match gunbc.live_deploy.role_singleton_convergence.assess_and_admit(deployment: deployment) {
+      gunbc.live_deploy.role_singleton_convergence.RoleSingletonNotAdmitted { cause } => {
+        let why = gunbc.live_deploy.role_singleton_convergence.role_singleton_refusal_detail(cause: cause)
         live_deploy_write_apply_receipt(
           spec: spec,
-          receipt: live_deploy_apply_receipt_for(spec: spec, candidate: candidate, candidate_tree: candidate_tree, apply_outcome: LiveDeployApplyNotConverged { reason: why }, role_singleton_disposition: RoleSingletonsRefusedBeforeApply { detail: why }, readiness: LiveDeployReadinessRefused { detail: "not observed: the role-singleton assessment refused before any member was planned" }, provenance: provenance),
-          exit: exit_failure(reason: why),
+          receipt: live_deploy_apply_receipt_for(spec: spec, candidate: candidate, candidate_tree: candidate_tree, apply_outcome: gunbc.live_deploy.apply_receipt.LiveDeployApplyNotConverged { reason: why }, role_singleton_disposition: gunbc.live_deploy.apply_receipt.RoleSingletonsRefusedBeforeApply { detail: why }, readiness: gunbc.live_deploy.apply_receipt.LiveDeployReadinessRefused { detail: "not observed: the role-singleton assessment refused before any member was planned" }, provenance: provenance),
+          exit: std.process.exit_failure(reason: why),
         )
       }
-      RoleSingletonAdmitted { admission } => {
+      gunbc.live_deploy.role_singleton_convergence.RoleSingletonAdmitted { admission } => {
         let applied = live_deploy_apply_admitted_via_transport(admission: admission, candidate: candidate, transport: access.transport, access: access, approval: approval)
         let outcome = match applied {
-          Converged { evidence: _, applied: _ } => LiveDeployApplyConverged
-          NotConverged { reason: why, applied: _ } => LiveDeployApplyNotConverged { reason: why }
+          std.realization_reconcile.Converged { evidence: _, applied: _ } => gunbc.live_deploy.apply_receipt.LiveDeployApplyConverged
+          std.realization_reconcile.NotConverged { reason: why, applied: _ } => gunbc.live_deploy.apply_receipt.LiveDeployApplyNotConverged { reason: why }
         }
         live_deploy_write_apply_receipt(
           spec: spec,
@@ -1406,24 +1172,24 @@ fn live_deploy_receipted_decided(
 
 fn live_deploy_receipted_with_candidate(
   transaction: String,
-  deployment: DesiredDeployment,
-  access: DeployAccess,
-  approval: RouteApproval,
-  candidate: CandidateRelease,
-  provenance: LiveDeployApplyProvenance,
-) -> ProcessExit {
-  match observe_candidate_root_tree_oid(repo: ".") {
-    CandidateTreeOidUnobservable { detail: d } => {
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  provenance: gunbc.live_deploy.apply_receipt.LiveDeployApplyProvenance,
+) -> std.process.ProcessExit {
+  match gunbc.live_deploy.apply_receipt.observe_candidate_root_tree_oid(repo: ".") {
+    gunbc.live_deploy.apply_receipt.CandidateTreeOidUnobservable { detail: d } => {
       let why = join(["live_deploy apply: CandidateTreeUnobservable — ", d], "")
       live_deploy_refused_with_receipt(
         transaction: transaction,
         deployment: deployment,
         arm: "CandidateTreeUnobservable",
         detail: why,
-        exit: exit_failure(reason: why),
+        exit: std.process.exit_failure(reason: why),
       )
     }
-    CandidateTreeOidObserved { oid_hex: candidate_tree } =>
+    gunbc.live_deploy.apply_receipt.CandidateTreeOidObserved { oid_hex: candidate_tree } =>
       live_deploy_receipted_decided(
         deployment: deployment,
         access: access,
@@ -1435,56 +1201,56 @@ fn live_deploy_receipted_with_candidate(
   }
 }
 
-fn live_deploy_transaction_admitted(deployment: DesiredDeployment, access: DeployAccess, run: ActionsRunBinding, expected: String, provenance: LiveDeployFleetProvenance) -> ProcessExit {
-  match observe_candidate_release() {
-    CandidateUnobservable { cause: why } =>
+fn live_deploy_transaction_admitted(deployment: gunbc.live_deploy.desired.DesiredDeployment, access: gunbc.ci.ci_deploy_access.DeployAccess, run: gunbc.actions_run_binding.ActionsRunBinding, expected: String, provenance: gunbc.live_deploy.apply_receipt.LiveDeployFleetProvenance) -> std.process.ProcessExit {
+  match gunbc.live_deploy.candidate.observe_candidate_release() {
+    gunbc.live_deploy.candidate.CandidateUnobservable { cause: why } =>
       live_deploy_transaction_refused(
         deployment: deployment,
         arm: "CandidateUnobservable",
-        detail: candidate_unobservable_detail(cause: why),
-        exit: exit_failure(reason: candidate_unobservable_detail(cause: why)),
+        detail: gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: why),
+        exit: std.process.exit_failure(reason: gunbc.live_deploy.candidate.candidate_unobservable_detail(cause: why)),
       )
-    CandidateObserved { candidate: candidate } =>
+    gunbc.live_deploy.candidate.CandidateObserved { candidate: candidate } =>
       if (candidate.revision as String) != expected {
         live_deploy_transaction_refused(
           deployment: deployment,
           arm: "CandidateNotExpected",
           detail: join(["live_deploy transaction: CandidateNotExpected — the checkout is ", candidate.revision as String, " but R is ", expected], ""),
-          exit: exit_failure(reason: join(["live_deploy transaction: CandidateNotExpected — the checkout is ", candidate.revision as String, " but R is ", expected], "")),
+          exit: std.process.exit_failure(reason: join(["live_deploy transaction: CandidateNotExpected — the checkout is ", candidate.revision as String, " but R is ", expected], "")),
         )
       } else {
-        match resolve_fleet_converge_plan_artifact_dir() {
-          EnvAbsent { env_name } =>
+        match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+          gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } =>
             live_deploy_transaction_refused(
               deployment: deployment,
               arm: "ArtifactDirEnvAbsent",
               detail: join(["live_deploy: ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], ""),
-              exit: exit_failure(reason: join(["live_deploy: ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], "")),
+              exit: std.process.exit_failure(reason: join(["live_deploy: ", env_name, " is not set; the artifact directory must come from the per-run environment (fail_closed)"], "")),
             )
-          EnvEmpty { env_name } =>
+          gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } =>
             live_deploy_transaction_refused(
               deployment: deployment,
               arm: "ArtifactDirEnvEmpty",
               detail: join(["live_deploy: ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], ""),
-              exit: exit_failure(reason: join(["live_deploy: ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], "")),
+              exit: std.process.exit_failure(reason: join(["live_deploy: ", env_name, " is empty; the artifact directory must come from the per-run environment (fail_closed)"], "")),
             )
-          Resolved { dir: artifact_dir } =>
-            match live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: artifact_dir) {
-              PreSwapRefused { reason } =>
+          gunbc.fleet.fleet_plan_artifact_location.Resolved { dir: artifact_dir } =>
+            match gunbc.live_deploy.pre_swap_admission.live_deploy_pre_swap_for_deployment(deployment: deployment, verdict_dir: artifact_dir) {
+              gunbc.live_deploy.pre_swap_admission.PreSwapRefused { reason } =>
                 live_deploy_transaction_refused(
                   deployment: deployment,
                   arm: "PreSwapRefused",
                   detail: reason,
-                  exit: exit_failure(reason: reason),
+                  exit: std.process.exit_failure(reason: reason),
                 )
-              PreSwapAdmitted =>
+              gunbc.live_deploy.pre_swap_admission.PreSwapAdmitted =>
             live_deploy_receipted_with_candidate(
               transaction: live_deploy_transaction_name,
               deployment: deployment,
               access: access,
               approval: live_deploy_srv1_root_mutation_job_approval,
               candidate: candidate,
-              provenance: FleetTransactionProvenance { run: run, expected_revision: expected, fleet: provenance },
+              provenance: gunbc.live_deploy.apply_receipt.FleetTransactionProvenance { run: run, expected_revision: expected, fleet: provenance },
             )
             }
         }
@@ -1492,53 +1258,53 @@ fn live_deploy_transaction_admitted(deployment: DesiredDeployment, access: Deplo
   }
 }
 
-fn live_deploy_transaction_admitted_wet_with_access(deployment: DesiredDeployment, access: DeployAccess) -> ProcessExit {
-  match observe_actions_run_binding_at_checkout() {
-    ActionsRunUnbound { variable: v, detail: d } => {
+fn live_deploy_transaction_admitted_wet_with_access(deployment: gunbc.live_deploy.desired.DesiredDeployment, access: gunbc.ci.ci_deploy_access.DeployAccess) -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_converge_plan_revision.observe_actions_run_binding_at_checkout() {
+    gunbc.actions_run_binding.ActionsRunUnbound { variable: v, detail: d } => {
       let why = join(["live_deploy transaction: RunUnbound — ", v, " ", d, "; the transaction entry runs only inside the fleet-converge workflow"], "")
-      live_deploy_transaction_refused(deployment: deployment, arm: "RunUnbound", detail: why, exit: exit_failure(reason: why))
+      live_deploy_transaction_refused(deployment: deployment, arm: "RunUnbound", detail: why, exit: std.process.exit_failure(reason: why))
     }
-    ActionsRunBound { binding: run } =>
-      match admit_optional_expected_revision(binding: run) {
-            RunRevisionRefused { expected: e, observed: o } => {
+    gunbc.actions_run_binding.ActionsRunBound { binding: run } =>
+      match gunbc.actions_run_binding.admit_optional_expected_revision(binding: run) {
+            gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } => {
               let why = join(["live_deploy transaction: RunRevisionNotExpected — this run executes ", o, " but R is ", e], "")
-              live_deploy_transaction_refused(deployment: deployment, arm: "RunRevisionNotExpected", detail: why, exit: exit_failure(reason: why))
+              live_deploy_transaction_refused(deployment: deployment, arm: "RunRevisionNotExpected", detail: why, exit: std.process.exit_failure(reason: why))
             }
-            RunRevisionAdmitted { revision: admitted } =>
-              match read_live_deploy_fleet_provenance() {
-                FleetProvenanceAbsent { variable: v, detail: d } => {
+            gunbc.actions_run_binding.RunRevisionAdmitted { revision: admitted } =>
+              match gunbc.live_deploy.apply_receipt.read_live_deploy_fleet_provenance() {
+                gunbc.live_deploy.apply_receipt.FleetProvenanceAbsent { variable: v, detail: d } => {
                   let why = join(["live_deploy transaction: FleetProvenanceAbsent — ", v, " ", d], "")
-                  live_deploy_transaction_refused(deployment: deployment, arm: "FleetProvenanceAbsent", detail: why, exit: exit_failure(reason: why))
+                  live_deploy_transaction_refused(deployment: deployment, arm: "FleetProvenanceAbsent", detail: why, exit: std.process.exit_failure(reason: why))
                 }
-                FleetProvenancePresent { inputs: inputs } =>
-                  match resolve_fleet_converge_plan_artifact_dir() {
-                    EnvAbsent { env_name } => {
+                gunbc.live_deploy.apply_receipt.FleetProvenancePresent { inputs: inputs } =>
+                  match gunbc.fleet.fleet_plan_artifact_location.resolve_fleet_converge_plan_artifact_dir() {
+                    gunbc.fleet.fleet_plan_artifact_location.EnvAbsent { env_name } => {
                       let detail = join(["live_deploy transaction: ArtifactDirEnvAbsent — ", env_name], "")
-                      live_deploy_transaction_refused(deployment: deployment, arm: "ArtifactDirEnvAbsent", detail: detail, exit: exit_failure(reason: detail))
+                      live_deploy_transaction_refused(deployment: deployment, arm: "ArtifactDirEnvAbsent", detail: detail, exit: std.process.exit_failure(reason: detail))
                     }
-                    EnvEmpty { env_name } => {
+                    gunbc.fleet.fleet_plan_artifact_location.EnvEmpty { env_name } => {
                       let detail = join(["live_deploy transaction: ArtifactDirEnvEmpty — ", env_name], "")
-                      live_deploy_transaction_refused(deployment: deployment, arm: "ArtifactDirEnvEmpty", detail: detail, exit: exit_failure(reason: detail))
+                      live_deploy_transaction_refused(deployment: deployment, arm: "ArtifactDirEnvEmpty", detail: detail, exit: std.process.exit_failure(reason: detail))
                     }
-                    Resolved { dir } =>
-                  match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
-                    FleetConvergePlanReceiptUnreadable { reason: why } => {
+                    gunbc.fleet.fleet_plan_artifact_location.Resolved { dir } =>
+                  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_path(dir: dir)) {
+                    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: why } => {
                       let detail = join(["live_deploy transaction: PlanReceiptUnreadable — ", why, "; the dashboard transaction refuses to run without the predecessor receipts it must cite"], "")
-                      live_deploy_transaction_refused(deployment: deployment, arm: "PlanReceiptUnreadable", detail: detail, exit: exit_failure(reason: detail))
+                      live_deploy_transaction_refused(deployment: deployment, arm: "PlanReceiptUnreadable", detail: detail, exit: std.process.exit_failure(reason: detail))
                     }
-                    FleetConvergePlanReceiptDecoded { receipt: plan_receipt } =>
-                  match read_fleet_converge_apply_receipt_at(path: fleet_converge_apply_receipt_path) {
-                    FleetConvergeApplyReceiptUnreadable { reason: why } => {
+                    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: plan_receipt } =>
+                  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_apply_receipt_at(path: gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_path) {
+                    gunbc.fleet.fleet_converge_receipt.FleetConvergeApplyReceiptUnreadable { reason: why } => {
                       let detail = join(["live_deploy transaction: FleetApplyReceiptUnreadable — ", why], "")
-                      live_deploy_transaction_refused(deployment: deployment, arm: "FleetApplyReceiptUnreadable", detail: detail, exit: exit_failure(reason: detail))
+                      live_deploy_transaction_refused(deployment: deployment, arm: "FleetApplyReceiptUnreadable", detail: detail, exit: std.process.exit_failure(reason: detail))
                     }
-                    FleetConvergeApplyReceiptDecoded { receipt: fleet_apply_receipt } => {
-                  let provenance = LiveDeployFleetProvenance {
+                    gunbc.fleet.fleet_converge_receipt.FleetConvergeApplyReceiptDecoded { receipt: fleet_apply_receipt } => {
+                  let provenance = gunbc.live_deploy.apply_receipt.LiveDeployFleetProvenance {
                     plan_run_id: inputs.plan_run_id,
                     apply_run_id: inputs.apply_run_id,
                     plan_artifact_hash: inputs.plan_artifact_hash,
-                    plan_receipt_identity: fleet_converge_plan_receipt_identity_hex(r: plan_receipt),
-                    apply_receipt_identity: fleet_converge_apply_receipt_identity_hex(r: fleet_apply_receipt),
+                    plan_receipt_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: plan_receipt),
+                    apply_receipt_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_identity_hex(r: fleet_apply_receipt),
                   }
                   live_deploy_transaction_admitted(deployment: deployment, access: access, run: run, expected: admitted, provenance: provenance)
                   }
@@ -1551,33 +1317,33 @@ fn live_deploy_transaction_admitted_wet_with_access(deployment: DesiredDeploymen
 }
 
 fn live_deploy_transaction_wet_with_access_for_realization(
-  deployment: DesiredDeployment,
-  access: DeployAccess,
-  realization: RepositoryTransitionRealization,
-) -> ProcessExit {
-  match repository_transition_admission(realization: realization) {
-    LegacyGitFileSyncNotAdmitted { reason: why } =>
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  access: gunbc.ci.ci_deploy_access.DeployAccess,
+  realization: gunbc.live_deploy.deployed_tree_scope.RepositoryTransitionRealization,
+) -> std.process.ProcessExit {
+  match gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: realization) {
+    gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSyncNotAdmitted { reason: why } =>
       live_deploy_transaction_refused(
         deployment: deployment,
         arm: "LegacyGitFileSyncNotAdmitted",
         detail: why,
-        exit: exit_failure(reason: why),
+        exit: std.process.exit_failure(reason: why),
       )
-    RepositoryTransitionAdmitted => live_deploy_transaction_admitted_wet_with_access(deployment: deployment, access: access)
+    gunbc.live_deploy.deployed_tree_scope.RepositoryTransitionAdmitted => live_deploy_transaction_admitted_wet_with_access(deployment: deployment, access: access)
   }
 }
 
-fn live_deploy_transaction_wet_with_access(deployment: DesiredDeployment, access: DeployAccess) -> ProcessExit {
+fn live_deploy_transaction_wet_with_access(deployment: gunbc.live_deploy.desired.DesiredDeployment, access: gunbc.ci.ci_deploy_access.DeployAccess) -> std.process.ProcessExit {
   live_deploy_transaction_wet_with_access_for_realization(
     deployment: deployment,
     access: access,
-    realization: deployed_tree_repository_transition,
+    realization: gunbc.live_deploy.deployed_tree_scope.deployed_tree_repository_transition,
   )
 }
 
-fn live_deploy_apply_prod_role_transaction_wet() -> ProcessExit {
-  match live_deploy_prod_role_apply_selection(access: ci_deploy_srv1_access) {
-    DesiredApplyRefused { reason } => exit_failure(reason: reason)
+fn live_deploy_apply_prod_role_transaction_wet() -> std.process.ProcessExit {
+  match live_deploy_prod_role_apply_selection(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+    DesiredApplyRefused { reason } => std.process.exit_failure(reason: reason)
     DesiredApplySelected { deployment } => live_deploy_transaction_gate_verdict_exit(
       deployment: deployment,
       verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: "live_deploy_apply_prod_role_transaction_wet"),
@@ -1586,66 +1352,66 @@ fn live_deploy_apply_prod_role_transaction_wet() -> ProcessExit {
 }
 
 fn live_deploy_transaction_gate_verdict_exit(
-  deployment: DesiredDeployment,
-  verdict: DeploymentExecutionEntryVerdict,
-) -> ProcessExit {
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
+  verdict: gunbc.live_deploy.deployment_execution_lease.DeploymentExecutionEntryVerdict,
+) -> std.process.ProcessExit {
   match verdict {
-    ProceedUnlocked {} => live_deploy_transaction_wet_with_access(deployment: deployment, access: ci_deploy_srv1_access)
-    ChildAdmitted { inode_identity: _ } => live_deploy_transaction_wet_with_access(deployment: deployment, access: ci_deploy_srv1_access)
-    OuterRan {} => ExitSuccess
-    OuterHeldByOther {} =>
+    gunbc.live_deploy.deployment_execution_lease.ProceedUnlocked {} => live_deploy_transaction_wet_with_access(deployment: deployment, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+    gunbc.live_deploy.deployment_execution_lease.ChildAdmitted { inode_identity: _ } => live_deploy_transaction_wet_with_access(deployment: deployment, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+    gunbc.live_deploy.deployment_execution_lease.OuterRan {} => std.process.ExitSuccess
+    gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {} =>
       live_deploy_transaction_refused(
         deployment: deployment,
         arm: "DeploymentExecutionLeaseHeld",
         detail: "another writer of this deployment held the execution lease past the bounded wait; the fenced continuation provably never started and nothing was mutated",
-        exit: exit_failure(reason: "live_deploy transaction: the deployment-execution lease was held by another writer past the bounded wait — refusal receipt written, nothing mutated"),
+        exit: std.process.exit_failure(reason: "live_deploy transaction: the deployment-execution lease was held by another writer past the bounded wait — refusal receipt written, nothing mutated"),
       )
-    OuterFailed { exit_code: code, stderr: err } => live_deploy_transaction_outer_failed_exit(
+    gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code: code, stderr: err } => live_deploy_transaction_outer_failed_exit(
       deployment: deployment,
       code: code,
       err: err,
     )
-    EntryRefused { cause: cause } =>
+    gunbc.live_deploy.deployment_execution_lease.EntryRefused { cause: cause } =>
       live_deploy_transaction_refused(
         deployment: deployment,
         arm: "DeploymentExecutionLeaseRefused",
         detail: cause,
-        exit: exit_failure(reason: concat("live_deploy transaction: the deployment-execution gate refused — no lease, no effects: ", cause)),
+        exit: std.process.exit_failure(reason: concat("live_deploy transaction: the deployment-execution gate refused — no lease, no effects: ", cause)),
       )
   }
 }
 
 fn live_deploy_transaction_outer_failed_exit(
-  deployment: DesiredDeployment,
+  deployment: gunbc.live_deploy.desired.DesiredDeployment,
   code: Int,
   err: String,
-) -> ProcessExit {
-  let spec = selected_deployment_spec(row: deployment)
-  let dir = live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
+) -> std.process.ProcessExit {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: deployment)
+  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
   let prefix = join(
     [
       "live_deploy transaction: the fenced continuation did not complete (exit ",
-      int_to_decimal_string(value: code),
+      std.integer.int_to_decimal_string(value: code),
       "): ",
       err,
       " — whether it started is not established (flock can fail before launching)",
     ],
     "",
   )
-  match live_deploy_transaction_outer_failed_observation(dir: dir) {
-    RetainChildReceipts { count: n } =>
-      exit_failure(
+  match gunbc.live_deploy.apply_receipt.live_deploy_transaction_outer_failed_observation(dir: dir) {
+    gunbc.live_deploy.apply_receipt.RetainChildReceipts { count: n } =>
+      std.process.exit_failure(
         reason: join(
-          [prefix, "; the receipt directory holds ", int_to_decimal_string(value: n), " decodable document(s) the child published; they stand UNMODIFIED and the outer publishes nothing over them — one deploy run decides once, and the child's own record is the verdict this fold reports"],
+          [prefix, "; the receipt directory holds ", std.integer.int_to_decimal_string(value: n), " decodable document(s) the child published; they stand UNMODIFIED and the outer publishes nothing over them — one deploy run decides once, and the child's own record is the verdict this fold reports"],
           "",
         ),
       )
-    PublishNothingZeroReceipts {} =>
-      exit_failure(
+    gunbc.live_deploy.apply_receipt.PublishNothingZeroReceipts {} =>
+      std.process.exit_failure(
         reason: join([prefix, "; the receipt directory holds no document and the outer fabricates none: an outer-written refusal would attribute a pre-mutation decision the outer cannot prove, and the transaction's receipt assertion reports the directory as observed"], ""),
       )
-    PublishNothingUnreadable { detail: detail } =>
-      exit_failure(
+    gunbc.live_deploy.apply_receipt.PublishNothingUnreadable { detail: detail } =>
+      std.process.exit_failure(
         reason: join([prefix, "; the receipt directory could not be classified (", detail, ") and the outer publishes nothing it cannot justify: fabricating a refusal here could shadow a valid child receipt the listing failed to see"], ""),
       )
   }

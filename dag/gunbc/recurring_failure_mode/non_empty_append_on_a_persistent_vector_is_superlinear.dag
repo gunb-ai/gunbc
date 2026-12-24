@@ -1,20 +1,15 @@
 module gunbc.recurring_failure_mode.non_empty_append_on_a_persistent_vector_is_superlinear
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.recurring_failure_mode { RecurringFailureMode, RungRead, FoundOnRung, BelowCeiling }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data non_empty_append_on_a_persistent_vector_is_superlinear: RecurringFailureMode = RecurringFailureMode {
-  identity: "non_empty_append_on_a_persistent_vector_is_superlinear" as NonEmptyStr,
+data non_empty_append_on_a_persistent_vector_is_superlinear: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "non_empty_append_on_a_persistent_vector_is_superlinear" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: MechanicallyPreventable,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "rc_list_concat appends a small right side element by element and keeps im Vector append for large right sides, with the threshold measured, SUFFICIENT FOR gunbc.instruments.append_chain_ladder concat_chain to double linearly on the emitted path, and a control that times that arm across doublings and goes red when the ratio leaves the linear band."
     }
   },
@@ -28,15 +23,16 @@ data non_empty_append_on_a_persistent_vector_is_superlinear: RecurringFailureMod
     "THE CONTROL: //gunbc/instruments:append-chain-ladder now runs the arms on the EMITTED path (gunbc.instruments.append_chain_ladder_native through NativeClaimProgramProducer), times each (arm, n) best of 5 at n = 2000, 4000, 8000 and 16000, and judges every doubling with gunbc.instruments.append_chain_ladder ladder_linearity: held 0, superlinear 1, no readable curve 2. The 2.5x-per-doubling band is a POLICY BUDGET (a linear arm read about 2.0 and the pre-fix append 2.1 to 3.6), not a measured constant. The label is NOT on the required path, so this is mechanical prevention only where someone runs it.",
     "EXECUTED, 2026-10-24, remote amd64, one dispatch per arm pair: with the fix, `gunbc test //gunbc/instruments:append-chain-ladder` exited 0 with all four arms linear; with ONLY the stage0 runtime mirror reverted to im Vector append (the RED), it exited 1 with concat_chain at 256/100 and non_empty_append_chain at 253/100 per doubling from n = 2000 while push_chain and elementwise_chain stayed linear. The rung stays Mitigatable: the label is not on the required path, so the control does not reliably execute.",
     "CEILING: mechanically preventable, through a control that times concat_chain across doublings. Construction is not available: the carrier admits the append, and its cost is a property of the realization. The label observes append cost and goes red when the fix is reverted (EXECUTED row), but no REQUIRED control does: nothing in v2-bootstrap runs the label, so a revert leaves every required check green. That is why the rung stays mitigatable.",
+    "THE INTERPRETER'S ROUTE, REPAIRED (2026-12-21). The row recorded the v1 interpreter's own list_append route as showing the same curve and set it aside under the v1 freeze; DESIGN section 3 has since reclassified v1 as maintained for the self-host program, and the door's interpreted consumers pay it. Every list concatenation arm in v1_interpreter -- the method concat/append/push arm that append(acc, items: [x]) reaches, free concat, list_concat and the + operator -- now realizes the join through v1_rt append_persistent, the one append rule rc_list_concat and list_concat already share, instead of a plain im Vector append. Measured with the scratch microbenchmark entry scratch.step_cost_bench under gunbc run on srv2 (bench_append, one member appended per step): the per-call cost now stays flat across doublings where it grew with length before, and test.claim.list_concat_route_order_witness pins order through the append, list_append and + spellings, for right sides on the member-by-member route (above the bound the arms keep the im Vector append they always used).",
   ],
 
   evidence: [
-    decl_ref(module_path: "v1.compiler.runtime_rust", decl_name: "rt_rc_container_ops"),
-    decl_ref(module_path: "std.algebra", decl_name: "non_empty_append"),
-    decl_ref(module_path: "std.algebra", decl_name: "list_append"),
-    decl_ref(module_path: "gunbc.instruments.append_chain_ladder", decl_name: "push_chain"),
-    decl_ref(module_path: "gunbc.instruments.append_chain_ladder", decl_name: "concat_chain"),
-    decl_ref(module_path: "gunbc.instruments.append_chain_ladder", decl_name: "elementwise_chain"),
-    decl_ref(module_path: "gunbc.instruments.append_chain_ladder", decl_name: "non_empty_append_chain"),
+    std.decl_ref.decl_ref(module_path: "v1.compiler.runtime_rust", decl_name: "rt_rc_container_ops"),
+    std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "non_empty_append"),
+    std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "list_append"),
+    std.decl_ref.decl_ref(module_path: "gunbc.instruments.append_chain_ladder", decl_name: "push_chain"),
+    std.decl_ref.decl_ref(module_path: "gunbc.instruments.append_chain_ladder", decl_name: "concat_chain"),
+    std.decl_ref.decl_ref(module_path: "gunbc.instruments.append_chain_ladder", decl_name: "elementwise_chain"),
+    std.decl_ref.decl_ref(module_path: "gunbc.instruments.append_chain_ladder", decl_name: "non_empty_append_chain"),
   ],
 }

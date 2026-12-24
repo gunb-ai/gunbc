@@ -1,78 +1,5 @@
 module test.claim.tailscale_machine_name_converge_witness
 
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.fleet.fleet_host_identity { operator_host_183527, operator_host_srv1, operator_host_srv4 }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  SshTargetRefused,
-  SshTargetResolved,
-  ssh_target_destination,
-  ssh_target_refusal_text,
-}
-import gunbc.hostname_allocation {
-  HostnameAllocation,
-  HostSelectorUnknown,
-  LegacyHostname,
-  canonical_hostname_for_fleet_slot,
-  next_name_for_fleet_slot,
-  resolve_host_selector_in,
-}
-import gunbc.hostname_read { HostnameShortCapture, hostname_short_value_from_stdout }
-import gunbc.runner.runner_host_file_converge { administrator_ssh_target }
-import gunbc.tailscale_machine_name_converge {
-  ApplyInsideWindow,
-  DeviceNameAlreadyCurrent,
-  DeviceNameChangeOwed,
-  DeviceNameOsHalfNotAtTarget,
-  NameNotDerivable,
-  ObserveOnly,
-  OsHalfNotTarget,
-  OsNameUnusable,
-  PlanRefused,
-  PrepareWindow,
-  ReadBackConfirmsRequested,
-  ReadBackMachineNameContradicts,
-  ReadBackOsHalfNotAtRequest,
-  ReadBackRefused,
-  RenameFlipNotLanded,
-  RenameWindow,
-  StatusDocumentRefused,
-  TailscaleMachineNamePlan,
-  TailscaleMachineNameWindow,
-  WindowUndeclared,
-  WindowIsNotTheRenameWindow,
-  tailscale_allocated_name_label,
-  tailscale_machine_name_device_names_reading,
-  tailscale_machine_name_entry_over,
-  tailscale_machine_name_name_verdict_wire,
-  tailscale_machine_name_plan,
-  tailscale_machine_name_plan_refusal_wire,
-  tailscale_machine_name_read_back,
-  tailscale_machine_name_stage_prepare_window_claim,
-  tailscale_machine_name_stage_rename_window_claim,
-  tailscale_machine_name_window_is_rename_window,
-  tailscale_machine_name_window_parse,
-}
-import extdeps.dns.domain_name { DnsLabel }
-import extdeps.exec.command { argv_words }
-import extdeps.tailscale.machine_name {
-  ReadingRefused,
-  StatusDocumentUnreadable,
-  StatusHostNameEmpty,
-  StatusHostNameMemberAbsent,
-  StatusHostNameMemberMalformed,
-  StatusSelfMemberAbsent,
-  tailscale_machine_name_refusal_wire,
-  tailscale_set_hostname_argv,
-  tailscale_set_hostname_command,
-  tailscale_status_json_argv,
-  tailscale_status_json_command,
-  tailscale_status_self_name,
-}
-import product.host_identity { HostIdentity }
-import std.algebra { string_contains }
-import std.optional { Absent, Present }
-import std.process { ExitFailure, ProcessExit }
-import std.types { Bool, List, String }
 
 data witness_status_document: String = "{\"Self\": {\"HostName\": \"srv1\", \"DNSName\": \"srv1.tailecbe08.ts.net.\"}}"
 
@@ -90,55 +17,55 @@ data witness_damien_status_document: String = "{\"Self\": {\"HostName\": \"damie
 
 data witness_os_name_damien: String = "damien\n"
 
-fn witness_os_capture(stdout: String) -> HostnameShortCapture {
-  hostname_short_value_from_stdout(success: true, stdout: stdout)
+fn witness_os_capture(stdout: String) -> gunbc.hostname_read.HostnameShortCapture {
+  gunbc.hostname_read.hostname_short_value_from_stdout(success: true, stdout: stdout)
 }
 
-data witness_os_read_failed: HostnameShortCapture = hostname_short_value_from_stdout(success: false, stdout: "damien\n")
+data witness_os_read_failed: gunbc.hostname_read.HostnameShortCapture = gunbc.hostname_read.hostname_short_value_from_stdout(success: false, stdout: "damien\n")
 
 data witness_dns_name_document: String = "{\"Self\": {\"HostName\": \"srv4\", \"DNSName\": \"srv1.tailecbe08.ts.net.\"}}"
 
-data witness_unallocated_slot: HostIdentity = "srv-slot-without-an-allocation-row" as HostIdentity
+data witness_unallocated_slot: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvSlotWithoutAnAllocationRow)
 
-data witness_rename_window: TailscaleMachineNameWindow = tailscale_machine_name_window_parse(
-  claim: tailscale_machine_name_stage_rename_window_claim
+data witness_rename_window: gunbc.tailscale_machine_name_converge.TailscaleMachineNameWindow = gunbc.tailscale_machine_name_converge.tailscale_machine_name_window_parse(
+  claim: gunbc.tailscale_machine_name_converge.tailscale_machine_name_stage_rename_window_claim
 )
 
-data witness_prepare_window: TailscaleMachineNameWindow = tailscale_machine_name_window_parse(
-  claim: tailscale_machine_name_stage_prepare_window_claim
+data witness_prepare_window: gunbc.tailscale_machine_name_converge.TailscaleMachineNameWindow = gunbc.tailscale_machine_name_converge.tailscale_machine_name_window_parse(
+  claim: gunbc.tailscale_machine_name_converge.tailscale_machine_name_stage_prepare_window_claim
 )
 
-data witness_undeclared_window: TailscaleMachineNameWindow = tailscale_machine_name_window_parse(claim: "undeclared-stage-claim")
+data witness_undeclared_window: gunbc.tailscale_machine_name_converge.TailscaleMachineNameWindow = gunbc.tailscale_machine_name_converge.tailscale_machine_name_window_parse(claim: "undeclared-stage-claim")
 
-data witness_srv1_outside_window: TailscaleMachineNamePlan = tailscale_machine_name_plan(
-  host: operator_host_srv1,
+data witness_srv1_outside_window: gunbc.tailscale_machine_name_converge.TailscaleMachineNamePlan = gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   window: witness_prepare_window,
-  mode: ObserveOnly,
-  names: tailscale_machine_name_device_names_reading(status_document: witness_status_document, os_name_capture: witness_os_capture(witness_os_name_srv1))
+  mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+  names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_status_document, os_name_capture: witness_os_capture(witness_os_name_srv1))
 )
 
-data witness_srv4_window_before_flip: TailscaleMachineNamePlan = tailscale_machine_name_plan(
-  host: operator_host_srv4,
+data witness_srv4_window_before_flip: gunbc.tailscale_machine_name_converge.TailscaleMachineNamePlan = gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   window: witness_rename_window,
-  mode: ApplyInsideWindow,
-  names: tailscale_machine_name_device_names_reading(status_document: witness_status_document_srv4, os_name_capture: witness_os_capture(witness_os_name_srv4))
+  mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+  names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_status_document_srv4, os_name_capture: witness_os_capture(witness_os_name_srv4))
 )
 
-data witness_183527_after_flip: TailscaleMachineNamePlan = tailscale_machine_name_plan(
-  host: operator_host_183527,
+data witness_183527_after_flip: gunbc.tailscale_machine_name_converge.TailscaleMachineNamePlan = gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+  host: gunbc.fleet.fleet_host_identity.operator_host_183527,
   window: witness_rename_window,
-  mode: ApplyInsideWindow,
-  names: tailscale_machine_name_device_names_reading(
+  mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+  names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
     status_document: witness_slot_spelling_document,
     os_name_capture: witness_os_capture(witness_os_name_damien)
   )
 )
 
-data witness_183527_hostname_half_missing: TailscaleMachineNamePlan = tailscale_machine_name_plan(
-  host: operator_host_183527,
+data witness_183527_hostname_half_missing: gunbc.tailscale_machine_name_converge.TailscaleMachineNamePlan = gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+  host: gunbc.fleet.fleet_host_identity.operator_host_183527,
   window: witness_rename_window,
-  mode: ApplyInsideWindow,
-  names: tailscale_machine_name_device_names_reading(
+  mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+  names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
     status_document: witness_slot_spelling_document,
     os_name_capture: witness_os_capture(witness_os_name_slot_spelling)
   )
@@ -146,43 +73,43 @@ data witness_183527_hostname_half_missing: TailscaleMachineNamePlan = tailscale_
 
 test fn both_names_answering_the_current_name_is_a_no_op_outside_a_window() -> Bool {
   match witness_srv1_outside_window {
-    DeviceNameAlreadyCurrent { machine_name: machine_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.DeviceNameAlreadyCurrent { machine_name: machine_name, os_name: os_name } =>
       machine_name == "srv1" && os_name == "srv1"
     _ => false
   }
 }
 
 test fn a_rename_window_whose_row_still_carries_a_pending_name_refuses_because_the_flip_has_not_landed() -> Bool {
-  match next_name_for_fleet_slot(fleet_slot: operator_host_srv4) {
-    Present { value: pending } =>
+  match gunbc.hostname_allocation.next_name_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+    std.optional.Present { value: pending } =>
       match witness_srv4_window_before_flip {
-        PlanRefused { cause: reason } =>
+        gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
           match reason {
-            RenameFlipNotLanded { host: subject, pending: pending_name } =>
+            gunbc.tailscale_machine_name_converge.RenameFlipNotLanded { host: subject, pending: pending_name } =>
               (subject as String) == "srv4" &&
-              (pending_name as String) == (tailscale_allocated_name_label(name: pending) as String) &&
-              string_contains(
-                s: tailscale_machine_name_plan_refusal_wire(cause: reason),
+              (pending_name as String) == (gunbc.tailscale_machine_name_converge.tailscale_allocated_name_label(name: pending) as String) &&
+              std.algebra.string_contains(
+                s: gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan_refusal_wire(cause: reason),
                 pattern: "still carries the pending name"
               )
             _ => false
           }
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn after_the_flip_a_device_whose_tailnet_half_still_answers_the_slot_owes_the_write() -> Bool {
   match witness_183527_after_flip {
-    DeviceNameChangeOwed { from_name: _, to_name: _, os_name: _ } => true
+    gunbc.tailscale_machine_name_converge.DeviceNameChangeOwed { from_name: _, to_name: _, os_name: _ } => true
     _ => false
   }
 }
 
 test fn the_write_owed_after_the_flip_runs_from_the_slot_spelling_to_the_rows_name() -> Bool {
   match witness_183527_after_flip {
-    DeviceNameChangeOwed { from_name: from_name, to_name: to_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.DeviceNameChangeOwed { from_name: from_name, to_name: to_name, os_name: os_name } =>
       from_name == "host-183527" && os_name == "damien" && (to_name as String) == "damien"
     _ => false
   }
@@ -190,24 +117,24 @@ test fn the_write_owed_after_the_flip_runs_from_the_slot_spelling_to_the_rows_na
 
 test fn a_window_step_that_has_not_landed_the_os_hostname_half_writes_nothing() -> Bool {
   match witness_183527_hostname_half_missing {
-    DeviceNameOsHalfNotAtTarget { machine_name: machine_name, os_name: os_name, to_name: to_name } =>
-      match tailscale_machine_name_read_back(
+    gunbc.tailscale_machine_name_converge.DeviceNameOsHalfNotAtTarget { machine_name: machine_name, os_name: os_name, to_name: to_name } =>
+      match gunbc.tailscale_machine_name_converge.tailscale_machine_name_read_back(
         requested: to_name,
-        names: tailscale_machine_name_device_names_reading(
+        names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
           status_document: witness_slot_spelling_document,
           os_name_capture: witness_os_capture(witness_os_name_slot_spelling)
         )
       ) {
-        ReadBackOsHalfNotAtRequest { requested: requested, machine_name: back_name, os_name: back_os } =>
+        gunbc.tailscale_machine_name_converge.ReadBackOsHalfNotAtRequest { requested: requested, machine_name: back_name, os_name: back_os } =>
           machine_name == "host-183527" &&
           os_name == "host-183527" &&
           (to_name as String) == "damien" &&
           (requested as String) == "damien" &&
           back_name == machine_name &&
           back_os == os_name &&
-          string_contains(
-            s: tailscale_machine_name_name_verdict_wire(
-              verdict: OsHalfNotTarget {
+          std.algebra.string_contains(
+            s: gunbc.tailscale_machine_name_converge.tailscale_machine_name_name_verdict_wire(
+              verdict: gunbc.tailscale_machine_name_converge.OsHalfNotTarget {
                 machine_name: machine_name, os_name: os_name, requested: to_name
               }
             ),
@@ -220,52 +147,52 @@ test fn a_window_step_that_has_not_landed_the_os_hostname_half_writes_nothing() 
 }
 
 test fn a_window_with_nothing_pending_targets_the_rows_current_name() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_183527,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
     window: witness_rename_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_damien_status_document,
       os_name_capture: witness_os_capture(witness_os_name_damien)
     )
   ) {
-    DeviceNameAlreadyCurrent { machine_name: machine_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.DeviceNameAlreadyCurrent { machine_name: machine_name, os_name: os_name } =>
       machine_name == "damien" && os_name == "damien"
     _ => false
   }
 }
 
 test fn a_device_answering_a_pending_name_owes_a_write_back_outside_a_window() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_srv1,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     window: witness_prepare_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: "{\"Self\": {\"HostName\": \"ricky\", \"DNSName\": \"ricky.tailecbe08.ts.net.\"}}",
       os_name_capture: witness_os_capture("srv1\n")
     )
   ) {
-    DeviceNameChangeOwed { from_name: _, to_name: _, os_name: _ } => true
+    gunbc.tailscale_machine_name_converge.DeviceNameChangeOwed { from_name: _, to_name: _, os_name: _ } => true
     _ => false
   }
 }
 
 test fn that_write_runs_from_the_pending_name_back_to_the_rows_canonical_name() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_srv1,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     window: witness_prepare_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: "{\"Self\": {\"HostName\": \"ricky\", \"DNSName\": \"ricky.tailecbe08.ts.net.\"}}",
       os_name_capture: witness_os_capture("srv1\n")
     )
   ) {
-    DeviceNameChangeOwed { from_name: from_name, to_name: to_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.DeviceNameChangeOwed { from_name: from_name, to_name: to_name, os_name: os_name } =>
       from_name == "ricky" &&
       os_name == "srv1" &&
       (to_name as String) == "srv1" &&
       match witness_srv1_outside_window {
-        DeviceNameAlreadyCurrent { machine_name: current_name, os_name: current_os } =>
+        gunbc.tailscale_machine_name_converge.DeviceNameAlreadyCurrent { machine_name: current_name, os_name: current_os } =>
           current_name == "srv1" && current_os == "srv1"
         _ => false
       }
@@ -274,19 +201,19 @@ test fn that_write_runs_from_the_pending_name_back_to_the_rows_canonical_name() 
 }
 
 test fn a_slot_the_registry_has_no_row_for_refuses_and_names_the_authority() -> Bool {
-  match tailscale_machine_name_plan(
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
     host: witness_unallocated_slot,
     window: witness_rename_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(status_document: witness_status_document, os_name_capture: witness_os_capture(witness_os_name_srv1))
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_status_document, os_name_capture: witness_os_capture(witness_os_name_srv1))
   ) {
-    PlanRefused { cause: reason } =>
+    gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
       match reason {
-        NameNotDerivable { host: subject, cause: cause } =>
+        gunbc.tailscale_machine_name_converge.NameNotDerivable { host: subject, cause: cause } =>
           (subject as String) == "srv-slot-without-an-allocation-row" &&
-          string_contains(s: cause, pattern: "gunbc.hostname_allocation") &&
-          string_contains(
-            s: tailscale_machine_name_plan_refusal_wire(cause: reason),
+          std.algebra.string_contains(s: cause, pattern: "gunbc.hostname_allocation") &&
+          std.algebra.string_contains(
+            s: gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan_refusal_wire(cause: reason),
             pattern: "no allocated name for"
           )
         _ => false
@@ -296,40 +223,40 @@ test fn a_slot_the_registry_has_no_row_for_refuses_and_names_the_authority() -> 
 }
 
 test fn a_half_moved_pair_owes_no_write_and_is_never_reported_converged() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_183527,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
     window: witness_rename_window,
-    mode: ApplyInsideWindow,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_damien_status_document,
       os_name_capture: witness_os_capture(witness_os_name_slot_spelling)
     )
   ) {
-    DeviceNameOsHalfNotAtTarget { machine_name: machine_name, os_name: os_name, to_name: to_name } =>
+    gunbc.tailscale_machine_name_converge.DeviceNameOsHalfNotAtTarget { machine_name: machine_name, os_name: os_name, to_name: to_name } =>
       machine_name == "damien" && os_name == "host-183527" && (to_name as String) == "damien"
     _ => false
   }
 }
 
 test fn the_pair_the_plan_will_not_write_is_the_pair_the_read_back_will_not_confirm() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_183527,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
     window: witness_rename_window,
-    mode: ApplyInsideWindow,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_damien_status_document,
       os_name_capture: witness_os_capture(witness_os_name_slot_spelling)
     )
   ) {
-    DeviceNameOsHalfNotAtTarget { machine_name: plan_machine, os_name: plan_os, to_name: plan_to } =>
-      match tailscale_machine_name_read_back(
+    gunbc.tailscale_machine_name_converge.DeviceNameOsHalfNotAtTarget { machine_name: plan_machine, os_name: plan_os, to_name: plan_to } =>
+      match gunbc.tailscale_machine_name_converge.tailscale_machine_name_read_back(
         requested: plan_to,
-        names: tailscale_machine_name_device_names_reading(
+        names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
           status_document: witness_damien_status_document,
           os_name_capture: witness_os_capture(witness_os_name_slot_spelling)
         )
       ) {
-        ReadBackOsHalfNotAtRequest { requested: requested, machine_name: machine_name, os_name: os_name } =>
+        gunbc.tailscale_machine_name_converge.ReadBackOsHalfNotAtRequest { requested: requested, machine_name: machine_name, os_name: os_name } =>
           (requested as String) == (plan_to as String) && machine_name == plan_machine && os_name == plan_os
         _ => false
       }
@@ -338,35 +265,35 @@ test fn the_pair_the_plan_will_not_write_is_the_pair_the_read_back_will_not_conf
 }
 
 test fn a_tailnet_name_lagging_the_os_hostname_owes_the_write_that_closes_the_window() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_183527,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
     window: witness_rename_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_slot_spelling_document,
       os_name_capture: witness_os_capture(witness_os_name_damien)
     )
   ) {
-    DeviceNameChangeOwed { from_name: from_name, to_name: to_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.DeviceNameChangeOwed { from_name: from_name, to_name: to_name, os_name: os_name } =>
       from_name == "host-183527" && os_name == "damien" && (to_name as String) == "damien"
     _ => false
   }
 }
 
 test fn an_os_hostname_read_that_failed_to_exit_cleanly_refuses_before_any_plan() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_183527,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
     window: witness_rename_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_slot_spelling_document,
       os_name_capture: witness_os_read_failed
     )
   ) {
-    PlanRefused { cause: reason } =>
+    gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
       match reason {
-        OsNameUnusable { detail: detail } =>
-          string_contains(s: detail, pattern: "exited unsuccessfully")
+        gunbc.tailscale_machine_name_converge.OsNameUnusable { detail: detail } =>
+          std.algebra.string_contains(s: detail, pattern: "exited unsuccessfully")
         _ => false
       }
     _ => false
@@ -374,19 +301,19 @@ test fn an_os_hostname_read_that_failed_to_exit_cleanly_refuses_before_any_plan(
 }
 
 test fn an_empty_os_hostname_answer_refuses_with_its_own_cause() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_183527,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
     window: witness_rename_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_slot_spelling_document,
       os_name_capture: witness_os_capture("\n")
     )
   ) {
-    PlanRefused { cause: reason } =>
+    gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
       match reason {
-        OsNameUnusable { detail: detail } =>
-          string_contains(s: detail, pattern: "hostname -s returned empty stdout")
+        gunbc.tailscale_machine_name_converge.OsNameUnusable { detail: detail } =>
+          std.algebra.string_contains(s: detail, pattern: "hostname -s returned empty stdout")
         _ => false
       }
     _ => false
@@ -394,18 +321,18 @@ test fn an_empty_os_hostname_answer_refuses_with_its_own_cause() -> Bool {
 }
 
 test fn an_apply_in_the_prepare_stage_is_refused_by_the_window_gate() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_srv4,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     window: witness_prepare_window,
-    mode: ApplyInsideWindow,
-    names: tailscale_machine_name_device_names_reading(status_document: witness_status_document, os_name_capture: witness_os_capture(witness_os_name_srv1))
+    mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_status_document, os_name_capture: witness_os_capture(witness_os_name_srv1))
   ) {
-    PlanRefused { cause: reason } =>
+    gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
       match reason {
-        WindowIsNotTheRenameWindow { window: window, mode: mode } =>
+        gunbc.tailscale_machine_name_converge.WindowIsNotTheRenameWindow { window: window, mode: mode } =>
           window == witness_prepare_window &&
-          mode == ApplyInsideWindow &&
-          !tailscale_machine_name_window_is_rename_window(window: witness_prepare_window)
+          mode == gunbc.tailscale_machine_name_converge.ApplyInsideWindow &&
+          !gunbc.tailscale_machine_name_converge.tailscale_machine_name_window_is_rename_window(window: witness_prepare_window)
         _ => false
       }
     _ => false
@@ -413,21 +340,21 @@ test fn an_apply_in_the_prepare_stage_is_refused_by_the_window_gate() -> Bool {
 }
 
 test fn an_apply_with_no_stage_claim_is_refused_and_says_so() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_183527,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
     window: witness_undeclared_window,
-    mode: ApplyInsideWindow,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_slot_spelling_document,
       os_name_capture: witness_os_capture(witness_os_name_slot_spelling)
     )
   ) {
-    PlanRefused { cause: reason } =>
+    gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
       match reason {
-        WindowIsNotTheRenameWindow { window: window, mode: mode } =>
+        gunbc.tailscale_machine_name_converge.WindowIsNotTheRenameWindow { window: window, mode: mode } =>
           match window {
-            WindowUndeclared { claim: claim } =>
-              claim == "undeclared-stage-claim" && mode == ApplyInsideWindow
+            gunbc.tailscale_machine_name_converge.WindowUndeclared { claim: claim } =>
+              claim == "undeclared-stage-claim" && mode == gunbc.tailscale_machine_name_converge.ApplyInsideWindow
             _ => false
           }
         _ => false
@@ -438,29 +365,29 @@ test fn an_apply_with_no_stage_claim_is_refused_and_says_so() -> Bool {
 
 test fn an_observe_outside_the_rename_window_is_not_refused_by_the_window_gate() -> Bool {
   match witness_srv1_outside_window {
-    DeviceNameAlreadyCurrent { machine_name: machine_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.DeviceNameAlreadyCurrent { machine_name: machine_name, os_name: os_name } =>
       machine_name == "srv1" && os_name == "srv1"
     _ => false
   }
 }
 
 test fn the_window_gate_receipt_quotes_the_claim_that_stopped_the_run() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_183527,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_183527,
     window: witness_prepare_window,
-    mode: ApplyInsideWindow,
-    names: tailscale_machine_name_device_names_reading(
+    mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_slot_spelling_document,
       os_name_capture: witness_os_capture(witness_os_name_slot_spelling)
     )
   ) {
-    PlanRefused { cause: reason } =>
-      string_contains(
-        s: tailscale_machine_name_plan_refusal_wire(cause: reason),
+    gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
+      std.algebra.string_contains(
+        s: gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan_refusal_wire(cause: reason),
         pattern: "prepare-window"
       ) &&
-      string_contains(
-        s: tailscale_machine_name_plan_refusal_wire(cause: reason),
+      std.algebra.string_contains(
+        s: gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan_refusal_wire(cause: reason),
         pattern: "rename-window"
       )
     _ => false
@@ -468,28 +395,28 @@ test fn the_window_gate_receipt_quotes_the_claim_that_stopped_the_run() -> Bool 
 }
 
 test fn the_window_claim_parses_to_its_window_and_an_unclaimed_window_stays_unclaimed() -> Bool {
-  tailscale_machine_name_window_parse(claim: "rename-window") == RenameWindow &&
-  tailscale_machine_name_window_parse(claim: "prepare-window") == PrepareWindow &&
-  match tailscale_machine_name_window_parse(claim: "some-other-stage") {
-    WindowUndeclared { claim: echoed } => echoed == "some-other-stage"
+  gunbc.tailscale_machine_name_converge.tailscale_machine_name_window_parse(claim: "rename-window") == gunbc.tailscale_machine_name_converge.RenameWindow &&
+  gunbc.tailscale_machine_name_converge.tailscale_machine_name_window_parse(claim: "prepare-window") == gunbc.tailscale_machine_name_converge.PrepareWindow &&
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_window_parse(claim: "some-other-stage") {
+    gunbc.tailscale_machine_name_converge.WindowUndeclared { claim: echoed } => echoed == "some-other-stage"
     _ => false
   }
 }
 
 test fn an_unparseable_status_document_refuses_with_that_cause() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_srv1,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     window: witness_prepare_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(status_document: "not json at all", os_name_capture: witness_os_capture(witness_os_name_srv1))
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: "not json at all", os_name_capture: witness_os_capture(witness_os_name_srv1))
   ) {
-    PlanRefused { cause: reason } =>
+    gunbc.tailscale_machine_name_converge.PlanRefused { cause: reason } =>
       match reason {
-        StatusDocumentRefused { cause: cause } =>
+        gunbc.tailscale_machine_name_converge.StatusDocumentRefused { cause: cause } =>
           match cause {
-            StatusDocumentUnreadable { detail: _ } =>
-              string_contains(
-                s: tailscale_machine_name_refusal_wire(cause: cause),
+            extdeps.tailscale.machine_name.StatusDocumentUnreadable { detail: _ } =>
+              std.algebra.string_contains(
+                s: extdeps.tailscale.machine_name.tailscale_machine_name_refusal_wire(cause: cause),
                 pattern: "not a JSON document"
               )
             _ => false
@@ -501,32 +428,32 @@ test fn an_unparseable_status_document_refuses_with_that_cause() -> Bool {
 }
 
 test fn a_status_document_without_a_self_member_refuses_with_that_cause() -> Bool {
-  match tailscale_status_self_name(status_json: "{\"NotSelf\": {\"HostName\": \"srv1\"}}") {
-    ReadingRefused { cause: cause } => cause == StatusSelfMemberAbsent
+  match extdeps.tailscale.machine_name.tailscale_status_self_name(status_json: "{\"NotSelf\": {\"HostName\": \"srv1\"}}") {
+    extdeps.tailscale.machine_name.ReadingRefused { cause: cause } => cause == extdeps.tailscale.machine_name.StatusSelfMemberAbsent
     _ => false
   }
 }
 
 test fn a_self_member_without_a_host_name_refuses_instead_of_inventing_one() -> Bool {
-  match tailscale_status_self_name(status_json: "{\"Self\": {\"DNSName\": \"srv1.tailecbe08.ts.net.\"}}") {
-    ReadingRefused { cause: cause } => cause == StatusHostNameMemberAbsent
+  match extdeps.tailscale.machine_name.tailscale_status_self_name(status_json: "{\"Self\": {\"DNSName\": \"srv1.tailecbe08.ts.net.\"}}") {
+    extdeps.tailscale.machine_name.ReadingRefused { cause: cause } => cause == extdeps.tailscale.machine_name.StatusHostNameMemberAbsent
     _ => false
   }
 }
 
 test fn an_empty_host_name_refuses_rather_than_becoming_a_name_of_nothing() -> Bool {
-  match tailscale_status_self_name(status_json: "{\"Self\": {\"HostName\": \"\", \"DNSName\": \"x\"}}") {
-    ReadingRefused { cause: cause } => cause == StatusHostNameEmpty
+  match extdeps.tailscale.machine_name.tailscale_status_self_name(status_json: "{\"Self\": {\"HostName\": \"\", \"DNSName\": \"x\"}}") {
+    extdeps.tailscale.machine_name.ReadingRefused { cause: cause } => cause == extdeps.tailscale.machine_name.StatusHostNameEmpty
     _ => false
   }
 }
 
 test fn a_malformed_host_name_keeps_its_own_cause_through_the_parser() -> Bool {
-  match tailscale_status_self_name(status_json: "{\"Self\": {\"HostName\": 5}}") {
-    ReadingRefused { cause: cause } =>
+  match extdeps.tailscale.machine_name.tailscale_status_self_name(status_json: "{\"Self\": {\"HostName\": 5}}") {
+    extdeps.tailscale.machine_name.ReadingRefused { cause: cause } =>
       match cause {
-        StatusHostNameMemberMalformed { detail: _ } =>
-          string_contains(s: tailscale_machine_name_refusal_wire(cause: cause), pattern: "Self.HostName")
+        extdeps.tailscale.machine_name.StatusHostNameMemberMalformed { detail: _ } =>
+          std.algebra.string_contains(s: extdeps.tailscale.machine_name.tailscale_machine_name_refusal_wire(cause: cause), pattern: "Self.HostName")
         _ => false
       }
     _ => false
@@ -534,68 +461,68 @@ test fn a_malformed_host_name_keeps_its_own_cause_through_the_parser() -> Bool {
 }
 
 test fn the_name_compared_is_the_host_name_and_never_the_dns_name() -> Bool {
-  match tailscale_machine_name_plan(
-    host: operator_host_srv4,
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_plan(
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     window: witness_prepare_window,
-    mode: ObserveOnly,
-    names: tailscale_machine_name_device_names_reading(status_document: witness_dns_name_document, os_name_capture: witness_os_capture(witness_os_name_srv4))
+    mode: gunbc.tailscale_machine_name_converge.ObserveOnly,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: witness_dns_name_document, os_name_capture: witness_os_capture(witness_os_name_srv4))
   ) {
-    DeviceNameAlreadyCurrent { machine_name: machine_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.DeviceNameAlreadyCurrent { machine_name: machine_name, os_name: os_name } =>
       machine_name == "srv4" && os_name == "srv4"
     _ => false
   }
 }
 
 test fn a_read_back_where_both_names_answer_the_request_confirms_the_run() -> Bool {
-  match tailscale_machine_name_read_back(
-    requested: "damien" as DnsLabel,
-    names: tailscale_machine_name_device_names_reading(
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_read_back(
+    requested: "damien" as extdeps.dns.domain_name.DnsLabel,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_damien_status_document,
       os_name_capture: witness_os_capture(witness_os_name_damien)
     )
   ) {
-    ReadBackConfirmsRequested { machine_name: machine_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.ReadBackConfirmsRequested { machine_name: machine_name, os_name: os_name } =>
       machine_name == "damien" && os_name == "damien"
     _ => false
   }
 }
 
 test fn a_read_back_where_neither_half_answers_the_request_refuses_on_the_os_half() -> Bool {
-  match tailscale_machine_name_read_back(
-    requested: "damien" as DnsLabel,
-    names: tailscale_machine_name_device_names_reading(
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_read_back(
+    requested: "damien" as extdeps.dns.domain_name.DnsLabel,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_slot_spelling_document,
       os_name_capture: witness_os_capture(witness_os_name_slot_spelling)
     )
   ) {
-    ReadBackOsHalfNotAtRequest { requested: requested, machine_name: machine_name, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.ReadBackOsHalfNotAtRequest { requested: requested, machine_name: machine_name, os_name: os_name } =>
       (requested as String) == "damien" && machine_name == "host-183527" && os_name == "host-183527"
     _ => false
   }
 }
 
 test fn a_read_back_still_answering_the_old_tailnet_name_refuses_the_run() -> Bool {
-  match tailscale_machine_name_read_back(
-    requested: "damien" as DnsLabel,
-    names: tailscale_machine_name_device_names_reading(
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_read_back(
+    requested: "damien" as extdeps.dns.domain_name.DnsLabel,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(
       status_document: witness_slot_spelling_document,
       os_name_capture: witness_os_capture(witness_os_name_damien)
     )
   ) {
-    ReadBackMachineNameContradicts { requested: requested, reported: reported, os_name: os_name } =>
+    gunbc.tailscale_machine_name_converge.ReadBackMachineNameContradicts { requested: requested, reported: reported, os_name: os_name } =>
       (requested as String) == "damien" && reported == "host-183527" && os_name == "damien"
     _ => false
   }
 }
 
 test fn a_read_back_the_device_cannot_answer_refuses_with_its_own_cause() -> Bool {
-  match tailscale_machine_name_read_back(
-    requested: "damien" as DnsLabel,
-    names: tailscale_machine_name_device_names_reading(status_document: "{\"Self\": {}}", os_name_capture: witness_os_capture(witness_os_name_srv1))
+  match gunbc.tailscale_machine_name_converge.tailscale_machine_name_read_back(
+    requested: "damien" as extdeps.dns.domain_name.DnsLabel,
+    names: gunbc.tailscale_machine_name_converge.tailscale_machine_name_device_names_reading(status_document: "{\"Self\": {}}", os_name_capture: witness_os_capture(witness_os_name_srv1))
   ) {
-    ReadBackRefused { cause: cause } =>
+    gunbc.tailscale_machine_name_converge.ReadBackRefused { cause: cause } =>
       match cause {
-        StatusDocumentRefused { cause: inner } => inner == StatusHostNameMemberAbsent
+        gunbc.tailscale_machine_name_converge.StatusDocumentRefused { cause: inner } => inner == extdeps.tailscale.machine_name.StatusHostNameMemberAbsent
         _ => false
       }
     _ => false
@@ -603,90 +530,90 @@ test fn a_read_back_the_device_cannot_answer_refuses_with_its_own_cause() -> Boo
 }
 
 test fn the_status_words_are_the_real_emitter_and_carry_no_target_or_host() -> Bool {
-  tailscale_status_json_argv() == ["status", "--json"] &&
-  argv_words(command: tailscale_status_json_command()) == ["tailscale", "status", "--json"]
+  extdeps.tailscale.machine_name.tailscale_status_json_argv() == ["status", "--json"] &&
+  extdeps.exec.command.argv_words(command: extdeps.tailscale.machine_name.tailscale_status_json_command()) == ["tailscale", "status", "--json"]
 }
 
 test fn the_write_words_are_one_joined_hostname_word_from_the_rows_canonical_name() -> Bool {
-  match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_183527) {
-    Present { value: canonical } =>
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_183527) {
+    std.optional.Present { value: canonical } =>
       (canonical as String) == "damien" &&
-      tailscale_set_hostname_argv(name: canonical) == ["set", "--hostname=damien"] &&
-      argv_words(command: tailscale_set_hostname_command(name: canonical)) == ["tailscale", "set", "--hostname=damien"]
-    Absent => false
+      extdeps.tailscale.machine_name.tailscale_set_hostname_argv(name: canonical) == ["set", "--hostname=damien"] &&
+      extdeps.exec.command.argv_words(command: extdeps.tailscale.machine_name.tailscale_set_hostname_command(name: canonical)) == ["tailscale", "set", "--hostname=damien"]
+    std.optional.Absent => false
   }
 }
 
 test fn the_emitter_rows_are_privilege_free_and_differ_only_in_the_verb() -> Bool {
-  match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_183527) {
-    Present { value: canonical } =>
-      join(tailscale_set_hostname_argv(name: canonical), " ") == "set --hostname=damien" &&
-      join(argv_words(command: tailscale_status_json_command()), " ") == "tailscale status --json" &&
-      !string_contains(
-        s: join(argv_words(command: tailscale_set_hostname_command(name: canonical)), " "),
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_183527) {
+    std.optional.Present { value: canonical } =>
+      join(extdeps.tailscale.machine_name.tailscale_set_hostname_argv(name: canonical), " ") == "set --hostname=damien" &&
+      join(extdeps.exec.command.argv_words(command: extdeps.tailscale.machine_name.tailscale_status_json_command()), " ") == "tailscale status --json" &&
+      !std.algebra.string_contains(
+        s: join(extdeps.exec.command.argv_words(command: extdeps.tailscale.machine_name.tailscale_set_hostname_command(name: canonical)), " "),
         pattern: "sudo"
       )
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn the_leg_words_are_host_free_and_the_route_comes_from_the_reach_model() -> Bool {
-  let another = administrator_ssh_target(host: operator_host_srv1)
-  let subject = administrator_ssh_target(host: operator_host_srv4)
+  let another = gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let subject = gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   match another {
-    SshTargetResolved { target: one } =>
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: one } =>
       match subject {
-        SshTargetResolved { target: other } =>
-          ssh_target_destination(target: one) != ssh_target_destination(target: other) &&
-          one.principal == executor_bootstrap_principal.login &&
-          !string_contains(s: ssh_target_destination(target: other), pattern: "srv1") &&
-          !string_contains(
-            s: join(tailscale_set_hostname_argv(name: "damien" as DnsLabel), " "),
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: other } =>
+          gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: one) != gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: other) &&
+          one.principal == gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login &&
+          !std.algebra.string_contains(s: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: other), pattern: "srv1") &&
+          !std.algebra.string_contains(
+            s: join(extdeps.tailscale.machine_name.tailscale_set_hostname_argv(name: "damien" as extdeps.dns.domain_name.DnsLabel), " "),
             pattern: ".local."
           )
-        SshTargetRefused { endpoint: endpoint, refusal: refusal } =>
-          ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) != ""
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: endpoint, refusal: refusal } =>
+          gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) != ""
       }
-    SshTargetRefused { endpoint: endpoint, refusal: refusal } =>
-      ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) != ""
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: endpoint, refusal: refusal } =>
+      gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: endpoint, refusal: refusal) != ""
   }
 }
 
-fn registry_row(slot: String, hostname: String, next: String) -> HostnameAllocation {
-  HostnameAllocation {
-    fleet_slot: slot as HostIdentity,
-    name: LegacyHostname { label: hostname as DnsLabel },
-    next_name: if next == "" { Absent } else { Present { value: LegacyHostname { label: next as DnsLabel } } },
+fn registry_row(slot: String, hostname: String, next: String) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.LegacyHostname { label: hostname as extdeps.dns.domain_name.DnsLabel },
+    next_name: if next == "" { std.optional.Absent } else { std.optional.Present { value: gunbc.hostname_allocation.LegacyHostname { label: next as extdeps.dns.domain_name.DnsLabel } } },
   }
 }
 
-data colliding_registry: List<HostnameAllocation> = [
+data colliding_registry: std.types.List<gunbc.hostname_allocation.HostnameAllocation> = [
   registry_row(slot: "a", hostname: "fox", next: ""),
   registry_row(slot: "b", hostname: "b1", next: "fox"),
   registry_row(slot: "c", hostname: "c1", next: ""),
 ]
 
-fn refused_before_any_leg(exit: ProcessExit, cause: String) -> Bool {
+fn refused_before_any_leg(exit: std.process.ProcessExit, cause: String) -> Bool {
   match exit {
-    ExitFailure { code: _, reason: why } =>
-      string_contains(s: why, pattern: "tailscale_machine_name_converge") &&
-      string_contains(s: why, pattern: cause)
+    std.process.ExitFailure { code: _, reason: why } =>
+      std.algebra.string_contains(s: why, pattern: "tailscale_machine_name_converge") &&
+      std.algebra.string_contains(s: why, pattern: cause)
     _ => false
   }
 }
 
 test fn the_entry_refuses_a_host_the_admitted_registry_does_not_carry() -> Bool {
   refused_before_any_leg(
-    exit: tailscale_machine_name_entry_over(mode: ObserveOnly, resolution: HostSelectorUnknown { selector: "fixture-unregistered" }),
+    exit: gunbc.tailscale_machine_name_converge.tailscale_machine_name_entry_over(mode: gunbc.tailscale_machine_name_converge.ObserveOnly, resolution: gunbc.hostname_allocation.HostSelectorUnknown { selector: "fixture-unregistered" }),
     cause: "no machine is named fixture-unregistered"
   )
 }
 
 test fn the_entry_refuses_a_registry_that_fails_its_own_admission_even_for_an_uninvolved_machine() -> Bool {
   refused_before_any_leg(
-    exit: tailscale_machine_name_entry_over(
-      mode: ApplyInsideWindow,
-      resolution: resolve_host_selector_in(allocations: colliding_registry, selector: "c")
+    exit: gunbc.tailscale_machine_name_converge.tailscale_machine_name_entry_over(
+      mode: gunbc.tailscale_machine_name_converge.ApplyInsideWindow,
+      resolution: gunbc.hostname_allocation.resolve_host_selector_in(allocations: colliding_registry, selector: "c")
     ),
     cause: "registry is refused"
   )

@@ -1,73 +1,54 @@
 module gunbc.host.physical_machine_binding
 
-import std.optional { Absent, Present }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.machine_intake.subject {
-  UnitKey,
-  UnitKeyStanding,
-  UnitKeyBound,
-  UnitKeyRefused,
-  UnitKeyRefusalCause,
-  MachineIntakeSubject,
-  compare_qualification_subject,
-  SubjectCurrent,
-  SubjectStale,
-}
-import gunbc.guarantee_stall { NextRungTrigger }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
-import gunbc.fleet.fleet_host_backing {
-  HostUnitResolved,
-  HostUnitRefused,
-  HostUnitNotOwned,
-  HostUnitUnobserved,
-  resolve_host_unit,
-}
-import gunbc.host.bmc_control_binding { BmcControlStanding, BmcControlBound }
-import gunbc.fleet.fleet_host_smbios_observation { ObservationDeferral, observation_deferrals }
 
 type PhysicalMachineBinding sole_constructor {
-  unit_key: UnitKey
-  subject: MachineIntakeSubject
+  unit_key: gunbc.machine_intake.subject.UnitKey
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
   fleet: PhysicalMachineFleetAxis?
-  control: BmcControlStanding?
+  control: gunbc.host.bmc_control_binding.BmcControlStanding?
+}
+
+type PhysicalMachineEnrolledHost {
+  enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent
+  allocated: gunbc.machine_intake.subject.UnitKeyStanding?
 }
 
 type PhysicalMachineFleetAxis {
-  enrollment: HostEnrollmentIntent
+  enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent
   allocation: PhysicalMachineAllocationStanding
 }
 
 type PhysicalMachineAllocationStanding
   = PhysicalMachineAllocationVerified
-  | PhysicalMachineAllocationUnobserved { trigger: NextRungTrigger, deferral: ObservationDeferral? }
+  | PhysicalMachineAllocationUnobserved { trigger: gunbc.guarantee_stall.NextRungTrigger, deferral: gunbc.fleet.fleet_host_smbios_observation.ObservationDeferral? }
 
 type PhysicalMachineRefusalCause
-  = PhysicalMachineUnitKeyRefused { cause: UnitKeyRefusalCause }
+  = PhysicalMachineUnitKeyRefused { cause: gunbc.machine_intake.subject.UnitKeyRefusalCause }
   | PhysicalMachineCurrentSubjectAbsent
-  | PhysicalMachineSubjectUnitMismatch { physical_unit: UnitKey, subject_unit: UnitKey }
-  | PhysicalMachineHostEnrollmentMismatch { supplied_host: HostIdentity, enrollment_host: HostIdentity }
+  | PhysicalMachineSubjectUnitMismatch { physical_unit: gunbc.machine_intake.subject.UnitKey, subject_unit: gunbc.machine_intake.subject.UnitKey }
+  | PhysicalMachineHostEnrollmentMismatch { supplied_host: product.host_identity.HostIdentity, enrollment_host: product.host_identity.HostIdentity }
   | PhysicalMachineHostAllocationNotOwned
-  | PhysicalMachineHostAllocationRefused { cause: UnitKeyRefusalCause }
-  | PhysicalMachineHostAllocationMismatch { physical_unit: UnitKey, allocated_unit: UnitKey }
-  | PhysicalMachineControlSubjectMismatch { physical_unit: UnitKey, control_unit: UnitKey }
+  | PhysicalMachineHostAllocationRefused { cause: gunbc.machine_intake.subject.UnitKeyRefusalCause }
+  | PhysicalMachineHostAllocationMismatch { physical_unit: gunbc.machine_intake.subject.UnitKey, allocated_unit: gunbc.machine_intake.subject.UnitKey }
+  | PhysicalMachineControlSubjectMismatch { physical_unit: gunbc.machine_intake.subject.UnitKey, control_unit: gunbc.machine_intake.subject.UnitKey }
 
 type PhysicalMachineAdmission
   = PhysicalMachineAdmitted { binding: PhysicalMachineBinding }
   | PhysicalMachineRefused { cause: PhysicalMachineRefusalCause }
 
 fn physical_machine_admission(
-  host: HostIdentity,
-  unit_standing: UnitKeyStanding,
-  current_subject: MachineIntakeSubject?,
-  fleet: HostEnrollmentIntent?,
-  control: BmcControlStanding?,
+  host: product.host_identity.HostIdentity,
+  unit_standing: gunbc.machine_intake.subject.UnitKeyStanding,
+  current_subject: gunbc.machine_intake.subject.MachineIntakeSubject?,
+  fleet: PhysicalMachineEnrolledHost?,
+  control: gunbc.host.bmc_control_binding.BmcControlStanding?,
 ) -> PhysicalMachineAdmission {
   match unit_standing {
-    UnitKeyRefused { cause } => PhysicalMachineRefused { cause: PhysicalMachineUnitKeyRefused { cause } }
-    UnitKeyBound { key: unit } =>
+    gunbc.machine_intake.subject.UnitKeyRefused { cause } => PhysicalMachineRefused { cause: PhysicalMachineUnitKeyRefused { cause } }
+    gunbc.machine_intake.subject.UnitKeyBound { key: unit } =>
       match current_subject {
-        Absent => PhysicalMachineRefused { cause: PhysicalMachineCurrentSubjectAbsent }
-        Present { value: subject } =>
+        std.optional.Absent => PhysicalMachineRefused { cause: PhysicalMachineCurrentSubjectAbsent }
+        std.optional.Present { value: subject } =>
           match (subject.subject.unit_key == unit) {
             true => physical_machine_fleet(unit: unit, host: host, subject: subject, fleet: fleet, control: control)
             false =>
@@ -80,58 +61,59 @@ fn physical_machine_admission(
 }
 
 fn physical_machine_fleet(
-  unit: UnitKey,
-  host: HostIdentity,
-  subject: MachineIntakeSubject,
-  fleet: HostEnrollmentIntent?,
-  control: BmcControlStanding?,
+  unit: gunbc.machine_intake.subject.UnitKey,
+  host: product.host_identity.HostIdentity,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  fleet: PhysicalMachineEnrolledHost?,
+  control: gunbc.host.bmc_control_binding.BmcControlStanding?,
 ) -> PhysicalMachineAdmission {
   match fleet {
-    Absent => physical_machine_axis3(unit: unit, subject: subject, fleet: Absent, control: control)
-    Present { value: enrollment } =>
-      match (host_identity_eq(a: host, b: enrollment.host)) {
-        true => physical_machine_allocation(unit: unit, subject: subject, control: control, enrollment: enrollment)
+    std.optional.Absent => physical_machine_axis3(unit: unit, subject: subject, fleet: std.optional.Absent, control: control)
+    std.optional.Present { value: enrolled } =>
+      match (product.host_identity.host_identity_eq(a: host, b: enrolled.enrollment.host)) {
+        true => physical_machine_allocation(unit: unit, subject: subject, control: control, enrolled: enrolled)
         false =>
           PhysicalMachineRefused {
-            cause: PhysicalMachineHostEnrollmentMismatch { supplied_host: host, enrollment_host: enrollment.host }
+            cause: PhysicalMachineHostEnrollmentMismatch { supplied_host: host, enrollment_host: enrolled.enrollment.host }
           }
       }
   }
 }
 
 fn physical_machine_allocation(
-  unit: UnitKey,
-  subject: MachineIntakeSubject,
-  control: BmcControlStanding?,
-  enrollment: HostEnrollmentIntent,
+  unit: gunbc.machine_intake.subject.UnitKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  control: gunbc.host.bmc_control_binding.BmcControlStanding?,
+  enrolled: PhysicalMachineEnrolledHost,
 ) -> PhysicalMachineAdmission {
-  match resolve_host_unit(backing: enrollment.backing) {
-    HostUnitNotOwned => PhysicalMachineRefused { cause: PhysicalMachineHostAllocationNotOwned }
-    HostUnitRefused { cause } => PhysicalMachineRefused { cause: PhysicalMachineHostAllocationRefused { cause } }
-    HostUnitUnobserved { trigger } =>
+  let enrollment = enrolled.enrollment
+  match gunbc.fleet.fleet_host_backing.resolve_host_unit(backing: enrollment.backing, unit_standing: enrolled.allocated) {
+    gunbc.fleet.fleet_host_backing.HostUnitNotOwned => PhysicalMachineRefused { cause: PhysicalMachineHostAllocationNotOwned }
+    gunbc.fleet.fleet_host_backing.HostUnitRefused { cause } => PhysicalMachineRefused { cause: PhysicalMachineHostAllocationRefused { cause } }
+    gunbc.fleet.fleet_host_backing.HostUnitUnobserved { trigger } =>
       physical_machine_axis3(
         unit: unit,
         subject: subject,
-        fleet: Present {
+        fleet: std.optional.optional_present(
           value: PhysicalMachineFleetAxis {
             enrollment,
             allocation: PhysicalMachineAllocationUnobserved {
               trigger,
-              deferral: first(filter(observation_deferrals, r => host_identity_eq(a: r.machine, b: enrollment.host))),
+              deferral: first(filter(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, r => product.host_identity.host_identity_eq(a: r.machine, b: enrollment.host))),
             },
           }
-        },
+        ),
         control: control,
       )
-    HostUnitResolved { unit: allocated } =>
+    gunbc.fleet.fleet_host_backing.HostUnitResolved { unit: allocated } =>
       match (allocated == unit) {
         true =>
           physical_machine_axis3(
             unit: unit,
             subject: subject,
-            fleet: Present {
+            fleet: std.optional.optional_present(
               value: PhysicalMachineFleetAxis { enrollment, allocation: PhysicalMachineAllocationVerified }
-            },
+            ),
             control: control,
           )
         false =>
@@ -143,22 +125,22 @@ fn physical_machine_allocation(
 }
 
 fn physical_machine_axis3(
-  unit: UnitKey,
-  subject: MachineIntakeSubject,
+  unit: gunbc.machine_intake.subject.UnitKey,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
   fleet: PhysicalMachineFleetAxis?,
-  control: BmcControlStanding?,
+  control: gunbc.host.bmc_control_binding.BmcControlStanding?,
 ) -> PhysicalMachineAdmission {
   match control {
-    Absent =>
+    std.optional.Absent =>
       PhysicalMachineAdmitted {
         binding: PhysicalMachineBinding {
           unit_key: unit,
           subject,
           fleet,
-          control: Absent,
+          control: std.optional.Absent,
         }
       }
-    Present { value: BmcControlBound { route } } =>
+    std.optional.Present { value: gunbc.host.bmc_control_binding.BmcControlBound { route } } =>
       match (route.binding.unit == unit) {
         true =>
           PhysicalMachineAdmitted {
@@ -177,22 +159,22 @@ fn physical_machine_axis3(
             }
           }
       }
-    Present { value: standing } =>
+    std.optional.Present { value: standing } =>
       PhysicalMachineAdmitted {
         binding: PhysicalMachineBinding {
           unit_key: unit,
           subject,
           fleet,
-          control: Present { value: standing },
+          control: std.optional.Present { value: standing },
         }
       }
   }
 }
 
-fn receipt_applies_to_binding(binding: PhysicalMachineBinding, receipt_subject: MachineIntakeSubject) -> Bool {
+fn receipt_applies_to_binding(binding: PhysicalMachineBinding, receipt_subject: gunbc.machine_intake.subject.MachineIntakeSubject) -> Bool {
   let unit_ok = receipt_subject.subject.unit_key == binding.unit_key
-  match compare_qualification_subject(admitted: receipt_subject.subject, observed: binding.subject.subject) {
-    SubjectCurrent => unit_ok
-    SubjectStale { axes: _ } => false
+  match gunbc.machine_intake.subject.compare_qualification_subject(admitted: receipt_subject.subject, observed: binding.subject.subject) {
+    gunbc.machine_intake.subject.SubjectCurrent => unit_ok
+    gunbc.machine_intake.subject.SubjectStale { axes: _ } => false
   }
 }

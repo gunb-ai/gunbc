@@ -1,49 +1,29 @@
 module gunbc.host.host_control_route
 
-import std.types { List, NonEmptyStr }
-import std.optional { Present, Absent }
-import extdeps.cloud.hetzner_cloud_api { HetznerServerResponse }
-import product.host_identity { HostIdentity }
-import product.fabric.provider_route { ProviderRoute }
-import gunbc.host.managed_host {
-  ManagedHostFound, ManagedHostFoundUnderDeclaredDrop, ManagedHostNotManaged,
-  managed_host_binding_for,
-}
-import gunbc.host.bmc_control_binding { BmcControlBinding, BmcControlStanding, BmcControlBound }
-import gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }
-import gunbc.fleet.fleet_host_backing {
-  OwnedMachine, Bmc, NoOutOfBand, ProviderGuest,
-  owned_provisioning_control,
-  ProviderResourceAwaited, ProviderResourceAcquired,
-}
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
-import gunbc.fleet.hetzner_cloud_server_reading {
-  AcquiredServerRead, AcquiredServerObserved, AcquiredServerIdUnparsed, AcquiredServerAnsweredForAnother, AcquiredServerReadRefused, acquired_server_read_line,
-}
 
 type HostControlRoute
-  = BmcControlRoute { route: BmcControlBoundRoute }
-  | ProviderApiControlRoute { route: ProviderRoute, acquisition: ProviderResourceAcquisition, observed: HetznerServerResponse }
+  = BmcControlRoute { route: gunbc.host.bmc_control_binding.BmcControlBoundRoute }
+  | ProviderApiControlRoute { route: product.fabric.provider_route.ProviderRoute, acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition, observed: extdeps.cloud.hetzner_cloud_api.HetznerServerResponse }
 
 type ControlledHost sole_constructor {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   route: HostControlRoute
 }
 
 type HostControlRefusal
-  = BmcRouteNotBound { standing: BmcControlStanding }
-  | BmcHostNotManaged { host: HostIdentity }
-  | NoOutOfBandRoute { host: HostIdentity }
-  | ProviderResourceNotAcquired { host: HostIdentity, read_obligation: NonEmptyStr }
-  | ProviderControlUnobserved { host: HostIdentity, resource_id: NonEmptyStr, cause: String }
+  = BmcRouteNotBound { standing: gunbc.host.bmc_control_binding.BmcControlStanding }
+  | BmcHostNotManaged { host: product.host_identity.HostIdentity }
+  | NoOutOfBandRoute { host: product.host_identity.HostIdentity }
+  | ProviderResourceNotAcquired { host: product.host_identity.HostIdentity, read_obligation: std.types.NonEmptyStr }
+  | ProviderControlUnobserved { host: product.host_identity.HostIdentity, resource_id: std.types.NonEmptyStr, cause: String }
 
 type HostControlStanding
   = HostControlled { controlled: ControlledHost }
   | HostControlRefused { refusal: HostControlRefusal }
 
-fn bmc_controlled_host(host: HostIdentity, standing: BmcControlStanding) -> HostControlStanding {
+fn bmc_controlled_host(host: product.host_identity.HostIdentity, standing: gunbc.host.bmc_control_binding.BmcControlStanding) -> HostControlStanding {
   match standing {
-    BmcControlBound { route: r } =>
+    gunbc.host.bmc_control_binding.BmcControlBound { route: r } =>
       HostControlled { controlled: ControlledHost { host: host, route: BmcControlRoute { route: r } } }
     BmcControlAccessUnobserved { endpoint: _ } => HostControlRefused { refusal: BmcRouteNotBound { standing: standing } }
     BmcControlNotSecured { cause: _ } => HostControlRefused { refusal: BmcRouteNotBound { standing: standing } }
@@ -51,47 +31,47 @@ fn bmc_controlled_host(host: HostIdentity, standing: BmcControlStanding) -> Host
   }
 }
 
-fn enrolled_host_control(intent: HostEnrollmentIntent, provider_reads: List<AcquiredServerRead>) -> HostControlStanding {
+fn enrolled_host_control(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent, provider_reads: std.types.List<gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead>) -> HostControlStanding {
   match intent.backing {
-    OwnedMachine { provisioning: provisioning, unit: _ } => match owned_provisioning_control(provisioning: provisioning) {
-      Bmc => match managed_host_binding_for(host: intent.host as NonEmptyStr) {
-        ManagedHostNotManaged { host: _ } => HostControlRefused { refusal: BmcHostNotManaged { host: intent.host } }
-        ManagedHostFound { control: c } => bmc_controlled_host(host: intent.host, standing: c)
-        ManagedHostFoundUnderDeclaredDrop { control: c, drop: _, standing_subject: _, current_subject: _ } =>
+    gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: provisioning } => match gunbc.fleet.fleet_host_backing.owned_provisioning_control(provisioning: provisioning) {
+      gunbc.fleet.fleet_host_backing.Bmc => match gunbc.host.managed_host.managed_host_binding_for(host: intent.host as std.types.NonEmptyStr) {
+        gunbc.host.managed_host.ManagedHostNotManaged { host: _ } => HostControlRefused { refusal: BmcHostNotManaged { host: intent.host } }
+        gunbc.host.managed_host.ManagedHostFound { control: c } => bmc_controlled_host(host: intent.host, standing: c)
+        gunbc.host.managed_host.ManagedHostFoundUnderDeclaredDrop { control: c, drop: _, standing_subject: _, current_subject: _ } =>
           bmc_controlled_host(host: intent.host, standing: c)
       }
-      NoOutOfBand => HostControlRefused { refusal: NoOutOfBandRoute { host: intent.host } }
+      gunbc.fleet.fleet_host_backing.NoOutOfBand => HostControlRefused { refusal: NoOutOfBandRoute { host: intent.host } }
     }
-    ProviderGuest { route: r, entitlement: _, resource: res } => match res {
-      ProviderResourceAwaited { read_obligation: o } =>
+    gunbc.fleet.fleet_host_backing.ProviderGuest { route: r, entitlement: _, resource: res } => match res {
+      gunbc.fleet.fleet_host_backing.ProviderResourceAwaited { read_obligation: o } =>
         HostControlRefused { refusal: ProviderResourceNotAcquired { host: intent.host, read_obligation: o } }
-      ProviderResourceAcquired { acquisition: a } => provider_controlled_host(host: intent.host, route: r, acquisition: a, provider_reads: provider_reads)
+      gunbc.fleet.fleet_host_backing.ProviderResourceAcquired { acquisition: a } => provider_controlled_host(host: intent.host, route: r, acquisition: a, provider_reads: provider_reads)
     }
   }
 }
 
-fn read_is_about(read: AcquiredServerRead, resource_id: NonEmptyStr) -> Bool {
+fn read_is_about(read: gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead, resource_id: std.types.NonEmptyStr) -> Bool {
   (read_resource_id(read: read) as String) == (resource_id as String)
 }
 
-fn read_resource_id(read: AcquiredServerRead) -> NonEmptyStr {
+fn read_resource_id(read: gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead) -> std.types.NonEmptyStr {
   match read {
-    AcquiredServerObserved { acquisition: a, server: _ } => a.resource_id
-    AcquiredServerIdUnparsed { acquisition: a } => a.resource_id
-    AcquiredServerAnsweredForAnother { acquisition: a, observed: _ } => a.resource_id
-    AcquiredServerReadRefused { acquisition: a, refusal: _ } => a.resource_id
+    gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerObserved { acquisition: a, server: _ } => a.resource_id
+    gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerIdUnparsed { acquisition: a } => a.resource_id
+    gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerAnsweredForAnother { acquisition: a, observed: _ } => a.resource_id
+    gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerReadRefused { acquisition: a, refusal: _ } => a.resource_id
   }
 }
 
-fn provider_controlled_host(host: HostIdentity, route: ProviderRoute, acquisition: ProviderResourceAcquisition, provider_reads: List<AcquiredServerRead>) -> HostControlStanding {
+fn provider_controlled_host(host: product.host_identity.HostIdentity, route: product.fabric.provider_route.ProviderRoute, acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition, provider_reads: std.types.List<gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerRead>) -> HostControlStanding {
   match filter(provider_reads, rd => read_is_about(read: rd, resource_id: acquisition.resource_id)).first() {
-    Absent => HostControlRefused { refusal: ProviderControlUnobserved { host: host, resource_id: acquisition.resource_id, cause: "no provider read of this resource was taken" } }
-    Present { value: rd } => match rd {
-      AcquiredServerObserved { acquisition: _, server: s } =>
+    std.optional.Absent => HostControlRefused { refusal: ProviderControlUnobserved { host: host, resource_id: acquisition.resource_id, cause: "no provider read of this resource was taken" } }
+    std.optional.Present { value: rd } => match rd {
+      gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerObserved { acquisition: _, server: s } =>
         HostControlled { controlled: ControlledHost { host: host, route: ProviderApiControlRoute { route: route, acquisition: acquisition, observed: s } } }
-      AcquiredServerIdUnparsed { acquisition: _ } => HostControlRefused { refusal: ProviderControlUnobserved { host: host, resource_id: acquisition.resource_id, cause: acquired_server_read_line(read: rd) } }
-      AcquiredServerAnsweredForAnother { acquisition: _, observed: _ } => HostControlRefused { refusal: ProviderControlUnobserved { host: host, resource_id: acquisition.resource_id, cause: acquired_server_read_line(read: rd) } }
-      AcquiredServerReadRefused { acquisition: _, refusal: _ } => HostControlRefused { refusal: ProviderControlUnobserved { host: host, resource_id: acquisition.resource_id, cause: acquired_server_read_line(read: rd) } }
+      gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerIdUnparsed { acquisition: _ } => HostControlRefused { refusal: ProviderControlUnobserved { host: host, resource_id: acquisition.resource_id, cause: gunbc.fleet.hetzner_cloud_server_reading.acquired_server_read_line(read: rd) } }
+      gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerAnsweredForAnother { acquisition: _, observed: _ } => HostControlRefused { refusal: ProviderControlUnobserved { host: host, resource_id: acquisition.resource_id, cause: gunbc.fleet.hetzner_cloud_server_reading.acquired_server_read_line(read: rd) } }
+      gunbc.fleet.hetzner_cloud_server_reading.AcquiredServerReadRefused { acquisition: _, refusal: _ } => HostControlRefused { refusal: ProviderControlUnobserved { host: host, resource_id: acquisition.resource_id, cause: gunbc.fleet.hetzner_cloud_server_reading.acquired_server_read_line(read: rd) } }
     }
   }
 }

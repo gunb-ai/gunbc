@@ -1,29 +1,27 @@
 module std.primitive_projection
 
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.types { List, NonEmptyStr, String }
 
 data primitive_identity_slug_prefix: String = "primitive."
 
-type PrimitiveIdentity { slug: NonEmptyStr }
+type PrimitiveIdentity { slug: std.types.NonEmptyStr }
 
 fn primitive_identity_slug(name: String) -> PrimitiveIdentity {
-  PrimitiveIdentity { slug: concat(primitive_identity_slug_prefix, name) as NonEmptyStr }
+  PrimitiveIdentity { slug: concat(primitive_identity_slug_prefix, name) as std.types.NonEmptyStr }
 }
 
 fn primitive_identity_runtime_name(identity: PrimitiveIdentity) -> String {
   let slug = identity.slug as String
-  substring(s: slug, start: std.integer.nat_to_int(std.host_text.string_length(text: primitive_identity_slug_prefix)), end: std.integer.nat_to_int(std.host_text.string_length(text: slug)))
+  std.host_text.substring(text: slug, start: std.host_text.string_length(text: primitive_identity_slug_prefix), end: std.host_text.string_length(text: slug))
 }
 
 type ProjectionFidelity
   = HostRealizedSeam
   | ModeledProjection
-  | DivergentProjection { divergence: NonEmptyStr }
+  | DivergentProjection { divergence: std.types.NonEmptyStr }
 
 type PrimitiveProjection {
   primitive: PrimitiveIdentity
-  declaration: DeclarationRef
+  declaration: std.decl_ref.DeclarationRef
   fidelity: ProjectionFidelity
 }
 
@@ -33,7 +31,7 @@ type PrimitiveProjectionAnswer
       fidelity: ProjectionFidelity
     }
   | DeclarationProjectsNoPrimitive
-  | DeclarationPrimitiveUndisposed { authored_symbol: NonEmptyStr }
+  | DeclarationPrimitiveUndisposed { authored_symbol: std.types.NonEmptyStr }
 
 data primitive_length: PrimitiveIdentity = primitive_identity_slug(name: "length")
 data primitive_map_insert: PrimitiveIdentity = primitive_identity_slug(name: "map_insert")
@@ -51,13 +49,13 @@ data primitive_pure_dag_seam_unreachable: PrimitiveIdentity = primitive_identity
 data primitive_to_string: PrimitiveIdentity = primitive_identity_slug(name: "to_string")
 data primitive_filesystem_read: PrimitiveIdentity = primitive_identity_slug(name: "filesystem_read")
 
-data never_type_declaration: DeclarationRef = decl_ref(module_path: "std.error_primitives", decl_name: "Never")
-data never_eliminator_declaration: DeclarationRef = decl_ref(module_path: "std.error_primitives", decl_name: "absurd")
-data never_projection_declarations: List<DeclarationRef> = [
-  decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_int"),
-  decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_float"),
-  decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_string"),
-  decl_ref(module_path: "std.host_text", decl_name: "string_split_on_empty_delimiter")
+data never_type_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "Never")
+data never_eliminator_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "absurd")
+data never_projection_declarations: std.types.List<std.decl_ref.DeclarationRef> = [
+  std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_int"),
+  std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_float"),
+  std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_string"),
+  std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "string_split_on_empty_delimiter")
 ]
 
 fn never_type_qualified_path() -> String {
@@ -82,7 +80,6 @@ data primitive_substring: PrimitiveIdentity = primitive_identity_slug(name: "sub
 data primitive_sha256_hex_of_text: PrimitiveIdentity = primitive_identity_slug(name: "sha256_hex_of_text")
 data primitive_atom_identity_hash: PrimitiveIdentity = primitive_identity_slug(name: "atom_identity_hash")
 data primitive_machine_word_native_operate: PrimitiveIdentity = primitive_identity_slug(name: "machine_word_native_operate")
-data primitive_compile_dag_diagnostic_census: PrimitiveIdentity = primitive_identity_slug(name: "compile_dag_diagnostic_census")
 data primitive_replace: PrimitiveIdentity = primitive_identity_slug(name: "replace")
 data primitive_code_point: PrimitiveIdentity = primitive_identity_slug(name: "code_point")
 data primitive_chars_to_string: PrimitiveIdentity = primitive_identity_slug(name: "chars_to_string")
@@ -97,8 +94,6 @@ data primitive_discriminant: PrimitiveIdentity = primitive_identity_slug(name: "
 data primitive_contiguous_loop_elementwise_kernel: PrimitiveIdentity = primitive_identity_slug(name: "contiguous_loop_elementwise_kernel")
 data primitive_contiguous_loop_elementwise_float_kernel: PrimitiveIdentity = primitive_identity_slug(name: "contiguous_loop_elementwise_float_kernel")
 data primitive_toolchain_home_interference_probe: PrimitiveIdentity = primitive_identity_slug(name: "toolchain_home_interference_probe")
-data primitive_compile_dag_multi_module_fixture: PrimitiveIdentity = primitive_identity_slug(name: "compile_dag_multi_module_fixture")
-data primitive_claim_scope_dag_multi_module_fixture: PrimitiveIdentity = primitive_identity_slug(name: "claim_scope_dag_multi_module_fixture")
 data primitive_shell_transport_operation_rows: PrimitiveIdentity = primitive_identity_slug(name: "shell_transport_operation_rows")
 
 data symbol_lexeme_seam_disposition_note: String = "THE TWO SYMBOL BRIDGES WERE HOST SEAMS THAT NOTHING SAID WERE HOST SEAMS, and the cost of that silence is why they are rostered here rather than left alone. v2.std.compilers.lexing symbol_lexeme and symbol_intern_lexeme have self-call bodies -- the HostRealizedSeam shape exactly, correct by construction because reaching one recurses to the evaluation-budget refusal -- and the interpreter has carried real arms for both since they were written (gunbc.v1.v1_interpreter_primitive_surface v4_bridge.symbol_lexeme, v4_bridge.symbol_intern_lexeme). But with no roster row the RESOLVER saw an ordinary declaration, so Rust emission emitted the declaration, and `pub fn symbol_lexeme(sym: String) -> String { symbol_lexeme(sym) }` COMPILES. The emitted v2 compiler closure therefore carried two functions that type-check, pass every gate we own, and diverge from the interpreter by not terminating -- the gunbc.design_argument::fail_closed fabricated-plausible-output failure in its quietest form, since unlike the sibling seams (decl_facts and friends, which at least refuse loudly as unresolved v1_rt symbols) nothing anywhere reports this one.
@@ -108,10 +103,10 @@ WHAT MAKES THE RUST REALIZATION HONEST RATHER THAN A SHIM: extdeps.languages.rus
 THE RESIDUE IS NAMED, NOT CLOSED: a self-call body is a DECIDABLE structural marker of a host seam, so the compiler could refuse an unrealized one instead of emitting it. It does not yet, and until it does this roster is the only thing standing between a new v4_bridge declaration and another silently nonterminating emission. That check is this class's next-rung trigger."
 
 fn primitive_projection_row(primitive: PrimitiveIdentity, module_path: String, decl_name: String, fidelity: ProjectionFidelity) -> PrimitiveProjection {
-  PrimitiveProjection { primitive: primitive, declaration: decl_ref(module_path: module_path, decl_name: decl_name), fidelity: fidelity }
+  PrimitiveProjection { primitive: primitive, declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name), fidelity: fidelity }
 }
 
-fn primitive_projection_roster() -> List<PrimitiveProjection> {
+fn primitive_projection_roster() -> std.types.List<PrimitiveProjection> {
   [
     primitive_projection_row(primitive: primitive_empty_map, module_path: "std.algebra", decl_name: "empty_map_primitive_delegate", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_map_insert, module_path: "std.algebra", decl_name: "map_insert_primitive_delegate", fidelity: HostRealizedSeam),
@@ -138,7 +133,6 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_atom_identity_hash, module_path: "std.content_hash", decl_name: "atom_identity_hash", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_machine_word_native_operate, module_path: "std.machine_word", decl_name: "machine_word_native_operate", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_filesystem_read, module_path: "v2.std.live_read", decl_name: "filesystem_read", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_compile_dag_diagnostic_census, module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_diagnostic_census", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_replace, module_path: "std.host_text", decl_name: "replace", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_code_point, module_path: "std.host_text", decl_name: "code_point", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_chars_to_string, module_path: "std.host_text", decl_name: "chars_to_string", fidelity: HostRealizedSeam),
@@ -153,8 +147,6 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_contiguous_loop_elementwise_kernel, module_path: "extdeps.languages.simd.kernel", decl_name: "contiguous_loop_elementwise_kernel", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_contiguous_loop_elementwise_float_kernel, module_path: "extdeps.languages.simd.kernel", decl_name: "contiguous_loop_elementwise_float_kernel", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_toolchain_home_interference_probe, module_path: "v2.extdeps.toolchain_interference", decl_name: "toolchain_home_interference_probe", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_compile_dag_multi_module_fixture, module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "compile_dag_multi_module_fixture", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_claim_scope_dag_multi_module_fixture, module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "claim_scope_dag_multi_module_fixture", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_shell_transport_operation_rows, module_path: "gunbc.compile_diagnostic_census", decl_name: "shell_transport_operation_rows", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_length, module_path: "std.algebra", decl_name: "length", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_string_length, module_path: "std.host_text", decl_name: "string_length", fidelity: HostRealizedSeam),
@@ -165,7 +157,7 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_lookup, module_path: "std.algebra", decl_name: "map_lookup", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_get, module_path: "std.algebra", decl_name: "list_at_optional", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_empty_map, module_path: "std.algebra", decl_name: "empty_map", fidelity: ModeledProjection),
-    primitive_projection_row(primitive: primitive_map_get, module_path: "v2.std.witness", decl_name: "map_get_checked", fidelity: DivergentProjection { divergence: "declared return Outcome<Optional<V>> against the primitive's Optional<V>" as NonEmptyStr }),
+    primitive_projection_row(primitive: primitive_map_get, module_path: "v2.std.witness", decl_name: "map_get_checked", fidelity: DivergentProjection { divergence: "declared return Outcome<Optional<V>> against the primitive's Optional<V>" as std.types.NonEmptyStr }),
   ]
 }
 
@@ -187,12 +179,12 @@ fn primitive_projection_row_for_primitive(primitive: PrimitiveIdentity) -> Primi
   }
 }
 
-fn primitive_projection_row_for_declaration(declaration: DeclarationRef) -> PrimitiveProjection? {
+fn primitive_projection_row_for_declaration(declaration: std.decl_ref.DeclarationRef) -> PrimitiveProjection? {
   primitive_projection_roster()
     |> fold(init: none, f: fn(acc, row) {
       match acc {
         Present { value: _ } => acc
-        Absent => if declaration_ref_eq(a: row.declaration, b: declaration) { Present { value: row } } else { acc }
+        Absent => if std.decl_ref.declaration_ref_eq(a: row.declaration, b: declaration) { Present { value: row } } else { acc }
       }
     })
 }

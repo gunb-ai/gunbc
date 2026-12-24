@@ -1,106 +1,34 @@
 module gunbc.fleet.fleet_known_hosts_anchor
-import std.optional { Absent, Optional, Present }
 
-import std.types { String, Bool, List, NonEmptyStr, PathSegment, path_segment_is_safe, brand, FilePath }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.shell
-import extdeps.linux.unix_socket { linux_unix_socket_pathname_max_length }
-import std.measure { Second, second, measure_scale_fraction_floor, ByteSize, byte_size, byte_size_count }
-import std.algebra { trim, list_head, skip }
-import std.content_hash {
-  ContentHash,
-  content_hash_of_value,
-  serialize_content_hash,
-  compare_content_hash,
-  ContentHashComparison,
-  ContentHashEqual,
-  ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-}
-import std.decl_ref { decl_ref }
-import extdeps.ssh.openssh_remote_command { openssh_release_of_version_output, openssh_remote_command_release_covered }
-import gunbc.remote_shell_command {
-  RemoteExecCommand,
-  RemoteExecCommandBuilt,
-  RemoteExecCommandRefused,
-  PosixShellInterpreted,
-  remote_exec_command_string,
-  remote_exec_command_rendered,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Int }
-import extdeps.ssh.session {
-  SshSessionExecOutcome, ssh_session_exec_outcome, ssh_session_exec_result_from_password_wire,
-  ssh_session_exec_portable_words, ssh_session_exec_portable_words_from_file, ssh_session_exec_portable_words_with_stdin,
-}
-import extdeps.ssh.password_session { password_file_ssh_exec_portable_words_with_stdin }
-import extdeps.ssh.client_options {
-  SshClientOption,
-  openssh_exclusive_known_hosts_trust_options,
-  openssh_suppress_ambient_configuration_options,
-  openssh_exact_credential_options,
-  openssh_exact_agent_credential_options,
-  serialize_ssh_client_options,
-  serialize_ssh_config_file_flag,
-  User,
-  BatchMode,
-  ConnectTimeout,
-  ServerAliveInterval,
-  ServerAliveCountMax,
-  ControlMaster,
-  ControlMasterAuto,
-  ControlMasterNo,
-  ControlPath,
-  ControlPathSocket,
-  ControlPathNone,
-  ControlPersist,
-  ControlPersistIdle,
-  openssh_control_path_temporary_suffix_length,
-  RemotePort,
-}
-import extdeps.network.endpoint {
-  SocketAddress, socket_address, render_network_host, parse_network_host,
-  NetworkHostParsed, NetworkHostRefused, NetworkHostParseRefusal, network_host_parse_refusal_wire,
-}
-import extdeps.ssh.known_hosts { known_hosts_host_field, openssh_standard_port }
-import extdeps.ssh.openssh_client_commands { scp_upload_command }
-import extdeps.exec.command { ArgvCommand }
-import gunbc.fleet.fleet_host_key_enrollment {
-  KnownHostKeyRow, fleet_host_key_enrollments, known_hosts_line, known_host_row_field, host_key_provenance_label,
-  first_contact_lan_keys, lan_endpoint_host_key_row, LanEndpointHostKey,
-}
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.spark.fabric_reach { fabric_rail_known_host_rows }
 
 type KnownHostsAnchor sole_constructor {
-  path: NonEmptyStr
-  registry_identity: ContentHash
-  materialized_content_identity: ContentHash
+  path: std.types.NonEmptyStr
+  registry_identity: std.content_hash.ContentHash
+  materialized_content_identity: std.content_hash.ContentHash
   attempt: FleetSshAttemptIdentity
 }
 
-type FleetSshAttemptIdentity = PathSegment where brand("FleetSshAttemptIdentity")
+type FleetSshAttemptIdentity = std.types.PathSegment where brand("FleetSshAttemptIdentity")
 
 fn fleet_ssh_attempt_identity(raw: String) -> FleetSshAttemptIdentity? {
-  if path_segment_is_safe(raw: raw) {
-    Present { value: raw as FleetSshAttemptIdentity }
+  if std.types.path_segment_is_safe(raw: raw) {
+    std.optional.Present { value: raw as FleetSshAttemptIdentity }
   } else {
     none
   }
 }
 
 fn known_hosts_anchor_seal(
-  path: NonEmptyStr,
-  registry_identity: ContentHash,
-  materialized_content_identity: ContentHash,
+  path: std.types.NonEmptyStr,
+  registry_identity: std.content_hash.ContentHash,
+  materialized_content_identity: std.content_hash.ContentHash,
   attempt: FleetSshAttemptIdentity,
 ) -> KnownHostsAnchor
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "materialize_known_hosts_anchor"),
-    decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "known_hosts_anchor_hermetic_witness_fixture"),
-    decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "rental_known_hosts_anchor_hermetic_witness_fixture"),
-    decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_execution_context_at_witness_fixture"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "materialize_known_hosts_anchor"),
+    std.decl_ref.decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "known_hosts_anchor_hermetic_witness_fixture"),
+    std.decl_ref.decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "rental_known_hosts_anchor_hermetic_witness_fixture"),
+    std.decl_ref.decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_execution_context_at_witness_fixture"),
   ]
   = KnownHostsAnchor {
     path: path,
@@ -112,46 +40,46 @@ fn known_hosts_anchor_seal(
 type KnownHostsMaterializationOutcome
   = KnownHostsReady { anchor: KnownHostsAnchor, receipt: String }
   | KnownHostsAlreadyConverged { anchor: KnownHostsAnchor, receipt: String }
-  | KnownHostsRefused { first: String, more: List<String> }
+  | KnownHostsRefused { first: String, more: std.types.List<String> }
 
-fn canonical_known_hosts_lines(rows: List<KnownHostKeyRow>) -> List<String> {
-  map(rows, k => known_hosts_line(k: k)) |> sort_by(line => line)
+fn canonical_known_hosts_lines(rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> std.types.List<String> {
+  map(rows, k => gunbc.fleet.fleet_host_keys.known_hosts_line(k: k)) |> sort_by(line => line)
 }
 
-fn canonical_known_hosts_fragment(rows: List<KnownHostKeyRow>) -> String {
+fn canonical_known_hosts_fragment(rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> String {
   join(map(canonical_known_hosts_lines(rows: rows), l => concat(l, "\n")), "")
 }
 
-fn canonical_known_hosts_identity(rows: List<KnownHostKeyRow>) -> ContentHash {
-  content_hash_of_value(value: canonical_known_hosts_fragment(rows: rows) as NonEmptyStr)
+fn canonical_known_hosts_identity(rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: canonical_known_hosts_fragment(rows: rows) as std.types.NonEmptyStr)
 }
 
-fn known_hosts_endpoint_conflict(rows: List<KnownHostKeyRow>) -> String? {
-  let endpoints = map(rows, k => known_host_row_field(k: k)) |> sort_by(e => e)
+fn known_hosts_endpoint_conflict(rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> String? {
+  let endpoints = map(rows, k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k)) |> sort_by(e => e)
   fold(endpoints, init: none, f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if length(filter(endpoints, x => x == e)) > 1 {
-        Present { value: join(["endpoint ", e, " is enrolled more than once, so known_hosts would accept any of its keys while the registry reads as pinning one"], "") }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if length(filter(endpoints, x => x == e)) > 1 {
+        std.optional.Present { value: join(["endpoint ", e, " is enrolled more than once, so known_hosts would accept any of its keys while the registry reads as pinning one"], "") }
       } else { none }
     }
   })
 }
 
-fn fleet_known_hosts_rows() -> List<KnownHostKeyRow> {
-  concat(fleet_host_key_enrollments, fabric_rail_known_host_rows())
+fn fleet_known_hosts_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  concat(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, fabric_rail_known_host_rows())
 }
 
-fn first_contact_known_host_rows() -> List<KnownHostKeyRow> {
-  flat_map(first_contact_lan_keys, o =>
-    match lan_endpoint_host_key_row(observation: o) {
-      Present { value: r } => [r]
-      Absent => []
+fn first_contact_known_host_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  flat_map(gunbc.fleet.fleet_host_keys.first_contact_lan_keys, o =>
+    match gunbc.fleet.fleet_host_keys.lan_endpoint_host_key_row(observation: o) {
+      std.optional.Present { value: r } => [r]
+      std.optional.Absent => []
     }
   )
 }
 
-fn known_hosts_file_rows() -> List<KnownHostKeyRow> {
+fn known_hosts_file_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
   concat(fleet_known_hosts_rows(), first_contact_known_host_rows())
 }
 
@@ -159,8 +87,8 @@ type FirstContactAdmission sole_constructor = HostnameMode | TailscaleJoinMode
 
 fn first_contact_admission_for_hostname_mode() -> FirstContactAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.host_hostname_converge", decl_name: "hostname_converge_transport_target"),
-    decl_ref(module_path: "test.claim.fleet.fleet_known_hosts_anchor_witness", decl_name: "the_hop_admits_only_the_token_holding_modes"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.host_hostname_converge", decl_name: "hostname_converge_transport_target"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fleet.fleet_known_hosts_anchor_witness", decl_name: "the_hop_admits_only_the_token_holding_modes"),
   ]
 {
   HostnameMode
@@ -168,71 +96,71 @@ fn first_contact_admission_for_hostname_mode() -> FirstContactAdmission
 
 fn first_contact_admission_for_tailscale_join_mode() -> FirstContactAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.tailscale_join_converge", decl_name: "tailscale_join_host"),
-    decl_ref(module_path: "test.claim.fleet.fleet_known_hosts_anchor_witness", decl_name: "the_hop_admits_only_the_token_holding_modes"),
-    decl_ref(module_path: "test.claim.fleet.fleet_known_hosts_anchor_witness", decl_name: "the_hop_admits_nothing_for_a_host_with_no_pinned_key"),
-    decl_ref(module_path: "test.claim.fleet.fleet_known_hosts_anchor_witness", decl_name: "a_lease_row_from_another_host_does_not_resolve"),
-    decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "the_join_mode_admits_the_pre_anchor_host_over_the_hop"),
-    decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "an_anchored_host_is_reached_on_its_anchor_even_when_the_hop_is_admitted"),
-    decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "an_anchored_host_has_no_hop_row_at_all"),
-    decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "the_hop_admits_nothing_without_a_pinned_key"),
-    decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "hostname_and_custody_targets_are_unchanged_for_anchored_hosts"),
+    std.decl_ref.decl_ref(module_path: "gunbc.tailscale_join_converge", decl_name: "tailscale_join_host"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fleet.fleet_known_hosts_anchor_witness", decl_name: "the_hop_admits_only_the_token_holding_modes"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fleet.fleet_known_hosts_anchor_witness", decl_name: "the_hop_admits_nothing_for_a_host_with_no_pinned_key"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fleet.fleet_known_hosts_anchor_witness", decl_name: "a_lease_row_from_another_host_does_not_resolve"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "the_join_mode_admits_the_pre_anchor_host_over_the_hop"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "an_anchored_host_is_reached_on_its_anchor_even_when_the_hop_is_admitted"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "an_anchored_host_has_no_hop_row_at_all"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "the_hop_admits_nothing_without_a_pinned_key"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host_credential_custody_converge_witness", decl_name: "hostname_and_custody_targets_are_unchanged_for_anchored_hosts"),
   ]
 {
   TailscaleJoinMode
 }
 
 type FirstContactHopContext {
-  hop_rows: List<LanEndpointHostKey>
-  lease_row: KnownHostKeyRow?
+  hop_rows: std.types.List<gunbc.fleet.fleet_host_keys.LanEndpointHostKey>
+  lease_row: gunbc.fleet.fleet_host_keys.KnownHostKeyRow?
 }
 
-fn hop_lease_row_for(host: HostIdentity) -> KnownHostKeyRow? {
-  match fold(first_contact_lan_keys, init: none, f: fn(acc, o) {
+fn hop_lease_row_for(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow? {
+  match fold(gunbc.fleet.fleet_host_keys.first_contact_lan_keys, init: none, f: fn(acc, o) {
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent => if host_identity_eq(a: o.host, b: host) { Present { value: o } } else { none }
+      std.optional.Present { value: v } => (std.optional.Present { value: v })
+      std.optional.Absent => if product.host_identity.host_identity_eq(a: o.host, b: host) { (std.optional.Present { value: o }) } else { none }
     }
   }) {
-    Present { value: o } => lan_endpoint_host_key_row(observation: o)
-    Absent => none
+    std.optional.Present { value: o } => gunbc.fleet.fleet_host_keys.lan_endpoint_host_key_row(observation: o)
+    std.optional.Absent => none
   }
 }
 
-fn first_contact_hop_context(host: HostIdentity) -> FirstContactHopContext {
+fn first_contact_hop_context(host: product.host_identity.HostIdentity) -> FirstContactHopContext {
   FirstContactHopContext {
-    hop_rows: first_contact_lan_keys,
+    hop_rows: gunbc.fleet.fleet_host_keys.first_contact_lan_keys,
     lease_row: hop_lease_row_for(host: host),
   }
 }
 
-fn as_lan_endpoint_host_key(row: LanEndpointHostKey) -> LanEndpointHostKey {
+fn as_lan_endpoint_host_key(row: gunbc.fleet.fleet_host_keys.LanEndpointHostKey) -> gunbc.fleet.fleet_host_keys.LanEndpointHostKey {
   row
 }
 
 fn first_contact_ssh_target_in(
   ctx: FirstContactHopContext,
-  host: HostIdentity,
-  principal: NonEmptyStr,
-  admission: Optional<FirstContactAdmission>,
+  host: product.host_identity.HostIdentity,
+  principal: std.types.NonEmptyStr,
+  admission: std.optional.Optional<FirstContactAdmission>,
 ) -> SshTargetResolution {
   match admission {
-    Absent =>
+    std.optional.Absent =>
       SshTargetRefused { endpoint: host as String, refusal: FirstContactModeNotAdmitted { host: host as String } }
-    Present { value: _ } =>
+    std.optional.Present { value: _ } =>
       match anchored_host_key_row(host: host) {
-        Present { value: _ } =>
+        std.optional.Present { value: _ } =>
           SshTargetRefused { endpoint: host as String, refusal: FirstContactHopSupersededByAnchor { host: host as String } }
-        Absent =>
+        std.optional.Absent =>
       match fold(ctx.hop_rows, init: none, f: fn(acc, o) {
-        if host_identity_eq(a: o.host, b: host) { Present { value: as_lan_endpoint_host_key(row: o) } } else { acc }
+        if product.host_identity.host_identity_eq(a: o.host, b: host) { (std.optional.Present { value: as_lan_endpoint_host_key(row: o) }) } else { acc }
       }) {
-        Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
-        Present { value: o } =>
+        std.optional.Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
+        std.optional.Present { value: o } =>
           match ctx.lease_row {
-            Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
-            Present { value: row } =>
-              if host_identity_eq(a: row.host, b: as_lan_endpoint_host_key(row: o).host)
+            std.optional.Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
+            std.optional.Present { value: row } =>
+              if product.host_identity.host_identity_eq(a: row.host, b: as_lan_endpoint_host_key(row: o).host)
                 && row.public_key_base64 == as_lan_endpoint_host_key(row: o).public_key_base64
                 && row.sha256_fingerprint == as_lan_endpoint_host_key(row: o).sha256_fingerprint {
                 SshTargetResolved { target: SshTarget { address: row.address, principal: principal } }
@@ -246,9 +174,9 @@ fn first_contact_ssh_target_in(
 }
 
 fn first_contact_ssh_target(
-  host: HostIdentity,
-  principal: NonEmptyStr,
-  admission: Optional<FirstContactAdmission>,
+  host: product.host_identity.HostIdentity,
+  principal: std.types.NonEmptyStr,
+  admission: std.optional.Optional<FirstContactAdmission>,
 ) -> SshTargetResolution {
   first_contact_ssh_target_in(
     ctx: first_contact_hop_context(host: host),
@@ -262,28 +190,30 @@ fn fleet_known_hosts_fragment() -> String {
   canonical_known_hosts_fragment(rows: known_hosts_file_rows())
 }
 
-fn fleet_known_hosts_registry_identity() -> ContentHash {
-  canonical_known_hosts_identity(rows: known_hosts_file_rows())
+data enrolled_known_hosts_identity: std.content_hash.ContentHash = canonical_known_hosts_identity(rows: known_hosts_file_rows())
+
+fn fleet_known_hosts_registry_identity() -> std.content_hash.ContentHash {
+  enrolled_known_hosts_identity
 }
 
 data fleet_ssh_attempt_state_default_root: String = "target"
 
-fn known_hosts_anchor_path_under(root: String, attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
+fn known_hosts_anchor_path_under(root: String, attempt: FleetSshAttemptIdentity, registry_identity: std.content_hash.ContentHash) -> std.types.NonEmptyStr {
   join([
     root, "/fleet-ssh-attempt-", attempt as String,
-    "-known-hosts-", serialize_content_hash(hash: registry_identity) as String,
-  ], "") as NonEmptyStr
+    "-known-hosts-", std.content_hash.serialize_content_hash(hash: registry_identity) as String,
+  ], "") as std.types.NonEmptyStr
 }
 
-fn known_hosts_anchor_path(attempt: FleetSshAttemptIdentity, registry_identity: ContentHash) -> NonEmptyStr {
+fn known_hosts_anchor_path(attempt: FleetSshAttemptIdentity, registry_identity: std.content_hash.ContentHash) -> std.types.NonEmptyStr {
   known_hosts_anchor_path_under(root: fleet_ssh_attempt_state_default_root, attempt: attempt, registry_identity: registry_identity)
 }
 
-fn fleet_known_hosts_anchor_path(attempt: FleetSshAttemptIdentity) -> NonEmptyStr {
+fn fleet_known_hosts_anchor_path(attempt: FleetSshAttemptIdentity) -> std.types.NonEmptyStr {
   known_hosts_anchor_path(attempt: attempt, registry_identity: fleet_known_hosts_registry_identity())
 }
 
-fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity, rows: List<KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
+fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity, rows: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> KnownHostsMaterializationOutcome
 {
   if length(rows) == 0 {
     KnownHostsRefused {
@@ -291,26 +221,26 @@ fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity
       more: [],
     }
   } else { match known_hosts_endpoint_conflict(rows: rows) {
-    Present { value: conflict } => KnownHostsRefused {
+    std.optional.Present { value: conflict } => KnownHostsRefused {
       first: join(["known-hosts materialization refused: ", conflict], ""),
       more: [],
     }
-    Absent => {
+    std.optional.Absent => {
     let fragment = canonical_known_hosts_fragment(rows: rows)
     let registry_identity = canonical_known_hosts_identity(rows: rows)
     let path = known_hosts_anchor_path_under(root: root, attempt: attempt, registry_identity: registry_identity)
-    let existing = Filesystem.Read(path: path as String)
+    let existing = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
     let already = existing.success && existing.content == fragment
     let written = if already { true } else {
-      let w = Filesystem.Write(path: path as String, content: fragment)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path as String, content: fragment)
       w.success
     }
     if written {
-      let back = Filesystem.Read(path: path as String)
+      let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
       if back.success {
-        let materialized_identity = content_hash_of_value(value: back.content as NonEmptyStr)
-        match compare_content_hash(left: registry_identity, right: materialized_identity) {
-          ContentHashEqual => {
+        let materialized_identity = std.content_hash.content_hash_of_value(value: back.content as std.types.NonEmptyStr)
+        match std.content_hash.compare_content_hash(left: registry_identity, right: materialized_identity) {
+          std.content_hash.ContentHashEqual => {
             let anchor = known_hosts_anchor_seal(
               path: path,
               registry_identity: registry_identity,
@@ -321,12 +251,12 @@ fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity
               concat(
                 [join([
                   "known-hosts-anchor path=", path as String,
-                  " attempt=", attempt as String, " identity=", serialize_content_hash(hash: registry_identity) as String,
+                  " attempt=", attempt as String, " identity=", std.content_hash.serialize_content_hash(hash: registry_identity) as String,
                   " rows=", to_string(length(rows)), "\n",
                 ], "")],
                 map(rows, k => join([
-                  "  enrolled host=", k.host as String, " endpoint=", known_host_row_field(k: k),
-                  " provenance=", host_key_provenance_label(p: k.provenance), "\n",
+                  "  enrolled host=", k.host as String, " endpoint=", gunbc.fleet.fleet_host_keys.known_host_row_field(k: k),
+                  " provenance=", gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: k.provenance), "\n",
                 ], "")),
               ),
               "",
@@ -337,25 +267,25 @@ fn materialize_known_hosts_anchor(root: String, attempt: FleetSshAttemptIdentity
               KnownHostsReady { anchor: anchor, receipt: receipt }
             }
           }
-          ContentHashDifferent => KnownHostsRefused {
+          std.content_hash.ContentHashDifferent => KnownHostsRefused {
             first: join([
               "known-hosts materialization refused: the bytes read back from ", path as String,
               " do not hash-equal the enrollment registry (registry ",
-              serialize_content_hash(hash: registry_identity) as String,
-              ", materialized ", serialize_content_hash(hash: materialized_identity) as String,
+              std.content_hash.serialize_content_hash(hash: registry_identity) as String,
+              ", materialized ", std.content_hash.serialize_content_hash(hash: materialized_identity) as String,
               ") -- the file ssh would consult is not the registry, which is the exact divergence the",
               " staged-fragment readback could not see",
             ], ""),
             more: [],
           }
-          ContentHashCrossFamilyIncomparable => KnownHostsRefused {
+          std.content_hash.ContentHashCrossFamilyIncomparable => KnownHostsRefused {
             first: "known-hosts materialization refused: registry and materialized identities are in different hash families and are therefore incomparable, so agreement was not established",
             more: [],
           }
         }
       } else {
         KnownHostsRefused {
-          first: join(["known-hosts materialization refused: readback of ", path as String, " failed -- ", trim(s: back.error)], ""),
+          first: join(["known-hosts materialization refused: readback of ", path as String, " failed -- ", std.algebra.trim(s: back.error)], ""),
           more: [],
         }
       }
@@ -374,8 +304,8 @@ fn materialize_fleet_known_hosts_anchor(attempt: FleetSshAttemptIdentity) -> Kno
 
 fn known_hosts_anchor_of(outcome: KnownHostsMaterializationOutcome) -> KnownHostsAnchor? {
   match outcome {
-    KnownHostsReady { anchor: a, receipt: _ } => Present { value: a }
-    KnownHostsAlreadyConverged { anchor: a, receipt: _ } => Present { value: a }
+    KnownHostsReady { anchor: a, receipt: _ } => std.optional.Present { value: a }
+    KnownHostsAlreadyConverged { anchor: a, receipt: _ } => std.optional.Present { value: a }
     KnownHostsRefused { first: _, more: _ } => none
   }
 }
@@ -395,33 +325,33 @@ type FleetOpenSshTrustPolicy sole_constructor {
 
 fn fleet_openssh_trust_policy_seal(anchor: KnownHostsAnchor) -> FleetOpenSshTrustPolicy
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_openssh_trust_policy_of"),
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_execution_context_of"),
-    decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_openssh_trust_policy_hermetic_witness_fixture"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_openssh_trust_policy_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_execution_context_of"),
+    std.decl_ref.decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_openssh_trust_policy_hermetic_witness_fixture"),
   ]
   = FleetOpenSshTrustPolicy { anchor: anchor }
 
 fn fleet_openssh_trust_policy_of(outcome: KnownHostsMaterializationOutcome) -> FleetOpenSshTrustPolicy? {
   match known_hosts_anchor_of(outcome: outcome) {
-    Present { value: a } => Present { value: fleet_openssh_trust_policy_seal(anchor: a) }
-    Absent => none
+    std.optional.Present { value: a } => std.optional.Present { value: fleet_openssh_trust_policy_seal(anchor: a) }
+    std.optional.Absent => none
   }
 }
 
-fn fleet_openssh_trust_options(policy: FleetOpenSshTrustPolicy) -> List<SshClientOption> {
-  openssh_exclusive_known_hosts_trust_options(known_hosts: policy.anchor.path)
+fn fleet_openssh_trust_options(policy: FleetOpenSshTrustPolicy) -> std.types.List<extdeps.ssh.client_options.SshClientOption> {
+  extdeps.ssh.client_options.openssh_exclusive_known_hosts_trust_options(known_hosts: policy.anchor.path)
 }
 
 type FleetSshCredentialLocus =
-    FleetSshIdentityFileHeld { identity_file: NonEmptyStr }
-  | FleetSshAgentHeld { agent_socket: NonEmptyStr, public_selector_file: NonEmptyStr }
+    FleetSshIdentityFileHeld { identity_file: std.types.NonEmptyStr }
+  | FleetSshAgentHeld { agent_socket: std.types.NonEmptyStr, public_selector_file: std.types.NonEmptyStr }
 
 type FleetSshCredentialBinding sole_constructor {
   locus: FleetSshCredentialLocus
-  credential_identity: ContentHash
+  credential_identity: std.content_hash.ContentHash
 }
 
-fn fleet_ssh_credential_identity(binding: FleetSshCredentialBinding) -> ContentHash {
+fn fleet_ssh_credential_identity(binding: FleetSshCredentialBinding) -> std.content_hash.ContentHash {
   binding.credential_identity
 }
 
@@ -434,51 +364,51 @@ fn fleet_ssh_credential_locus_label(binding: FleetSshCredentialBinding) -> Strin
   }
 }
 
-fn fleet_ssh_credential_options(binding: FleetSshCredentialBinding) -> List<SshClientOption> {
+fn fleet_ssh_credential_options(binding: FleetSshCredentialBinding) -> std.types.List<extdeps.ssh.client_options.SshClientOption> {
   match binding.locus {
     FleetSshIdentityFileHeld { identity_file: f } =>
-      openssh_exact_credential_options(identity_file: f)
+      extdeps.ssh.client_options.openssh_exact_credential_options(identity_file: f)
     FleetSshAgentHeld { agent_socket: s, public_selector_file: p } =>
-      openssh_exact_agent_credential_options(agent_socket: s, public_selector_file: p)
+      extdeps.ssh.client_options.openssh_exact_agent_credential_options(agent_socket: s, public_selector_file: p)
   }
 }
 
 fn fleet_ssh_credential_binding_seal(
   locus: FleetSshCredentialLocus,
-  credential_identity: ContentHash,
+  credential_identity: std.content_hash.ContentHash,
 ) -> FleetSshCredentialBinding
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_credential_binding_of_derived_material"),
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_agent_credential_binding_of_listed_key"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_credential_binding_of_derived_material"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_agent_credential_binding_of_listed_key"),
   ]
   = FleetSshCredentialBinding { locus: locus, credential_identity: credential_identity }
 
 fn fleet_ssh_credential_binding_of_derived_material(
-  identity_file: NonEmptyStr,
-  derived_material: NonEmptyStr,
+  identity_file: std.types.NonEmptyStr,
+  derived_material: std.types.NonEmptyStr,
 ) -> FleetSshCredentialBinding
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_ssh_credential_verify", decl_name: "classify_derived_public_key_line_any"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_ssh_credential_verify", decl_name: "classify_derived_public_key_line_any"),
   ]
   = fleet_ssh_credential_binding_seal(
     locus: FleetSshIdentityFileHeld { identity_file: identity_file },
-    credential_identity: content_hash_of_value(value: derived_material),
+    credential_identity: std.content_hash.content_hash_of_value(value: derived_material),
   )
 
 fn fleet_ssh_agent_credential_binding_of_listed_key(
-  agent_socket: NonEmptyStr,
-  public_selector_file: NonEmptyStr,
-  listed_material: NonEmptyStr,
+  agent_socket: std.types.NonEmptyStr,
+  public_selector_file: std.types.NonEmptyStr,
+  listed_material: std.types.NonEmptyStr,
 ) -> FleetSshCredentialBinding
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_ssh_credential_verify", decl_name: "classify_agent_key_listing"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_ssh_credential_verify", decl_name: "classify_agent_key_listing"),
   ]
   = fleet_ssh_credential_binding_seal(
     locus: FleetSshAgentHeld {
       agent_socket: agent_socket,
       public_selector_file: public_selector_file,
     },
-    credential_identity: content_hash_of_value(value: listed_material),
+    credential_identity: std.content_hash.content_hash_of_value(value: listed_material),
   )
 
 type FleetSshExecutionContext sole_constructor {
@@ -495,9 +425,9 @@ fn fleet_ssh_execution_context_seal(
   multiplex: FleetSshMultiplexDirectory,
 ) -> FleetSshExecutionContext
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_execution_context_of"),
-    decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_execution_context_hermetic_witness_fixture"),
-    decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_execution_context_at_witness_fixture"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_execution_context_of"),
+    std.decl_ref.decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_execution_context_hermetic_witness_fixture"),
+    std.decl_ref.decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_execution_context_at_witness_fixture"),
   ]
   = FleetSshExecutionContext { attempt: attempt, trust: trust, credential: credential, multiplex: multiplex }
 
@@ -510,7 +440,7 @@ fn fleet_ssh_execution_context_of(
     FleetSshMultiplexRefused { cause: _ } => none
     FleetSshMultiplexReady { directory: d, receipt: _ } =>
       match known_hosts_anchor_of(outcome: outcome) {
-        Present { value: a } => Present {
+        std.optional.Present { value: a } => std.optional.Present {
           value: fleet_ssh_execution_context_seal(
             attempt: a.attempt,
             trust: fleet_openssh_trust_policy_seal(anchor: a),
@@ -518,30 +448,30 @@ fn fleet_ssh_execution_context_of(
             multiplex: d,
           ),
         }
-        Absent => none
+        std.optional.Absent => none
       }
   }
 }
 
 type SshTarget {
-  address: SocketAddress
-  principal: NonEmptyStr
+  address: extdeps.network.endpoint.SocketAddress
+  principal: std.types.NonEmptyStr
 }
 
-fn ssh_target_wire(target: SshTarget) -> NonEmptyStr {
-  known_hosts_host_field(address: target.address)
+fn ssh_target_wire(target: SshTarget) -> std.types.NonEmptyStr {
+  extdeps.ssh.known_hosts.known_hosts_host_field(address: target.address)
 }
 
 fn ssh_target_destination(target: SshTarget) -> String {
-  render_network_host(host: target.address.host) as String
+  extdeps.network.endpoint.render_network_host(host: target.address.host) as String
 }
 
-fn ssh_target_port_options(target: SshTarget) -> List<SshClientOption> {
-  if target.address.port == openssh_standard_port { [] } else { [RemotePort { port: target.address.port }] }
+fn ssh_target_port_options(target: SshTarget) -> std.types.List<extdeps.ssh.client_options.SshClientOption> {
+  if target.address.port == extdeps.ssh.known_hosts.openssh_standard_port { [] } else { [extdeps.ssh.client_options.RemotePort { port: target.address.port }] }
 }
 
 type SshTargetRefusal
-  = TargetEndpointUnparseable { reason: NetworkHostParseRefusal }
+  = TargetEndpointUnparseable { reason: extdeps.network.endpoint.NetworkHostParseRefusal }
   | TargetAnchorRowAbsent { host: String }
   | FirstContactModeNotAdmitted { host: String }
   | FirstContactHopSupersededByAnchor { host: String }
@@ -550,34 +480,34 @@ type SshTargetResolution
   = SshTargetResolved { target: SshTarget }
   | SshTargetRefused { endpoint: String, refusal: SshTargetRefusal }
 
-fn fleet_ssh_target_at_standard_port(endpoint: String, principal: NonEmptyStr) -> SshTargetResolution {
-  match parse_network_host(raw: endpoint) {
-    NetworkHostParsed { host: h } =>
-      SshTargetResolved { target: SshTarget { address: socket_address(host: h, port: openssh_standard_port), principal: principal } }
-    NetworkHostRefused { refusal: why } => SshTargetRefused { endpoint: endpoint, refusal: TargetEndpointUnparseable { reason: why } }
+fn fleet_ssh_target_at_standard_port(endpoint: String, principal: std.types.NonEmptyStr) -> SshTargetResolution {
+  match extdeps.network.endpoint.parse_network_host(raw: endpoint) {
+    extdeps.network.endpoint.NetworkHostParsed { host: h } =>
+      SshTargetResolved { target: SshTarget { address: extdeps.network.endpoint.socket_address(host: h, port: extdeps.ssh.known_hosts.openssh_standard_port), principal: principal } }
+    extdeps.network.endpoint.NetworkHostRefused { refusal: why } => SshTargetRefused { endpoint: endpoint, refusal: TargetEndpointUnparseable { reason: why } }
   }
 }
 
-fn anchored_host_key_row(host: HostIdentity) -> KnownHostKeyRow? {
+fn anchored_host_key_row(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow? {
   fold(fleet_known_hosts_rows(), init: none, f: fn(acc, k) {
     match acc {
-      Present { value: r } => Present { value: r }
-      Absent => if host_identity_eq(a: k.host, b: host) { Present { value: k } } else { none }
+      std.optional.Present { value: r } => std.optional.Present { value: r }
+      std.optional.Absent => if product.host_identity.host_identity_eq(a: k.host, b: host) { std.optional.Present { value: k } } else { none }
     }
   })
 }
 
-fn anchored_ssh_target(host: HostIdentity, principal: NonEmptyStr) -> SshTargetResolution {
+fn anchored_ssh_target(host: product.host_identity.HostIdentity, principal: std.types.NonEmptyStr) -> SshTargetResolution {
   match anchored_host_key_row(host: host) {
-    Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
-    Present { value: row } => SshTargetResolved { target: SshTarget { address: row.address, principal: principal } }
+    std.optional.Absent => SshTargetRefused { endpoint: host as String, refusal: TargetAnchorRowAbsent { host: host as String } }
+    std.optional.Present { value: row } => SshTargetResolved { target: SshTarget { address: row.address, principal: principal } }
   }
 }
 
 fn ssh_target_refusal_text(endpoint: String, refusal: SshTargetRefusal) -> String {
   match refusal {
     TargetEndpointUnparseable { reason: why } =>
-      join(["fleet ssh target refused: endpoint `", endpoint, "` is not a host (", network_host_parse_refusal_wire(refusal: why), ")"], "")
+      join(["fleet ssh target refused: endpoint `", endpoint, "` is not a host (", extdeps.network.endpoint.network_host_parse_refusal_wire(refusal: why), ")"], "")
     TargetAnchorRowAbsent { host: h } =>
       join(["fleet ssh target refused: host `", h, "` has no known-hosts anchor row, and an ssh may only connect at the anchored address (the anchor gate is the authority for the address)"], "")
     FirstContactModeNotAdmitted { host: h } =>
@@ -588,7 +518,7 @@ fn ssh_target_refusal_text(endpoint: String, refusal: SshTargetRefusal) -> Strin
 }
 
 type PortableRemoteWord sole_constructor {
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 fn portable_remote_word_char_allowed(cp: Int) -> Bool {
@@ -607,7 +537,7 @@ fn portable_remote_word_text_ok(text: String, i: Int, len: Int) -> Bool {
 
 fn portable_remote_word(raw: String) -> PortableRemoteWord? {
   if raw != "" && portable_remote_word_text_ok(text: raw, i: 0, len: length(raw)) {
-    Present { value: PortableRemoteWord { value: raw as NonEmptyStr } }
+    std.optional.Present { value: PortableRemoteWord { value: raw as std.types.NonEmptyStr } }
   } else {
     none
   }
@@ -615,60 +545,60 @@ fn portable_remote_word(raw: String) -> PortableRemoteWord? {
 
 type PortableRemoteWords {
   first: PortableRemoteWord
-  more: List<PortableRemoteWord>
+  more: std.types.List<PortableRemoteWord>
 }
 
-fn portable_remote_words(raws: List<String>) -> PortableRemoteWords? {
-  let admitted = fold(raws, init: Present { value: [] }, f: fn(acc, r) {
+fn portable_remote_words(raws: std.types.List<String>) -> PortableRemoteWords? {
+  let admitted = fold(raws, init: std.optional.Present { value: [] }, f: fn(acc, r) {
     match acc {
-      Absent => none
-      Present { value: ws } => match portable_remote_word(raw: r) {
-        Present { value: w } => Present { value: concat(ws, [w]) }
-        Absent => none
+      std.optional.Absent => none
+      std.optional.Present { value: ws } => match portable_remote_word(raw: r) {
+        std.optional.Present { value: w } => std.optional.Present { value: concat(ws, [w]) }
+        std.optional.Absent => none
       }
     }
   })
   match admitted {
-    Absent => none
-    Present { value: ws } => match list_head(xs: ws) {
-      Absent => none
-      Present { value: h } => Present { value: PortableRemoteWords { first: h, more: skip(xs: ws, n: 1) } }
+    std.optional.Absent => none
+    std.optional.Present { value: ws } => match std.algebra.list_head(xs: ws) {
+      std.optional.Absent => none
+      std.optional.Present { value: h } => std.optional.Present { value: PortableRemoteWords { first: h, more: std.algebra.skip(xs: ws, n: 1) } }
     }
   }
 }
 
-data posix_login_shell_paths: List<String> = ["/bin/sh", "/usr/bin/sh", "/bin/bash", "/usr/bin/bash", "/bin/dash", "/usr/bin/dash"]
+data posix_login_shell_paths: std.types.List<String> = ["/bin/sh", "/usr/bin/sh", "/bin/bash", "/usr/bin/bash", "/bin/dash", "/usr/bin/dash"]
 
 type PosixLoginShellProof sole_constructor {
   target: SshTarget
-  shell: NonEmptyStr
+  shell: std.types.NonEmptyStr
 }
 
 type LoginShellStanding
   = LoginShellPosix { proof: PosixLoginShellProof }
-  | LoginShellNotPosix { principal: NonEmptyStr, shell: String }
-  | LoginShellUnreadable { principal: NonEmptyStr, reason: String }
+  | LoginShellNotPosix { principal: std.types.NonEmptyStr, shell: String }
+  | LoginShellUnreadable { principal: std.types.NonEmptyStr, reason: String }
 
 fn login_shell_standing(target: SshTarget, success: Bool, output: String) -> LoginShellStanding {
   let principal = target.principal
   if success == false {
     LoginShellUnreadable { principal: principal, reason: "getent passwd did not answer for this principal" }
   } else {
-    let fields = split(s: trim(s: output), delimiter: ":")
+    let fields = split(s: std.algebra.trim(s: output), delimiter: ":")
     if length(fields) != 7 {
       LoginShellUnreadable { principal: principal, reason: "the passwd entry does not have seven fields" }
     } else {
-      match list_head(xs: fields) {
-        Absent => LoginShellUnreadable { principal: principal, reason: "the passwd entry is empty" }
-        Present { value: name } =>
+      match std.algebra.list_head(xs: fields) {
+        std.optional.Absent => LoginShellUnreadable { principal: principal, reason: "the passwd entry is empty" }
+        std.optional.Present { value: name } =>
           if name != (principal as String) {
             LoginShellUnreadable { principal: principal, reason: "the passwd entry names another principal" }
           } else {
-            match list_head(xs: skip(xs: fields, n: 6)) {
-              Absent => LoginShellUnreadable { principal: principal, reason: "the passwd entry has no shell field" }
-              Present { value: shell } =>
+            match std.algebra.list_head(xs: std.algebra.skip(xs: fields, n: 6)) {
+              std.optional.Absent => LoginShellUnreadable { principal: principal, reason: "the passwd entry has no shell field" }
+              std.optional.Present { value: shell } =>
                 if any(posix_login_shell_paths, p => p == shell) && shell != "" {
-                  LoginShellPosix { proof: PosixLoginShellProof { target: target, shell: shell as NonEmptyStr } }
+                  LoginShellPosix { proof: PosixLoginShellProof { target: target, shell: shell as std.types.NonEmptyStr } }
                 } else {
                   LoginShellNotPosix { principal: principal, shell: shell }
                 }
@@ -685,16 +615,16 @@ type OpenSshMeasuredSide
 
 type PosixRemoteRoute sole_constructor {
   proof: PosixLoginShellProof
-  client_release: NonEmptyStr
-  server_release: NonEmptyStr
+  client_release: std.types.NonEmptyStr
+  server_release: std.types.NonEmptyStr
 }
 
 type PosixRemoteRouteStanding
   = PosixRemoteRouteCovered { route: PosixRemoteRoute }
   | PosixRemoteRouteUnmeasured { side: OpenSshMeasuredSide, reason: String }
-  | PosixRemoteRouteUncovered { side: OpenSshMeasuredSide, release_name: NonEmptyStr }
+  | PosixRemoteRouteUncovered { side: OpenSshMeasuredSide, release_name: std.types.NonEmptyStr }
 
-data fleet_openssh_server_binary: NonEmptyStr = "/usr/sbin/sshd"
+data fleet_openssh_server_binary: std.types.NonEmptyStr = "/usr/sbin/sshd"
 
 fn posix_remote_route_standing(
   proof: PosixLoginShellProof,
@@ -706,19 +636,19 @@ fn posix_remote_route_standing(
   if client_success == false {
     PosixRemoteRouteUnmeasured { side: OpenSshExecutorClient, reason: "ssh -V did not answer on the executor" }
   } else {
-    match openssh_release_of_version_output(output: client_output) {
-      Absent => PosixRemoteRouteUnmeasured { side: OpenSshExecutorClient, reason: "ssh -V printed no single OpenSSH_ release line" }
-      Present { value: client } =>
-        if openssh_remote_command_release_covered(release_name: client) == false {
+    match extdeps.ssh.openssh_remote_command.openssh_release_of_version_output(output: client_output) {
+      std.optional.Absent => PosixRemoteRouteUnmeasured { side: OpenSshExecutorClient, reason: "ssh -V printed no single OpenSSH_ release line" }
+      std.optional.Present { value: client } =>
+        if extdeps.ssh.openssh_remote_command.openssh_remote_command_release_covered(release_name: client) == false {
           PosixRemoteRouteUncovered { side: OpenSshExecutorClient, release_name: client }
         } else {
           if server_success == false {
             PosixRemoteRouteUnmeasured { side: OpenSshTargetServer, reason: "sshd -V did not answer on the target" }
           } else {
-            match openssh_release_of_version_output(output: server_output) {
-              Absent => PosixRemoteRouteUnmeasured { side: OpenSshTargetServer, reason: "sshd -V printed no single OpenSSH_ release line" }
-              Present { value: server } =>
-                if openssh_remote_command_release_covered(release_name: server) == false {
+            match extdeps.ssh.openssh_remote_command.openssh_release_of_version_output(output: server_output) {
+              std.optional.Absent => PosixRemoteRouteUnmeasured { side: OpenSshTargetServer, reason: "sshd -V printed no single OpenSSH_ release line" }
+              std.optional.Present { value: server } =>
+                if extdeps.ssh.openssh_remote_command.openssh_remote_command_release_covered(release_name: server) == false {
                   PosixRemoteRouteUncovered { side: OpenSshTargetServer, release_name: server }
                 } else {
                   PosixRemoteRouteCovered { route: PosixRemoteRoute { proof: proof, client_release: client, server_release: server } }
@@ -747,7 +677,7 @@ fn openssh_measured_side_wire(side: OpenSshMeasuredSide) -> String {
 
 type FleetRemoteLeg
   = FleetBareWordLeg { target: SshTarget, words: PortableRemoteWords, kind: FleetLegKind }
-  | FleetPosixQuotedLeg { route: PosixRemoteRoute, command: RemoteExecCommand, kind: FleetLegKind }
+  | FleetPosixQuotedLeg { route: PosixRemoteRoute, command: gunbc.remote_shell_command.RemoteExecCommand, kind: FleetLegKind }
 
 fn fleet_remote_leg_target(leg: FleetRemoteLeg) -> SshTarget {
   match leg {
@@ -764,12 +694,12 @@ fn fleet_remote_leg_kind(leg: FleetRemoteLeg) -> FleetLegKind {
 }
 
 type FleetSshArmedLeg sole_constructor {
-  client_args: List<String>,
-  wall_deadline: Optional<Second>,
+  client_args: std.types.List<String>,
+  wall_deadline: std.optional.Optional<std.measure.Second>,
 }
 
-fn fleet_remote_leg_wall_deadline(leg: FleetRemoteLeg) -> Optional<Second> {
-  Present { value: fleet_leg_wall_deadline(kind: fleet_remote_leg_kind(leg: leg)) }
+fn fleet_remote_leg_wall_deadline(leg: FleetRemoteLeg) -> std.optional.Optional<std.measure.Second> {
+  std.optional.Present { value: fleet_leg_wall_deadline(kind: fleet_remote_leg_kind(leg: leg)) }
 }
 
 fn fleet_ssh_armed_key_leg(context: FleetSshExecutionContext, leg: FleetRemoteLeg) -> FleetSshArmedLeg {
@@ -798,10 +728,10 @@ fn fleet_ssh_armed_password_leg(trust: FleetOpenSshTrustPolicy, leg: FleetRemote
   }
 }
 
-fn fleet_ssh_exec_key_leg(context: FleetSshExecutionContext, leg: FleetRemoteLeg) -> SshSessionExecOutcome {
+fn fleet_ssh_exec_key_leg(context: FleetSshExecutionContext, leg: FleetRemoteLeg) -> extdeps.ssh.session.SshSessionExecOutcome {
   let armed = fleet_ssh_armed_key_leg(context: context, leg: leg)
-  ssh_session_exec_outcome(
-    result: ssh_session_exec_portable_words(
+  extdeps.ssh.session.ssh_session_exec_outcome(
+    result: extdeps.ssh.session.ssh_session_exec_portable_words(
       client_args: armed.client_args, wall_deadline: armed.wall_deadline,
     ),
   )
@@ -811,10 +741,10 @@ fn fleet_ssh_exec_key_leg_with_stdin(
   context: FleetSshExecutionContext,
   leg: FleetRemoteLeg,
   stdin_payload: String,
-) -> SshSessionExecOutcome {
+) -> extdeps.ssh.session.SshSessionExecOutcome {
   let armed = fleet_ssh_armed_key_leg(context: context, leg: leg)
-  ssh_session_exec_outcome(
-    result: ssh_session_exec_portable_words_with_stdin(
+  extdeps.ssh.session.ssh_session_exec_outcome(
+    result: extdeps.ssh.session.ssh_session_exec_portable_words_with_stdin(
       client_args: armed.client_args, stdin_payload: stdin_payload, wall_deadline: armed.wall_deadline,
     ),
   )
@@ -823,10 +753,10 @@ fn fleet_ssh_exec_key_leg_with_stdin(
 fn fleet_ssh_exec_key_leg_from_file(
   context: FleetSshExecutionContext,
   leg: FleetRemoteLeg,
-  input_file: FilePath,
-) -> SshSessionExecOutcome {
+  input_file: std.types.FilePath,
+) -> extdeps.ssh.session.SshSessionExecOutcome {
   let armed = fleet_ssh_armed_key_leg(context: context, leg: leg)
-  ssh_session_exec_outcome(result: ssh_session_exec_portable_words_from_file(
+  extdeps.ssh.session.ssh_session_exec_outcome(result: extdeps.ssh.session.ssh_session_exec_portable_words_from_file(
     client_args: armed.client_args, input_file: input_file, wall_deadline: armed.wall_deadline,
   ))
 }
@@ -834,10 +764,10 @@ fn fleet_ssh_exec_key_leg_from_file(
 fn fleet_ssh_exec_key_leg_on_fresh_connection(
   context: FleetSshExecutionContext,
   leg: FleetRemoteLeg,
-) -> SshSessionExecOutcome {
+) -> extdeps.ssh.session.SshSessionExecOutcome {
   let armed = fleet_ssh_armed_key_leg_on_fresh_connection(context: context, leg: leg)
-  ssh_session_exec_outcome(
-    result: ssh_session_exec_portable_words(
+  extdeps.ssh.session.ssh_session_exec_outcome(
+    result: extdeps.ssh.session.ssh_session_exec_portable_words(
       client_args: armed.client_args, wall_deadline: armed.wall_deadline,
     ),
   )
@@ -845,14 +775,14 @@ fn fleet_ssh_exec_key_leg_on_fresh_connection(
 
 fn fleet_ssh_exec_password_leg_with_stdin(
   trust: FleetOpenSshTrustPolicy,
-  password_file: NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
   leg: FleetRemoteLeg,
   stdin_payload: String,
-) -> SshSessionExecOutcome {
+) -> extdeps.ssh.session.SshSessionExecOutcome {
   let armed = fleet_ssh_armed_password_leg(trust: trust, leg: leg)
-  ssh_session_exec_outcome(
-    result: ssh_session_exec_result_from_password_wire(
-      wire: password_file_ssh_exec_portable_words_with_stdin(
+  extdeps.ssh.session.ssh_session_exec_outcome(
+    result: extdeps.ssh.session.ssh_session_exec_result_from_password_wire(
+      wire: extdeps.ssh.password_session.password_file_ssh_exec_portable_words_with_stdin(
         password_file: password_file,
         client_args: armed.client_args,
         stdin_payload: stdin_payload,
@@ -862,10 +792,10 @@ fn fleet_ssh_exec_password_leg_with_stdin(
   )
 }
 
-fn fleet_remote_leg_strings(leg: FleetRemoteLeg) -> List<String> {
+fn fleet_remote_leg_strings(leg: FleetRemoteLeg) -> std.types.List<String> {
   match leg {
     FleetBareWordLeg { target: _, words: w, kind: _ } => portable_remote_words_strings(words: w)
-    FleetPosixQuotedLeg { route: _, command: c, kind: _ } => [remote_exec_command_rendered(command: c) as String]
+    FleetPosixQuotedLeg { route: _, command: c, kind: _ } => [gunbc.remote_shell_command.remote_exec_command_rendered(command: c) as String]
   }
 }
 
@@ -875,28 +805,28 @@ fn remote_word_carries_nul(text: String, i: Int, len: Int) -> Bool {
   }
 }
 
-fn fleet_posix_quoted_leg(route: PosixRemoteRoute, argv: List<String>, kind: FleetLegKind) -> FleetRemoteLeg? {
-  if any(argv, w => w == "" || remote_word_carries_nul(text: w, i: 0, len: length(w))) { Absent } else {
-    match remote_exec_command_string(argv: map(argv, w => w as NonEmptyStr), interpretation: PosixShellInterpreted) {
-      RemoteExecCommandBuilt { command: c } => Present { value: FleetPosixQuotedLeg { route: route, command: c, kind: kind } }
-      RemoteExecCommandRefused { cause: _ } => Absent
+fn fleet_posix_quoted_leg(route: PosixRemoteRoute, argv: std.types.List<String>, kind: FleetLegKind) -> FleetRemoteLeg? {
+  if any(argv, w => w == "" || remote_word_carries_nul(text: w, i: 0, len: length(w))) { std.optional.Absent } else {
+    match gunbc.remote_shell_command.remote_exec_command_string(argv: map(argv, w => w as std.types.NonEmptyStr), interpretation: gunbc.remote_shell_command.PosixShellInterpreted) {
+      gunbc.remote_shell_command.RemoteExecCommandBuilt { command: c } => std.optional.Present { value: FleetPosixQuotedLeg { route: route, command: c, kind: kind } }
+      gunbc.remote_shell_command.RemoteExecCommandRefused { cause: _ } => std.optional.Absent
     }
   }
 }
 
-fn portable_remote_words_strings(words: PortableRemoteWords) -> List<String> {
+fn portable_remote_words_strings(words: PortableRemoteWords) -> std.types.List<String> {
   concat([words.first.value as String], map(words.more, w => w.value as String))
 }
 
 fn fleet_ssh_password_client_options(
-  trust: List<SshClientOption>,
-  principal: NonEmptyStr,
-) -> List<SshClientOption> {
+  trust: std.types.List<extdeps.ssh.client_options.SshClientOption>,
+  principal: std.types.NonEmptyStr,
+) -> std.types.List<extdeps.ssh.client_options.SshClientOption> {
   concat(trust, concat([
-    PreferredAuthentications { methods: "password,keyboard-interactive" as NonEmptyStr },
-    User { name: principal },
-    BatchMode { enabled: false },
-    ControlPath { value: ControlPathNone },
+    extdeps.ssh.client_options.PreferredAuthentications { methods: "password,keyboard-interactive" as std.types.NonEmptyStr },
+    extdeps.ssh.client_options.User { name: principal },
+    extdeps.ssh.client_options.BatchMode { enabled: false },
+    extdeps.ssh.client_options.ControlPath { value: extdeps.ssh.client_options.ControlPathNone },
   ], fleet_ssh_leg_deadline_options(deadline: fleet_ssh_leg_deadline)))
 }
 
@@ -907,55 +837,55 @@ type FleetLegKind
   | ProvisioningLeg
   | ServingProbeLeg
   | HostBuildLeg
-  | AcceptedWorkLeg { wall: Second }
+  | AcceptedWorkLeg { wall: std.measure.Second }
 
 type FleetSshLegDeadline {
-  connect: Second
-  alive_interval: Second
+  connect: std.measure.Second
+  alive_interval: std.measure.Second
   alive_count_max: Int
-  wall_probe: Second
-  wall_actuation: Second
-  wall_repository_convergence: Second
-  wall_provisioning: Second
+  wall_probe: std.measure.Second
+  wall_actuation: std.measure.Second
+  wall_repository_convergence: std.measure.Second
+  wall_provisioning: std.measure.Second
 }
 
 data fleet_ssh_leg_deadline: FleetSshLegDeadline = FleetSshLegDeadline {
-  connect: second(count: 10),
-  alive_interval: second(count: 15),
+  connect: std.measure.second(count: 10),
+  alive_interval: std.measure.second(count: 15),
   alive_count_max: 4,
-  wall_probe: second(count: 15),
-  wall_actuation: second(count: 60),
-  wall_repository_convergence: second(count: 300),
-  wall_provisioning: second(count: 900),
+  wall_probe: std.measure.second(count: 15),
+  wall_actuation: std.measure.second(count: 60),
+  wall_repository_convergence: std.measure.second(count: 300),
+  wall_provisioning: std.measure.second(count: 900),
 }
 
-data fleet_whole_receipt_step_bound: Second = second(count: 1800)
+data fleet_whole_receipt_step_bound: std.measure.Second = std.measure.second(count: 1800)
 
-data serving_probe_cold_answer_read: Second = second(count: 48)
+data serving_probe_cold_answer_read: std.measure.Second = std.measure.second(count: 48)
 
-data serving_request_pre_reservation_read: Second = second(count: 484)
+data serving_request_pre_reservation_read: std.measure.Second = std.measure.second(count: 484)
 
-fn remote_build_step_budget() -> Second {
-  measure_scale_fraction_floor(m: fleet_whole_receipt_step_bound, num: 5, den: 6)
+fn remote_build_step_budget() -> std.measure.Second {
+  std.measure.measure_scale_fraction_floor(m: fleet_whole_receipt_step_bound, num: 5, den: 6)
 }
 
-fn serving_probe_wall_ceiling() -> Second {
-  measure_scale_fraction_floor(m: remote_build_step_budget(), num: 2, den: 5)
+fn serving_probe_wall_ceiling() -> std.measure.Second {
+  std.measure.measure_scale_fraction_floor(m: remote_build_step_budget(), num: 2, den: 5)
 }
 
-fn host_build_wall_ceiling() -> Second {
-  measure_scale_fraction_floor(m: remote_build_step_budget(), num: 3, den: 5)
+fn host_build_wall_ceiling() -> std.measure.Second {
+  std.measure.measure_scale_fraction_floor(m: remote_build_step_budget(), num: 3, den: 5)
 }
 
-fn fleet_ssh_leg_deadline_options(deadline: FleetSshLegDeadline) -> List<SshClientOption> {
+fn fleet_ssh_leg_deadline_options(deadline: FleetSshLegDeadline) -> std.types.List<extdeps.ssh.client_options.SshClientOption> {
   [
-    ConnectTimeout { seconds: deadline.connect },
-    ServerAliveInterval { seconds: deadline.alive_interval },
-    ServerAliveCountMax { count: deadline.alive_count_max },
+    extdeps.ssh.client_options.ConnectTimeout { seconds: deadline.connect },
+    extdeps.ssh.client_options.ServerAliveInterval { seconds: deadline.alive_interval },
+    extdeps.ssh.client_options.ServerAliveCountMax { count: deadline.alive_count_max },
   ]
 }
 
-fn fleet_leg_wall_deadline(kind: FleetLegKind) -> Second {
+fn fleet_leg_wall_deadline(kind: FleetLegKind) -> std.measure.Second {
   match kind {
     ProbeLeg => fleet_ssh_leg_deadline.wall_probe,
     ActuationLeg => fleet_ssh_leg_deadline.wall_actuation,
@@ -968,12 +898,12 @@ fn fleet_leg_wall_deadline(kind: FleetLegKind) -> Second {
 }
 
 type FleetSshMultiplexing {
-  persist_idle: Second
+  persist_idle: std.measure.Second
   socket_name_hex_length: Int
 }
 
 data fleet_ssh_multiplexing: FleetSshMultiplexing = FleetSshMultiplexing {
-  persist_idle: second(count: 60),
+  persist_idle: std.measure.second(count: 60),
   socket_name_hex_length: 32,
 }
 
@@ -981,28 +911,28 @@ data fleet_ssh_multiplex_runner_temp_env: String = "RUNNER_TEMP"
 data fleet_ssh_multiplex_directory_name: String = "fleet-ssh-mux"
 
 type FleetSshMultiplexDirectory sole_constructor {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
 }
 
 type FleetSshMultiplexPreparation
   = FleetSshMultiplexReady { directory: FleetSshMultiplexDirectory, receipt: String }
   | FleetSshMultiplexRefused { cause: String }
 
-fn fleet_ssh_multiplex_directory_seal(path: NonEmptyStr) -> FleetSshMultiplexDirectory
+fn fleet_ssh_multiplex_directory_seal(path: std.types.NonEmptyStr) -> FleetSshMultiplexDirectory
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_multiplex_directory_admitted"),
-    decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_multiplex_directory_witness_fixture"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_multiplex_directory_admitted"),
+    std.decl_ref.decl_ref(module_path: "test.claim.typed_remote_file_write_fleet_ssh_fixture", decl_name: "fleet_ssh_multiplex_directory_witness_fixture"),
   ]
   = FleetSshMultiplexDirectory { path: path }
 
-fn fleet_ssh_multiplex_path_bytes(path: String) -> ByteSize {
-  byte_size(count: count(bytes_octets(b: utf8_encode_bytes(s: path))))
+fn fleet_ssh_multiplex_path_bytes(path: String) -> std.measure.ByteSize {
+  std.measure.byte_size(count: count(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: path))))
 }
 
 fn fleet_ssh_multiplex_directory_fits(path: String, multiplexing: FleetSshMultiplexing) -> Bool {
-  byte_size_count(b: fleet_ssh_multiplex_path_bytes(path: path)) + 1 + multiplexing.socket_name_hex_length
-    + byte_size_count(b: openssh_control_path_temporary_suffix_length)
-    <= byte_size_count(b: linux_unix_socket_pathname_max_length())
+  std.measure.byte_size_count(b: fleet_ssh_multiplex_path_bytes(path: path)) + 1 + multiplexing.socket_name_hex_length
+    + std.measure.byte_size_count(b: extdeps.ssh.client_options.openssh_control_path_temporary_suffix_length)
+    <= std.measure.byte_size_count(b: extdeps.linux.unix_socket.linux_unix_socket_pathname_max_length())
 }
 
 fn fleet_ssh_multiplex_directory_path_for(runner_temp: String) -> String {
@@ -1024,16 +954,16 @@ fn fleet_ssh_multiplex_directory_admitted(
     FleetSshMultiplexRefused { cause: join(["the multiplex directory ", path, " is owned by ", owner, ", not by the RUNNER_TEMP owner ", runner_temp_owner], "") }
   } else {
     FleetSshMultiplexReady {
-      directory: fleet_ssh_multiplex_directory_seal(path: path as NonEmptyStr),
+      directory: fleet_ssh_multiplex_directory_seal(path: path as std.types.NonEmptyStr),
       receipt: join(["multiplex directory ", path, if created { " created" } else { " adopted" }, " mode=700 owner=", owner], ""),
     }
   } } }
 }
 
 fn materialize_fleet_ssh_multiplex_directory() -> FleetSshMultiplexPreparation {
-  let runner_temp = match shell.Env.Get(name: fleet_ssh_multiplex_runner_temp_env as NonEmptyStr).value {
-    Present { value: v } => trim(s: v)
-    Absent => ""
+  let runner_temp = match extdeps.shell.shell.Env.Get(name: fleet_ssh_multiplex_runner_temp_env as std.types.NonEmptyStr).value {
+    std.optional.Present { value: v } => std.algebra.trim(s: v)
+    std.optional.Absent => ""
   }
   if runner_temp == "" {
     FleetSshMultiplexRefused { cause: "RUNNER_TEMP is unset, so there is no job-owned directory for the control socket" }
@@ -1047,17 +977,17 @@ type OwnerOnlyDirectoryReadBack
   | OwnerOnlyDirectoryObserved { path: String, created: Bool, mode_text: String, owner: String }
 
 fn create_or_adopt_owner_only_directory(path: String) -> OwnerOnlyDirectoryReadBack {
-  let created = shell.Mkdir.NewOwnerOnly(path: path as FilePath)
-  let mode = shell.Stat.ModeOf(path: path as FilePath)
-  let owner = shell.Stat.OwnerOf(path: path as FilePath)
+  let created = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: path as std.types.FilePath)
+  let mode = extdeps.shell.shell.Stat.ModeOf(path: path as std.types.FilePath)
+  let owner = extdeps.shell.shell.Stat.OwnerOf(path: path as std.types.FilePath)
   if !mode.success || !owner.success {
     OwnerOnlyDirectoryUnreadable { path: path }
   } else {
     OwnerOnlyDirectoryObserved {
       path: path,
       created: created.success,
-      mode_text: trim(s: mode.stdout),
-      owner: trim(s: owner.stdout),
+      mode_text: std.algebra.trim(s: mode.stdout),
+      owner: std.algebra.trim(s: owner.stdout),
     }
   }
 }
@@ -1074,7 +1004,7 @@ fn materialize_fleet_ssh_multiplex_directory_under(runner_temp: String) -> Fleet
         OwnerOnlyDirectoryUnreadable { path: p } =>
           FleetSshMultiplexRefused { cause: join(["the multiplex directory ", p, " could not be created or read back"], "") }
         OwnerOnlyDirectoryObserved { path: p, created: c, mode_text: m, owner: o } => {
-          let temp_owner = shell.Stat.OwnerOf(path: runner_temp as FilePath)
+          let temp_owner = extdeps.shell.shell.Stat.OwnerOf(path: runner_temp as std.types.FilePath)
           if !temp_owner.success {
             FleetSshMultiplexRefused { cause: join(["the multiplex directory ", p, " could not be created or read back"], "") }
           } else {
@@ -1083,7 +1013,7 @@ fn materialize_fleet_ssh_multiplex_directory_under(runner_temp: String) -> Fleet
               created: c,
               mode_text: m,
               owner: o,
-              runner_temp_owner: trim(s: temp_owner.stdout),
+              runner_temp_owner: std.algebra.trim(s: temp_owner.stdout),
             )
           }
         }
@@ -1103,54 +1033,54 @@ fn fleet_ssh_multiplex_binding_preimage(context: FleetSshExecutionContext, targe
   join([
     "fleet-ssh-mux",
     context.attempt as String,
-    serialize_content_hash(hash: context.trust.anchor.registry_identity) as String,
-    serialize_content_hash(hash: context.trust.anchor.materialized_content_identity) as String,
-    serialize_content_hash(hash: fleet_ssh_credential_identity(binding: context.credential)) as String,
+    std.content_hash.serialize_content_hash(hash: context.trust.anchor.registry_identity) as String,
+    std.content_hash.serialize_content_hash(hash: context.trust.anchor.materialized_content_identity) as String,
+    std.content_hash.serialize_content_hash(hash: fleet_ssh_credential_identity(binding: context.credential)) as String,
     ssh_target_wire(target: target) as String,
     target.principal as String,
   ], "|")
 }
 
 fn fleet_ssh_multiplex_socket_name(preimage: String, multiplexing: FleetSshMultiplexing) -> String {
-  substring(s: sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: preimage))), start: 0, end: multiplexing.socket_name_hex_length)
+  substring(s: std.content_hash.sha256_hex_of_text(text: preimage), start: 0, end: multiplexing.socket_name_hex_length)
 }
 
-fn fleet_ssh_multiplex_control_path(context: FleetSshExecutionContext, target: SshTarget) -> NonEmptyStr {
+fn fleet_ssh_multiplex_control_path(context: FleetSshExecutionContext, target: SshTarget) -> std.types.NonEmptyStr {
   join([
     context.multiplex.path as String, "/",
     fleet_ssh_multiplex_socket_name(preimage: fleet_ssh_multiplex_binding_preimage(context: context, target: target), multiplexing: fleet_ssh_multiplexing),
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn fleet_ssh_multiplex_options(context: FleetSshExecutionContext, target: SshTarget, multiplexing: FleetSshMultiplexing) -> List<SshClientOption> {
+fn fleet_ssh_multiplex_options(context: FleetSshExecutionContext, target: SshTarget, multiplexing: FleetSshMultiplexing) -> std.types.List<extdeps.ssh.client_options.SshClientOption> {
   [
-    ControlMaster { value: ControlMasterAuto },
-    ControlPath { value: ControlPathSocket { path: fleet_ssh_multiplex_control_path(context: context, target: target) } },
-    ControlPersist { value: ControlPersistIdle { seconds: multiplexing.persist_idle } },
+    extdeps.ssh.client_options.ControlMaster { value: extdeps.ssh.client_options.ControlMasterAuto },
+    extdeps.ssh.client_options.ControlPath { value: extdeps.ssh.client_options.ControlPathSocket { path: fleet_ssh_multiplex_control_path(context: context, target: target) } },
+    extdeps.ssh.client_options.ControlPersist { value: extdeps.ssh.client_options.ControlPersistIdle { seconds: multiplexing.persist_idle } },
   ]
 }
 
 fn shape_fleet_ssh_password_exec_trusting(
   trust: FleetOpenSshTrustPolicy,
   leg: FleetRemoteLeg,
-) -> List<String> {
+) -> std.types.List<String> {
   shape_fleet_ssh_password_leg_trusting(trust: trust, leg: leg)
 }
 
 fn shape_fleet_ssh_password_leg_trusting(
   trust: FleetOpenSshTrustPolicy,
   leg: FleetRemoteLeg,
-) -> List<String> {
+) -> std.types.List<String> {
   let target = fleet_remote_leg_target(leg: leg)
-  let config_suppression = openssh_suppress_ambient_configuration_options()
+  let config_suppression = extdeps.ssh.client_options.openssh_suppress_ambient_configuration_options()
   let derived = fleet_ssh_password_client_options(
     trust: fleet_openssh_trust_options(policy: trust),
     principal: target.principal,
   )
   concat(
     concat(
-      flat_map(config_suppression, o => serialize_ssh_config_file_flag(option: o)),
-      serialize_ssh_client_options(options: concat(derived, ssh_target_port_options(target: target))),
+      flat_map(config_suppression, o => extdeps.ssh.client_options.serialize_ssh_config_file_flag(option: o)),
+      extdeps.ssh.client_options.serialize_ssh_client_options(options: concat(derived, ssh_target_port_options(target: target))),
     ),
     concat([ssh_target_destination(target: target), "--"], fleet_remote_leg_strings(leg: leg)),
   )
@@ -1159,7 +1089,7 @@ fn shape_fleet_ssh_password_leg_trusting(
 fn shape_fleet_ssh_password_exec(
   context: FleetSshExecutionContext,
   leg: FleetRemoteLeg,
-) -> List<String> {
+) -> std.types.List<String> {
   shape_fleet_ssh_password_exec_trusting(trust: context.trust, leg: leg)
 }
 
@@ -1167,14 +1097,14 @@ type FleetSshConnection
   = FleetSshMultiplexedConnection
   | FleetSshFreshConnection
 
-fn fleet_ssh_connection_options(context: FleetSshExecutionContext, target: SshTarget, connection: FleetSshConnection) -> List<SshClientOption> {
+fn fleet_ssh_connection_options(context: FleetSshExecutionContext, target: SshTarget, connection: FleetSshConnection) -> std.types.List<extdeps.ssh.client_options.SshClientOption> {
   match connection {
     FleetSshMultiplexedConnection => fleet_ssh_multiplex_options(context: context, target: target, multiplexing: fleet_ssh_multiplexing)
-    FleetSshFreshConnection => [ControlMaster { value: ControlMasterNo }, ControlPath { value: ControlPathNone }]
+    FleetSshFreshConnection => [extdeps.ssh.client_options.ControlMaster { value: extdeps.ssh.client_options.ControlMasterNo }, extdeps.ssh.client_options.ControlPath { value: extdeps.ssh.client_options.ControlPathNone }]
   }
 }
 
-fn shape_fleet_ssh_exec(context: FleetSshExecutionContext, leg: FleetRemoteLeg) -> List<String> {
+fn shape_fleet_ssh_exec(context: FleetSshExecutionContext, leg: FleetRemoteLeg) -> std.types.List<String> {
   shape_fleet_ssh_exec_over(context: context, leg: leg, connection: FleetSshMultiplexedConnection)
 }
 
@@ -1182,7 +1112,7 @@ fn shape_fleet_ssh_exec_over(
   context: FleetSshExecutionContext,
   leg: FleetRemoteLeg,
   connection: FleetSshConnection,
-) -> List<String> {
+) -> std.types.List<String> {
   shape_fleet_ssh_leg(context: context, leg: leg, connection: connection)
 }
 
@@ -1190,7 +1120,7 @@ fn shape_fleet_ssh_leg(
   context: FleetSshExecutionContext,
   leg: FleetRemoteLeg,
   connection: FleetSshConnection,
-) -> List<String> {
+) -> std.types.List<String> {
   let target = fleet_remote_leg_target(leg: leg)
   concat(
     fleet_ssh_option_words(context: context, target: target, connection: connection),
@@ -1202,16 +1132,16 @@ fn fleet_ssh_option_words(
   context: FleetSshExecutionContext,
   target: SshTarget,
   connection: FleetSshConnection,
-) -> List<String> {
-  let config_suppression = openssh_suppress_ambient_configuration_options()
+) -> std.types.List<String> {
+  let config_suppression = extdeps.ssh.client_options.openssh_suppress_ambient_configuration_options()
   let derived = concat(
     fleet_openssh_trust_options(policy: context.trust),
     concat(
       fleet_ssh_credential_options(binding: context.credential),
       concat(
         [
-          User { name: target.principal },
-          BatchMode { enabled: true },
+          extdeps.ssh.client_options.User { name: target.principal },
+          extdeps.ssh.client_options.BatchMode { enabled: true },
         ],
         concat(
           fleet_ssh_leg_deadline_options(deadline: fleet_ssh_leg_deadline),
@@ -1221,40 +1151,55 @@ fn fleet_ssh_option_words(
     ),
   )
   concat(
-    flat_map(config_suppression, o => serialize_ssh_config_file_flag(option: o)),
-    serialize_ssh_client_options(options: concat(derived, ssh_target_port_options(target: target))),
+    flat_map(config_suppression, o => extdeps.ssh.client_options.serialize_ssh_config_file_flag(option: o)),
+    extdeps.ssh.client_options.serialize_ssh_client_options(options: concat(derived, ssh_target_port_options(target: target))),
   )
 }
 
 fn fleet_scp_upload_command(
   context: FleetSshExecutionContext,
   target: SshTarget,
-  local_path: NonEmptyStr,
-  remote_path: NonEmptyStr,
-) -> ArgvCommand {
-  scp_upload_command(
+  local_path: std.types.NonEmptyStr,
+  remote_path: std.types.NonEmptyStr,
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.ssh.openssh_client_commands.scp_upload_command(
     trust_words: fleet_ssh_option_words(context: context, target: target, connection: FleetSshFreshConnection),
     principal: target.principal,
-    endpoint: ssh_target_destination(target: target) as NonEmptyStr,
+    endpoint: ssh_target_destination(target: target) as std.types.NonEmptyStr,
     local_path: local_path,
     remote_path: remote_path,
   )
 }
 
-fn shape_ssh_shell_exec(host: NonEmptyStr, argv: List<String>) -> List<String> {
+fn shape_ssh_shell_exec(host: std.types.NonEmptyStr, argv: std.types.List<String>) -> std.types.List<String> {
   concat([host as String, "--"], argv)
 }
 
-fn fleet_openssh_known_host_line(policy: FleetOpenSshTrustPolicy, host: NonEmptyStr) -> NonEmptyStr? {
-  let readback = Filesystem.Read(path: policy.anchor.path as String)
+fn fleet_openssh_known_host_line(policy: FleetOpenSshTrustPolicy, host: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
+  let readback = extdeps.filesystem.filesystem_io.Filesystem.Read(path: policy.anchor.path as String)
   if !readback.success || readback.content == "" { none }
-  else { match compare_content_hash(left: policy.anchor.registry_identity, right: content_hash_of_value(value: readback.content as NonEmptyStr)) {
-    ContentHashEqual => {
+  else { match std.content_hash.compare_content_hash(left: policy.anchor.registry_identity, right: std.content_hash.content_hash_of_value(value: readback.content as std.types.NonEmptyStr)) {
+    std.content_hash.ContentHashEqual => {
       let matching = filter(split(s: readback.content, delimiter: "\n"), line => starts_with(s: line, prefix: concat(host as String, " ")))
       if matching.count() != 1 { none }
-      else { match matching.first() { Present { value: enrolled_line } => Present { value: enrolled_line as NonEmptyStr } Absent => none } }
+      else { match matching.first() { std.optional.Present { value: enrolled_line } => std.optional.Present { value: enrolled_line as std.types.NonEmptyStr } std.optional.Absent => none } }
     }
-    ContentHashDifferent => none
-    ContentHashCrossFamilyIncomparable => none
+    std.content_hash.ContentHashDifferent => none
+    std.content_hash.ContentHashCrossFamilyIncomparable => none
   } }
+}
+
+fn fabric_rail_known_host_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  flat_map(filter(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => !gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: k.host)), k =>
+    match gunbc.spark.fabric_switch_observed.fabric_lane_for_host(host: k.host) {
+      Absent => [] as std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>
+      Present { value: o } => [gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+        host: k.host,
+        address: extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: gunbc.spark.fabric_rail_desired.fabric_rail_address_of(o: o)), port: extdeps.ssh.known_hosts.openssh_standard_port),
+        key_type: k.key_type,
+        public_key_base64: k.public_key_base64,
+        sha256_fingerprint: k.sha256_fingerprint,
+        provenance: k.provenance,
+      }]
+    })
 }

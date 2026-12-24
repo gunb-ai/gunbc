@@ -1,8 +1,5 @@
 module gunbc.scope_rank_view
 
-import std.types { List, String, Bool, Int }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type SlotPolarity
   = LowestRankWins { seed_expression: String, what_a_flip_would_do: String }
@@ -12,17 +9,17 @@ type SlotPolarity
 
 type MaterializedSlot {
   slot_name: String
-  built_by: DeclarationRef
+  built_by: std.decl_ref.DeclarationRef
   key_shape: String
   polarity: SlotPolarity
   resolved_by: String
   discriminating_case: String
 }
 
-data scope_rank_view_slots: List<MaterializedSlot> = [
+data scope_rank_view_slots: std.types.List<MaterializedSlot> = [
   {
     slot_name: "fn_nodes bare slot",
-    built_by: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
     key_shape: "the authored leaf name of a top-level item",
     polarity: LowestRankWins {
       seed_expression: "fn_nodes.entry(name).or_insert(item) when module_order is present",
@@ -33,7 +30,7 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
   },
   {
     slot_name: "scope item_registry",
-    built_by: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "claim_scope_for"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "claim_scope_for"),
     key_shape: "the bare leaf name of a declaration, as each module's own registry keys it",
     polarity: LowestRankWins {
       seed_expression: "the winner_of guard -- insert only when the name has no winner yet, walking order",
@@ -44,7 +41,7 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
   },
   {
     slot_name: "file_import_bindings",
-    built_by: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
     key_shape: "a pair of source file and imported spelling",
     polarity: RankIndependent {
       why_the_key_is_module_local: "the file half of the key is the declaring module's own file, so only that module contributes entries under it and no second ranked module can claim the key",
@@ -55,7 +52,7 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
   },
   {
     slot_name: "fn_nodes qualified slot",
-    built_by: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
     key_shape: "module path and leaf name joined, naming exactly one declaration",
     polarity: ExactlyOneDeclarerByConstruction {
       key_shape: "the key already carries the declaring module, so two scoped modules cannot contend for it",
@@ -66,7 +63,7 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
   },
   {
     slot_name: "file_module_paths",
-    built_by: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
     key_shape: "a source file path",
     polarity: HighestRankWins {
       seed_expression: "file_module_paths.insert(file, module_path) -- unconditional, so the last module in order wins",
@@ -77,7 +74,7 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
   },
   {
     slot_name: "service_ops",
-    built_by: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
+    built_by: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "build_scope_indexes_with_module_order"),
     key_shape: "a service or item name joined with an operation name",
     polarity: HighestRankWins {
       seed_expression: "service_ops.insert(key, op) -- unconditional, so the last module in order wins",
@@ -90,40 +87,39 @@ data scope_rank_view_slots: List<MaterializedSlot> = [
 
 type ReaderDemand
   = PointLookup { key_source: String }
-  | MembershipTest { key_source: String }
   | ProvenanceTest { what_is_read: String, decides: String }
   | KindFilteredEnumeration { kind: String, called_per: String }
   | WholeKeyEnumeration { what_is_wanted: String, called_per: String }
   | UnconsumedConstruction { what_it_would_have_forced: String, proof_of_no_consumer: String }
 
 type ScopeMapReader {
-  reader: DeclarationRef
+  reader: std.decl_ref.DeclarationRef
   reads: String
   demand: ReaderDemand
   after_cutover: String
 }
 
-data scope_rank_view_readers: List<ScopeMapReader> = [
+data scope_rank_view_readers: std.types.List<ScopeMapReader> = [
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_fn"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_fn"),
     reads: "fn_nodes, bare or qualified depending on the caller's key",
     demand: PointLookup { key_source: "the callee spelling at the call site" },
     after_cutover: "one declarer-list intersection with the rank map",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_fn_from"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_fn_from"),
     reads: "ambiguous_bare_function_names, then file_module_paths, then file_import_bindings, then fn_nodes",
     demand: PointLookup { key_source: "the callee spelling plus the referring source file" },
     after_cutover: "the ambiguity test becomes a declarer-count over the rank map rather than a precomputed set membership; the two qualified retries become admission-gated index reads",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_fn_node"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "lookup_fn_node"),
     reads: "fn_nodes, qualified key only",
     demand: PointLookup { key_source: "a fully qualified name assembled by the caller" },
     after_cutover: "the admission-gated read of gunbc.design_argument::closed_grounded_substrate -- the one reader where the corpus index could answer for an unadmitted module",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "try_witness_evaluation_dispatch"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "try_witness_evaluation_dispatch"),
     reads: "the scope item_registry, for the entry's module_name",
     demand: ProvenanceTest {
       what_is_read: "info.module_name of whichever declaration won the callee's bare name",
@@ -132,7 +128,7 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
     after_cutover: "the resolved declarer already carries its module, so the second lookup disappears rather than moving",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "is_v4_bridge_family"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "is_v4_bridge_family"),
     reads: "the scope item_registry, for the entry's module_name",
     demand: ProvenanceTest {
       what_is_read: "info.module_name, compared against one bridge family's module",
@@ -141,7 +137,7 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
     after_cutover: "same -- the declarer's module is part of the resolution result",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "is_v2_std_collection_map_grounded_fn"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "is_v2_std_collection_map_grounded_fn"),
     reads: "the scope item_registry, for the entry's module_name",
     demand: ProvenanceTest {
       what_is_read: "info.module_name, compared against the v2 std collection module",
@@ -150,40 +146,28 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
     after_cutover: "same -- the declarer's module is part of the resolution result",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "definer_module_for_name"),
-    reads: "a ResolvedGraph's item_registry, twice -- once bare, once on the dotted tail",
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "definer_module_for_name"),
+    reads: "the exact registry key, falling back to the leaf owner index on a miss",
     demand: ProvenanceTest {
       what_is_read: "info.module_name of the winner, falling back to the leaf of a dotted spelling",
-      decides: "which module is treated as defining a name, for change attribution",
+      decides: "the defining module or ambiguity for the declared-import test observation",
     },
     after_cutover: "the one row this census leaves open: whether it is in the population at all depends on which graph its callers pass, and the cutover closes that rather than assuming it",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "call_test_claim_fn_bool"),
-    reads: "the scope item_registry, as a guard",
-    demand: MembershipTest { key_source: "the claim function name the caller is about to invoke" },
-    after_cutover: "resolution returning a declarer, rather than a separate presence question",
-  },
-  {
-    reader: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "call_floor_row_precompute_would_skip"),
-    reads: "the scope item_registry, as a hard requirement gate",
-    demand: MembershipTest { key_source: "a floor skip-predicate name, a literal -- one such gate each in call_floor_row_would_skip and this one" },
-    after_cutover: "same shape; these are the sites whose refusal text must survive the cut unchanged, because a missing predicate is an error rather than a skip",
-  },
-  {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_var"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_var"),
     reads: "the scope item_registry on the slow path, after the environment misses",
     demand: PointLookup { key_source: "the interned variable symbol, materialized back to a String only here" },
     after_cutover: "collapses into one resolution -- the site already re-resolves through lookup_fn_from on the next line, so today it asks the same question twice",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_data_item_value"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_data_item_value"),
     reads: "the scope item_registry, then fn_nodes",
     demand: PointLookup { key_source: "an item name supplied by the caller" },
     after_cutover: "collapses into one resolution, as eval_var does",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "resolved_graph"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "resolved_graph"),
     reads: "the scope item_registry, whole, to rebuild a ResolvedGraph from it",
     demand: UnconsumedConstruction {
       what_it_would_have_forced: "a materialized scope registry surviving the cut, since a ResolvedGraph field cannot be served by a resolver",
@@ -192,19 +176,19 @@ data scope_rank_view_readers: List<ScopeMapReader> = [
     after_cutover: "deleted",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_data_initializer_values"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_data_initializer_values"),
     reads: "the scope item_registry, iterated whole",
     demand: KindFilteredEnumeration { kind: "DataItem", called_per: "call" },
     after_cutover: "same kind-partitioned corpus list, filtered by rank membership",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "resolve_published_mock_keys"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "resolve_published_mock_keys"),
     reads: "the scope item_registry, iterated whole",
     demand: KindFilteredEnumeration { kind: "DataItem carrying a PublishedMockCase annotation", called_per: "prepared scope" },
     after_cutover: "same kind-partitioned corpus list, filtered by rank membership",
   },
   {
-    reader: decl_ref(module_path: "v1_compiler.cli_run", decl_name: "roster_entry_registry_cache"),
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "roster_entry_registry_cache"),
     reads: "the scope item_registry key set, collected whole",
     demand: WholeKeyEnumeration { what_is_wanted: "every declaration name visible in the scope", called_per: "roster entry" },
     after_cutover: "the one row where the view is not obviously cheaper -- a corpus-sized filter replaces a scope-sized clone, and its call frequency is the fact the migration must carry rather than discover",
@@ -238,27 +222,27 @@ data scope_rank_view_admission: AdmissionStanding = {
 }
 
 type ScopeCountReading
-  = ReadFromInstrument { instrument_line: String, produced_by: DeclarationRef, revision: String }
-  | TranscribedIntoProse { carrier: DeclarationRef, why_it_misleads: String }
+  = ReadFromInstrument { instrument_line: String, produced_by: std.decl_ref.DeclarationRef, revision: String }
+  | TranscribedIntoProse { carrier: std.decl_ref.DeclarationRef, why_it_misleads: String }
 
 type ScopeCountRow {
   figure: Int
   reading: ScopeCountReading
 }
 
-data scope_rank_view_scope_counts: List<ScopeCountRow> = [
+data scope_rank_view_scope_counts: std.types.List<ScopeCountRow> = [
   {
     figure: 660,
     reading: ReadFromInstrument {
       instrument_line: "floor: N scope construction(s) for M distinct scope(s), and the floor-scope-split line beside it",
-      produced_by: decl_ref(module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "run_required_floor"),
+      produced_by: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "run_required_floor"),
       revision: "the branch carrying gunbc#9809, where constructions and distinct scopes agree",
     },
   },
   {
     figure: 1155,
     reading: TranscribedIntoProse {
-      carrier: decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "PreparedScopeIndexes"),
+      carrier: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "PreparedScopeIndexes"),
       why_it_misleads: "it is an earlier reading of the same line copied into a doc comment, beside the 9573-construction figure that has since been repaired to equal the distinct count; nothing re-derives it, so it rotted while both ends stayed untouched and then read as a present-tense rival",
     },
   },
@@ -274,7 +258,7 @@ type AcceptanceRow {
   oracle: AcceptanceOracle
 }
 
-data scope_rank_view_acceptance: List<AcceptanceRow> = [
+data scope_rank_view_acceptance: std.types.List<AcceptanceRow> = [
   {
     what_is_compared: "claim population, results, verdict and digests",
     oracle: PairedRunFieldIdentity {
@@ -352,11 +336,11 @@ fn scope_rank_slot_count() -> Int {
   scope_rank_view_slots |> count
 }
 
-fn scope_rank_lowest_rank_slots() -> List<MaterializedSlot> {
+fn scope_rank_lowest_rank_slots() -> std.types.List<MaterializedSlot> {
   scope_rank_view_slots |> filter(s => scope_rank_slot_is_lowest_rank(s: s))
 }
 
-fn scope_rank_highest_rank_slots() -> List<MaterializedSlot> {
+fn scope_rank_highest_rank_slots() -> std.types.List<MaterializedSlot> {
   scope_rank_view_slots |> filter(s => scope_rank_slot_is_highest_rank(s: s))
 }
 
@@ -372,7 +356,6 @@ fn scope_rank_reader_is_enumerating(r: ScopeMapReader) -> Bool {
     KindFilteredEnumeration { kind: _, called_per: _ } => true
     WholeKeyEnumeration { what_is_wanted: _, called_per: _ } => true
     PointLookup { key_source: _ } => false
-    MembershipTest { key_source: _ } => false
     ProvenanceTest { what_is_read: _, decides: _ } => false
     UnconsumedConstruction { what_it_would_have_forced: _, proof_of_no_consumer: _ } => false
   }
@@ -382,37 +365,34 @@ fn scope_rank_reader_count() -> Int {
   scope_rank_view_readers |> count
 }
 
-fn scope_rank_enumerating_readers() -> List<ScopeMapReader> {
+fn scope_rank_enumerating_readers() -> std.types.List<ScopeMapReader> {
   scope_rank_view_readers |> filter(r => scope_rank_reader_is_enumerating(r: r))
 }
 
-fn scope_rank_provenance_readers() -> List<ScopeMapReader> {
+fn scope_rank_provenance_readers() -> std.types.List<ScopeMapReader> {
   scope_rank_view_readers |> filter(r => match r.demand {
     ProvenanceTest { what_is_read: _, decides: _ } => true
     PointLookup { key_source: _ } => false
-    MembershipTest { key_source: _ } => false
     KindFilteredEnumeration { kind: _, called_per: _ } => false
     WholeKeyEnumeration { what_is_wanted: _, called_per: _ } => false
     UnconsumedConstruction { what_it_would_have_forced: _, proof_of_no_consumer: _ } => false
   })
 }
 
-fn scope_rank_unconsumed_construction_readers() -> List<ScopeMapReader> {
+fn scope_rank_unconsumed_construction_readers() -> std.types.List<ScopeMapReader> {
   scope_rank_view_readers |> filter(r => match r.demand {
     UnconsumedConstruction { what_it_would_have_forced: _, proof_of_no_consumer: _ } => true
     PointLookup { key_source: _ } => false
-    MembershipTest { key_source: _ } => false
     ProvenanceTest { what_is_read: _, decides: _ } => false
     KindFilteredEnumeration { kind: _, called_per: _ } => false
     WholeKeyEnumeration { what_is_wanted: _, called_per: _ } => false
   })
 }
 
-fn scope_rank_whole_key_readers() -> List<ScopeMapReader> {
+fn scope_rank_whole_key_readers() -> std.types.List<ScopeMapReader> {
   scope_rank_view_readers |> filter(r => match r.demand {
     WholeKeyEnumeration { what_is_wanted: _, called_per: _ } => true
     PointLookup { key_source: _ } => false
-    MembershipTest { key_source: _ } => false
     ProvenanceTest { what_is_read: _, decides: _ } => false
     KindFilteredEnumeration { kind: _, called_per: _ } => false
     UnconsumedConstruction { what_it_would_have_forced: _, proof_of_no_consumer: _ } => false
@@ -442,11 +422,11 @@ fn scope_rank_count_is_instrument_read(r: ScopeCountRow) -> Bool {
   }
 }
 
-fn scope_rank_instrument_read_counts() -> List<ScopeCountRow> {
+fn scope_rank_instrument_read_counts() -> std.types.List<ScopeCountRow> {
   scope_rank_view_scope_counts |> filter(r => scope_rank_count_is_instrument_read(r: r))
 }
 
-fn scope_rank_transcribed_counts() -> List<ScopeCountRow> {
+fn scope_rank_transcribed_counts() -> std.types.List<ScopeCountRow> {
   scope_rank_view_scope_counts |> filter(r => scope_rank_count_is_instrument_read(r: r) == false)
 }
 
@@ -458,12 +438,12 @@ fn scope_rank_acceptance_is_paired(a: AcceptanceRow) -> Bool {
   }
 }
 
-fn scope_rank_paired_acceptance_rows() -> List<AcceptanceRow> {
+fn scope_rank_paired_acceptance_rows() -> std.types.List<AcceptanceRow> {
   scope_rank_view_acceptance |> filter(a => scope_rank_acceptance_is_paired(a: a))
 }
 
-fn scope_rank_relayed_acceptance_rows() -> List<AcceptanceRow> {
+fn scope_rank_relayed_acceptance_rows() -> std.types.List<AcceptanceRow> {
   scope_rank_view_acceptance |> filter(a => scope_rank_acceptance_is_paired(a: a) == false)
 }
 
-data scope_rank_view_dissolution: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the per-scope materialized maps named in scope_rank_view_slots no longer exist -- every slot's fold is deleted and every reader in scope_rank_view_readers resolves through the rank view -- and the paired required-floor runs in scope_rank_view_acceptance have been taken with the stated identities holding. Not satisfied by landing the view beside the maps: a surviving fold is the gunbc.design_argument::replacement_migration attractor this carrier exists to close, and a reader that understands both representations is the parallel-authority state the cutover forbids.")
+data scope_rank_view_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: the per-scope materialized maps named in scope_rank_view_slots no longer exist -- every slot's fold is deleted and every reader in scope_rank_view_readers resolves through the rank view -- and the paired required-floor runs in scope_rank_view_acceptance have been taken with the stated identities holding. Not satisfied by landing the view beside the maps: a surviving fold is the gunbc.design_argument::replacement_migration attractor this carrier exists to close, and a reader that understands both representations is the parallel-authority state the cutover forbids.")

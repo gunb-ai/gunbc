@@ -1,55 +1,39 @@
 module gunbc.machine_intake.bmc_firmware_family_discriminator
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string,
-}
-import extdeps.bmc.endpoint { AmiMegaRac, BmcFirmwareFamily, OpenBmc, SupermicroAten }
-import extdeps.bmc.supermicro { supermicro_redfish_oem_key, supermicro_redfish_oem_key_standing }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import gunbc.machine_intake.bmc_first_contact_standing {
-  BmcFirmwareFamilyStanding,
-  FamilyObserved,
-  FamilyUnobserved,
-}
 
 type ManagerIdentityObservation {
-  manager_id: NonEmptyStr
+  manager_id: std.types.NonEmptyStr
   firmware_version: String
   model: String
-  oem_keys: List<String>
+  oem_keys: std.types.List<String>
 }
 
-data openbmc_oem_key_standing: CitedFigureStanding = TranscribedUncited {
+data openbmc_oem_key_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "OpenBMC's Redfish Manager Oem key. Read the phosphor-bmc-code-mgmt / bmcweb Redfish schema for the Oem member OpenBMC publishes on /redfish/v1/Managers/<id>, and cite the version that names it.",
 }
 
-data megarac_oem_key_standing: CitedFigureStanding = TranscribedUncited {
+data megarac_oem_key_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "AMI MegaRAC's Redfish Manager Oem key. Read the AMI MegaRAC SP-X Redfish reference for the Oem member it publishes on the Manager resource, and cite the release that names it.",
 }
 
-data openbmc_oem_key: NonEmptyStr = "OpenBmc"
+data openbmc_oem_key: std.types.NonEmptyStr = "OpenBmc"
 
-data megarac_oem_key: NonEmptyStr = "Ami"
+data megarac_oem_key: std.types.NonEmptyStr = "Ami"
 
-type FamilyOemKeyRow { key: NonEmptyStr, family: BmcFirmwareFamily, standing: CitedFigureStanding }
+type FamilyOemKeyRow { key: std.types.NonEmptyStr, family: extdeps.bmc.endpoint.BmcFirmwareFamily, standing: extdeps.external_authority.CitedFigureStanding }
 
-data family_oem_key_rows: List<FamilyOemKeyRow> = [
-  FamilyOemKeyRow { key: openbmc_oem_key, family: OpenBmc, standing: openbmc_oem_key_standing },
-  FamilyOemKeyRow { key: megarac_oem_key, family: AmiMegaRac, standing: megarac_oem_key_standing },
-  FamilyOemKeyRow { key: supermicro_redfish_oem_key, family: SupermicroAten, standing: supermicro_redfish_oem_key_standing },
+data family_oem_key_rows: std.types.List<FamilyOemKeyRow> = [
+  FamilyOemKeyRow { key: openbmc_oem_key, family: extdeps.bmc.endpoint.OpenBmc, standing: openbmc_oem_key_standing },
+  FamilyOemKeyRow { key: megarac_oem_key, family: extdeps.bmc.endpoint.AmiMegaRac, standing: megarac_oem_key_standing },
+  FamilyOemKeyRow { key: extdeps.bmc.supermicro.supermicro_redfish_oem_key, family: extdeps.bmc.endpoint.SupermicroAten, standing: extdeps.bmc.supermicro.supermicro_redfish_oem_key_standing },
 ]
 
 type FamilyDiscrimination
-  = FamilyDiscriminated { family: BmcFirmwareFamily, basis: NonEmptyStr }
-  | FamilyIndeterminate { basis: NonEmptyStr }
-  | FamilyAmbiguous { basis: NonEmptyStr }
+  = FamilyDiscriminated { family: extdeps.bmc.endpoint.BmcFirmwareFamily, basis: std.types.NonEmptyStr }
+  | FamilyIndeterminate { basis: std.types.NonEmptyStr }
+  | FamilyAmbiguous { basis: std.types.NonEmptyStr }
 
-fn observation_names_oem(observation: ManagerIdentityObservation, key: NonEmptyStr) -> Bool {
+fn observation_names_oem(observation: ManagerIdentityObservation, key: std.types.NonEmptyStr) -> Bool {
   any(observation.oem_keys, k => k == (key as String))
 }
 
@@ -57,46 +41,69 @@ fn discriminate_family(observation: ManagerIdentityObservation) -> FamilyDiscrim
   let matched = filter(family_oem_key_rows, row => observation_names_oem(observation: observation, key: row.key))
   if matched.length() > 1 {
     FamilyAmbiguous {
-      basis: concat("the Manager advertises the Oem keys of more than one modeled family: ", join(map(matched, row => row.key as String), ", ")) as NonEmptyStr,
+      basis: concat("the Manager advertises the Oem keys of more than one modeled family: ", join(map(matched, row => row.key as String), ", ")) as std.types.NonEmptyStr,
     }
   } else {
     match first(matched) {
-      Present { value: row } => FamilyDiscriminated {
+      std.optional.Present { value: row } => FamilyDiscriminated {
         family: row.family,
-        basis: concat("the Manager resource advertises the Oem key ", row.key as String) as NonEmptyStr,
+        basis: concat("the Manager resource advertises the Oem key ", row.key as String) as std.types.NonEmptyStr,
       }
-      Absent => FamilyIndeterminate {
+      std.optional.Absent => FamilyIndeterminate {
         basis: "the Manager resource advertises no modeled family's Oem key; firmware_version and model were read but no modeled discriminator matched",
       }
     }
   }
 }
 
-fn family_standing_from_discrimination(discrimination: FamilyDiscrimination) -> BmcFirmwareFamilyStanding {
-  match discrimination {
-    FamilyDiscriminated { family: f, basis: _ } => FamilyObserved { family: f }
-    FamilyIndeterminate { basis: b } => FamilyUnobserved { discriminator: b }
-    FamilyAmbiguous { basis: b } => FamilyUnobserved { discriminator: b }
+type WebCertificateObservation {
+  organization: std.types.NonEmptyStr
+  common_name: std.types.NonEmptyStr
+  certificate_sha256: std.content_hash.Sha256DigestHex
+}
+
+type FamilyCertificateRow { common_name: std.types.NonEmptyStr, family: extdeps.bmc.endpoint.BmcFirmwareFamily }
+
+data family_certificate_rows: std.types.List<FamilyCertificateRow> = [
+  FamilyCertificateRow { common_name: "megarac.com", family: extdeps.bmc.endpoint.AmiMegaRac },
+]
+
+fn discriminate_family_by_certificate(observation: WebCertificateObservation) -> FamilyDiscrimination {
+  match std.list.sole_where(xs: family_certificate_rows, keep: r => r.common_name == observation.common_name) {
+    std.list.SoleMatchOne { value: r } => FamilyDiscriminated {
+      family: r.family,
+      basis: join(["the web interface serves the factory certificate ", observation.common_name as String, " issued to ", observation.organization as String], "") as std.types.NonEmptyStr,
+    }
+    std.list.SoleMatchNone => FamilyIndeterminate { basis: "the web interface's certificate names no modeled family" }
+    std.list.SoleMatchRepeated { occurrences: _ } => FamilyAmbiguous { basis: "the web interface's certificate names more than one modeled family" }
   }
 }
 
-fn manager_identity_observation_of(body: String) -> ObservationAttempt<ManagerIdentityObservation, NonEmptyStr> {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: g } => ObservationRefused { cause: concat("the Manager body is not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
-    JsonDocumentParsed { value: doc } => match json_field_string(obj: doc, key: "Id") {
-      FieldAbsent => ObservationRefused { cause: "the Manager body carries no Id" }
-      FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-      FieldRead { value: id } => if id == "" { ObservationRefused { cause: "the Manager body's Id is empty" } } else {
-        match json_field(obj: doc, key: "Oem") {
-          FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-          FieldAbsent => ObservationEstablished { observed: ManagerIdentityObservation { manager_id: id as NonEmptyStr, firmware_version: string_or_empty(doc: doc, key: "FirmwareVersion"), model: string_or_empty(doc: doc, key: "Model"), oem_keys: [] } }
-          FieldRead { value: oem } => match oem {
-            JsonObject { members: ms } => ObservationEstablished { observed: ManagerIdentityObservation { manager_id: id as NonEmptyStr, firmware_version: string_or_empty(doc: doc, key: "FirmwareVersion"), model: string_or_empty(doc: doc, key: "Model"), oem_keys: map(ms, m => m.key) } }
-            JsonNull => ObservationRefused { cause: "the Manager's Oem member is not an object" }
-            JsonBool { value: _ } => ObservationRefused { cause: "the Manager's Oem member is not an object" }
-            JsonNumber { lexeme: _ } => ObservationRefused { cause: "the Manager's Oem member is not an object" }
-            JsonString { value: _ } => ObservationRefused { cause: "the Manager's Oem member is not an object" }
-            JsonArray { elements: _ } => ObservationRefused { cause: "the Manager's Oem member is not an object" }
+fn family_standing_from_discrimination(discrimination: FamilyDiscrimination) -> gunbc.machine_intake.bmc_first_contact_standing.BmcFirmwareFamilyStanding {
+  match discrimination {
+    FamilyDiscriminated { family: f, basis: _ } => gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: f }
+    FamilyIndeterminate { basis: b } => gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: b }
+    FamilyAmbiguous { basis: b } => gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: b }
+  }
+}
+
+fn manager_identity_observation_of(body: String) -> std.goal_assessment.ObservationAttempt<ManagerIdentityObservation, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => std.goal_assessment.ObservationRefused { cause: concat("the Manager body is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_field_string(obj: doc, key: "Id") {
+      extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "the Manager body carries no Id" }
+      extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.FieldRead { value: id } => if id == "" { std.goal_assessment.ObservationRefused { cause: "the Manager body's Id is empty" } } else {
+        match extdeps.languages.json.parse.json_field(obj: doc, key: "Oem") {
+          extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+          extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationEstablished { observed: ManagerIdentityObservation { manager_id: id as std.types.NonEmptyStr, firmware_version: string_or_empty(doc: doc, key: "FirmwareVersion"), model: string_or_empty(doc: doc, key: "Model"), oem_keys: [] } }
+          extdeps.languages.json.parse.FieldRead { value: oem } => match oem {
+            extdeps.languages.json.emit.JsonObject { members: ms } => std.goal_assessment.ObservationEstablished { observed: ManagerIdentityObservation { manager_id: id as std.types.NonEmptyStr, firmware_version: string_or_empty(doc: doc, key: "FirmwareVersion"), model: string_or_empty(doc: doc, key: "Model"), oem_keys: map(ms, m => m.key) } }
+            extdeps.languages.json.emit.JsonNull => std.goal_assessment.ObservationRefused { cause: "the Manager's Oem member is not an object" }
+            extdeps.languages.json.emit.JsonBool { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Manager's Oem member is not an object" }
+            extdeps.languages.json.emit.JsonNumber { lexeme: _ } => std.goal_assessment.ObservationRefused { cause: "the Manager's Oem member is not an object" }
+            extdeps.languages.json.emit.JsonString { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Manager's Oem member is not an object" }
+            extdeps.languages.json.emit.JsonArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "the Manager's Oem member is not an object" }
           }
         }
       }
@@ -104,10 +111,10 @@ fn manager_identity_observation_of(body: String) -> ObservationAttempt<ManagerId
   }
 }
 
-fn string_or_empty(doc: JsonValue, key: String) -> String {
-  match json_field_string(obj: doc, key: key) {
-    FieldRead { value: v } => v
-    FieldAbsent => ""
-    FieldMalformed { cause: _ } => ""
+fn string_or_empty(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } => v
+    extdeps.languages.json.parse.FieldAbsent => ""
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => ""
   }
 }

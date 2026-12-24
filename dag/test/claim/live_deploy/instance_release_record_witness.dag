@@ -1,0 +1,34 @@
+module test.claim.live_deploy.instance_release_record_witness
+
+
+data previous: String = "1111111111111111111111111111111111111111"
+data candidate: String = "2222222222222222222222222222222222222222"
+data artifact: String = "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+data wrong: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+fn receipt(source: String) -> String {
+  match gunbc.live_deploy.release_locus.release_locus_tree_receipt_mint(revision_hex: source, installed_digest: artifact, metadata_digest: "") {
+    gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => body
+    gunbc.live_deploy.release_locus.ReleaseReceiptMintRefused { cause: _ } => ""
+  }
+}
+
+test fn an_identical_executable_does_not_advance_the_recorded_source() -> Bool {
+  let before = gunbc.live_deploy.release_locus.instance_release_record(body: receipt(source: previous), observed_digest: artifact)
+  let after = gunbc.live_deploy.release_locus.instance_release_record(body: receipt(source: candidate), observed_digest: artifact)
+  gunbc.live_deploy.release_locus.instance_release_current(record: before, desired: previous as std.types.CommitSha)
+    && !gunbc.live_deploy.release_locus.instance_release_current(record: before, desired: candidate as std.types.CommitSha)
+    && gunbc.live_deploy.release_locus.instance_release_current(record: after, desired: candidate as std.types.CommitSha)
+    && !gunbc.live_deploy.release_locus.instance_release_current(record: after, desired: previous as std.types.CommitSha)
+}
+
+test fn the_right_revision_with_the_wrong_executable_never_admits_reuse() -> Bool {
+  let body = receipt(source: candidate)
+  match gunbc.live_deploy.release_locus.instance_release_record(body: body, observed_digest: wrong) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => body != ""
+      && !gunbc.live_deploy.release_locus.instance_release_current(record: gunbc.live_deploy.release_locus.instance_release_record(body: body, observed_digest: ""), desired: candidate as std.types.CommitSha)
+      && !gunbc.live_deploy.release_locus.instance_release_current(record: gunbc.live_deploy.release_locus.instance_release_record(body: "", observed_digest: artifact), desired: candidate as std.types.CommitSha)
+      && !gunbc.live_deploy.release_locus.instance_release_current(record: gunbc.live_deploy.release_locus.instance_release_record(body: concat(body, body), observed_digest: artifact), desired: candidate as std.types.CommitSha)
+  }
+}

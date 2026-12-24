@@ -1,60 +1,48 @@
 module extdeps.ci_runner.actuated
 
-import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
-import extdeps.ci_runner.types {
-  CatalogSnapshot,
-  RunnerCatalogAvailability,
-  RunnerShapesUnavailable,
-  SoftwareOnCustomerHosts,
-  ArmCapacityChannel,
-  CurrentlyAcceptingCustomers,
-  SellerOfferStanding,
-}
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.actuated.dev",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ci_runner.actuated",
       decl_name: "actuated_runner_catalog",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [
-    ExternalAuthority {
-      uri: Uri { scheme: Https, locator: "docs.actuated.dev/faq" },
+    extdeps.external_authority.ExternalAuthority {
+      uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.actuated.dev/faq" },
     },
   ],
 }
 
-data actuated_catalog_authority: ExternalAuthority = extdeps_external_authority_anchor
+data actuated_catalog_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data actuated_provider_identity: DeclarationRef = decl_ref(
+data actuated_provider_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.actuated",
   decl_name: "actuated_catalog_authority",
 )
 
-data actuated_runner_catalog: RunnerCatalogAvailability = RunnerShapesUnavailable {
+data actuated_runner_catalog: extdeps.ci_runner.types.RunnerCatalogAvailability = extdeps.ci_runner.types.RunnerShapesUnavailable {
   cause: "Actuated (read 2026-09-13) sells Firecracker microVM scheduling on the customer's hosts (bare-metal or nested-virt VMs), not a hosted ARM size catalog. The comparison table states 64-bit Arm support: Yes; hosts may be AWS Metal / Graviton or on-premises.",
 }
 
-data actuated_catalog_snapshot: CatalogSnapshot = CatalogSnapshot {
+data actuated_catalog_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-09-13T00:00:00Z",
   declared_scope: "docs.actuated.dev introduction and FAQ. No hosted ARM vCPU/memory table is published; capacity is the subscriber's machines.",
 }
 
-data actuated_arm_capacity: ArmCapacityChannel = SoftwareOnCustomerHosts
+data actuated_arm_capacity: extdeps.ci_runner.types.ArmCapacityChannel = extdeps.ci_runner.types.SoftwareOnCustomerHosts
 
-data actuated_offer_standing: SellerOfferStanding = CurrentlyAcceptingCustomers {
+data actuated_offer_standing: extdeps.ci_runner.types.SellerOfferStanding = extdeps.ci_runner.types.CurrentlyAcceptingCustomers {
   status_surface: "docs.actuated.dev: start a subscription (read 2026-09-13).",
 }

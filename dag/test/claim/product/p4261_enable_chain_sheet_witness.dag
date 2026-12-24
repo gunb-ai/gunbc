@@ -1,264 +1,172 @@
 module test.claim.product.p4261_enable_chain_sheet_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import gunbc.fleet.fleet_asset_identity { p4261_e1_b }
-import product.electrical.bench_session {
-  DisplayAtProbeBaseline,
-  HeldSteady,
-  NodeVoltageObservation,
-  RangeFullScale,
-  ReadAbout,
-  RedOnFirst,
-  ResistanceObservation,
-  ShortedProbeBaseline,
-  StatedPlainly,
-}
-import product.electrical.continuity {
-  AfterIncidents,
-  BenchConditions,
-  BetweenIncidents,
-  both_points_recorded,
-  Energized,
-  EvidenceRef,
-  ModuleRemoved,
-  OperatorStatement,
-  ReadingOrder,
-  second_point_inferred,
-  Unpowered,
-}
-import std.measure { millivolt, volt }
-import std.algebra { string_contains }
-import product.electrical.connectivity { ElectricalTerminalRef, terminal_ref_equal }
-import product.p4261.e1_b {
-  e1_back_cluster,
-  e1_bridge_incident,
-  e1_ground_ref,
-  e1_inductor_short_incident,
-  e1_photo_part_2_removal,
-  e1_q300_lead_a,
-  e1_q300_lead_b,
-  e1_q301_lead_a,
-  e1_q301_lone_lead,
-  e1_terminal,
-  e1_u10p2_lift,
-  e1_u1_p5,
-  e1_u51_pin,
-  e1_w4_end,
-}
-import product.p4261.enable_chain_sheet {
-  e1_resistances,
-  enable_chain_sheet,
-  enable_chain_sheet_svg,
-  enable_hypothesis,
-  enable_links,
-  enable_nodes,
-  enable_roles,
-  p6_node,
-  pin7,
-  pin7_node,
-}
-import product.p4261.sheet {
-  all_connections_admissible,
-  all_links_admissible,
-  all_voltage_notes_consistent,
-  asks_settle_named_targets,
-  candidates_reach_off_the_sheet,
-  connection_admissible,
-  connection_joins,
-  connections_of,
-  continuation_keys,
-  Correspondence,
-  CorrespondenceIdentical,
-  key_in,
-  layout_complete,
-  link_admissible,
-  MeasuredLink,
-  member_of,
-  node_members,
-  node_reach,
-  nodes_disjoint,
-  CopperClaimed,
-  export_sheet,
-  observed_between,
-  PathClaim,
-  ProposedConnection,
-  reading_admitted,
-  SheetExported,
-  SheetNode,
-  SheetRefused,
-  voltage_admitted,
-  VoltageNote,
-  voltage_note_consistent,
-  SeriesUnresolved,
-  sheet_drawable,
-}
 
 test fn the_nodes_are_disjoint() -> Bool {
-  nodes_disjoint(ns: enable_nodes)
+  product.p4261.sheet.nodes_disjoint(ns: product.p4261.enable_chain_sheet.enable_nodes)
 }
 
 test fn every_connection_cites_its_readings_and_is_admissible() -> Bool {
-  all_connections_admissible(states: enable_chain_sheet.states, ns: enable_nodes)
-    && count(filter(connections_of(ns: enable_nodes), c => count(c.observed) == 0)) == 0
-    && count(connections_of(ns: enable_nodes)) == 11
+  product.p4261.sheet.all_connections_admissible(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, ns: product.p4261.enable_chain_sheet.enable_nodes)
+    && count(filter(product.p4261.sheet.connections_of(ns: product.p4261.enable_chain_sheet.enable_nodes), c => count(c.observed) == 0)) == 0
+    && count(product.p4261.sheet.connections_of(ns: product.p4261.enable_chain_sheet.enable_nodes)) == 11
 }
 
 test fn reported_zeros_join_nothing() -> Bool {
-  count(filter(connections_of(ns: enable_nodes), c => connection_joins(states: enable_chain_sheet.states, c: c))) == 0
-    && count(filter(enable_nodes, n => !(count(node_members(states: enable_chain_sheet.states, n: n)) == 1))) == 0
+  count(filter(product.p4261.sheet.connections_of(ns: product.p4261.enable_chain_sheet.enable_nodes), c => product.p4261.sheet.connection_joins(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: c))) == 0
+    && count(filter(product.p4261.enable_chain_sheet.enable_nodes, n => !(count(product.p4261.sheet.node_members(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, n: n)) == 1))) == 0
 }
 
 test fn p6_is_pin7s_by_ruling_and_no_node_reaches_both() -> Bool {
-  key_in(ks: continuation_keys(ns: enable_nodes), k: "pin7-is-p6-by-ruling")
-    && !member_of(ts: node_reach(n: p6_node), t: pin7)
-    && count(filter(enable_nodes, n => member_of(ts: node_reach(n: n), t: pin7) && member_of(ts: node_reach(n: n), t: p6_node.anchor))) == 0
+  product.p4261.sheet.key_in(ks: product.p4261.sheet.continuation_keys(ns: product.p4261.enable_chain_sheet.enable_nodes), k: "pin7-is-p6-by-ruling")
+    && !product.p4261.sheet.member_of(ts: product.p4261.sheet.node_reach(n: product.p4261.enable_chain_sheet.p6_node), t: product.p4261.enable_chain_sheet.pin7)
+    && count(filter(product.p4261.enable_chain_sheet.enable_nodes, n => product.p4261.sheet.member_of(ts: product.p4261.sheet.node_reach(n: n), t: product.p4261.enable_chain_sheet.pin7) && product.p4261.sheet.member_of(ts: product.p4261.sheet.node_reach(n: n), t: product.p4261.enable_chain_sheet.p6_node.anchor))) == 0
 }
 
 test fn every_link_cites_its_readings() -> Bool {
-  all_links_admissible(s: enable_chain_sheet) && count(enable_links) == 21
+  product.p4261.sheet.all_links_admissible(s: product.p4261.enable_chain_sheet.enable_chain_sheet) && count(product.p4261.enable_chain_sheet.enable_links) == 21
 }
 
 test fn a_link_citing_another_pairs_reading_is_refused() -> Bool {
-  let stray = MeasuredLink { key: "control", first: e1_q300_lead_b, second: e1_ground_ref, observed: observed_between(os: e1_resistances, a: e1_q300_lead_b, b: e1_u51_pin(n: "pin 8")), beeps: [] }
-  count(stray.observed) > 0 && !link_admissible(states: enable_chain_sheet.states, l: stray)
+  let stray = product.p4261.sheet.MeasuredLink { key: "control", first: product.p4261.e1_b.e1_q300_lead_b, second: product.p4261.e1_b.e1_ground_ref, observed: product.p4261.sheet.observed_between(os: product.p4261.enable_chain_sheet.e1_resistances, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_u51_pin(n: "pin 8")), beeps: [] }
+  count(stray.observed) > 0 && !product.p4261.sheet.link_admissible(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, l: stray)
 }
 
 test fn an_identical_correspondence_naming_two_terminals_is_refused() -> Bool {
-  let wrong = ProposedConnection {
+  let wrong = product.p4261.sheet.ProposedConnection {
     key: "control",
-    first: Correspondence { sheet: e1_q301_lone_lead, counterpart: e1_q301_lead_a, standing: CorrespondenceIdentical },
-    second: Correspondence { sheet: e1_ground_ref, counterpart: e1_ground_ref, standing: CorrespondenceIdentical },
-    path: SeriesUnresolved { why: "control" },
-    observed: observed_between(os: e1_resistances, a: e1_q301_lead_a, b: e1_ground_ref),
+    first: product.p4261.sheet.Correspondence { sheet: product.p4261.e1_b.e1_q301_lone_lead, counterpart: product.p4261.e1_b.e1_q301_lead_a, standing: product.p4261.sheet.CorrespondenceIdentical },
+    second: product.p4261.sheet.Correspondence { sheet: product.p4261.e1_b.e1_ground_ref, counterpart: product.p4261.e1_b.e1_ground_ref, standing: product.p4261.sheet.CorrespondenceIdentical },
+    path: product.p4261.sheet.SeriesUnresolved { why: "control" },
+    observed: product.p4261.sheet.observed_between(os: product.p4261.enable_chain_sheet.e1_resistances, a: product.p4261.e1_b.e1_q301_lead_a, b: product.p4261.e1_b.e1_ground_ref),
   }
-  count(wrong.observed) > 0 && !connection_admissible(states: enable_chain_sheet.states, c: wrong)
+  count(wrong.observed) > 0 && !product.p4261.sheet.connection_admissible(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: wrong)
 }
 
 test fn a_measurement_read_both_ways_keeps_its_direction() -> Bool {
-  let svg = enable_chain_sheet_svg()
-  count(filter(enable_links, l => l.key == "pin7-to-return")) == 1
-    && string_contains(s: svg, pattern: "M1  pin7-to-return")
-    && string_contains(s: svg, pattern: "about 535 ohm, range unrecorded, red probe on")
-    && string_contains(s: svg, pattern: "about 11000 ohm on the 20000 ohm range, red probe on")
+  let svg = product.p4261.enable_chain_sheet.enable_chain_sheet_svg()
+  count(filter(product.p4261.enable_chain_sheet.enable_links, l => l.key == "pin7-to-return")) == 1
+    && std.algebra.string_contains(s: svg, pattern: "M1  pin7-to-return")
+    && std.algebra.string_contains(s: svg, pattern: "about 535 ohm, range unrecorded, red probe on")
+    && std.algebra.string_contains(s: svg, pattern: "about 11000 ohm on the 20000 ohm range, red probe on")
 }
 
-data fixture_said: EvidenceRef = OperatorStatement { stated_on: "2026-11-08", verbatim: "control fixture, not a reading" }
+data fixture_said: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement { stated_on: "2026-11-08", verbatim: "control fixture, not a reading" }
 
-data in_state_order: ReadingOrder = BetweenIncidents { after: [e1_bridge_incident.key], before: [e1_inductor_short_incident.key, e1_u10p2_lift.key, e1_photo_part_2_removal.key] }
+data in_state_order: product.electrical.continuity.ReadingOrder = product.electrical.continuity.BetweenIncidents { after: [product.p4261.e1_b.e1_bridge_incident.key], before: [product.p4261.e1_b.e1_inductor_short_incident.key, product.p4261.e1_b.e1_u10p2_lift.key, product.p4261.e1_b.e1_photo_part_2_removal.key] }
 
-data later_order: ReadingOrder = AfterIncidents { keys: [e1_bridge_incident.key, e1_inductor_short_incident.key, e1_u10p2_lift.key, e1_photo_part_2_removal.key] }
+data later_order: product.electrical.continuity.ReadingOrder = product.electrical.continuity.AfterIncidents { keys: [product.p4261.e1_b.e1_bridge_incident.key, product.p4261.e1_b.e1_inductor_short_incident.key, product.p4261.e1_b.e1_u10p2_lift.key, product.p4261.e1_b.e1_photo_part_2_removal.key] }
 
-fn baseline_reading(a: ElectricalTerminalRef, b: ElectricalTerminalRef, order: ReadingOrder) -> ResistanceObservation {
-  ResistanceObservation {
-    asset: p4261_e1_b, first: a, second: b, record: both_points_recorded,
-    conditions: BenchConditions { power: Unpowered, module: ModuleRemoved }, polarity: RedOnFirst, range: RangeFullScale { ohms: 200 },
-    display: DisplayAtProbeBaseline { shown: "0.3", baseline: ShortedProbeBaseline { full_scale_ohms: 200, shown: "0.3", evidence: fixture_said } },
-    stability: HeldSteady, certainty: StatedPlainly, order: order, evidence: [fixture_said],
+fn baseline_reading(a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef, order: product.electrical.continuity.ReadingOrder) -> product.electrical.bench_session.ResistanceObservation {
+  product.electrical.bench_session.ResistanceObservation {
+    asset: gunbc.fleet.fleet_asset_identity.p4261_e1_b, first: a, second: b, record: product.electrical.continuity.both_points_recorded,
+    conditions: product.electrical.continuity.BenchConditions { power: product.electrical.continuity.Unpowered, module: product.electrical.continuity.ModuleRemoved }, polarity: product.electrical.bench_session.RedOnFirst, range: product.electrical.bench_session.RangeFullScale { ohms: 200 },
+    display: product.electrical.bench_session.DisplayAtProbeBaseline { shown: "0.3", baseline: product.electrical.bench_session.ShortedProbeBaseline { full_scale_ohms: 200, shown: "0.3", evidence: fixture_said } },
+    stability: product.electrical.bench_session.HeldSteady, certainty: product.electrical.bench_session.StatedPlainly, order: order, evidence: [fixture_said],
   }
 }
 
-fn copper_edge(key: NonEmptyStr, a: ElectricalTerminalRef, b: ElectricalTerminalRef) -> ProposedConnection {
-  ProposedConnection {
-    key: key, first: Correspondence { sheet: a, counterpart: a, standing: CorrespondenceIdentical }, second: Correspondence { sheet: b, counterpart: b, standing: CorrespondenceIdentical },
-    path: CopperClaimed { basis: "control frame showing the copper", evidence: [fixture_said] },
+fn copper_edge(key: std.types.NonEmptyStr, a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef) -> product.p4261.sheet.ProposedConnection {
+  product.p4261.sheet.ProposedConnection {
+    key: key, first: product.p4261.sheet.Correspondence { sheet: a, counterpart: a, standing: product.p4261.sheet.CorrespondenceIdentical }, second: product.p4261.sheet.Correspondence { sheet: b, counterpart: b, standing: product.p4261.sheet.CorrespondenceIdentical },
+    path: product.p4261.sheet.CopperClaimed { basis: "control frame showing the copper", evidence: [fixture_said] },
     observed: [baseline_reading(a: a, b: b, order: in_state_order)],
   }
 }
 
-data w4_to_p6_proposed: ProposedConnection = ProposedConnection {
+data w4_to_p6_proposed: product.p4261.sheet.ProposedConnection = product.p4261.sheet.ProposedConnection {
   key: "control-w4-p6-proposed",
-  first: Correspondence { sheet: e1_w4_end, counterpart: e1_w4_end, standing: CorrespondenceIdentical },
-  second: Correspondence { sheet: e1_terminal(c: e1_back_cluster, name: "P6"), counterpart: e1_terminal(c: e1_back_cluster, name: "P6"), standing: CorrespondenceIdentical },
-  path: SeriesUnresolved { why: "control" },
-  observed: observed_between(os: e1_resistances, a: e1_w4_end, b: e1_terminal(c: e1_back_cluster, name: "P6")),
+  first: product.p4261.sheet.Correspondence { sheet: product.p4261.e1_b.e1_w4_end, counterpart: product.p4261.e1_b.e1_w4_end, standing: product.p4261.sheet.CorrespondenceIdentical },
+  second: product.p4261.sheet.Correspondence { sheet: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P6"), counterpart: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P6"), standing: product.p4261.sheet.CorrespondenceIdentical },
+  path: product.p4261.sheet.SeriesUnresolved { why: "control" },
+  observed: product.p4261.sheet.observed_between(os: product.p4261.enable_chain_sheet.e1_resistances, a: product.p4261.e1_b.e1_w4_end, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P6")),
 }
 
-fn p6_with(cs: List<ProposedConnection>) -> SheetNode {
-  SheetNode { key: "p6", anchor: e1_terminal(c: e1_back_cluster, name: "P6"), connections: cs, by_datasheet: [], candidates: [], continuations: [] }
+fn p6_with(cs: std.types.List<product.p4261.sheet.ProposedConnection>) -> product.p4261.sheet.SheetNode {
+  product.p4261.sheet.SheetNode { key: "p6", anchor: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P6"), connections: cs, by_datasheet: [], candidates: [], continuations: [] }
 }
 
-fn members_of(cs: List<ProposedConnection>) -> List<ElectricalTerminalRef> {
-  node_members(states: enable_chain_sheet.states, n: p6_with(cs: cs))
+fn members_of(cs: std.types.List<product.p4261.sheet.ProposedConnection>) -> std.types.List<product.electrical.connectivity.ElectricalTerminalRef> {
+  product.p4261.sheet.node_members(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, n: p6_with(cs: cs))
 }
 
 test fn an_isolated_joined_pair_is_not_a_member() -> Bool {
-  let isolated = copper_edge(key: "control-isolated", a: e1_q300_lead_a, b: e1_ground_ref)
-  connection_joins(states: enable_chain_sheet.states, c: isolated) && count(members_of(cs: [isolated])) == 1
+  let isolated = copper_edge(key: "control-isolated", a: product.p4261.e1_b.e1_q300_lead_a, b: product.p4261.e1_b.e1_ground_ref)
+  product.p4261.sheet.connection_joins(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: isolated) && count(members_of(cs: [isolated])) == 1
 }
 
 test fn a_joined_tail_behind_a_proposed_bridge_is_not_a_member() -> Bool {
-  let tail = copper_edge(key: "control-w4-p5", a: e1_w4_end, b: e1_terminal(c: e1_back_cluster, name: "P5"))
+  let tail = copper_edge(key: "control-w4-p5", a: product.p4261.e1_b.e1_w4_end, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P5"))
   let ms = members_of(cs: [w4_to_p6_proposed, tail])
-  connection_joins(states: enable_chain_sheet.states, c: tail) && !connection_joins(states: enable_chain_sheet.states, c: w4_to_p6_proposed)
-    && count(ms) == 1 && !member_of(ts: ms, t: e1_w4_end) && !member_of(ts: ms, t: e1_terminal(c: e1_back_cluster, name: "P5"))
+  product.p4261.sheet.connection_joins(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: tail) && !product.p4261.sheet.connection_joins(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: w4_to_p6_proposed)
+    && count(ms) == 1 && !product.p4261.sheet.member_of(ts: ms, t: product.p4261.e1_b.e1_w4_end) && !product.p4261.sheet.member_of(ts: ms, t: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P5"))
 }
 
 test fn admitting_the_bridge_makes_the_chain_reachable() -> Bool {
-  let tail = copper_edge(key: "control-w4-p5", a: e1_w4_end, b: e1_terminal(c: e1_back_cluster, name: "P5"))
-  let bridge = copper_edge(key: "control-w4-p6", a: e1_w4_end, b: e1_terminal(c: e1_back_cluster, name: "P6"))
+  let tail = copper_edge(key: "control-w4-p5", a: product.p4261.e1_b.e1_w4_end, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P5"))
+  let bridge = copper_edge(key: "control-w4-p6", a: product.p4261.e1_b.e1_w4_end, b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P6"))
   let ms = members_of(cs: [tail, bridge])
-  count(ms) == 3 && member_of(ts: ms, t: e1_w4_end) && member_of(ts: ms, t: e1_terminal(c: e1_back_cluster, name: "P5"))
+  count(ms) == 3 && product.p4261.sheet.member_of(ts: ms, t: product.p4261.e1_b.e1_w4_end) && product.p4261.sheet.member_of(ts: ms, t: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P5"))
 }
 
 test fn two_pads_of_one_footprint_tied_by_external_copper_join() -> Bool {
-  let tied = copper_edge(key: "control-p5-p6", a: e1_terminal(c: e1_back_cluster, name: "P5"), b: e1_terminal(c: e1_back_cluster, name: "P6"))
-  connection_admissible(states: enable_chain_sheet.states, c: tied) && connection_joins(states: enable_chain_sheet.states, c: tied)
-    && member_of(ts: members_of(cs: [tied]), t: e1_terminal(c: e1_back_cluster, name: "P5"))
+  let tied = copper_edge(key: "control-p5-p6", a: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P5"), b: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P6"))
+  product.p4261.sheet.connection_admissible(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: tied) && product.p4261.sheet.connection_joins(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: tied)
+    && product.p4261.sheet.member_of(ts: members_of(cs: [tied]), t: product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_back_cluster, name: "P5"))
 }
 
 test fn a_later_reading_of_the_same_pair_stays_out_of_this_state() -> Bool {
-  let later = baseline_reading(a: e1_q301_lead_a, b: e1_ground_ref, order: later_order)
-  let real = observed_between(os: e1_resistances, a: e1_q301_lead_a, b: e1_ground_ref)
-  let mixed = ProposedConnection {
-    key: "control-mixed", first: Correspondence { sheet: e1_q301_lead_a, counterpart: e1_q301_lead_a, standing: CorrespondenceIdentical },
-    second: Correspondence { sheet: e1_ground_ref, counterpart: e1_ground_ref, standing: CorrespondenceIdentical },
-    path: CopperClaimed { basis: "control", evidence: [fixture_said] }, observed: concat(real, [later]),
+  let later = baseline_reading(a: product.p4261.e1_b.e1_q301_lead_a, b: product.p4261.e1_b.e1_ground_ref, order: later_order)
+  let real = product.p4261.sheet.observed_between(os: product.p4261.enable_chain_sheet.e1_resistances, a: product.p4261.e1_b.e1_q301_lead_a, b: product.p4261.e1_b.e1_ground_ref)
+  let mixed = product.p4261.sheet.ProposedConnection {
+    key: "control-mixed", first: product.p4261.sheet.Correspondence { sheet: product.p4261.e1_b.e1_q301_lead_a, counterpart: product.p4261.e1_b.e1_q301_lead_a, standing: product.p4261.sheet.CorrespondenceIdentical },
+    second: product.p4261.sheet.Correspondence { sheet: product.p4261.e1_b.e1_ground_ref, counterpart: product.p4261.e1_b.e1_ground_ref, standing: product.p4261.sheet.CorrespondenceIdentical },
+    path: product.p4261.sheet.CopperClaimed { basis: "control", evidence: [fixture_said] }, observed: concat(real, [later]),
   }
-  !reading_admitted(states: enable_chain_sheet.states, o: later) && count(real) > 0
-    && !connection_admissible(states: enable_chain_sheet.states, c: mixed) && !connection_joins(states: enable_chain_sheet.states, c: mixed)
-    && count(filter(enable_nodes, n => !(count(node_members(states: enable_chain_sheet.states, n: n)) == 1))) == 0
+  !product.p4261.sheet.reading_admitted(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, o: later) && count(real) > 0
+    && !product.p4261.sheet.connection_admissible(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: mixed) && !product.p4261.sheet.connection_joins(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, c: mixed)
+    && count(filter(product.p4261.enable_chain_sheet.enable_nodes, n => !(count(product.p4261.sheet.node_members(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, n: n)) == 1))) == 0
 }
 
 test fn a_later_voltage_does_not_appear_in_this_state() -> Bool {
-  let later = NodeVoltageObservation {
-    asset: p4261_e1_b, at: pin7, reference: e1_ground_ref, record: second_point_inferred(basis: "control"),
-    conditions: BenchConditions { power: Energized, module: ModuleRemoved }, source: volt(count: 48), value: ReadAbout { value: millivolt(count: 2500) },
-    certainty: StatedPlainly, order: later_order, evidence: [fixture_said],
+  let later = product.electrical.bench_session.NodeVoltageObservation {
+    asset: gunbc.fleet.fleet_asset_identity.p4261_e1_b, at: product.p4261.enable_chain_sheet.pin7, reference: product.p4261.e1_b.e1_ground_ref, record: product.electrical.continuity.second_point_inferred(basis: "control"),
+    conditions: product.electrical.continuity.BenchConditions { power: product.electrical.continuity.Energized, module: product.electrical.continuity.ModuleRemoved }, source: std.measure.volt(count: 48), value: product.electrical.bench_session.ReadAbout { value: std.measure.millivolt(count: 2500) },
+    certainty: product.electrical.bench_session.StatedPlainly, order: later_order, evidence: [fixture_said],
   }
-  let pin7_note = filter(enable_chain_sheet.voltages, v => terminal_ref_equal(a: v.at, b: pin7))
-  !voltage_admitted(states: enable_chain_sheet.states, v: later)
-    && count(pin7_note) == 1 && count(filter(pin7_note, v => count(filter(v.readings, r => !voltage_admitted(states: enable_chain_sheet.states, v: r))) > 0)) == 0
-    && !voltage_note_consistent(states: enable_chain_sheet.states, v: VoltageNote { at: pin7, readings: concat(flat_map(pin7_note, v => v.readings), [later]) })
+  let pin7_note = filter(product.p4261.enable_chain_sheet.enable_chain_sheet.voltages, v => product.electrical.connectivity.terminal_ref_equal(a: v.at, b: product.p4261.enable_chain_sheet.pin7))
+  !product.p4261.sheet.voltage_admitted(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, v: later)
+    && count(pin7_note) == 1 && count(filter(pin7_note, v => count(filter(v.readings, r => !product.p4261.sheet.voltage_admitted(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, v: r))) > 0)) == 0
+    && !product.p4261.sheet.voltage_note_consistent(states: product.p4261.enable_chain_sheet.enable_chain_sheet.states, v: product.p4261.sheet.VoltageNote { at: product.p4261.enable_chain_sheet.pin7, readings: concat(flat_map(pin7_note, v => v.readings), [later]) })
 }
 
 test fn the_sheet_is_drawn_in_one_declared_state_and_exports() -> Bool {
-  count(enable_chain_sheet.states) == 1 && match export_sheet(s: enable_chain_sheet) {
-    SheetExported { svg } => string_contains(s: svg, pattern: "Evidence read in: ")
-    SheetRefused { reasons: _ } => false
+  count(product.p4261.enable_chain_sheet.enable_chain_sheet.states) == 1 && match product.p4261.sheet.export_sheet(s: product.p4261.enable_chain_sheet.enable_chain_sheet) {
+    product.p4261.sheet.SheetExported { svg } => std.algebra.string_contains(s: svg, pattern: "Evidence read in: ")
+    product.p4261.sheet.SheetRefused { reasons: _ } => false
   }
 }
 
 test fn lead_roles_are_candidates_on_physical_leads() -> Bool {
-  count(enable_roles) == 6 && count(filter(enable_roles, r => string_contains(s: r.terminal.terminal as String, pattern: "lead"))) == 6
+  count(product.p4261.enable_chain_sheet.enable_roles) == 6 && count(filter(product.p4261.enable_chain_sheet.enable_roles, r => std.algebra.string_contains(s: r.terminal.terminal as String, pattern: "lead"))) == 6
 }
 
 test fn energized_readings_sit_where_they_were_read() -> Bool {
-  all_voltage_notes_consistent(s: enable_chain_sheet) && count(enable_chain_sheet.voltages) == 5
+  product.p4261.sheet.all_voltage_notes_consistent(s: product.p4261.enable_chain_sheet.enable_chain_sheet) && count(product.p4261.enable_chain_sheet.enable_chain_sheet.voltages) == 5
 }
 
 test fn the_hypothesis_is_the_investigations_own_with_candidates_beyond_the_sheet() -> Bool {
-  count(enable_hypothesis) == 1 && count(enable_chain_sheet.hypotheses) == 1
-    && count(filter(enable_chain_sheet.hypotheses, h => !candidates_reach_off_the_sheet(cs: h.candidates))) == 0
+  count(product.p4261.enable_chain_sheet.enable_hypothesis) == 1 && count(product.p4261.enable_chain_sheet.enable_chain_sheet.hypotheses) == 1
+    && count(filter(product.p4261.enable_chain_sheet.enable_chain_sheet.hypotheses, h => !product.p4261.sheet.candidates_reach_off_the_sheet(cs: h.candidates))) == 0
 }
 
 test fn every_read_names_a_target_and_outcomes() -> Bool {
-  asks_settle_named_targets(s: enable_chain_sheet) && count(enable_chain_sheet.asks) == 4
+  product.p4261.sheet.asks_settle_named_targets(s: product.p4261.enable_chain_sheet.enable_chain_sheet) && count(product.p4261.enable_chain_sheet.enable_chain_sheet.asks) == 4
 }
 
 test fn the_drawing_is_complete_and_carries_the_ruling_roles_and_links() -> Bool {
-  let svg = enable_chain_sheet_svg()
-  layout_complete(s: enable_chain_sheet) && sheet_drawable(s: enable_chain_sheet)
-    && string_contains(s: svg, pattern: "? pin7-is-p6-by-ruling") && string_contains(s: svg, pattern: "gate?")
-    && string_contains(s: svg, pattern: "Q300 K38") && string_contains(s: svg, pattern: "MEASUREMENTS")
-    && string_contains(s: svg, pattern: "pin7-held-low")
+  let svg = product.p4261.enable_chain_sheet.enable_chain_sheet_svg()
+  product.p4261.sheet.layout_complete(s: product.p4261.enable_chain_sheet.enable_chain_sheet) && product.p4261.sheet.sheet_drawable(s: product.p4261.enable_chain_sheet.enable_chain_sheet)
+    && std.algebra.string_contains(s: svg, pattern: "? pin7-is-p6-by-ruling") && std.algebra.string_contains(s: svg, pattern: "gate?")
+    && std.algebra.string_contains(s: svg, pattern: "Q300 K38") && std.algebra.string_contains(s: svg, pattern: "MEASUREMENTS")
+    && std.algebra.string_contains(s: svg, pattern: "pin7-held-low")
 }

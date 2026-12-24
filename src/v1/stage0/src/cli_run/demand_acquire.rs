@@ -17,6 +17,9 @@ use super::{
     extract_module_path, workspace_relative_repo_path, workspace_root, ImportResolutionFactRaw,
     ModuleDeclarationFactRaw, ModuleGraphFactsLive, ModuleSourceIndex, MultiEntryIndex,
 };
+use crate::source_layout_seed_projection_generated::{
+    layout_root_is_governed, LAYOUT_DEFAULT_TREE_DIRECTORY, LAYOUT_GOVERNED_ROOTS,
+};
 use crate::v1_compiler_compile::{
     self, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
 };
@@ -143,7 +146,9 @@ fn read_set_collecting() -> bool {
 /// Whether any consumer of the read-set receipt is listening: the `GUNBC_READ_SET_OUT` file or the
 /// in-process collection. A recording site that does extra work only for the receipt asks this.
 pub(crate) fn read_set_recording() -> bool {
-    std::env::var_os("GUNBC_READ_SET_OUT").is_some_and(|o| !o.is_empty()) || read_set_collecting()
+    read_fact_frame_open()
+        || read_set_collecting()
+        || std::env::var_os("GUNBC_READ_SET_OUT").is_some_and(|o| !o.is_empty())
 }
 
 pub(crate) fn read_set_record(kind: &str, path: &str) {
@@ -427,18 +432,6 @@ pub(crate) fn demand_acquired_entry_resolved(
         .map_err(ResolveFailure::into_message)
 }
 
-/// A required-lane interpreter query credits every provider round that reached typechecking,
-/// including a round whose types or generated calls refuse. An earlier-stage refusal earns no
-/// credit. The interpreter's own diagnostic admission applies to every body of the authority.
-pub(super) fn resolve_required_lane_entry(
-    roots: &[String],
-    path: &str,
-) -> Result<ResolvedEntry, String> {
-    let session = DemandAcquisition::for_entry(roots, CustomRootDuplicate::Refuse)?;
-    let (module, source) = read_entry(path).map_err(|e| e.message().to_owned())?;
-    session.resolve_required(&module, &source, |_| {})
-}
-
 /// A missing path can acquire a binding later. A located, unreadable source refuses.
 pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Option<String>> {
     use std::io::{Error, ErrorKind};
@@ -589,7 +582,6 @@ pub(crate) struct DemandAcquisition {
     /// closure (see `AcquiredLayoutClosure::reference_demands`). `settle_with`
     /// recomputes each round's index through `build_demand_acquired_index`, so
     /// these always describe the index the round compiles against.
-    layout_edges: RefCell<Vec<(String, String)>>,
     layout_reference_edges: RefCell<Vec<(String, String)>>,
     layout_admitted: RefCell<std::collections::HashMap<String, String>>,
     /// The admission-ordered PATHS of the most recent acquisition round
@@ -621,7 +613,6 @@ impl DemandAcquisition {
             census_facts,
             reads: RefCell::default(),
             frontend: RefCell::default(),
-            layout_edges: RefCell::default(),
             layout_reference_edges: RefCell::default(),
             layout_admitted: RefCell::default(),
             layout_admitted_order: RefCell::default(),
@@ -720,7 +711,6 @@ impl DemandAcquisition {
             || close_over_layout(seeds, read, &mut self.frontend.borrow_mut()),
         )?;
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
-        *self.layout_edges.borrow_mut() = closure.imports.clone();
         *self.layout_reference_edges.borrow_mut() = closure.reference_demands.clone();
         *self.layout_admitted.borrow_mut() = closure
             .admitted
@@ -776,7 +766,30 @@ impl DemandAcquisition {
                 }
             }
         }
+        // Calls from the Rust host and its generated entry points are invisible
+        // to the DAG reference walk. Give only seed assembly these extra entry
+        // modules. Their own dependencies follow the ordinary closure below.
+        let policy = seeds
+            .iter()
+            .find(|source| {
+                extract_module_path(&source.content).as_deref()
+                    == Some("v1.compiler.seed_host_policy")
+            })
+            .ok_or_else(|| "seed assembly requires v1.compiler.seed_host_policy".to_owned())?;
+        let inputs = super::string_list_data_from_module_source(
+            &policy.path,
+            &policy.content,
+            "seed_rust_module_inputs",
+            false,
+        )?;
+        for name in inputs {
+            let source = self
+                .read(&name)?
+                .ok_or_else(|| format!("seed_rust_module_inputs: no provider for {name}"))?;
+            seeds.push(source);
+        }
         seeds.sort_by(|a, b| a.path.cmp(&b.path));
+        seeds.dedup_by(|a, b| a.path == b.path);
         self.seeded_closure(seeds)
     }
 
@@ -851,37 +864,6 @@ impl DemandAcquisition {
         Ok(admitted.clone())
     }
 
-    /// THE PER-MODULE IMPORT FACTS, AS THE COMPILER SUPPLIES THEM
-    /// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
-    /// ImportFacts leaf, manager ruling msg_b694d053 option (ii)). This is the acquisition's OWN
-    /// per-file parsed-import capture -- `close_over_layout`'s `imports`, recorded while the loader
-    /// admitted this program, one (importer path, imported module name) edge per parsed `import`
-    /// declaration, first-seen order. It is not a second derivation and never a hand-copied list:
-    /// the rows exist exactly for the files the entry's demand acquired, which is why the registry
-    /// fold answers from emitted data instead of re-lowering every frontier file through the keyed
-    /// door (whose full reading refuses unmodeled bodies by design). An empty table means no
-    /// acquisition has run -- a refusal, never an empty list, exactly as `admitted_program_closure`.
-    pub(super) fn admitted_import_facts(
-        &self,
-    ) -> Result<Vec<Rc<crate::v1_compiler_infer::ImportFact>>, String> {
-        let edges = self.layout_edges.borrow();
-        if edges.is_empty() {
-            return Err(
-                "no layout acquisition has run, so no import facts can be handed forward"
-                    .to_string(),
-            );
-        }
-        Ok(edges
-            .iter()
-            .map(|(importer, target)| {
-                Rc::new(crate::v1_compiler_infer::ImportFact {
-                    importer: importer.clone(),
-                    target: target.clone(),
-                })
-            })
-            .collect())
-    }
-
     fn settle_with(
         &self,
         module: &str,
@@ -905,16 +887,12 @@ impl DemandAcquisition {
             let options = match self.admitted_program_closure(&entry_path) {
                 Ok(closure) => Rc::new(CompilePipelineOptions {
                     program_source_closure: Rc::new(closure.into()),
-                    program_import_facts: Rc::new(
-                        self.admitted_import_facts().unwrap_or_default().into(),
-                    ),
                     ..(&**options).clone()
                 }),
                 Err(cause) => {
                     eprintln!("gunbc: running-program closure refused: {cause}");
                     Rc::new(CompilePipelineOptions {
                         program_source_closure: Rc::new(im::Vector::new()),
-                        program_import_facts: Rc::new(im::Vector::new()),
                         ..(&**options).clone()
                     })
                 }
@@ -1007,37 +985,6 @@ impl DemandAcquisition {
             )
             .map_err(EntryResolveRefusal::from)?;
         resolved_entry(sources, resolved)
-    }
-
-    pub(super) fn resolve_required(
-        &self,
-        module: &str,
-        source: &Rc<SourceFile>,
-        observe_authored: impl FnOnce(&[Rc<SourceFile>]),
-    ) -> Result<ResolvedEntry, String> {
-        let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
-            v1_compiler_infer::DeclarationScope::EveryDeclaration,
-        ));
-        let (sources, result) = self
-            .settle_with(
-                module,
-                source,
-                &options,
-                observe_authored,
-                |files, options| {
-                    let result = self.frontend.borrow_mut().compile(files, options);
-                    if result
-                        .graph
-                        .as_ref()
-                        .is_some_and(|graph| pre_typecheck_errors(&result, graph).next().is_none())
-                    {
-                        super::entry_resolve::record_required_lane_judged_sources(files);
-                    }
-                    result
-                },
-            )
-            .map_err(ResolveFailure::into_message)?;
-        resolved_entry(sources, result).map_err(|e| e.message().to_owned())
     }
 
     pub(super) fn resolve_path(
@@ -1244,11 +1191,13 @@ fn demanded_module_names(
     Ok((names, imports))
 }
 
-/// `dag` and `src/v2` are the layout trees. Every other `--source-root` is a custom
-/// tree whose files are not at `<root(a)>/b/c.dag` under the workspace.
+/// The layout trees are the governed roots; every other `--source-root` is a custom
+/// tree whose files are not at `<root(a)>/b/c.dag` under the workspace. The spellings are the
+/// projection of `gunbc.source_layout` `layout_governed_roots`, so admission and the layout have
+/// one authority.
 pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
     let spelling = root.trim_end_matches('/');
-    if spelling == "dag" || spelling == "src/v2" {
+    if layout_root_is_governed(spelling) {
         return true;
     }
     let anchored = super::anchor_source_root(root);
@@ -1262,8 +1211,9 @@ pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
         return false;
     };
     let ws = workspace_root();
-    matches!(ws.join("dag").canonicalize(), Ok(d) if d == canon)
-        || matches!(ws.join("src/v2").canonicalize(), Ok(v) if v == canon)
+    LAYOUT_GOVERNED_ROOTS.iter().any(|directory| {
+        matches!(ws.join(directory).canonicalize(), Ok(candidate) if candidate == canon)
+    })
 }
 
 /// Walk only non-governed roots. A wet `gunbc run --source-root dag --source-root src/v2`
@@ -1497,11 +1447,16 @@ pub(super) fn read_derived_roster_module_under(
     else {
         return Ok(None);
     };
-    let dir = workspace.join("dag").join(roster.row_dir_rel);
+    let dir = workspace
+        .join(LAYOUT_DEFAULT_TREE_DIRECTORY)
+        .join(roster.row_dir_rel);
     if !admit(&dir) {
         return Ok(None);
     }
-    read_set_record("dir", &format!("dag/{}", roster.row_dir_rel));
+    read_set_record(
+        "dir",
+        &format!("{}/{}", LAYOUT_DEFAULT_TREE_DIRECTORY, roster.row_dir_rel),
+    );
     if !dir.is_dir() {
         return Ok(None);
     }
@@ -1623,6 +1578,7 @@ mod tests {
         resolve_entry_graph_demand_acquired, CustomRootDuplicate, CustomRootPopulation,
         DemandAcquisition,
     };
+    use crate::source_layout_seed_projection_generated::LAYOUT_GOVERNED_ROOTS;
     use crate::v1_compiler_compile;
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1683,7 +1639,10 @@ mod tests {
 
     fn governed_roots() -> Vec<String> {
         std::env::set_current_dir(repo_root()).expect("enter workspace");
-        vec!["dag".to_string(), "src/v2".to_string()]
+        LAYOUT_GOVERNED_ROOTS
+            .iter()
+            .map(|directory| (*directory).to_string())
+            .collect()
     }
 
     #[test]
@@ -1722,12 +1681,12 @@ mod tests {
     #[test]
     fn the_derived_roster_is_acquired_beneath_its_row_directory() {
         let roots = governed_roots();
-        let roster = crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.roster_module;
+        let roster = crate::cli_run::derived_row_roster::GUNBC_LAYOUT_NAMESPACE_ROW.roster_module;
         let selected = DemandAcquisition::for_claims(&roots)
             .unwrap()
             .select(
                 &[beneath(
-                    crate::cli_run::derived_row_roster::LAYOUT_NAMESPACE_ROW.row_module,
+                    crate::cli_run::derived_row_roster::GUNBC_LAYOUT_NAMESPACE_ROW.row_module,
                 )],
                 &|_| true,
             )
@@ -2155,7 +2114,7 @@ mod tests {
             si,
             crate::v1_interpreter::ExecutionMode::Hermetic,
         );
-        match crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[]) {
+        match crate::v1_interpreter::evaluate_entry(&ctx, function, &[]) {
             Ok(_) => "ok".to_string(),
             Err(crate::v1_interpreter::InterpError::NoSuchFunction { name }) => {
                 format!("NoSuchFunction:{name}")
@@ -2478,7 +2437,7 @@ mod tests {
                 entry.source_indices,
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
-            let value = crate::v1_interpreter::run_in_context(&ctx, "pick").unwrap();
+            let value = crate::v1_interpreter::evaluate_entry(&ctx, "pick", &[]).unwrap();
             assert_eq!(ctx.format_value(&value), "7");
         }
         let actual = v1_compiler_compile::emit_resolved_for_target(settled, RenderTarget::Rust);
@@ -2489,7 +2448,7 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_entry_witness` imports only
+    /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_only` imports only
     /// `v2.std.text`, so its authored closure lacks the coercion route its text crossing demands;
     /// only the provider loop acquires it. RED: the unseeded authored closure (what the entry
     /// compile resolved over before it shared run's loop) is strictly smaller and lacks the route.
@@ -2497,7 +2456,7 @@ mod tests {
     fn an_entry_compile_acquires_the_generated_provider_a_crossing_demands() {
         let ws = crate::cli_run::process_workspace_root();
         let entry = ws
-            .join("dag/test/claim/host_text_crossing_entry_witness.dag")
+            .join("dag/test/fixture/host_text_crossing_only.dag")
             .to_string_lossy()
             .to_string();
         let roots = vec![
@@ -2534,7 +2493,7 @@ mod tests {
         )
         .expect("authored closure");
         let has_route = |v: &[Rc<v1_compiler_compile::SourceFile>]| {
-            v.iter().any(|s| s.path.ends_with("coercion.dag"))
+            v.iter().any(|s| s.path == "dag/std/coercion.dag")
         };
         assert!(
             !has_route(&unseeded),
@@ -2566,7 +2525,7 @@ mod tests {
             si,
             crate::v1_interpreter::ExecutionMode::Hermetic,
         );
-        let value = match crate::v1_interpreter::run_in_context_with_args(&ctx, "main", &[]) {
+        let value = match crate::v1_interpreter::evaluate_entry(&ctx, "main", &[]) {
             Ok(v) => format!("{v:?}"),
             Err(e) => format!("{e:?}"),
         };
@@ -2595,6 +2554,49 @@ mod tests {
             }
             Err(e) => (Vec::new(), vec![e], "not resolved".to_string()),
         }
+    }
+
+    #[test]
+    fn selected_and_full_graphs_evaluate_the_same_reached_declarations() {
+        let (dir, root, entry) = qualified_fixture(
+            "consumer",
+            "fn main() -> Bool { qp.lib.twice(x: qp.lib.base) == 6 }\n\nfn unused() -> Int { 0 }\n",
+        );
+        let roots = [root];
+        let (full, full_lines) = resolve_entry_graph_demand_acquired(&roots, &entry).unwrap();
+        let (selected, selected_lines) =
+            super::resolve_entry_graph_demand_acquired_scoped(&roots, &entry, &["main".into()])
+                .unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        let item = |graph: &v1_compiler_compile::ResolvedGraph, owner: &str, name: &str| {
+            graph
+                .modules
+                .iter()
+                .find(|m| m.type_env.module_path == owner)
+                .and_then(|m| m.items.iter().find(|item| item.name == name))
+                .cloned()
+        };
+        for (owner, name) in [
+            ("qp.consumer", "main"),
+            ("qp.lib", "twice"),
+            ("qp.lib", "base"),
+        ] {
+            let expected = item(&full, owner, name).unwrap();
+            let actual = item(&selected, owner, name).unwrap();
+            assert_eq!(
+                actual.type_annotation, expected.type_annotation,
+                "{owner}.{name}"
+            );
+            assert_eq!(actual.inferred, expected.inferred, "{owner}.{name}");
+            let full_body = expected.body.as_ref().expect("full typed body");
+            let selected_body = actual.body.as_ref().expect("selected typed body");
+            assert_eq!(selected_body, full_body, "{owner}.{name}");
+        }
+        assert!(item(&full, "qp.consumer", "unused").is_some());
+        assert!(item(&selected, "qp.consumer", "unused").is_none());
+        let expected = main_value(&full, full_lines);
+        assert_eq!(expected, "Bool(true)");
+        assert_eq!(main_value(&selected, selected_lines), expected);
     }
 
     #[test]

@@ -124,7 +124,6 @@ fn body() {
             None,
             true,
             Rc::new(im::Vector::new()),
-            Rc::new(im::Vector::new()),
         );
         assert_eq!(f.typed.items.len(), p.typed.items.len());
         for (fi, pi) in f.typed.items.iter().zip(p.typed.items.iter()) {
@@ -274,7 +273,6 @@ fn route_messages(
         scope,
         true,
         Rc::new(im::Vector::new()),
-        Rc::new(im::Vector::new()),
     );
     pass.graph
         .diagnostics
@@ -327,7 +325,6 @@ fn grain_typecheck(
             demand.clone(),
             None,
             true,
-            Rc::new(im::Vector::new()),
             Rc::new(im::Vector::new()),
         );
         for d in r.diagnostics.iter() {
@@ -1153,7 +1150,7 @@ fn service_op_surface_in_the_pull_request_decode_witness_entry_is_realized() {
 // grain with NoSuchVariable { name: "github.Pulls" } since #16156 -- a real production instrument
 // (it blocks #16251's stage0 partition projection). Mirrors main.rs's run path exactly:
 // resolve -> make_eval_context (Wet, non-claim) -> bind_run_args_for_entry ->
-// run_in_context_with_args. RED at main (BB fcc42fff), must be GREEN at head.
+// evaluate_entry. RED at main (BB fcc42fff), must be GREEN at head.
 #[test]
 fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
     std::thread::Builder::new()
@@ -1187,7 +1184,7 @@ fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
                 crate::cli_run::make_eval_context(graph.as_ref(), source_indices.clone(), mode);
             let run_args: Vec<(String, String)> = vec![(
                 "path".to_string(),
-                "provisioning/srv1/gunbc-ghrunner.sudoers".to_string(),
+                "provisioning/host-dc8318/gunbc-ghrunner.sudoers".to_string(),
             )];
             let bound = match crate::cli_run::bind_run_args_for_entry(
                 &ctx,
@@ -1199,7 +1196,7 @@ fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
                     panic!("main_wet_one argv admission refused: {message}");
                 }
             };
-            let result = crate::v1_interpreter::run_in_context_with_args(
+            let result = crate::v1_interpreter::evaluate_entry(
                 &ctx,
                 "main_wet_one",
                 &bound,
@@ -1508,11 +1505,7 @@ fn module_source_path(root: &std::path::Path, module: &str) -> Option<std::path:
                 continue;
             }
             let text = std::fs::read_to_string(&path).expect("a corpus .dag file must be readable");
-            if text.lines().any(|line| {
-                line.strip_prefix("module ")
-                    .map(|rest| rest.trim() == module)
-                    .unwrap_or(false)
-            }) {
+            if super::extract_module_path_public(&text).as_deref() == Some(module) {
                 return Some(path);
             }
         }
@@ -1610,7 +1603,7 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                      nothing, and the entry that declares it refuses its own launch"
                 );
                 assert!(!keys.is_empty(), "{module} {row} lists no handler to serve");
-                let text = std::fs::read_to_string(root.join(&file))
+                let text = std::fs::read_to_string(root.join(file))
                     .expect("the declaring entry file must exist");
                 let entry_fns = defined_function_names(&text);
                 let seeds: Vec<&str> = entry_fns.iter().map(|s| s.as_str()).collect();
@@ -1927,7 +1920,6 @@ fn wire_contract_read_seed_body() {
             demand.clone(),
             None,
             true,
-            Rc::new(im::Vector::new()),
             Rc::new(im::Vector::new()),
         );
         let path = authored_name_at(si.clone(), r.typed.module.clone());
@@ -2259,7 +2251,7 @@ fn with_frame_reference_run(
                 source_indices.clone(),
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
-            check(crate::v1_interpreter::run_in_context(&ctx, root));
+            check(crate::v1_interpreter::evaluate_entry(&ctx, root, &[]));
         })
         .unwrap()
         .join()

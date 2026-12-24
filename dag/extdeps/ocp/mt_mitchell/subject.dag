@@ -1,36 +1,23 @@
 module extdeps.ocp.mt_mitchell.subject
 
-import std.types { String, NonEmptyStr, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.ampere { ampere_vendor }
-import extdeps.ocp.publication {
-  OcpSpecificationLicense,
-  OcpContributionLicense,
-  Owfa1_0FinalSpecificationAgreement,
-  OcpContributionLicenseAgreement,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.opencompute.org/documents/mt-mitchell-ocp-hardware-spec-v0-80-2-pdf",
   }
 }
 
-data mt_mitchell_subject_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data mt_mitchell_subject_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.opencompute.org/documents/mt-mitchell-ocp-hardware-spec-v0-80-2-pdf",
   }
 }
 
-data internet_archive_mt_mitchell_capture_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data internet_archive_mt_mitchell_capture_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "web.archive.org/web/20221026103641id_/https://www.opencompute.org/documents/mt-mitchell-ocp-hardware-spec-v0-80-2-pdf",
   }
 }
@@ -39,40 +26,40 @@ type MtMitchellRev0_80 {}
 
 type MtMitchellSpecificationRevision = MtMitchellRev0_80
 
-data mt_mitchell_specification_version_label: NonEmptyStr = "v0.80"
+data mt_mitchell_specification_version_label: std.types.NonEmptyStr = "v0.80"
 
-data mt_mitchell_specification_license: OcpSpecificationLicense = Owfa1_0FinalSpecificationAgreement {}
+data mt_mitchell_specification_license: extdeps.ocp.publication.OcpSpecificationLicense = extdeps.ocp.publication.Owfa1_0FinalSpecificationAgreement {}
 
-data mt_mitchell_contribution_license: OcpContributionLicense = OcpContributionLicenseAgreement {}
+data mt_mitchell_contribution_license: extdeps.ocp.publication.OcpContributionLicense = extdeps.ocp.publication.OcpContributionLicenseAgreement {}
 
 type MtMitchellReferencePlatform {
-  marketing_name: NonEmptyStr
+  marketing_name: std.types.NonEmptyStr
   revision: MtMitchellSpecificationRevision
-  version_label: NonEmptyStr
-  contributor: Vendor<Hardware>
-  specification_license: OcpSpecificationLicense
-  contribution_license: OcpContributionLicense
+  version_label: std.types.NonEmptyStr
+  contributor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  specification_license: extdeps.ocp.publication.OcpSpecificationLicense
+  contribution_license: extdeps.ocp.publication.OcpContributionLicense
 }
 
 data mt_mitchell_reference_platform: MtMitchellReferencePlatform = MtMitchellReferencePlatform {
   marketing_name: "Mt. Mitchell",
   revision: MtMitchellRev0_80 {},
   version_label: mt_mitchell_specification_version_label,
-  contributor: ampere_vendor,
+  contributor: extdeps.vendor.ampere.ampere_vendor,
   specification_license: mt_mitchell_specification_license,
   contribution_license: mt_mitchell_contribution_license,
 }
 
-data mt_mitchell_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data mt_mitchell_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ocp.mt_mitchell.subject",
       decl_name: "mt_mitchell_reference_platform",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [internet_archive_mt_mitchell_capture_authority],
 }
 
-data extdeps_model_scope: ExternalModelScope = mt_mitchell_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = mt_mitchell_model_scope

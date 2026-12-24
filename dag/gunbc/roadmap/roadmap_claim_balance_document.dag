@@ -1,121 +1,104 @@
 module gunbc.roadmap.roadmap_claim_balance_document
 
-import std.types { String, Int, Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_claim_balance {
-  ClaimBalanceProjection, ClaimBalanceObserved, ClaimBalanceUnobserved, ClaimNodeBalance,
-  ClaimBalanceTotals, ClaimLedgerRow, claim_balance_balances, claim_balance_open_ids,
-  claim_balance_re_claimed_ids, claim_balance_open_never_reclaimed_ids, claim_balance_unestablished_ids,
-  claim_settlement_word,
-}
-import gunbc.roadmap.roadmap_event_log {
-  claim_history_unestablished_reason_word, ReClaimAppendAdmission, ReClaimAdmitted,
-  ReClaimRefusedOverOpen, ReClaimRefusedUnestablished, ClaimSettlement, ClaimHistoryUnestablished,
-  ClaimNotSettled, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement, ClaimClosedByAcceptance,
-}
-import gunbc.roadmap.roadmap_standings_document { ServedReleaseIdentity }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, json_int }
-import extdeps.git.object_store { git_object_id_wire_hex }
-import std.content_hash { Fnv1a64Structural }
 
 data roadmap_claim_balance_document_schema: String = "roadmap-claim-balance/v1"
 
-fn roadmap_claim_balance_document_refusal_json(observed_at: String, reason: String) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: roadmap_claim_balance_document_schema)),
-    json_kv(key: "observed_at", value: json_string(s: observed_at)),
-    json_kv(key: "refused", value: json_object(members: [
-      json_kv(key: "reason", value: json_string(s: reason)),
+fn roadmap_claim_balance_document_refusal_json(observed_at: String, reason: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_claim_balance_document_schema)),
+    extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: observed_at)),
+    extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
     ])),
   ])
 }
 
-fn roadmap_claim_balance_new_claim_word(admission: ReClaimAppendAdmission) -> String {
+fn roadmap_claim_balance_new_claim_word(admission: gunbc.roadmap.roadmap_event_log.ReClaimAppendAdmission) -> String {
   match admission {
-    ReClaimAdmitted => "admitted"
-    ReClaimRefusedOverOpen { latest: _ } => "refused_over_open"
-    ReClaimRefusedUnestablished { latest: _, reason: _ } => "refused_history_unestablished"
+    gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => "admitted"
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest: _ } => "refused_over_open"
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest: _, reason: _ } => "refused_history_unestablished"
   }
 }
 
-fn roadmap_claim_balance_totals_json(t: ClaimBalanceTotals) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "nodes", value: json_int(n: t.nodes)),
-    json_kv(key: "claims", value: json_int(n: t.claims)),
-    json_kv(key: "open_claims", value: json_int(n: t.open_claims)),
-    json_kv(key: "re_claims_over_open", value: json_int(n: t.re_claims_over_open)),
-    json_kv(key: "open_never_reclaimed", value: json_int(n: t.open_never_reclaimed)),
-    json_kv(key: "unestablished_claims", value: json_int(n: t.unestablished_claims)),
-    json_kv(key: "settled_by_result", value: json_int(n: t.settled_by_result)),
-    json_kv(key: "closed_by_release", value: json_int(n: t.closed_by_release)),
-    json_kv(key: "closed_by_retirement", value: json_int(n: t.closed_by_retirement)),
-    json_kv(key: "closed_by_acceptance", value: json_int(n: t.closed_by_acceptance)),
-    json_kv(key: "nodes_with_open_claims", value: json_int(n: t.nodes_with_open_claims)),
-    json_kv(key: "refused_open_latest", value: json_int(n: t.refused_open_latest)),
-    json_kv(key: "refused_unestablished", value: json_int(n: t.refused_unestablished)),
-    json_kv(key: "balances", value: json_bool(b: claim_balance_balances(t: t))),
+fn roadmap_claim_balance_totals_json(t: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceTotals) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "nodes", value: extdeps.languages.json.emit.json_int(n: t.nodes)),
+    extdeps.languages.json.emit.json_kv(key: "claims", value: extdeps.languages.json.emit.json_int(n: t.claims)),
+    extdeps.languages.json.emit.json_kv(key: "open_claims", value: extdeps.languages.json.emit.json_int(n: t.open_claims)),
+    extdeps.languages.json.emit.json_kv(key: "re_claims_over_open", value: extdeps.languages.json.emit.json_int(n: t.re_claims_over_open)),
+    extdeps.languages.json.emit.json_kv(key: "open_never_reclaimed", value: extdeps.languages.json.emit.json_int(n: t.open_never_reclaimed)),
+    extdeps.languages.json.emit.json_kv(key: "unestablished_claims", value: extdeps.languages.json.emit.json_int(n: t.unestablished_claims)),
+    extdeps.languages.json.emit.json_kv(key: "settled_by_result", value: extdeps.languages.json.emit.json_int(n: t.settled_by_result)),
+    extdeps.languages.json.emit.json_kv(key: "closed_by_release", value: extdeps.languages.json.emit.json_int(n: t.closed_by_release)),
+    extdeps.languages.json.emit.json_kv(key: "closed_by_retirement", value: extdeps.languages.json.emit.json_int(n: t.closed_by_retirement)),
+    extdeps.languages.json.emit.json_kv(key: "closed_by_acceptance", value: extdeps.languages.json.emit.json_int(n: t.closed_by_acceptance)),
+    extdeps.languages.json.emit.json_kv(key: "nodes_with_open_claims", value: extdeps.languages.json.emit.json_int(n: t.nodes_with_open_claims)),
+    extdeps.languages.json.emit.json_kv(key: "refused_open_latest", value: extdeps.languages.json.emit.json_int(n: t.refused_open_latest)),
+    extdeps.languages.json.emit.json_kv(key: "refused_unestablished", value: extdeps.languages.json.emit.json_int(n: t.refused_unestablished)),
+    extdeps.languages.json.emit.json_kv(key: "balances", value: extdeps.languages.json.emit.json_bool(b: gunbc.roadmap.roadmap_claim_balance.claim_balance_balances(t: t))),
   ])
 }
 
-fn roadmap_claim_balance_reason_member(row: ClaimLedgerRow) -> List<JsonKeyValue> {
+fn roadmap_claim_balance_reason_member(row: gunbc.roadmap.roadmap_claim_balance.ClaimLedgerRow) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match row.settlement {
-    ClaimHistoryUnestablished { reason } => [json_kv(key: "history_refusal", value: json_string(s: claim_history_unestablished_reason_word(reason: reason)))]
-    ClaimNotSettled => []
-    ClaimSettledByResult { by: _ } => []
-    ClaimClosedByRelease { by: _ } => []
-    ClaimClosedByRetirement { by: _ } => []
-    ClaimClosedByAcceptance { by: _ } => []
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason } => [extdeps.languages.json.emit.json_kv(key: "history_refusal", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: reason)))]
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => []
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => []
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => []
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => []
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => []
   }
 }
 
-fn roadmap_claim_balance_node_json(b: ClaimNodeBalance) -> JsonValue {
-  json_object(members: concat(concat([
-    json_kv(key: "node", value: json_string(s: b.node as String)),
-    json_kv(key: "new_claim_admission", value: json_string(s: roadmap_claim_balance_new_claim_word(admission: b.new_claim))),
+fn roadmap_claim_balance_node_json(b: gunbc.roadmap.roadmap_claim_balance.ClaimNodeBalance) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(concat([
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: b.identity as String)),
+    extdeps.languages.json.emit.json_kv(key: "new_claim_admission", value: extdeps.languages.json.emit.json_string(s: roadmap_claim_balance_new_claim_word(admission: b.new_claim))),
   ], match b.new_claim {
-    ReClaimRefusedOverOpen { latest } => [
-      json_kv(key: "new_claim_refused_over", value: json_string(s: latest as String))]
-    ReClaimRefusedUnestablished { latest, reason } => concat([
-      json_kv(key: "history_refusal", value: json_string(s: claim_history_unestablished_reason_word(reason: reason)))],
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedOverOpen { latest } => [
+      extdeps.languages.json.emit.json_kv(key: "new_claim_refused_over", value: extdeps.languages.json.emit.json_string(s: latest as String))]
+    gunbc.roadmap.roadmap_event_log.ReClaimRefusedUnestablished { latest, reason } => concat([
+      extdeps.languages.json.emit.json_kv(key: "history_refusal", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_event_log.claim_history_unestablished_reason_word(reason: reason)))],
       match latest {
-        Present { value: id } => [json_kv(key: "new_claim_asked_of", value: json_string(s: id as String))]
-        Absent => [] })
-    ReClaimAdmitted => []
+        std.optional.Present { value: id } => [extdeps.languages.json.emit.json_kv(key: "new_claim_asked_of", value: extdeps.languages.json.emit.json_string(s: id as String))]
+        std.optional.Absent => [] })
+    gunbc.roadmap.roadmap_event_log.ReClaimAdmitted => []
   }), [
-    json_kv(key: "tip", value: match b.tip {
-      Present { value: t } => json_string(s: t as String)
-      Absent => json_string(s: "") }),
-    json_kv(key: "open_claims", value: json_array(elements: map(claim_balance_open_ids(b: b), id => json_string(s: id as String)))),
-    json_kv(key: "re_claims_over_open", value: json_array(elements: map(claim_balance_re_claimed_ids(b: b), id => json_string(s: id as String)))),
-    json_kv(key: "open_never_reclaimed", value: json_array(elements: map(claim_balance_open_never_reclaimed_ids(b: b), id => json_string(s: id as String)))),
-    json_kv(key: "unestablished", value: json_array(elements: map(claim_balance_unestablished_ids(b: b), id => json_string(s: id as String)))),
-    json_kv(key: "claims", value: json_array(elements: map(b.rows, r => json_object(members: concat(concat([
-      json_kv(key: "claim", value: json_string(s: r.claim as String)),
-      json_kv(key: "settlement", value: json_string(s: claim_settlement_word(s: r.settlement))),
-      json_kv(key: "re_claimed_over_open", value: json_bool(b: r.re_claimed_over_open)),
+    extdeps.languages.json.emit.json_kv(key: "tip", value: match b.tip {
+      std.optional.Present { value: t } => extdeps.languages.json.emit.json_string(s: t as String)
+      std.optional.Absent => extdeps.languages.json.emit.json_string(s: "") }),
+    extdeps.languages.json.emit.json_kv(key: "open_claims", value: extdeps.languages.json.emit.json_array(elements: map(gunbc.roadmap.roadmap_claim_balance.claim_balance_open_ids(b: b), id => extdeps.languages.json.emit.json_string(s: id as String)))),
+    extdeps.languages.json.emit.json_kv(key: "re_claims_over_open", value: extdeps.languages.json.emit.json_array(elements: map(gunbc.roadmap.roadmap_claim_balance.claim_balance_re_claimed_ids(b: b), id => extdeps.languages.json.emit.json_string(s: id as String)))),
+    extdeps.languages.json.emit.json_kv(key: "open_never_reclaimed", value: extdeps.languages.json.emit.json_array(elements: map(gunbc.roadmap.roadmap_claim_balance.claim_balance_open_never_reclaimed_ids(b: b), id => extdeps.languages.json.emit.json_string(s: id as String)))),
+    extdeps.languages.json.emit.json_kv(key: "unestablished", value: extdeps.languages.json.emit.json_array(elements: map(gunbc.roadmap.roadmap_claim_balance.claim_balance_unestablished_ids(b: b), id => extdeps.languages.json.emit.json_string(s: id as String)))),
+    extdeps.languages.json.emit.json_kv(key: "claims", value: extdeps.languages.json.emit.json_array(elements: map(b.rows, r => extdeps.languages.json.emit.json_object(members: concat(concat([
+      extdeps.languages.json.emit.json_kv(key: "claim", value: extdeps.languages.json.emit.json_string(s: r.claim as String)),
+      extdeps.languages.json.emit.json_kv(key: "settlement", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_claim_balance.claim_settlement_word(s: r.settlement))),
+      extdeps.languages.json.emit.json_kv(key: "re_claimed_over_open", value: extdeps.languages.json.emit.json_bool(b: r.re_claimed_over_open)),
     ], match r.superseded_by {
-      Present { value: by } => [json_kv(key: "superseded_by", value: json_string(s: by as String))]
-      Absent => []
+      std.optional.Present { value: by } => [extdeps.languages.json.emit.json_kv(key: "superseded_by", value: extdeps.languages.json.emit.json_string(s: by as String))]
+      std.optional.Absent => []
     }), roadmap_claim_balance_reason_member(row: r)))))),
   ]))
 }
 
 fn roadmap_claim_balance_document_json(
   observed_at: String,
-  log_head: NonEmptyStr,
-  identity: ServedReleaseIdentity,
-  projection: ClaimBalanceProjection,
-) -> JsonValue {
+  log_head: std.types.NonEmptyStr,
+  identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity,
+  projection: gunbc.roadmap.roadmap_claim_balance.ClaimBalanceProjection,
+) -> extdeps.languages.json.emit.JsonValue {
   match projection {
-    ClaimBalanceUnobserved { reason } => roadmap_claim_balance_document_refusal_json(observed_at: observed_at, reason: reason)
-    ClaimBalanceObserved { totals, nodes } => json_object(members: [
-      json_kv(key: "schema", value: json_string(s: roadmap_claim_balance_document_schema)),
-      json_kv(key: "observed_at", value: json_string(s: observed_at)),
-      json_kv(key: "log_head", value: json_string(s: log_head as String)),
-      json_kv(key: "source_head", value: json_string(s: git_object_id_wire_hex(oid: identity.revision) as String)),
-      json_kv(key: "release_identity", value: json_string(s: identity.surface.digest as String)),
-      json_kv(key: "totals", value: roadmap_claim_balance_totals_json(t: totals)),
-      json_kv(key: "nodes", value: json_array(elements: map(nodes, b => roadmap_claim_balance_node_json(b: b)))),
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceUnobserved { reason } => roadmap_claim_balance_document_refusal_json(observed_at: observed_at, reason: reason)
+    gunbc.roadmap.roadmap_claim_balance.ClaimBalanceObserved { totals, nodes } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: roadmap_claim_balance_document_schema)),
+      extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: observed_at)),
+      extdeps.languages.json.emit.json_kv(key: "log_head", value: extdeps.languages.json.emit.json_string(s: log_head as String)),
+      extdeps.languages.json.emit.json_kv(key: "source_head", value: extdeps.languages.json.emit.json_string(s: extdeps.git.object_store.git_object_id_wire_hex(oid: identity.revision) as String)),
+      extdeps.languages.json.emit.json_kv(key: "release_identity", value: extdeps.languages.json.emit.json_string(s: identity.surface.digest as String)),
+      extdeps.languages.json.emit.json_kv(key: "totals", value: roadmap_claim_balance_totals_json(t: totals)),
+      extdeps.languages.json.emit.json_kv(key: "nodes", value: extdeps.languages.json.emit.json_array(elements: map(nodes, b => roadmap_claim_balance_node_json(b: b)))),
     ])
   }
 }

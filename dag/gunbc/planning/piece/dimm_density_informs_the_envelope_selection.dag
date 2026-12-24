@@ -1,0 +1,18 @@
+module gunbc.planning.piece.dimm_density_informs_the_envelope_selection
+
+
+data dimm_density_selection_input_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.dimm_density_selection_input_witness")
+
+data dimm_density_informs_the_envelope_selection: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "dimm-density-informs-the-envelope-selection"),
+  identity: gunbc.planning.piece.minted(s: "rn_W5WZ7VHNS4J6687ERT87QCZ51K"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "The operating-envelope selection reads DIMM density; undecided refuses",
+  produces: [gunbc.planning.piece.changes(module_path: "product.fleet_operating_point", decl_name: "fleet_operating_point_selection"), gunbc.planning.piece.creates(module_path: dimm_density_selection_input_witness_module)],
+  delivers: [],
+  needs: [gunbc.planning.piece.host_cooling_inventory_at_onboarding.host_cooling_inventory_at_onboarding.id, gunbc.planning.piece.fleet_operating_envelope_selection.fleet_operating_envelope_selection.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: dimm_density_selection_input_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.dimm_population_density_witness", anchor: "w_unread_empty_duplicate_or_unplaced_evidence_is_undecided_never_not_dense"),
+  ],
+}

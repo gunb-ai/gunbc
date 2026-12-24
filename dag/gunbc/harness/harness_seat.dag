@@ -1,171 +1,46 @@
 module gunbc.harness.harness_seat
 
-import product.host_identity { HostIdentity }
-import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire }
-import gunbc.serving.session_store { ServingSessionEntry, serving_session_record_for_request }
-import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
-import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count }
-import std.durable_fence { Fence }
-import std.nat { Nat, Zero, Succ, nat_range_inclusive, nat_min }
-import std.measure { Measure, Count, One, money_amount_micro, second, measure_count, TokenCount, Second, second_count, MoneyPerSecond, MoneyAmountMicro }
-import extdeps.accounting.encumbrance { Held, Expended, Released }
-import extdeps.api_rate_limit { upstream_rate_limit_key }
-import gunbc.serving.serving_enrollment {
-  ServingRoute, ServingRouteResolved, ServingRouteUnresolved, ServingRouteEndpoint,
-  ServingRouteTurnCeiling, serving_route_turn_ceiling_count, serving_route_endpoint_wire,
-}
-import gunbc.serving.rented_enrollment { rented_cohort_index, rented_enrolled_routes, rented_incarnation_standing }
-import gunbc.serving.rented_host_grant { rented_host_authorizations, RentedHostClockUnread }
-import gunbc.serving.replica_endpoint_launch { ReplicaEndpointLaunch, replica_endpoint_launch_key, replica_incarnation_unverified_obligation }
-import gunbc.serving.replica_incarnation { ReplicaIncarnationStanding, ReplicaIncarnationBound, ReplicaIncarnationUnread }
-import std.optional { Present, Absent }
-import gunbc.harness.harness_seat_pointer { HarnessSeatPointer }
-import gunbc.fabric.fabric_event_log_host {
-  HostStoreResolved, HostStoreRefused, event_log_store_for_host, now_epoch_seconds,
-}
-import product.capacity.pool { Pool, NoReplenishment, pool_of, pool_release, pool_refusal_wire, PoolAdvanced, PoolRefused }
-import product.capacity.event_chain {
-  PartitionId, EventId, HeadAbsent, HeadAt, ChainEvent, ChainEnvelope, ChainWalk, ChainWalked, ChainIncomplete, ChainBudgetExhausted,
-}
-import product.capacity.pool_events {
-  PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved, SeatRequest, PoolFold, PoolFolded, PoolFoldRefused, pool_fold,
-}
-import std.retry_law { RetryLaw }
-import std.resource_release_law { QuiescenceRequired }
-import product.capacity.lease { LeasePolicy, LeaseGrant, GrantIdentity, lease_grant, lease_fence_of }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.fabric.fabric_event_log {
-  HeadExpectation, event_log_refusal_wire, SeatStoreRefused, SeatStandingStoreRefused, HeadObserved, HeadObservationRefused, event_log_observe_head, EventAppended,
-  EventAppendStale, EventAppendRefused, event_log_append, SeatGranted, SeatFull, SeatContended,
-  SeatAcquireRefused, fabric_seat_acquire, seat_acquisition_wire, head_loss_wire, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved,
-  fabric_seat_observe, PartitionRead, PartitionReadOk, PartitionReadRefused, event_log_read_partition,
-  RedemptionReading, RedemptionReadAt, RedemptionReadRefused, fabric_redemption_read,
-}
-import product.capacity.redemption { redemption_release_owner, ReleaseOpen, ReleaseOwnedByGate, ReleaseUndecidable }
-import gunbc.harness.harness_backend {
-  HarnessBackendStanding, HarnessBackendServing, HarnessBackendModelNotAdmitted, HarnessBackendUnreachable,
-  HarnessBackendUnreadable, harness_observe_replica, harness_standing_detail,
-  harness_route_availability, HarnessEngineReading, harness_observe_engine_at,
-}
-import gunbc.harness.harness_wire { HarnessWireShape, AnthropicMessagesShape, OpenAiChatCompletionsShape, harness_backend_url_for_endpoint }
-import gunbc.harness.harness_reasoning_wire {
-  HarnessServingUnit, harness_unit_model_id, HarnessReasoningLevel, harness_unit_placement, HarnessUnitPlacement, PlacedOnFleetSeat,
-  LeasedFromHostedQuota, RunOnOperatorEndpoint, harness_serving_unit_wire,
-}
-import gunbc.harness.harness_operator_route {
-  harness_operator_unit_policy, operator_route_for_unit, operator_route_refusal_detail, HarnessOperatorRoute,
-  operator_class_admission, OperatorClassAdmitted, OperatorClassRefused,
-  operator_open_header, OperatorHeaderOpened, OperatorHeaderRefused, operator_close_header, operator_chat_completions_url,
-}
-import gunbc.harness.harness_hosted_route {
-  HarnessHostedAccess, HarnessHostedQuota, HostedBound, HostedBindRefused, harness_hosted_bind, HostedReleased, HostedReleaseRefused,
-  harness_hosted_release,
-}
-import product.fabric.work { ExecutionRequirements, ControlPlaneCapacity, Work, ServiceInterfaceRef, ArtifactManifestRef, EffectContractRef, OutputContractRef }
-import product.fabric.supply { EstimatedGrantDuration, GrantDuration, AffinityKeyedRendezvous, PlacementAffinityKey, EqualCostOfferTieBreak }
-import product.fabric.selection {
-  CandidateOffer, bind_candidate, CandidateBound, DispatchInputsNameAnotherOffer, OfferNotAdmittedForUse,
-  PermitNamesAnotherOffer, PermitNamesAnotherRoute, PermitNamesAnotherWork, PermitNamesAnotherDemand, PayAsYouGo,
-  OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved, select_supply, affinity_collision_wire,
-  SupplySelection,
-}
-import product.fabric.demand {
-  ObservationReceiptRef, AdmissionTerms, demand_delay_valuation,
-}
-import extdeps.currency.currency { CurrencyCode }
-import gunbc.spark.vllm_observed { VllmModelsRouteReadbackStanding }
-import std.algebra { trim }
-import std.checked_arithmetic { checked_int_to_nat }
-import product.fabric.execution { ReservationRef }
-import gunbc.serving.caller_backlog {
-  DispatchTurnKey, DurableAttemptStanding, LogicalWorkId, WorkIdDerivation, WorkIdDerived, WorkIdKeyNotOctets, logical_work_id_of,
-  CallerWorkPhase, WorkWaiting, WorkCompleted, WorkCancelled, WorkRecoveryBoundExceeded, recovery_deficit_text,
-  CallerWorkRecord, CallerBacklogSnapshot, empty_caller_backlog, SeatRef,
-  RecoveryEvent, RecoveryProbe, RecoveryRequest,
-  DurableResumedWaiting, DurableResumedTerminal, DurableResumeUnknownWork, DurableResumeStoreUnreadable,
-  DurableResumePayloadUndecodable, DurableResumeWorkMismatch, resume_waiting_durable,
-  DurableWaitingPersisted, DurablePhasePersisted, DurablePersistIdempotent, DurablePersistRefusedTerminal,
-  DurablePersistStoreRefused, DurablePersistKeyNotSlotAddressable, DurablePersistPayloadUnencodable,
-  DurablePersistUnknownWork, DurablePersistDuplicate, persist_waiting_durable, note_recovery_durable,
-  DurableReservationRebound, DurableRebindRefusedTerminal, DurableRebindUnknownWork, DurableRebindStoreRefused,
-  DurableRebindKeyNotSlotAddressable, DurableRebindPredecessorMismatch, rebind_reservation_durable,
-  KeepWaitingAcrossZeroSupply, apply_ready_supply_law, resume_from_snapshot,
-  ResumedWaiting, ResumedTerminal, ResumeUnknownWork, ResumeDuplicateWork,
-  RetryComeBack, RetryTerminal, caller_retry_disposition,
-  AttemptFence, SeatLeaseFence, DurableAttemptCommitted, DurableAttemptFenceRefused, DurableAttemptNotWaiting,
-  DurableAttemptUnknownWork, DurableAttemptStoreRefused, DurableAttemptKeyNotSlotAddressable, commit_attempt_durable,
-}
-import gunbc.serving.turn_admission {
-  serving_co_tenancy, serving_capacity_pressure,
-  ServingSeatStanding, SeatStandingRead, SeatStandingUnread,
-  ServingCoTenancyClass, InteractiveQualitySensitive, BatchQualityTolerant, serving_co_tenancy_class_wire,
-  ServingGroupAdmission, AdmissibleForClass, InadmissibleQualityTurnInFlight, InadmissibleGroupNotIdle,
-  InadmissibleRouteHoldingForCapacity, InadmissibleClassCeilingReached, InadmissibleUnexplainedOccupancy,
-  AdmissibilityUnread, serving_group_admission,
-  ServingSessionRecord, NoSessionRecord, serving_session_placement,
-  ServingSessionResidency, ResidencyUnread, SessionRecord, serving_session_standing, HostTierUnread, GpuPrefixUnread, ServingSessionPlacement, PlacementFree, OwnedByAnotherReplica,
-  serving_unread_when_owner_unprobed,
-  serving_admission_detail, serving_isolation_profile,
-  serving_dispatch_inputs,
-}
-import gunbc.serving.rented_offer_admission {
-  RentedAdmissionSources, rented_production_sources, admit_rented_offer, RentedCandidateAdmitted, RentedAdmissionRefused,
-}
-import gunbc.serving.turn_demand { serving_token_capability, serving_replica_trust_domain, serving_unstated_shape, ServingModelRequirementRef, serving_turn_requirements, serving_turn_work, ServingTurnRequest }
-import std.content_hash { content_hash_of_value, serialize_content_hash, identity_frame }
-import product.fabric.identity { FabricIdentity, DemandKey }
-import product.fabric.provider_admission { refusal_reason }
-import gunbc.serving.engine_progress {
-  EngineProgressGate, WithholdRouteNotProgressing, ProgressDoesNotWithhold,
-  engine_progress_read, engine_progress_gate, serving_engine_step_bound,
-}
-import gunbc.serving.serving_availability {
-  ServingFrontDoorAvailabilityVerdict, ServingAvailable, ServingUnavailable, ServingAvailabilityUnread,
-  FrontDoorDidNotAnswerSuccessfullyWithinBound, EndpointProcessReplaced,
-  EndpointProcessUnchanged, EndpointProcessWasReplaced, EndpointProcessContinuityUnread,
-  serving_availability_after_launch_read, serving_availability_text,
+
+fn harness_seat_partition_stem(replica: gunbc.serving.rented_replica.RentedReplicaIdentity) -> String {
+  join(["replica-", gunbc.serving.rented_replica.rented_replica_wire(id: replica), "-"], "")
 }
 
-fn harness_seat_partition_stem(replica: RentedReplicaIdentity) -> String {
-  join(["replica-", rented_replica_wire(id: replica), "-"], "")
-}
-
-fn harness_seat_partition(replica: RentedReplicaIdentity, class: ServingCoTenancyClass, ceiling: Nat) -> PartitionId {
+fn harness_seat_partition(replica: gunbc.serving.rented_replica.RentedReplicaIdentity, class: gunbc.serving.turn_admission.ServingCoTenancyClass, ceiling: std.nat.Nat) -> product.capacity.event_chain.PartitionId {
   match class {
-    InteractiveQualitySensitive =>
-      join([harness_seat_partition_stem(replica: replica), "quality-seat-v1"], "") as PartitionId
-    BatchQualityTolerant =>
-      join([harness_seat_partition_stem(replica: replica), "tolerant-seat-c", to_string(ceiling), "-v1"], "") as PartitionId
+    gunbc.serving.turn_admission.InteractiveQualitySensitive =>
+      join([harness_seat_partition_stem(replica: replica), "quality-seat-v1"], "") as product.capacity.event_chain.PartitionId
+    gunbc.serving.turn_admission.BatchQualityTolerant =>
+      join([harness_seat_partition_stem(replica: replica), "tolerant-seat-c", to_string(ceiling), "-v1"], "") as product.capacity.event_chain.PartitionId
   }
 }
 
 type HarnessSeatCapacity
-  = SeatCeilingByDeclaredPolicy { class: ServingCoTenancyClass, pool: Pool<Count, One>, seats: Nat }
-  | AdmissionCeilingUnestablished { replica: RentedReplicaIdentity, cause: NonEmptyStr }
+  = SeatCeilingByDeclaredPolicy { class: gunbc.serving.turn_admission.ServingCoTenancyClass, pool: product.capacity.pool.Pool<std.measure.Count, std.measure.One>, seats: std.nat.Nat }
+  | AdmissionCeilingUnestablished { replica: gunbc.serving.rented_replica.RentedReplicaIdentity, cause: std.types.NonEmptyStr }
 
-data harness_interactive_quality_seats: Nat = 1
+data harness_interactive_quality_seats: std.nat.Nat = 1
 
-fn harness_class_ceiling(class: ServingCoTenancyClass, route_ceiling: ServingRouteTurnCeiling) -> Nat {
+fn harness_class_ceiling(class: gunbc.serving.turn_admission.ServingCoTenancyClass, route_ceiling: gunbc.serving.serving_enrollment.ServingRouteTurnCeiling) -> std.nat.Nat {
   match class {
-    InteractiveQualitySensitive => harness_interactive_quality_seats
-    BatchQualityTolerant => serving_route_turn_ceiling_count(c: route_ceiling)
+    gunbc.serving.turn_admission.InteractiveQualitySensitive => harness_interactive_quality_seats
+    gunbc.serving.turn_admission.BatchQualityTolerant => gunbc.serving.serving_enrollment.serving_route_turn_ceiling_count(c: route_ceiling)
   }
 }
 
-fn harness_seat_pool_root(partition: PartitionId, ceiling: Nat) -> Pool<Count, One> {
-  pool_of(
-    identity: partition as String as NonEmptyStr,
-    ceiling: Measure { count: ceiling },
-    replenishment: NoReplenishment,
-    release_law: QuiescenceRequired,
+fn harness_seat_pool_root(partition: product.capacity.event_chain.PartitionId, ceiling: std.nat.Nat) -> product.capacity.pool.Pool<std.measure.Count, std.measure.One> {
+  product.capacity.pool.pool_of(
+    identity: partition as String as std.types.NonEmptyStr,
+    ceiling: std.measure.Measure { count: ceiling },
+    replenishment: product.capacity.pool.NoReplenishment,
+    release_law: std.resource_release_law.QuiescenceRequired,
   )
 }
 
-fn harness_seat_capacity_for(route: ServingRoute, class: ServingCoTenancyClass) -> HarnessSeatCapacity {
+fn harness_seat_capacity_for(route: gunbc.serving.serving_enrollment.ServingRoute, class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> HarnessSeatCapacity {
   match route {
-    ServingRouteUnresolved { replica: r, obligation: why } =>
+    gunbc.serving.serving_enrollment.ServingRouteUnresolved { replica: r, obligation: why } =>
       AdmissionCeilingUnestablished { replica: r, cause: why }
-    ServingRouteResolved { endpoint: e, ceiling: c } => {
+    gunbc.serving.serving_enrollment.ServingRouteResolved { endpoint: e, ceiling: c } => {
       let identity = harness_seat_pool_identity_at(replica: e.replica, class: class, seats: harness_class_ceiling(class: class, route_ceiling: c))
       SeatCeilingByDeclaredPolicy { class: class, pool: identity.root, seats: identity.ceiling }
     }
@@ -173,159 +48,159 @@ fn harness_seat_capacity_for(route: ServingRoute, class: ServingCoTenancyClass) 
 }
 
 type HarnessSeatPoolIdentity {
-  replica: RentedReplicaIdentity
-  class: ServingCoTenancyClass
-  partition: PartitionId
-  ceiling: Nat
-  root: Pool<Count, One>
+  replica: gunbc.serving.rented_replica.RentedReplicaIdentity
+  class: gunbc.serving.turn_admission.ServingCoTenancyClass
+  partition: product.capacity.event_chain.PartitionId
+  ceiling: std.nat.Nat
+  root: product.capacity.pool.Pool<std.measure.Count, std.measure.One>
 }
 
-fn harness_seat_pool_identity_at(replica: RentedReplicaIdentity, class: ServingCoTenancyClass, seats: Nat) -> HarnessSeatPoolIdentity {
+fn harness_seat_pool_identity_at(replica: gunbc.serving.rented_replica.RentedReplicaIdentity, class: gunbc.serving.turn_admission.ServingCoTenancyClass, seats: std.nat.Nat) -> HarnessSeatPoolIdentity {
   let partition = harness_seat_partition(replica: replica, class: class, ceiling: seats)
   HarnessSeatPoolIdentity { replica: replica, class: class, partition: partition, ceiling: seats, root: harness_seat_pool_root(partition: partition, ceiling: seats) }
 }
 
 type HarnessSeatPoolReading
   = SeatPoolEstablished { pool: HarnessSeatPoolIdentity }
-  | SeatPoolUnestablished { cause: NonEmptyStr }
+  | SeatPoolUnestablished { cause: std.types.NonEmptyStr }
 
-fn harness_seat_pool_identity(route: ServingRoute, class: ServingCoTenancyClass) -> HarnessSeatPoolReading {
+fn harness_seat_pool_identity(route: gunbc.serving.serving_enrollment.ServingRoute, class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> HarnessSeatPoolReading {
   match route {
-    ServingRouteUnresolved { replica: _, obligation: why } => SeatPoolUnestablished { cause: why }
-    ServingRouteResolved { endpoint: e, ceiling: c } =>
+    gunbc.serving.serving_enrollment.ServingRouteUnresolved { replica: _, obligation: why } => SeatPoolUnestablished { cause: why }
+    gunbc.serving.serving_enrollment.ServingRouteResolved { endpoint: e, ceiling: c } =>
       SeatPoolEstablished { pool: harness_seat_pool_identity_at(replica: e.replica, class: class, seats: harness_class_ceiling(class: class, route_ceiling: c)) }
   }
 }
 
 type HarnessSeatBinding
-  = HarnessSeatBound { url: String, grant: LeaseGrant, partition: PartitionId, ceiling: Nat, replica_wire: String, launch: ReplicaEndpointLaunch, store: FabricStorageBinding, model: NonEmptyStr, unit: HarnessServingUnit, class: ServingCoTenancyClass, seat: HarnessSeatReference }
+  = HarnessSeatBound { url: String, grant: product.capacity.lease.LeaseGrant, partition: product.capacity.event_chain.PartitionId, ceiling: std.nat.Nat, replica_wire: String, launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, model: std.types.NonEmptyStr, unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, class: gunbc.serving.turn_admission.ServingCoTenancyClass, seat: HarnessSeatReference }
   | HarnessSeatPending { detail: String }
   | HarnessSeatRefused { detail: String }
-  | HarnessHostedBound { url: String, model: NonEmptyStr, unit: HarnessServingUnit, level: HarnessReasoningLevel, access: HarnessHostedAccess }
-  | HarnessOperatorBound { url: String, model: NonEmptyStr, unit: HarnessServingUnit, header_dir: NonEmptyStr, header_file: NonEmptyStr }
+  | HarnessHostedBound { url: String, model: std.types.NonEmptyStr, unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, level: gunbc.harness.harness_reasoning_wire.HarnessReasoningLevel, access: gunbc.harness.harness_hosted_route.HarnessHostedAccess }
+  | HarnessOperatorBound { url: String, model: std.types.NonEmptyStr, unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, header_dir: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr }
 
-fn seat_bind_detail(replica: RentedReplicaIdentity, text: String) -> String {
-  join([rented_replica_wire(id: replica), ": ", text], "")
+fn seat_bind_detail(replica: gunbc.serving.rented_replica.RentedReplicaIdentity, text: String) -> String {
+  join([gunbc.serving.rented_replica.rented_replica_wire(id: replica), ": ", text], "")
 }
 
 type HarnessClassHeld
-  = ClassSeatsHeld { held: Nat }
-  | ClassHeldUnread { obligation: NonEmptyStr }
+  = ClassSeatsHeld { held: std.nat.Nat }
+  | ClassHeldUnread { obligation: std.types.NonEmptyStr }
 
-fn harness_class_held(route: ServingRoute, class: ServingCoTenancyClass, store: FabricStorageBinding, now: EpochSecs) -> HarnessClassHeld {
+fn harness_class_held(route: gunbc.serving.serving_enrollment.ServingRoute, class: gunbc.serving.turn_admission.ServingCoTenancyClass, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, now: std.types.EpochSecs) -> HarnessClassHeld {
   match harness_seat_capacity_for(route: route, class: class) {
     AdmissionCeilingUnestablished { replica: r, cause: why } =>
       ClassHeldUnread {
         obligation: join([
-          rented_replica_wire(id: r), " ", serving_co_tenancy_class_wire(c: class) as String,
+          gunbc.serving.rented_replica.rented_replica_wire(id: r), " ", gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: class) as String,
           ": no ceiling is established for this route, so its pool cannot be reconstructed: ", why as String,
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
     SeatCeilingByDeclaredPolicy { class: _, pool: root, seats: ceiling } =>
       match route {
-        ServingRouteUnresolved { replica: g, obligation: why } =>
-          ClassHeldUnread { obligation: join([rented_replica_wire(id: g), ": ", why as String], "") as NonEmptyStr }
-        ServingRouteResolved { endpoint: e, ceiling: _ } =>
-          match fabric_seat_observe(store: store, partition: harness_seat_partition(replica: e.replica, class: class, ceiling: ceiling), root: root, at: now, budget: 4096) {
-            SeatStandingUnobserved { step: st, reason: why } =>
+        gunbc.serving.serving_enrollment.ServingRouteUnresolved { replica: g, obligation: why } =>
+          ClassHeldUnread { obligation: join([gunbc.serving.rented_replica.rented_replica_wire(id: g), ": ", why as String], "") as std.types.NonEmptyStr }
+        gunbc.serving.serving_enrollment.ServingRouteResolved { endpoint: e, ceiling: _ } =>
+          match gunbc.fabric.fabric_event_log.fabric_seat_observe(store: store, partition: harness_seat_partition(replica: e.replica, class: class, ceiling: ceiling), root: root, at: now, budget: 4096) {
+            gunbc.fabric.fabric_event_log.SeatStandingUnobserved { step: st, reason: why } =>
               ClassHeldUnread {
                 obligation: join([
-                  rented_replica_wire(id: e.replica), " ", serving_co_tenancy_class_wire(c: class) as String,
+                  gunbc.serving.rented_replica.rented_replica_wire(id: e.replica), " ", gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: class) as String,
                   " seat pool could not be read at ", st, ": ", why,
-                ], "") as NonEmptyStr,
+                ], "") as std.types.NonEmptyStr,
               }
-            SeatStandingStoreRefused { cause: c } =>
+            gunbc.fabric.fabric_event_log.SeatStandingStoreRefused { cause: c } =>
               ClassHeldUnread {
                 obligation: join([
-                  rented_replica_wire(id: e.replica), " ", serving_co_tenancy_class_wire(c: class) as String,
-                  " seat pool could not be read from the fabric DB: ", event_log_refusal_wire(cause: c),
-                ], "") as NonEmptyStr,
+                  gunbc.serving.rented_replica.rented_replica_wire(id: e.replica), " ", gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: class) as String,
+                  " seat pool could not be read from the fabric DB: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c),
+                ], "") as std.types.NonEmptyStr,
               }
-            SeatFullObserved { generation: _ } => ClassSeatsHeld { held: ceiling }
-            SeatRoomObserved { headroom: h, generation: _ } =>
-              ClassSeatsHeld { held: ceiling - nat_min(a: measure_count(h), b: ceiling) }
+            gunbc.fabric.fabric_event_log.SeatFullObserved { generation: _ } => ClassSeatsHeld { held: ceiling }
+            gunbc.fabric.fabric_event_log.SeatRoomObserved { headroom: h, generation: _ } =>
+              ClassSeatsHeld { held: ceiling - std.nat.nat_min(a: std.measure.measure_count(h), b: ceiling) }
           }
       }
   }
 }
 
-fn harness_seat_standing(route: ServingRoute, store: FabricStorageBinding, now: EpochSecs) -> ServingSeatStanding {
-  match harness_class_held(route: route, class: InteractiveQualitySensitive, store: store, now: now) {
-    ClassHeldUnread { obligation: o } => SeatStandingUnread { obligation: o }
+fn harness_seat_standing(route: gunbc.serving.serving_enrollment.ServingRoute, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, now: std.types.EpochSecs) -> gunbc.serving.turn_admission.ServingSeatStanding {
+  match harness_class_held(route: route, class: gunbc.serving.turn_admission.InteractiveQualitySensitive, store: store, now: now) {
+    ClassHeldUnread { obligation: o } => gunbc.serving.turn_admission.SeatStandingUnread { obligation: o }
     ClassSeatsHeld { held: q } =>
-      match harness_class_held(route: route, class: BatchQualityTolerant, store: store, now: now) {
-        ClassHeldUnread { obligation: o } => SeatStandingUnread { obligation: o }
-        ClassSeatsHeld { held: t } => SeatStandingRead { quality_held: q, tolerant_held: t }
+      match harness_class_held(route: route, class: gunbc.serving.turn_admission.BatchQualityTolerant, store: store, now: now) {
+        ClassHeldUnread { obligation: o } => gunbc.serving.turn_admission.SeatStandingUnread { obligation: o }
+        ClassSeatsHeld { held: t } => gunbc.serving.turn_admission.SeatStandingRead { quality_held: q, tolerant_held: t }
       }
   }
 }
 
 type ServingModelRequirement
   = AnyAdmittedModel
-  | ExactServingUnit { unit: HarnessServingUnit }
+  | ExactServingUnit { unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit }
 
-fn harness_model_requirement_ref(requirement: ServingModelRequirement) -> ServingModelRequirementRef {
+fn harness_model_requirement_ref(requirement: ServingModelRequirement) -> gunbc.serving.turn_demand.ServingModelRequirementRef {
   match requirement {
-    AnyAdmittedModel => "any-admitted-serving-model" as ServingModelRequirementRef
-    ExactServingUnit { unit: u } => join(["exact-serving-unit:", harness_unit_model_id(unit: u) as String], "") as ServingModelRequirementRef
+    AnyAdmittedModel => "any-admitted-serving-model" as gunbc.serving.turn_demand.ServingModelRequirementRef
+    ExactServingUnit { unit: u } => join(["exact-serving-unit:", gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: u) as String], "") as gunbc.serving.turn_demand.ServingModelRequirementRef
   }
 }
 
-fn harness_requirement_admits(requirement: ServingModelRequirement, observed: HarnessServingUnit) -> Bool {
+fn harness_requirement_admits(requirement: ServingModelRequirement, observed: gunbc.harness.harness_reasoning_wire.HarnessServingUnit) -> Bool {
   match requirement {
     AnyAdmittedModel => true
-    ExactServingUnit { unit: u } => (harness_unit_model_id(unit: u) as String) == (harness_unit_model_id(unit: observed) as String)
+    ExactServingUnit { unit: u } => (gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: u) as String) == (gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: observed) as String)
   }
 }
 
-fn harness_execution_requirements() -> ExecutionRequirements {
-  serving_turn_requirements(
-    capacity_class: ControlPlaneCapacity,
-    capabilities: serving_token_capability(),
-    trust_domain: serving_replica_trust_domain,
-    isolation: serving_isolation_profile(),
-    shape: serving_unstated_shape(),
+fn harness_execution_requirements() -> product.fabric.work.ExecutionRequirements {
+  gunbc.serving.turn_demand.serving_turn_requirements(
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    capabilities: gunbc.serving.turn_demand.serving_token_capability(),
+    trust_domain: gunbc.serving.turn_demand.serving_replica_trust_domain,
+    isolation: gunbc.serving.turn_admission.serving_isolation_profile(),
+    shape: gunbc.serving.turn_demand.serving_unstated_shape(),
   )
 }
 
 type HarnessTurnSubject {
-  work: Work<NonEmptyStr>
-  demand: FabricIdentity<NonEmptyStr, DemandKey>
-  admission: AdmissionTerms
+  work: product.fabric.work.Work<std.types.NonEmptyStr>
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>
+  admission: product.fabric.demand.AdmissionTerms
 }
 
-fn harness_turn_subject(request: ServingTurnRequest, attempt: NonEmptyStr, admission: AdmissionTerms) -> HarnessTurnSubject {
+fn harness_turn_subject(request: gunbc.serving.turn_demand.ServingTurnRequest, attempt: std.types.NonEmptyStr, admission: product.fabric.demand.AdmissionTerms) -> HarnessTurnSubject {
   HarnessTurnSubject {
-    work: serving_turn_work(principal: "gunbc" as NonEmptyStr, request: request, requirements: harness_execution_requirements()),
-    demand: FabricIdentity { principal: "gunbc" as NonEmptyStr, key: attempt as DemandKey },
+    work: gunbc.serving.turn_demand.serving_turn_work(principal: "gunbc" as std.types.NonEmptyStr, request: request, requirements: harness_execution_requirements()),
+    demand: product.fabric.identity.FabricIdentity { principal: "gunbc" as std.types.NonEmptyStr, key: attempt as product.fabric.identity.DemandKey },
     admission: admission,
   }
 }
 
 type HarnessPricedSelectionInputs {
-  delay_valuation: MoneyPerSecond
-  maximum_buy_order: MoneyAmountMicro
-  budget_currency: CurrencyCode
+  delay_valuation: std.measure.MoneyPerSecond
+  maximum_buy_order: std.measure.MoneyAmountMicro
+  budget_currency: extdeps.currency.currency.CurrencyCode
 }
 
-fn harness_priced_selection_inputs(admission: AdmissionTerms) -> HarnessPricedSelectionInputs {
+fn harness_priced_selection_inputs(admission: product.fabric.demand.AdmissionTerms) -> HarnessPricedSelectionInputs {
   HarnessPricedSelectionInputs {
-    delay_valuation: demand_delay_valuation(terms: admission),
+    delay_valuation: product.fabric.demand.demand_delay_valuation(terms: admission),
     maximum_buy_order: admission.buy.maximum_buy_order,
     budget_currency: admission.buy.currency,
   }
 }
 
 fn harness_select_supply<P>(
-  admission: AdmissionTerms,
-  requirements: ExecutionRequirements,
-  candidates: List<CandidateOffer<P>>,
-  duration: GrantDuration,
-  tie: EqualCostOfferTieBreak,
-  affinity: PlacementAffinityKey,
-) -> SupplySelection<P> {
+  admission: product.fabric.demand.AdmissionTerms,
+  requirements: product.fabric.work.ExecutionRequirements,
+  candidates: std.types.List<product.fabric.selection.CandidateOffer<P>>,
+  duration: product.fabric.supply.GrantDuration,
+  tie: product.fabric.supply.EqualCostOfferTieBreak,
+  affinity: product.fabric.supply.PlacementAffinityKey,
+) -> product.fabric.selection.SupplySelection<P> {
   let priced = harness_priced_selection_inputs(admission: admission)
-  select_supply(
+  product.fabric.selection.select_supply(
     requirements: requirements,
     candidates: candidates,
     duration: duration,
@@ -337,86 +212,86 @@ fn harness_select_supply<P>(
   )
 }
 
-fn harness_turn_request(shape: HarnessWireShape, requirement: ServingModelRequirement, inputs: List<String>) -> ServingTurnRequest {
-  ServingTurnRequest {
+fn harness_turn_request(shape: gunbc.harness.harness_wire.HarnessWireShape, requirement: ServingModelRequirement, inputs: std.types.List<String>) -> gunbc.serving.turn_demand.ServingTurnRequest {
+  gunbc.serving.turn_demand.ServingTurnRequest {
     interface: harness_wire_shape_interface(shape: shape),
-    inputs: serialize_content_hash(hash: content_hash_of_value(value: harness_turn_inputs_identity(inputs: inputs))) as ArtifactManifestRef,
+    inputs: std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: harness_turn_inputs_identity(inputs: inputs))) as product.fabric.work.ArtifactManifestRef,
     model_requirement: harness_model_requirement_ref(requirement: requirement),
-    effect_contract: "gunbc.harness.streamed-turn-effects" as EffectContractRef,
-    output_contract: "gunbc.harness.turn-completion" as OutputContractRef,
+    effect_contract: "gunbc.harness.streamed-turn-effects" as product.fabric.work.EffectContractRef,
+    output_contract: "gunbc.harness.turn-completion" as product.fabric.work.OutputContractRef,
   }
 }
 
-fn harness_turn_inputs_identity(inputs: List<String>) -> NonEmptyStr {
+fn harness_turn_inputs_identity(inputs: std.types.List<String>) -> std.types.NonEmptyStr {
   fold(
     inputs,
-    init: identity_frame(label: "gunbc.harness.turn-inputs", value: to_string(length(inputs))),
-    f: (acc, part) => concat(acc, identity_frame(label: "input", value: part))
+    init: std.content_hash.identity_frame(label: "gunbc.harness.turn-inputs", value: to_string(length(inputs))),
+    f: (acc, part) => concat(acc, std.content_hash.identity_frame(label: "input", value: part))
   )
 }
 
-fn harness_wire_shape_interface(shape: HarnessWireShape) -> ServiceInterfaceRef {
+fn harness_wire_shape_interface(shape: gunbc.harness.harness_wire.HarnessWireShape) -> product.fabric.work.ServiceInterfaceRef {
   match shape {
-    AnthropicMessagesShape => "anthropic.messages" as ServiceInterfaceRef
-    OpenAiChatCompletionsShape => "openai.chat-completions" as ServiceInterfaceRef
+    gunbc.harness.harness_wire.AnthropicMessagesShape => "anthropic.messages" as product.fabric.work.ServiceInterfaceRef
+    gunbc.harness.harness_wire.OpenAiChatCompletionsShape => "openai.chat-completions" as product.fabric.work.ServiceInterfaceRef
   }
 }
 
-data harness_metrics_probe_receipt: ObservationReceiptRef = "gunbc.harness.metrics-probe" as ObservationReceiptRef
+data harness_metrics_probe_receipt: product.fabric.demand.ObservationReceiptRef = "gunbc.harness.metrics-probe" as product.fabric.demand.ObservationReceiptRef
 
 type HarnessCandidate {
-  key: NonEmptyStr
-  replica: RentedReplicaIdentity
-  endpoint: ServingRouteEndpoint
-  launch: ReplicaEndpointLaunch
-  model: NonEmptyStr
-  unit: HarnessServingUnit
-  ceiling: Nat
-  offer: CandidateOffer<NonEmptyStr>
+  key: std.types.NonEmptyStr
+  replica: gunbc.serving.rented_replica.RentedReplicaIdentity
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint
+  launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch
+  model: std.types.NonEmptyStr
+  unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit
+  ceiling: std.nat.Nat
+  offer: product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>
 }
 
 type HarnessCandidates {
-  candidates: List<HarnessCandidate>
-  notes: List<String>
+  candidates: std.types.List<HarnessCandidate>
+  notes: std.types.List<String>
   retryable: Bool
-  owner_standing: ServingSessionResidency?
+  owner_standing: gunbc.serving.turn_admission.ServingSessionResidency?
 }
 
 fn harness_no_candidate(acc: HarnessCandidates, note: String, retryable: Bool) -> HarnessCandidates {
   HarnessCandidates { candidates: acc.candidates, notes: concat(acc.notes, [note]), retryable: acc.retryable || retryable, owner_standing: acc.owner_standing }
 }
 
-fn harness_add_candidate(acc: HarnessCandidates, session: ServingSessionRecord, route: ServingRoute, class: ServingCoTenancyClass, requirement: ServingModelRequirement, subject: HarnessTurnSubject, store: FabricStorageBinding, now: EpochSecs) -> HarnessCandidates {
+fn harness_add_candidate(acc: HarnessCandidates, session: gunbc.serving.turn_admission.ServingSessionRecord, route: gunbc.serving.serving_enrollment.ServingRoute, class: gunbc.serving.turn_admission.ServingCoTenancyClass, requirement: ServingModelRequirement, subject: HarnessTurnSubject, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, now: std.types.EpochSecs) -> HarnessCandidates {
   match route {
-    ServingRouteUnresolved { replica: _, obligation: o } =>
+    gunbc.serving.serving_enrollment.ServingRouteUnresolved { replica: _, obligation: o } =>
       harness_no_candidate(acc: acc, note: o as String, retryable: false)
-    ServingRouteResolved { endpoint: endpoint, ceiling: route_ceiling } => {
+    gunbc.serving.serving_enrollment.ServingRouteResolved { endpoint: endpoint, ceiling: route_ceiling } => {
       let replica = endpoint.replica
-      let first = harness_observe_engine_at(endpoint: endpoint, at: now)
-      let standing = harness_observe_replica(endpoint: endpoint)
-      let engine = harness_observe_engine_at(endpoint: endpoint, at: now)
-      let availability = harness_route_availability(endpoint: endpoint, before: first.launch, standing: standing, after: engine.launch, now: to_string(now))
-      let progress = engine_progress_read(
+      let first = gunbc.harness.harness_backend.harness_observe_engine_at(endpoint: endpoint, at: now)
+      let standing = gunbc.harness.harness_backend.harness_observe_replica(endpoint: endpoint)
+      let engine = gunbc.harness.harness_backend.harness_observe_engine_at(endpoint: endpoint, at: now)
+      let availability = gunbc.harness.harness_backend.harness_route_availability(endpoint: endpoint, before: first.launch, standing: standing, after: engine.launch, now: to_string(now))
+      let progress = gunbc.serving.engine_progress.engine_progress_read(
         endpoint: endpoint,
         before_launch: first.launch,
         after_launch: engine.launch,
         before: first.progress,
         after: engine.progress,
-        bound: serving_engine_step_bound,
+        bound: gunbc.serving.engine_progress.serving_engine_step_bound,
         now: to_string(now),
       )
       match availability.reading {
-        ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } =>
-          harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: serving_availability_text(a: availability.reading)), retryable: false)
-        ServingUnavailable { endpoint: _, observed_at: _, cause: FrontDoorDidNotAnswerSuccessfullyWithinBound { url: _, bound: _ }, receipt: _ } =>
-          harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: serving_availability_text(a: availability.reading)), retryable: false)
-        ServingUnavailable { endpoint: _, observed_at: _, cause: EndpointProcessReplaced { expected: _, observed: _ }, receipt: _ } =>
-          harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: serving_availability_text(a: availability.reading)), retryable: true)
-        ServingAvailable { endpoint: _, launch: launch, observed_at: _, receipt: _ } =>
-          match engine_progress_gate(verdict: progress) {
-            WithholdRouteNotProgressing { note: why } =>
+        gunbc.serving.serving_availability.ServingAvailabilityUnread { endpoint: _, attempted_at: _, cause: _ } =>
+          harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: gunbc.serving.serving_availability.serving_availability_text(a: availability.reading)), retryable: false)
+        gunbc.serving.serving_availability.ServingUnavailable { endpoint: _, observed_at: _, cause: gunbc.serving.serving_availability.FrontDoorDidNotAnswerSuccessfullyWithinBound { url: _, bound: _ }, receipt: _ } =>
+          harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: gunbc.serving.serving_availability.serving_availability_text(a: availability.reading)), retryable: false)
+        gunbc.serving.serving_availability.ServingUnavailable { endpoint: _, observed_at: _, cause: gunbc.serving.serving_availability.EndpointProcessReplaced { expected: _, observed: _ }, receipt: _ } =>
+          harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: gunbc.serving.serving_availability.serving_availability_text(a: availability.reading)), retryable: true)
+        gunbc.serving.serving_availability.ServingAvailable { endpoint: _, launch: launch, observed_at: _, receipt: _ } =>
+          match gunbc.serving.engine_progress.engine_progress_gate(verdict: progress) {
+            gunbc.serving.engine_progress.WithholdRouteNotProgressing { note: why } =>
               harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: why), retryable: true)
-            ProgressDoesNotWithhold =>
+            gunbc.serving.engine_progress.ProgressDoesNotWithhold =>
               harness_candidate_from_standing(acc: acc, session: session, endpoint: endpoint, route: route, class: class, requirement: requirement, standing: standing, launch: launch, engine: engine, incarnation: harness_observe_incarnation(endpoint: endpoint, launch: launch, attempt: subject.demand.key as String), route_ceiling: route_ceiling, subject: subject, store: store, now: now)
           }
       }
@@ -426,23 +301,23 @@ fn harness_add_candidate(acc: HarnessCandidates, session: ServingSessionRecord, 
 
 fn harness_candidate_from_standing(
   acc: HarnessCandidates,
-  session: ServingSessionRecord,
-  endpoint: ServingRouteEndpoint,
-  route: ServingRoute,
-  class: ServingCoTenancyClass,
+  session: gunbc.serving.turn_admission.ServingSessionRecord,
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint,
+  route: gunbc.serving.serving_enrollment.ServingRoute,
+  class: gunbc.serving.turn_admission.ServingCoTenancyClass,
   requirement: ServingModelRequirement,
-  standing: HarnessBackendStanding,
-  launch: ReplicaEndpointLaunch,
-  engine: HarnessEngineReading,
-  incarnation: ReplicaIncarnationStanding,
-  route_ceiling: ServingRouteTurnCeiling,
+  standing: gunbc.harness.harness_backend.HarnessBackendStanding,
+  launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch,
+  engine: gunbc.harness.harness_backend.HarnessEngineReading,
+  incarnation: gunbc.serving.replica_incarnation.ReplicaIncarnationStanding,
+  route_ceiling: gunbc.serving.serving_enrollment.ServingRouteTurnCeiling,
   subject: HarnessTurnSubject,
-  store: FabricStorageBinding,
-  now: EpochSecs,
+  store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+  now: std.types.EpochSecs,
 ) -> HarnessCandidates {
   let replica = endpoint.replica
   match standing {
-    HarnessBackendServing { model: observed_model, unit: observed_unit, readback: _ } =>
+    gunbc.harness.harness_backend.HarnessBackendServing { model: observed_model, unit: observed_unit, readback: _ } =>
       if !harness_requirement_admits(requirement: requirement, observed: observed_unit) {
         harness_no_candidate(
           acc: acc,
@@ -455,60 +330,60 @@ fn harness_candidate_from_standing(
           seats: harness_class_ceiling(class: class, route_ceiling: route_ceiling),
           seats_held: harness_seat_standing(route: route, store: store, now: now),
           session: session,
-          sources: rented_production_sources(replica: replica),
+          sources: gunbc.serving.rented_offer_admission.rented_production_sources(replica: replica),
           subject: subject, model: observed_model, unit: observed_unit, now: now,
         )
       }
-    HarnessBackendModelNotAdmitted { advertised: _ } =>
-      harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: harness_standing_detail(standing: standing)), retryable: false)
-    HarnessBackendUnreachable { url: _ } =>
-      harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: harness_standing_detail(standing: standing)), retryable: false)
-    HarnessBackendUnreadable { cause: _ } =>
-      harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: harness_standing_detail(standing: standing)), retryable: false)
+    gunbc.harness.harness_backend.HarnessBackendModelNotAdmitted { advertised: _ } =>
+      harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: gunbc.harness.harness_backend.harness_standing_detail(standing: standing)), retryable: false)
+    gunbc.harness.harness_backend.HarnessBackendUnreachable { url: _ } =>
+      harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: gunbc.harness.harness_backend.harness_standing_detail(standing: standing)), retryable: false)
+    gunbc.harness.harness_backend.HarnessBackendUnreadable { cause: _ } =>
+      harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: gunbc.harness.harness_backend.harness_standing_detail(standing: standing)), retryable: false)
   }
 }
 
 fn harness_add_serving_candidate(
   acc_in: HarnessCandidates,
-  endpoint: ServingRouteEndpoint,
-  class: ServingCoTenancyClass,
-  launch: ReplicaEndpointLaunch,
-  engine: HarnessEngineReading,
-  seats: Nat,
-  seats_held: ServingSeatStanding,
-  session: ServingSessionRecord,
-  incarnation: ReplicaIncarnationStanding,
-  sources: RentedAdmissionSources,
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint,
+  class: gunbc.serving.turn_admission.ServingCoTenancyClass,
+  launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch,
+  engine: gunbc.harness.harness_backend.HarnessEngineReading,
+  seats: std.nat.Nat,
+  seats_held: gunbc.serving.turn_admission.ServingSeatStanding,
+  session: gunbc.serving.turn_admission.ServingSessionRecord,
+  incarnation: gunbc.serving.replica_incarnation.ReplicaIncarnationStanding,
+  sources: gunbc.serving.rented_offer_admission.RentedAdmissionSources,
   subject: HarnessTurnSubject,
-  model: NonEmptyStr,
-  unit: HarnessServingUnit,
-  now: EpochSecs,
+  model: std.types.NonEmptyStr,
+  unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit,
+  now: std.types.EpochSecs,
 ) -> HarnessCandidates {
   let replica = endpoint.replica
   let acc = harness_note_owner_standing(acc: acc_in, session: session, launch: launch, engine: engine, incarnation: incarnation)
-  let admission = serving_group_admission(
+  let admission = gunbc.serving.turn_admission.serving_group_admission(
     incoming: class,
-    tenancy: serving_co_tenancy(reading: engine.queue),
-    pressure: serving_capacity_pressure(reading: engine.queue),
+    tenancy: gunbc.serving.turn_admission.serving_co_tenancy(reading: engine.queue),
+    pressure: gunbc.serving.turn_admission.serving_capacity_pressure(reading: engine.queue),
     seats: seats_held,
     ceiling: seats,
     receipt: harness_metrics_probe_receipt,
   )
-  let wire = serving_route_endpoint_wire(e: endpoint) as String
-  let launch_names_replica = rented_replica_wire(id: launch.replica) == rented_replica_wire(id: replica)
+  let wire = gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: endpoint) as String
+  let launch_names_replica = gunbc.serving.rented_replica.rented_replica_wire(id: launch.replica) == gunbc.serving.rented_replica.rented_replica_wire(id: replica)
     && (launch.endpoint as String) == wire
     && (match engine.launch {
       ReplicaLaunchObserved { launch: seen, receipt: _ } =>
-        rented_replica_wire(id: seen.replica) == rented_replica_wire(id: replica) && (seen.endpoint as String) == wire
+        gunbc.serving.rented_replica.rented_replica_wire(id: seen.replica) == gunbc.serving.rented_replica.rented_replica_wire(id: replica) && (seen.endpoint as String) == wire
       ReplicaLaunchUnobserved { replica: _, obligation: _ } => true
     })
   match admission {
-    AdmissibleForClass { class: _, receipt: _ } =>
+    gunbc.serving.turn_admission.AdmissibleForClass { class: _, receipt: _ } =>
       if !launch_names_replica {
         harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: "the launch supplied for this candidate names another replica or another endpoint than the candidate it is supplied for, so it is not the launch of the process this endpoint serves"), retryable: false)
       } else {
-      match admit_rented_offer(replica: replica, sources: sources, at: now, requirements: subject.work.requirements, demand: subject.demand, work: subject.work.id) {
-        RentedCandidateAdmitted { candidate: c } =>
+      match gunbc.serving.rented_offer_admission.admit_rented_offer(replica: replica, sources: sources, at: now, requirements: subject.work.requirements, demand: subject.demand, work: subject.work.id) {
+        gunbc.serving.rented_offer_admission.RentedCandidateAdmitted { candidate: c } =>
           if any(acc.candidates, e => (e.key as String) == (c.offer.id.key as String)) {
             harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: join(["offer ", c.offer.id.key as String, " already names another candidate; two replicas may not share one offer identity"], "")), retryable: false)
           } else {
@@ -522,62 +397,62 @@ fn harness_add_serving_candidate(
             owner_standing: acc.owner_standing,
           }
           }
-        RentedAdmissionRefused { detail: why } =>
+        gunbc.serving.rented_offer_admission.RentedAdmissionRefused { detail: why } =>
           harness_no_candidate(acc: acc, note: seat_bind_detail(replica: replica, text: why), retryable: false)
       }
       }
-    InadmissibleQualityTurnInFlight { held: _, basis: _ } =>
-      harness_no_candidate(acc: acc, note: serving_admission_detail(replica: replica, admission: admission), retryable: true)
-    InadmissibleGroupNotIdle { occupied_by: _, basis: _ } =>
-      harness_no_candidate(acc: acc, note: serving_admission_detail(replica: replica, admission: admission), retryable: true)
-    InadmissibleRouteHoldingForCapacity { held: _ } =>
-      harness_no_candidate(acc: acc, note: serving_admission_detail(replica: replica, admission: admission), retryable: true)
-    InadmissibleClassCeilingReached { held: _, ceiling: _ } =>
-      harness_no_candidate(acc: acc, note: serving_admission_detail(replica: replica, admission: admission), retryable: true)
-    InadmissibleUnexplainedOccupancy { occupants: _, seated: _ } =>
-      harness_no_candidate(acc: acc, note: serving_admission_detail(replica: replica, admission: admission), retryable: true)
-    AdmissibilityUnread { obligation: _ } =>
-      harness_no_candidate(acc: acc, note: serving_admission_detail(replica: replica, admission: admission), retryable: false)
+    gunbc.serving.turn_admission.InadmissibleQualityTurnInFlight { held: _, basis: _ } =>
+      harness_no_candidate(acc: acc, note: gunbc.serving.turn_admission.serving_admission_detail(replica: replica, admission: admission), retryable: true)
+    gunbc.serving.turn_admission.InadmissibleGroupNotIdle { occupied_by: _, basis: _ } =>
+      harness_no_candidate(acc: acc, note: gunbc.serving.turn_admission.serving_admission_detail(replica: replica, admission: admission), retryable: true)
+    gunbc.serving.turn_admission.InadmissibleRouteHoldingForCapacity { held: _ } =>
+      harness_no_candidate(acc: acc, note: gunbc.serving.turn_admission.serving_admission_detail(replica: replica, admission: admission), retryable: true)
+    gunbc.serving.turn_admission.InadmissibleClassCeilingReached { held: _, ceiling: _ } =>
+      harness_no_candidate(acc: acc, note: gunbc.serving.turn_admission.serving_admission_detail(replica: replica, admission: admission), retryable: true)
+    gunbc.serving.turn_admission.InadmissibleUnexplainedOccupancy { occupants: _, seated: _ } =>
+      harness_no_candidate(acc: acc, note: gunbc.serving.turn_admission.serving_admission_detail(replica: replica, admission: admission), retryable: true)
+    gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } =>
+      harness_no_candidate(acc: acc, note: gunbc.serving.turn_admission.serving_admission_detail(replica: replica, admission: admission), retryable: false)
   }
 }
 
-fn harness_is_excluded(excluded: List<String>, key: NonEmptyStr) -> Bool {
+fn harness_is_excluded(excluded: std.types.List<String>, key: std.types.NonEmptyStr) -> Bool {
   any(excluded, k => k == (key as String))
 }
 
-fn harness_collect_candidates(session: ServingSessionRecord, routes: List<ServingRoute>, class: ServingCoTenancyClass, requirement: ServingModelRequirement, subject: HarnessTurnSubject, store: FabricStorageBinding, now: EpochSecs, excluded: List<String>) -> HarnessCandidates {
+fn harness_collect_candidates(session: gunbc.serving.turn_admission.ServingSessionRecord, routes: std.types.List<gunbc.serving.serving_enrollment.ServingRoute>, class: gunbc.serving.turn_admission.ServingCoTenancyClass, requirement: ServingModelRequirement, subject: HarnessTurnSubject, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, now: std.types.EpochSecs, excluded: std.types.List<String>) -> HarnessCandidates {
   let collected = fold(routes, init: HarnessCandidates { candidates: [], notes: [], retryable: false, owner_standing: none }, f: (acc, r) =>
     harness_add_candidate(acc: acc, session: session, route: r, class: class, requirement: requirement, subject: subject, store: store, now: now))
   let kept = filter(collected.candidates, c => !harness_is_excluded(excluded: excluded, key: c.key))
   harness_apply_session_attachment(session: session, collected: collected, kept: kept)
 }
 
-fn harness_apply_session_attachment(session: ServingSessionRecord, collected: HarnessCandidates, kept: List<HarnessCandidate>) -> HarnessCandidates {
+fn harness_apply_session_attachment(session: gunbc.serving.turn_admission.ServingSessionRecord, collected: HarnessCandidates, kept: std.types.List<HarnessCandidate>) -> HarnessCandidates {
   match session {
-    NoSessionRecord =>
+    gunbc.serving.turn_admission.NoSessionRecord =>
       HarnessCandidates { candidates: kept, notes: collected.notes, retryable: collected.retryable, owner_standing: collected.owner_standing }
-    SessionRecord { owner_launch: _, prefix_intact: _, last_turn: _ } => {
+    gunbc.serving.turn_admission.SessionRecord { owner_launch: _, prefix_intact: _, last_turn: _ } => {
       let owner_standing = collected.owner_standing
       let standing = match owner_standing {
-        Present { value: s } => s
-        Absent => serving_unread_when_owner_unprobed()
+        std.optional.Present { value: s } => s
+        std.optional.Absent => gunbc.serving.turn_admission.serving_unread_when_owner_unprobed()
       }
       fold(kept, init: HarnessCandidates {
         candidates: [],
         notes: collected.notes,
         retryable: collected.retryable,
         owner_standing: match owner_standing {
-          Present { value: s } => Present { value: s }
-          Absent => Present { value: standing }
+          std.optional.Present { value: s } => std.optional.Present { value: s }
+          std.optional.Absent => std.optional.Present { value: standing }
         },
       }, f: (acc, c) =>
-        match serving_session_placement(residency: standing, record: session, candidate_launch: replica_endpoint_launch_key(launch: c.launch)) {
-          PlacementFree =>
+        match gunbc.serving.turn_admission.serving_session_placement(residency: standing, record: session, candidate_launch: gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: c.launch)) {
+          gunbc.serving.turn_admission.PlacementFree =>
             HarnessCandidates { candidates: concat(acc.candidates, [c]), notes: acc.notes, retryable: acc.retryable, owner_standing: acc.owner_standing }
-          OwnedByAnotherReplica { owner: _ } =>
+          gunbc.serving.turn_admission.OwnedByAnotherReplica { owner: _ } =>
             HarnessCandidates {
               candidates: acc.candidates,
-              notes: concat(acc.notes, [join([rented_replica_wire(id: c.replica), ": this session is attached to another launch, so it is not moved to a different replica"], "")]),
+              notes: concat(acc.notes, [join([gunbc.serving.rented_replica.rented_replica_wire(id: c.replica), ": this session is attached to another launch, so it is not moved to a different replica"], "")]),
               retryable: true,
               owner_standing: acc.owner_standing,
             }
@@ -586,89 +461,89 @@ fn harness_apply_session_attachment(session: ServingSessionRecord, collected: Ha
   }
 }
 
-fn harness_note_owner_standing(acc: HarnessCandidates, session: ServingSessionRecord, launch: ReplicaEndpointLaunch, engine: HarnessEngineReading, incarnation: ReplicaIncarnationStanding) -> HarnessCandidates {
+fn harness_note_owner_standing(acc: HarnessCandidates, session: gunbc.serving.turn_admission.ServingSessionRecord, launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, engine: gunbc.harness.harness_backend.HarnessEngineReading, incarnation: gunbc.serving.replica_incarnation.ReplicaIncarnationStanding) -> HarnessCandidates {
   match session {
-    NoSessionRecord => acc
-    SessionRecord { owner_launch: owner, prefix_intact: _, last_turn: _ } => {
-      let key = replica_endpoint_launch_key(launch: launch)
+    gunbc.serving.turn_admission.NoSessionRecord => acc
+    gunbc.serving.turn_admission.SessionRecord { owner_launch: owner, prefix_intact: _, last_turn: _ } => {
+      let key = gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: launch)
       if (owner as String) != (key as String) {
         acc
       } else {
         HarnessCandidates {
           candidates: acc.candidates, notes: acc.notes, retryable: acc.retryable,
-          owner_standing: Present { value: harness_owner_residency(session: session, key: key, incarnation: incarnation) },
+          owner_standing: std.optional.Present { value: harness_owner_residency(session: session, key: key, incarnation: incarnation) },
         }
       }
     }
   }
 }
 
-fn harness_owner_residency(session: ServingSessionRecord, key: NonEmptyStr, incarnation: ReplicaIncarnationStanding) -> ServingSessionResidency {
+fn harness_owner_residency(session: gunbc.serving.turn_admission.ServingSessionRecord, key: std.types.NonEmptyStr, incarnation: gunbc.serving.replica_incarnation.ReplicaIncarnationStanding) -> gunbc.serving.turn_admission.ServingSessionResidency {
   match incarnation {
-    ReplicaIncarnationUnread { obligation: o } => ResidencyUnread { obligation: o }
-    ReplicaIncarnationBound { incarnation: inc } =>
-      if (replica_endpoint_launch_key(launch: inc.launch) as String) != (key as String) {
-        ResidencyUnread { obligation: replica_incarnation_unverified_obligation }
+    gunbc.serving.replica_incarnation.ReplicaIncarnationUnread { obligation: o } => gunbc.serving.turn_admission.ResidencyUnread { obligation: o }
+    gunbc.serving.replica_incarnation.ReplicaIncarnationBound { incarnation: inc } =>
+      if (gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: inc.launch) as String) != (key as String) {
+        gunbc.serving.turn_admission.ResidencyUnread { obligation: gunbc.serving.replica_endpoint_launch.replica_incarnation_unverified_obligation }
       } else {
-        serving_session_standing(record: session, current_launch: key, host: HostTierUnread, gpu: GpuPrefixUnread)
+        gunbc.serving.turn_admission.serving_session_standing(record: session, current_launch: key, host: gunbc.serving.turn_admission.HostTierUnread, gpu: gunbc.serving.turn_admission.GpuPrefixUnread)
       }
   }
 }
 
-fn harness_observe_incarnation(endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, attempt: String) -> ReplicaIncarnationStanding {
-  rented_incarnation_standing(index: rented_cohort_index, authorizations: rented_host_authorizations, clock: RentedHostClockUnread, endpoint: endpoint, launch: launch, attempt_raw: attempt)
+fn harness_observe_incarnation(endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint, launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, attempt: String) -> gunbc.serving.replica_incarnation.ReplicaIncarnationStanding {
+  gunbc.serving.rented_enrollment.rented_incarnation_standing(index: gunbc.serving.rented_enrollment.rented_cohort_index, authorizations: gunbc.serving.rented_host_grant.rented_host_authorizations, clock: gunbc.serving.rented_host_grant.RentedHostClockUnread, endpoint: endpoint, launch: launch, attempt_raw: attempt)
 }
 
-fn harness_candidate_for_key(candidates: List<HarnessCandidate>, key: NonEmptyStr) -> HarnessCandidate? {
+fn harness_candidate_for_key(candidates: std.types.List<HarnessCandidate>, key: std.types.NonEmptyStr) -> HarnessCandidate? {
   let named = filter(candidates, c => (c.key as String) == (key as String))
   if count(named) > 1 { none } else { first(named) }
 }
 
 type HarnessSeatReference {
-  attempt: NonEmptyStr
-  offer_key: NonEmptyStr
-  stamped_at: EpochSecs
-  round: Nat
-  head: NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  offer_key: std.types.NonEmptyStr
+  stamped_at: std.types.EpochSecs
+  round: std.nat.Nat
+  head: std.types.NonEmptyStr
 }
 
-fn harness_seat_reference_wire(r: HarnessSeatReference) -> NonEmptyStr {
+fn harness_seat_reference_wire(r: HarnessSeatReference) -> std.types.NonEmptyStr {
   join([
     to_string(string_length(s: r.attempt as String)), ":", r.attempt as String,
     "@", to_string(r.stamped_at), "#", to_string(r.round), "/",
     to_string(string_length(s: r.offer_key as String)), ":", r.offer_key as String,
     "^", r.head as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn harness_seat_reference_record(attempt: NonEmptyStr, offer_key: NonEmptyStr, now: EpochSecs, round: Nat, head: NonEmptyStr) -> HarnessSeatReference {
+fn harness_seat_reference_record(attempt: std.types.NonEmptyStr, offer_key: std.types.NonEmptyStr, now: std.types.EpochSecs, round: std.nat.Nat, head: std.types.NonEmptyStr) -> HarnessSeatReference {
   HarnessSeatReference { attempt: attempt, offer_key: offer_key, stamped_at: now, round: round, head: head }
 }
 
-fn harness_seat_reference(attempt: NonEmptyStr, offer_key: NonEmptyStr, now: EpochSecs, round: Nat, head: NonEmptyStr) -> NonEmptyStr {
+fn harness_seat_reference(attempt: std.types.NonEmptyStr, offer_key: std.types.NonEmptyStr, now: std.types.EpochSecs, round: std.nat.Nat, head: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   harness_seat_reference_wire(r: harness_seat_reference_record(attempt: attempt, offer_key: offer_key, now: now, round: round, head: head))
 }
 
-fn harness_head_word(head: HeadExpectation) -> NonEmptyStr {
+fn harness_head_word(head: product.capacity.event_chain.HeadExpectation) -> std.types.NonEmptyStr {
   match head {
-    HeadAbsent => "empty" as NonEmptyStr
-    HeadAt { id: i } => i as NonEmptyStr
+    product.capacity.event_chain.HeadAbsent => "empty" as std.types.NonEmptyStr
+    product.capacity.event_chain.HeadAt { id: i } => i as std.types.NonEmptyStr
   }
 }
 
 type HarnessAcquisition
   = AcquisitionGranted { binding: HarnessSeatBinding }
-  | AcquisitionLost { key: NonEmptyStr, detail: String }
+  | AcquisitionLost { key: std.types.NonEmptyStr, detail: String }
   | AcquisitionRefused { detail: String }
 
-fn harness_fence_grant(candidate: HarnessCandidate, class: ServingCoTenancyClass, store: FabricStorageBinding, partition: PartitionId, shape: HarnessWireShape, grant: LeaseGrant, seat: HarnessSeatReference, now: EpochSecs) -> HarnessAcquisition {
-  match serving_availability_after_launch_read(endpoint: candidate.endpoint, expected: candidate.launch, observation: harness_observe_engine_at(endpoint: candidate.endpoint, at: now).launch, now: to_string(now)).reading {
-    EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: o } => {
-      let released = release_retry(store: store, partition: partition, ceiling: candidate.ceiling, reference: grant.reference, reason: "the engine could not be identified after the seat was granted" as NonEmptyStr, now: now)
+fn harness_fence_grant(candidate: HarnessCandidate, class: gunbc.serving.turn_admission.ServingCoTenancyClass, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, shape: gunbc.harness.harness_wire.HarnessWireShape, grant: product.capacity.lease.LeaseGrant, seat: HarnessSeatReference, now: std.types.EpochSecs) -> HarnessAcquisition {
+  match gunbc.serving.serving_availability.serving_availability_after_launch_read(endpoint: candidate.endpoint, expected: candidate.launch, observation: gunbc.harness.harness_backend.harness_observe_engine_at(endpoint: candidate.endpoint, at: now).launch, now: to_string(now)).reading {
+    gunbc.serving.serving_availability.EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: o } => {
+      let released = release_retry(store: store, partition: partition, ceiling: candidate.ceiling, reference: grant.reference, reason: "the engine could not be identified after the seat was granted" as std.types.NonEmptyStr, now: now)
       AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: join([o as String, " (seat ", harness_seat_release_wire(r: released), ")"], "")) }
     }
-    EndpointProcessWasReplaced { endpoint: _, expected: _, observed: _, observed_at: _, receipt: _ } =>
-        match release_retry(store: store, partition: partition, ceiling: candidate.ceiling, reference: grant.reference, reason: "the engine was replaced between selection and acquisition" as NonEmptyStr, now: now) {
+    gunbc.serving.serving_availability.EndpointProcessWasReplaced { endpoint: _, expected: _, observed: _, observed_at: _, receipt: _ } =>
+        match release_retry(store: store, partition: partition, ceiling: candidate.ceiling, reference: grant.reference, reason: "the engine was replaced between selection and acquisition" as std.types.NonEmptyStr, now: now) {
           HarnessHostedCredentialRemoved =>
             AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: "a fleet seat release answered as a hosted credential removal; the seat may still be held") }
           HarnessSeatReleased { partition: _ } =>
@@ -679,14 +554,14 @@ fn harness_fence_grant(candidate: HarnessCandidate, class: ServingCoTenancyClass
           HarnessSeatReleaseRefused { detail: why } =>
             AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: join(["the engine was replaced between selection and acquisition and the seat could NOT be released, so this turn is not placed elsewhere while that seat may still be held: ", why], "")) }
         }
-    EndpointProcessUnchanged { endpoint: _, launch: _, observed_at: _, receipt: _ } =>
+    gunbc.serving.serving_availability.EndpointProcessUnchanged { endpoint: _, launch: _, observed_at: _, receipt: _ } =>
         AcquisitionGranted {
           binding: HarnessSeatBound {
-            url: harness_backend_url_for_endpoint(shape: shape, endpoint: candidate.endpoint),
+            url: gunbc.harness.harness_wire.harness_backend_url_for_endpoint(shape: shape, endpoint: candidate.endpoint),
             grant: grant,
             partition: partition,
             ceiling: candidate.ceiling,
-            replica_wire: rented_replica_wire(id: candidate.replica),
+            replica_wire: gunbc.serving.rented_replica.rented_replica_wire(id: candidate.replica),
             launch: candidate.launch,
             store: store,
             model: candidate.model,
@@ -698,32 +573,32 @@ fn harness_fence_grant(candidate: HarnessCandidate, class: ServingCoTenancyClass
   }
 }
 
-fn harness_acquire_on(candidate: HarnessCandidate, class: ServingCoTenancyClass, store: FabricStorageBinding, shape: HarnessWireShape, actor: NonEmptyStr, attempt: NonEmptyStr, policy: LeasePolicy, now: EpochSecs, round: Nat) -> HarnessAcquisition {
+fn harness_acquire_on(candidate: HarnessCandidate, class: gunbc.serving.turn_admission.ServingCoTenancyClass, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, shape: gunbc.harness.harness_wire.HarnessWireShape, actor: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, policy: product.capacity.lease.LeasePolicy, now: std.types.EpochSecs, round: std.nat.Nat) -> HarnessAcquisition {
   {
       let partition = harness_seat_partition(replica: candidate.replica, class: class, ceiling: candidate.ceiling)
       let root = harness_seat_pool_root(partition: partition, ceiling: candidate.ceiling)
-      match event_log_observe_head(store: store, partition: partition) {
-        HeadObservationRefused { cause: c } =>
-          AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: join(["the partition head could not be read, so no unique acquisition reference exists: ", event_log_refusal_wire(cause: c)], "")) }
-        HeadObserved { head: h } => {
+      match gunbc.fabric.fabric_event_log.event_log_observe_head(store: store, partition: partition) {
+        gunbc.fabric.fabric_event_log.HeadObservationRefused { cause: c } =>
+          AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: join(["the partition head could not be read, so no unique acquisition reference exists: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "")) }
+        gunbc.fabric.fabric_event_log.HeadObserved { head: h } => {
       let seat = harness_seat_reference_record(attempt: attempt, offer_key: candidate.key, now: now, round: round, head: harness_head_word(head: h))
-      let request = SeatRequest {
+      let request = product.capacity.pool_events.SeatRequest {
         reference: harness_seat_reference_wire(r: seat),
-        amount: Measure { count: 1 },
+        amount: std.measure.Measure { count: 1 },
         at: now,
         term_seconds: policy.maximum_duration_seconds,
       }
-      match fabric_seat_acquire(store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, attempts: 3, budget: 4096) {
-        SeatGranted { grant: g, generation: _, attempts_used: _ } =>
+      match gunbc.fabric.fabric_event_log.fabric_seat_acquire(store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, attempts: 3, budget: 4096) {
+        gunbc.fabric.fabric_event_log.SeatGranted { grant: g, generation: _, attempts_used: _ } =>
           harness_fence_grant(candidate: candidate, class: class, store: store, partition: partition, shape: shape, grant: g, seat: seat, now: now)
-        SeatFull { wire: w, attempts_used: _ } =>
+        gunbc.fabric.fabric_event_log.SeatFull { wire: w, attempts_used: _ } =>
           AcquisitionLost { key: candidate.key, detail: seat_bind_detail(replica: candidate.replica, text: w) }
-        SeatContended { attempts: a, lost: l } =>
-          AcquisitionLost { key: candidate.key, detail: seat_bind_detail(replica: candidate.replica, text: join(["the seat compare-and-set was contended ", to_string(a), " times; the last: ", head_loss_wire(loss: l)], "")) }
-        SeatAcquireRefused { step: st, reason: why, attempts_used: _ } =>
+        gunbc.fabric.fabric_event_log.SeatContended { attempts: a, lost: l } =>
+          AcquisitionLost { key: candidate.key, detail: seat_bind_detail(replica: candidate.replica, text: join(["the seat compare-and-set was contended ", to_string(a), " times; the last: ", gunbc.fabric.fabric_event_log.head_loss_wire(loss: l)], "")) }
+        gunbc.fabric.fabric_event_log.SeatAcquireRefused { step: st, reason: why, attempts_used: _ } =>
           AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: join([st, ": ", why], "")) }
-        SeatStoreRefused { cause: c, attempts_used: _ } =>
-          AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: join(["fabric DB: ", event_log_refusal_wire(cause: c)], "")) }
+        gunbc.fabric.fabric_event_log.SeatStoreRefused { cause: c, attempts_used: _ } =>
+          AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: join(["fabric DB: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "")) }
       }
         }
       }
@@ -732,22 +607,22 @@ fn harness_acquire_on(candidate: HarnessCandidate, class: ServingCoTenancyClass,
 
 type PlacementRound {
   done: HarnessSeatBinding?
-  excluded: List<String>
-  notes: List<String>
+  excluded: std.types.List<String>
+  notes: std.types.List<String>
   retryable: Bool
-  ready: Nat
-  recovery: List<RecoveryEvent>
+  ready: std.nat.Nat
+  recovery: std.types.List<gunbc.serving.caller_backlog.RecoveryEvent>
 }
 
-fn harness_probe_event(ready: Nat) -> RecoveryEvent {
-  RecoveryEvent { kind: RecoveryProbe, succeeded: !(ready == 0) }
+fn harness_probe_event(ready: std.nat.Nat) -> gunbc.serving.caller_backlog.RecoveryEvent {
+  gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryProbe, succeeded: !(ready == 0) }
 }
 
-fn harness_request_event(succeeded: Bool) -> RecoveryEvent {
-  RecoveryEvent { kind: RecoveryRequest, succeeded: succeeded }
+fn harness_request_event(succeeded: Bool) -> gunbc.serving.caller_backlog.RecoveryEvent {
+  gunbc.serving.caller_backlog.RecoveryEvent { kind: gunbc.serving.caller_backlog.RecoveryRequest, succeeded: succeeded }
 }
 
-fn harness_nothing_placed(notes: List<String>, retryable: Bool) -> HarnessSeatBinding {
+fn harness_nothing_placed(notes: std.types.List<String>, retryable: Bool) -> HarnessSeatBinding {
   if retryable {
     HarnessSeatPending { detail: join(["no serving group can take this turn now: ", join(notes, "; ")], "") }
   } else {
@@ -755,62 +630,62 @@ fn harness_nothing_placed(notes: List<String>, retryable: Bool) -> HarnessSeatBi
   }
 }
 
-fn harness_placement_grant_duration(policy: LeasePolicy) -> GrantDuration {
-  EstimatedGrantDuration { seconds: second(count: policy.maximum_duration_seconds) }
+fn harness_placement_grant_duration(policy: product.capacity.lease.LeasePolicy) -> product.fabric.supply.GrantDuration {
+  product.fabric.supply.EstimatedGrantDuration { seconds: std.measure.second(count: policy.maximum_duration_seconds) }
 }
 
-fn harness_placement_round(acc: PlacementRound, session: ServingSessionRecord, class: ServingCoTenancyClass, requirement: ServingModelRequirement, subject: HarnessTurnSubject, store: FabricStorageBinding, shape: HarnessWireShape, actor: NonEmptyStr, attempt: NonEmptyStr, policy: LeasePolicy, now: EpochSecs, round: Nat, routes: List<ServingRoute>) -> PlacementRound {
+fn harness_placement_round(acc: PlacementRound, session: gunbc.serving.turn_admission.ServingSessionRecord, class: gunbc.serving.turn_admission.ServingCoTenancyClass, requirement: ServingModelRequirement, subject: HarnessTurnSubject, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, shape: gunbc.harness.harness_wire.HarnessWireShape, actor: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, policy: product.capacity.lease.LeasePolicy, now: std.types.EpochSecs, round: std.nat.Nat, routes: std.types.List<gunbc.serving.serving_enrollment.ServingRoute>) -> PlacementRound {
   match acc.done {
-    Present { value: _ } => acc
-    Absent => {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => {
       let collected = harness_collect_candidates(session: session, routes: routes, class: class, requirement: requirement, subject: subject, store: store, now: now, excluded: acc.excluded)
       let notes = concat(acc.notes, collected.notes)
       let retryable = acc.retryable || collected.retryable
-      let ready = fold(collected.candidates, init: Zero, f: (n, _) => Succ { prev: n })
+      let ready = fold(collected.candidates, init: std.nat.Zero, f: (n, _) => std.nat.Succ { prev: n })
       let probed = concat(acc.recovery, [harness_probe_event(ready: ready)])
       match harness_select_supply(
         admission: subject.admission,
         requirements: subject.work.requirements,
         candidates: map(collected.candidates, c => c.offer),
         duration: harness_placement_grant_duration(policy: policy),
-        tie: AffinityKeyedRendezvous,
-        affinity: actor as PlacementAffinityKey,
+        tie: product.fabric.supply.AffinityKeyedRendezvous,
+        affinity: actor as product.fabric.supply.PlacementAffinityKey,
       ) {
-        NoAdmissibleOffer { considered: _ } =>
+        product.fabric.selection.NoAdmissibleOffer { considered: _ } =>
           PlacementRound {
-            done: Present { value: harness_nothing_placed(notes: notes, retryable: retryable) },
+            done: std.optional.Present { value: harness_nothing_placed(notes: notes, retryable: retryable) },
             excluded: acc.excluded,
             notes: notes,
             retryable: retryable,
             ready: ready,
             recovery: probed,
           }
-        EqualCostTieUnresolved { digest: d, cause: c, considered: _ } =>
+        product.fabric.selection.EqualCostTieUnresolved { digest: d, cause: c, considered: _ } =>
           PlacementRound {
-            done: Present { value: HarnessSeatRefused { detail: join(["two serving offers produced the same rendezvous digest ", d as String, ": ", affinity_collision_wire(c: c), ", so the tie policy could not choose between them"], "") } },
+            done: std.optional.Present { value: HarnessSeatRefused { detail: join(["two serving offers produced the same rendezvous digest ", d as String, ": ", product.fabric.selection.affinity_collision_wire(c: c), ", so the tie policy could not choose between them"], "") } },
             excluded: acc.excluded,
             notes: notes,
             retryable: retryable,
             ready: ready,
             recovery: probed,
           }
-        OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } =>
+        product.fabric.selection.OfferSelected { candidate: sel, cost: _, basis: _, horizon: _, considered: _, tie_policy: _ } =>
           match harness_candidate_for_key(candidates: collected.candidates, key: sel.candidate.offer.id.key) {
-            Absent =>
+            std.optional.Absent =>
               PlacementRound {
-                done: Present { value: HarnessSeatRefused { detail: join(["selection returned an offer key naming no candidate: ", sel.candidate.offer.id.key as String], "") } },
+                done: std.optional.Present { value: HarnessSeatRefused { detail: join(["selection returned an offer key naming no candidate: ", sel.candidate.offer.id.key as String], "") } },
                 excluded: acc.excluded,
                 notes: notes,
                 retryable: retryable,
                 ready: ready,
                 recovery: probed,
               }
-            Present { value: c } =>
+            std.optional.Present { value: c } =>
               match harness_acquire_on(candidate: c, class: class, store: store, shape: shape, actor: actor, attempt: attempt, policy: policy, now: now, round: round) {
                 AcquisitionGranted { binding: b } =>
-                  PlacementRound { done: Present { value: b }, excluded: acc.excluded, notes: notes, retryable: retryable, ready: ready, recovery: concat(probed, [harness_request_event(succeeded: true)]) }
+                  PlacementRound { done: std.optional.Present { value: b }, excluded: acc.excluded, notes: notes, retryable: retryable, ready: ready, recovery: concat(probed, [harness_request_event(succeeded: true)]) }
                 AcquisitionRefused { detail: d } =>
-                  PlacementRound { done: Present { value: HarnessSeatRefused { detail: d } }, excluded: acc.excluded, notes: notes, retryable: retryable, ready: ready, recovery: concat(probed, [harness_request_event(succeeded: false)]) }
+                  PlacementRound { done: std.optional.Present { value: HarnessSeatRefused { detail: d } }, excluded: acc.excluded, notes: notes, retryable: retryable, ready: ready, recovery: concat(probed, [harness_request_event(succeeded: false)]) }
                 AcquisitionLost { key: k, detail: d } =>
                   PlacementRound { done: none, excluded: concat(acc.excluded, [k as String]), notes: concat(notes, [d]), retryable: true, ready: ready, recovery: probed }
               }
@@ -820,101 +695,101 @@ fn harness_placement_round(acc: PlacementRound, session: ServingSessionRecord, c
   }
 }
 
-data harness_seat_retry_law: RetryLaw = RetryLaw {
-  initial_delay: second(count: 0),
-  delay_cap: second(count: 1),
+data harness_seat_retry_law: std.retry_law.RetryLaw = std.retry_law.RetryLaw {
+  initial_delay: std.measure.second(count: 0),
+  delay_cap: std.measure.second(count: 1),
   real_work_failure_bound: 3,
 }
 
-data harness_placement_rounds: Nat = harness_seat_retry_law.real_work_failure_bound
+data harness_placement_rounds: std.nat.Nat = harness_seat_retry_law.real_work_failure_bound
 
 type HarnessCallerTurn {
-  dispatch_node: NonEmptyStr
-  ordinal: Nat
-  state_root: NonEmptyStr
+  dispatch_node: std.types.NonEmptyStr
+  ordinal: std.nat.Nat
+  state_root: std.types.NonEmptyStr
 }
 
 fn harness_caller_turn(dispatch_node: String, turn_ordinal: Int, state_root: String) -> HarnessCallerTurn? {
-  if trim(dispatch_node) == "" || trim(state_root) == "" {
+  if std.algebra.trim(dispatch_node) == "" || std.algebra.trim(state_root) == "" {
     none
   } else {
-    match checked_int_to_nat(n: turn_ordinal) {
-      Absent => none
-      Present { value: o } => Present { value: HarnessCallerTurn { dispatch_node: dispatch_node as NonEmptyStr, ordinal: o, state_root: state_root as NonEmptyStr } }
+    match std.checked_arithmetic.checked_int_to_nat(n: turn_ordinal) {
+      std.optional.Absent => none
+      std.optional.Present { value: o } => std.optional.Present { value: HarnessCallerTurn { dispatch_node: dispatch_node as std.types.NonEmptyStr, ordinal: o, state_root: state_root as std.types.NonEmptyStr } }
     }
   }
 }
 
 type HarnessCallerHold {
-  work: LogicalWorkId
-  root: NonEmptyStr
+  work: gunbc.serving.caller_backlog.LogicalWorkId
+  root: std.types.NonEmptyStr
 }
 
 type HarnessCallerAdmission
   = HarnessCallerHeld { hold: HarnessCallerHold }
   | HarnessCallerRefused { detail: String }
 
-fn harness_caller_terminal_wire(phase: CallerWorkPhase) -> String {
+fn harness_caller_terminal_wire(phase: gunbc.serving.caller_backlog.CallerWorkPhase) -> String {
   match phase {
-    WorkWaiting => "the logical work is waiting"
-    WorkCompleted => "logical work already completed"
-    WorkCancelled => "cancellation is terminal"
-    WorkRecoveryBoundExceeded { deficit: d } => recovery_deficit_text(deficit: d) as String
+    gunbc.serving.caller_backlog.WorkWaiting => "the logical work is waiting"
+    gunbc.serving.caller_backlog.WorkCompleted => "logical work already completed"
+    gunbc.serving.caller_backlog.WorkCancelled => "cancellation is terminal"
+    gunbc.serving.caller_backlog.WorkRecoveryBoundExceeded { deficit: d } => gunbc.serving.caller_backlog.recovery_deficit_text(deficit: d) as String
   }
 }
 
-fn harness_seat_ref_wire(seat: SeatRef?) -> String {
+fn harness_seat_ref_wire(seat: gunbc.serving.caller_backlog.SeatRef?) -> String {
   match seat {
-    Absent => "no seat"
-    Present { value: held } => join(["reservation ", held.reservation as String, " in partition ", held.partition as String], "")
+    std.optional.Absent => "no seat"
+    std.optional.Present { value: held } => join(["reservation ", held.reservation as String, " in partition ", held.partition as String], "")
   }
 }
 
 fn harness_caller_admit(turn: HarnessCallerTurn) -> HarnessCallerAdmission {
-  match logical_work_id_of(key: DispatchTurnKey { dispatch_node: turn.dispatch_node, ordinal: turn.ordinal }) {
-    WorkIdKeyNotOctets { observed: o } => HarnessCallerRefused { detail: join(["the dispatch turn key is not octets (observed ", to_string(o), ")"], "") }
-    WorkIdDerived { work: w } => {
+  match gunbc.serving.caller_backlog.logical_work_id_of(key: (gunbc.serving.caller_backlog.DispatchTurnKey { dispatch_node: turn.dispatch_node, ordinal: turn.ordinal })) {
+    gunbc.serving.caller_backlog.WorkIdKeyNotOctets { observed: o } => HarnessCallerRefused { detail: join(["the dispatch turn key is not octets (observed ", to_string(o), ")"], "") }
+    gunbc.serving.caller_backlog.WorkIdDerived { work: w } => {
       let hold = HarnessCallerHold { work: w, root: turn.state_root }
-      match resume_waiting_durable(root: turn.state_root, work: w) {
-        DurableResumedWaiting { record: _ } => HarnessCallerHeld { hold: hold }
-        DurableResumedTerminal { phase: p } => HarnessCallerRefused { detail: harness_caller_terminal_wire(phase: p) }
-        DurableResumeStoreUnreadable { detail: d } => HarnessCallerRefused { detail: join(["the caller backlog slot is unreadable: ", d as String], "") }
-        DurableResumePayloadUndecodable => HarnessCallerRefused { detail: "the caller backlog slot does not decode" }
-        DurableResumeWorkMismatch => HarnessCallerRefused { detail: "the caller backlog slot names different work" }
-        DurableResumeUnknownWork =>
-          match persist_waiting_durable(root: turn.state_root, snapshot: empty_caller_backlog, work: w, seat: none) {
-            DurableWaitingPersisted { record: _ } => HarnessCallerHeld { hold: hold }
-            DurablePersistIdempotent { record: _ } => HarnessCallerHeld { hold: hold }
-            DurablePhasePersisted { record: _ } => HarnessCallerRefused { detail: "persisting a waiting record answered a phase transition" }
-            DurablePersistRefusedTerminal { phase: p } => HarnessCallerRefused { detail: harness_caller_terminal_wire(phase: p) }
-            DurablePersistStoreRefused { detail: d } => HarnessCallerRefused { detail: join(["the caller backlog could not be written: ", d as String], "") }
-            DurablePersistKeyNotSlotAddressable { work: _ } => HarnessCallerRefused { detail: "the work id is not a slot-addressable key" }
-            DurablePersistPayloadUnencodable { reason: r } => HarnessCallerRefused { detail: r as String }
-            DurablePersistUnknownWork => HarnessCallerRefused { detail: "the work vanished while it was persisted" }
-            DurablePersistDuplicate => HarnessCallerRefused { detail: "the caller backlog holds duplicate records for this work" }
+      match gunbc.serving.caller_backlog.resume_waiting_durable(root: turn.state_root, work: w) {
+        gunbc.serving.caller_backlog.DurableResumedWaiting { record: _ } => HarnessCallerHeld { hold: hold }
+        gunbc.serving.caller_backlog.DurableResumedTerminal { phase: p } => HarnessCallerRefused { detail: harness_caller_terminal_wire(phase: p) }
+        gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: d } => HarnessCallerRefused { detail: join(["the caller backlog slot is unreadable: ", d as String], "") }
+        gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => HarnessCallerRefused { detail: "the caller backlog slot does not decode" }
+        gunbc.serving.caller_backlog.DurableResumeWorkMismatch => HarnessCallerRefused { detail: "the caller backlog slot names different work" }
+        gunbc.serving.caller_backlog.DurableResumeUnknownWork =>
+          match gunbc.serving.caller_backlog.persist_waiting_durable(root: turn.state_root, snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: w, seat: none) {
+            gunbc.serving.caller_backlog.DurableWaitingPersisted { record: _ } => HarnessCallerHeld { hold: hold }
+            gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => HarnessCallerHeld { hold: hold }
+            gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => HarnessCallerRefused { detail: "persisting a waiting record answered a phase transition" }
+            gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: p } => HarnessCallerRefused { detail: harness_caller_terminal_wire(phase: p) }
+            gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: d } => HarnessCallerRefused { detail: join(["the caller backlog could not be written: ", d as String], "") }
+            gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => HarnessCallerRefused { detail: "the work id is not a slot-addressable key" }
+            gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: r } => HarnessCallerRefused { detail: r as String }
+            gunbc.serving.caller_backlog.DurablePersistUnknownWork => HarnessCallerRefused { detail: "the work vanished while it was persisted" }
+            gunbc.serving.caller_backlog.DurablePersistDuplicate => HarnessCallerRefused { detail: "the caller backlog holds duplicate records for this work" }
           }
       }
     }
   }
 }
 
-data harness_recovery_bound: Nat = 8
+data harness_recovery_bound: std.nat.Nat = 8
 
-fn harness_note_round_recovery(hold: HarnessCallerHold, events: List<RecoveryEvent>) -> String? {
+fn harness_note_round_recovery(hold: HarnessCallerHold, events: std.types.List<gunbc.serving.caller_backlog.RecoveryEvent>) -> String? {
   fold(events, init: none, f: (acc, e) =>
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        match note_recovery_durable(root: hold.root, snapshot: empty_caller_backlog, work: hold.work, event: e, bound: harness_recovery_bound) {
-          DurableWaitingPersisted { record: _ } => none
-          DurablePhasePersisted { record: _ } => none
-          DurablePersistIdempotent { record: _ } => none
-          DurablePersistRefusedTerminal { phase: p } => Present { value: harness_caller_terminal_wire(phase: p) }
-          DurablePersistStoreRefused { detail: d } => Present { value: d as String }
-          DurablePersistKeyNotSlotAddressable { work: _ } => Present { value: "the work id is not a slot-addressable key" }
-          DurablePersistPayloadUnencodable { reason: r } => Present { value: r as String }
-          DurablePersistUnknownWork => Present { value: "the work vanished while recovery was noted" }
-          DurablePersistDuplicate => Present { value: "the caller backlog holds duplicate records for this work" }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        match gunbc.serving.caller_backlog.note_recovery_durable(root: hold.root, snapshot: gunbc.serving.caller_backlog.empty_caller_backlog, work: hold.work, event: e, bound: harness_recovery_bound) {
+          gunbc.serving.caller_backlog.DurableWaitingPersisted { record: _ } => none
+          gunbc.serving.caller_backlog.DurablePhasePersisted { record: _ } => none
+          gunbc.serving.caller_backlog.DurablePersistIdempotent { record: _ } => none
+          gunbc.serving.caller_backlog.DurablePersistRefusedTerminal { phase: p } => std.optional.Present { value: harness_caller_terminal_wire(phase: p) }
+          gunbc.serving.caller_backlog.DurablePersistStoreRefused { detail: d } => std.optional.Present { value: d as String }
+          gunbc.serving.caller_backlog.DurablePersistKeyNotSlotAddressable { work: _ } => std.optional.Present { value: "the work id is not a slot-addressable key" }
+          gunbc.serving.caller_backlog.DurablePersistPayloadUnencodable { reason: r } => std.optional.Present { value: r as String }
+          gunbc.serving.caller_backlog.DurablePersistUnknownWork => std.optional.Present { value: "the work vanished while recovery was noted" }
+          gunbc.serving.caller_backlog.DurablePersistDuplicate => std.optional.Present { value: "the caller backlog holds duplicate records for this work" }
         }
     })
 }
@@ -922,7 +797,7 @@ fn harness_note_round_recovery(hold: HarnessCallerHold, events: List<RecoveryEve
 fn harness_refuse_after_release(outcome: HarnessSeatBinding, detail: String) -> HarnessSeatBinding {
   match outcome {
     HarnessSeatBound { url: _, grant: _, partition: _, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: _ } => {
-      let released = harness_release_seat(binding: outcome, reason: "the caller's durable record refused this placement" as NonEmptyStr)
+      let released = harness_release_seat(binding: outcome, reason: "the caller's durable record refused this placement" as std.types.NonEmptyStr)
       HarnessSeatRefused { detail: join([detail, " (seat ", harness_seat_release_wire(r: released), ")"], "") }
     }
     HarnessSeatRefused { detail: _ } => HarnessSeatRefused { detail: detail }
@@ -932,71 +807,71 @@ fn harness_refuse_after_release(outcome: HarnessSeatBinding, detail: String) -> 
   }
 }
 
-fn harness_pending_keeps_waiting(hold: HarnessCallerHold, ready: Nat, detail: String) -> HarnessSeatBinding {
-  match resume_waiting_durable(root: hold.root, work: hold.work) {
-    DurableResumedWaiting { record: r } =>
-      match resume_from_snapshot(snapshot: apply_ready_supply_law(law: KeepWaitingAcrossZeroSupply, snapshot: CallerBacklogSnapshot { records: [r] }, work: hold.work, ready: ready), work: hold.work) {
-        ResumedWaiting { record: kept } =>
-          match caller_retry_disposition(record: kept) {
-            RetryComeBack { work: _ } => HarnessSeatPending { detail: detail }
-            RetryTerminal { work: _, cause: c } => HarnessSeatRefused { detail: c as String }
+fn harness_pending_keeps_waiting(hold: HarnessCallerHold, ready: std.nat.Nat, detail: String) -> HarnessSeatBinding {
+  match gunbc.serving.caller_backlog.resume_waiting_durable(root: hold.root, work: hold.work) {
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } =>
+      match gunbc.serving.caller_backlog.resume_from_snapshot(snapshot: gunbc.serving.caller_backlog.apply_ready_supply_law(law: gunbc.serving.caller_backlog.KeepWaitingAcrossZeroSupply, snapshot: (gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [r] }), work: hold.work, ready: ready), work: hold.work) {
+        gunbc.serving.caller_backlog.ResumedWaiting { record: kept } =>
+          match gunbc.serving.caller_backlog.caller_retry_disposition(record: kept) {
+            gunbc.serving.caller_backlog.RetryComeBack { work: _ } => HarnessSeatPending { detail: detail }
+            gunbc.serving.caller_backlog.RetryTerminal { work: _, cause: c } => HarnessSeatRefused { detail: c as String }
           }
-        ResumedTerminal { phase: p } => HarnessSeatRefused { detail: harness_caller_terminal_wire(phase: p) }
-        ResumeUnknownWork => HarnessSeatRefused { detail: "the waiting record was dropped" }
-        ResumeDuplicateWork => HarnessSeatRefused { detail: "the caller backlog holds duplicate records for this work" }
+        gunbc.serving.caller_backlog.ResumedTerminal { phase: p } => HarnessSeatRefused { detail: harness_caller_terminal_wire(phase: p) }
+        gunbc.serving.caller_backlog.ResumeUnknownWork => HarnessSeatRefused { detail: "the waiting record was dropped" }
+        gunbc.serving.caller_backlog.ResumeDuplicateWork => HarnessSeatRefused { detail: "the caller backlog holds duplicate records for this work" }
       }
-    DurableResumedTerminal { phase: p } => HarnessSeatRefused { detail: harness_caller_terminal_wire(phase: p) }
-    DurableResumeUnknownWork => HarnessSeatRefused { detail: "the waiting record is absent" }
-    DurableResumeStoreUnreadable { detail: d } => HarnessSeatRefused { detail: d as String }
-    DurableResumePayloadUndecodable => HarnessSeatRefused { detail: "the caller backlog slot does not decode" }
-    DurableResumeWorkMismatch => HarnessSeatRefused { detail: "the caller backlog slot names different work" }
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: p } => HarnessSeatRefused { detail: harness_caller_terminal_wire(phase: p) }
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => HarnessSeatRefused { detail: "the waiting record is absent" }
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: d } => HarnessSeatRefused { detail: d as String }
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => HarnessSeatRefused { detail: "the caller backlog slot does not decode" }
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => HarnessSeatRefused { detail: "the caller backlog slot names different work" }
   }
 }
 
 type HarnessPredecessor
-  = HarnessPredecessorClaimable { expected: SeatRef? }
+  = HarnessPredecessorClaimable { expected: gunbc.serving.caller_backlog.SeatRef? }
   | HarnessPredecessorLive { detail: String }
 
-fn harness_grant_retired_in(oldest_first: List<ChainEnvelope<PoolEvent>>, reference: NonEmptyStr) -> Bool {
+fn harness_grant_retired_in(oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>>, reference: std.types.NonEmptyStr) -> Bool {
   any(oldest_first, env => match env.event.payload {
-    PoolAcquired { reference: r, amount: _, term_seconds: _ } => (r as String) == (reference as String)
-    PoolSettled { reference: _, actual: _ } => false
-    PoolReleased { reference: _, reason: _ } => false
-    PoolLapsed => false
-    PoolUpstreamObserved { remaining: _, term_seconds: _ } => false
-    PoolResetObserved { reset_at: _ } => false
+    product.capacity.pool_events.PoolAcquired { reference: r, amount: _, term_seconds: _ } => (r as String) == (reference as String)
+    product.capacity.pool_events.PoolSettled { reference: _, actual: _ } => false
+    product.capacity.pool_events.PoolReleased { reference: _, reason: _ } => false
+    product.capacity.pool_events.PoolLapsed => false
+    product.capacity.pool_events.PoolUpstreamObserved { remaining: _, term_seconds: _ } => false
+    product.capacity.pool_events.PoolResetObserved { reset_at: _ } => false
   }) && match harness_current_grant_in(oldest_first: oldest_first, reference: reference) {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn harness_predecessor_of(hold: HarnessCallerHold, store: FabricStorageBinding) -> HarnessPredecessor {
-  match resume_waiting_durable(root: hold.root, work: hold.work) {
-    DurableResumedWaiting { record: r } =>
+fn harness_predecessor_of(hold: HarnessCallerHold, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> HarnessPredecessor {
+  match gunbc.serving.caller_backlog.resume_waiting_durable(root: hold.root, work: hold.work) {
+    gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } =>
       match r.seat {
-        Absent => HarnessPredecessorClaimable { expected: none }
-        Present { value: held } =>
-          match event_log_read_partition(store: store, partition: held.partition, budget: 4096) {
-            PartitionReadRefused { cause: c } => HarnessPredecessorLive { detail: join(["the prior seat could not be read, so it is not retired: ", event_log_refusal_wire(cause: c)], "") }
-            PartitionReadOk { head: _, walk: walk } =>
+        std.optional.Absent => HarnessPredecessorClaimable { expected: none }
+        std.optional.Present { value: held } =>
+          match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: held.partition, budget: 4096) {
+            gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } => HarnessPredecessorLive { detail: join(["the prior seat could not be read, so it is not retired: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "") }
+            gunbc.fabric.fabric_event_log.PartitionReadOk { head: _, walk: walk } =>
               match walk {
-                ChainIncomplete { missing: m, newest_first_so_far: _ } => HarnessPredecessorLive { detail: join(["the partition chain is missing event ", m as String], "") }
-                ChainBudgetExhausted { at: a } => HarnessPredecessorLive { detail: join(["the partition chain exceeded the read budget at ", a as String], "") }
-                ChainWalked { oldest_first: xs } =>
-                  if harness_grant_retired_in(oldest_first: xs, reference: held.reservation as NonEmptyStr) {
-                    HarnessPredecessorClaimable { expected: Present { value: held } }
+                product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } => HarnessPredecessorLive { detail: join(["the partition chain is missing event ", m as String], "") }
+                product.capacity.event_chain.ChainBudgetExhausted { at: a } => HarnessPredecessorLive { detail: join(["the partition chain exceeded the read budget at ", a as String], "") }
+                product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+                  if harness_grant_retired_in(oldest_first: xs, reference: held.reservation as std.types.NonEmptyStr) {
+                    HarnessPredecessorClaimable { expected: std.optional.Present { value: held } }
                   } else {
                     HarnessPredecessorLive { detail: join(["the work is already running under seat ", held.reservation as String, ", which partition ", held.partition as String, " of the seat authority has not retired"], "") }
                   }
               }
           }
       }
-    DurableResumedTerminal { phase: p } => HarnessPredecessorLive { detail: harness_caller_terminal_wire(phase: p) }
-    DurableResumeUnknownWork => HarnessPredecessorLive { detail: "the waiting record is absent" }
-    DurableResumeStoreUnreadable { detail: d } => HarnessPredecessorLive { detail: d as String }
-    DurableResumePayloadUndecodable => HarnessPredecessorLive { detail: "the caller backlog slot does not decode" }
-    DurableResumeWorkMismatch => HarnessPredecessorLive { detail: "the caller backlog slot names different work" }
+    gunbc.serving.caller_backlog.DurableResumedTerminal { phase: p } => HarnessPredecessorLive { detail: harness_caller_terminal_wire(phase: p) }
+    gunbc.serving.caller_backlog.DurableResumeUnknownWork => HarnessPredecessorLive { detail: "the waiting record is absent" }
+    gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: d } => HarnessPredecessorLive { detail: d as String }
+    gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => HarnessPredecessorLive { detail: "the caller backlog slot does not decode" }
+    gunbc.serving.caller_backlog.DurableResumeWorkMismatch => HarnessPredecessorLive { detail: "the caller backlog slot names different work" }
   }
 }
 
@@ -1004,25 +879,25 @@ type HarnessSeatClaim
   = HarnessSeatClaimed
   | HarnessSeatClaimRefused { detail: String }
 
-fn harness_claim_seat(hold: HarnessCallerHold, grant: LeaseGrant, store: FabricStorageBinding, partition: PartitionId) -> HarnessSeatClaim {
+fn harness_claim_seat(hold: HarnessCallerHold, grant: product.capacity.lease.LeaseGrant, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId) -> HarnessSeatClaim {
   match harness_predecessor_of(hold: hold, store: store) {
     HarnessPredecessorLive { detail: d } => HarnessSeatClaimRefused { detail: d }
     HarnessPredecessorClaimable { expected: e } =>
-      match rebind_reservation_durable(root: hold.root, work: hold.work, expected: e, next: SeatRef { partition: partition, reservation: grant.reference as ReservationRef }) {
-        DurableReservationRebound { record: _ } => HarnessSeatClaimed
-        DurableRebindPredecessorMismatch { held: h } => HarnessSeatClaimRefused { detail: join(["another attempt already claimed this work: the record holds ", harness_seat_ref_wire(seat: h)], "") }
-        DurableRebindRefusedTerminal { phase: p } => HarnessSeatClaimRefused { detail: harness_caller_terminal_wire(phase: p) }
-        DurableRebindUnknownWork => HarnessSeatClaimRefused { detail: "the waiting record is absent" }
-        DurableRebindStoreRefused { detail: d } => HarnessSeatClaimRefused { detail: d as String }
-        DurableRebindKeyNotSlotAddressable { work: _ } => HarnessSeatClaimRefused { detail: "the work id is not a slot-addressable key" }
+      match gunbc.serving.caller_backlog.rebind_reservation_durable(root: hold.root, work: hold.work, expected: e, next: (gunbc.serving.caller_backlog.SeatRef { partition: partition, reservation: grant.reference as product.fabric.execution.ReservationRef })) {
+        gunbc.serving.caller_backlog.DurableReservationRebound { record: _ } => HarnessSeatClaimed
+        gunbc.serving.caller_backlog.DurableRebindPredecessorMismatch { held: h } => HarnessSeatClaimRefused { detail: join(["another attempt already claimed this work: the record holds ", harness_seat_ref_wire(seat: h)], "") }
+        gunbc.serving.caller_backlog.DurableRebindRefusedTerminal { phase: p } => HarnessSeatClaimRefused { detail: harness_caller_terminal_wire(phase: p) }
+        gunbc.serving.caller_backlog.DurableRebindUnknownWork => HarnessSeatClaimRefused { detail: "the waiting record is absent" }
+        gunbc.serving.caller_backlog.DurableRebindStoreRefused { detail: d } => HarnessSeatClaimRefused { detail: d as String }
+        gunbc.serving.caller_backlog.DurableRebindKeyNotSlotAddressable { work: _ } => HarnessSeatClaimRefused { detail: "the work id is not a slot-addressable key" }
       }
   }
 }
 
 fn harness_settle_caller_turn(hold: HarnessCallerHold, placed: PlacementRound, outcome: HarnessSeatBinding) -> HarnessSeatBinding {
   match harness_note_round_recovery(hold: hold, events: placed.recovery) {
-    Present { value: why } => harness_refuse_after_release(outcome: outcome, detail: why)
-    Absent =>
+    std.optional.Present { value: why } => harness_refuse_after_release(outcome: outcome, detail: why)
+    std.optional.Absent =>
       match outcome {
         HarnessSeatBound { url: _, grant: g, partition: p, ceiling: _, replica_wire: _, launch: _, store: st, model: _, unit: _, class: _, seat: _ } =>
           match harness_claim_seat(hold: hold, grant: g, store: st, partition: p) {
@@ -1037,77 +912,77 @@ fn harness_settle_caller_turn(hold: HarnessCallerHold, placed: PlacementRound, o
   }
 }
 
-fn harness_current_grant_in(oldest_first: List<ChainEnvelope<PoolEvent>>, reference: NonEmptyStr) -> LeaseGrant? {
-  fold(oldest_first, init: HarnessGrantScan { seen: Zero, found: none }, f: (acc, env) => {
-    let position = Succ { prev: acc.seen }
+fn harness_current_grant_in(oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>>, reference: std.types.NonEmptyStr) -> product.capacity.lease.LeaseGrant? {
+  fold(oldest_first, init: HarnessGrantScan { seen: std.nat.Zero, found: none }, f: (acc, env) => {
+    let position = std.nat.Succ { prev: acc.seen }
     HarnessGrantScan {
       seen: position,
       found: match env.event.payload {
-        PoolAcquired { reference: r, amount: _, term_seconds: term } =>
+        product.capacity.pool_events.PoolAcquired { reference: r, amount: _, term_seconds: term } =>
           if (r as String) == (reference as String) {
-            match cas_generation(n: position as Int) {
-              Absent => none
-              Present { value: cg } => Present { value: lease_grant(reference: r, fence: lease_fence_of(admitting_event: env.id, generation: cg), granted_at: env.event.recorded_at, policy: LeasePolicy { maximum_duration_seconds: term, release_law: QuiescenceRequired }) }
+            match std.durable_compare_and_set.cas_generation(n: position as Int) {
+              std.optional.Absent => none
+              std.optional.Present { value: cg } => std.optional.Present { value: product.capacity.lease.lease_grant(reference: r, fence: product.capacity.lease.lease_fence_of(admitting_event: env.id, generation: cg), granted_at: env.event.recorded_at, policy: product.capacity.lease.LeasePolicy { maximum_duration_seconds: term, release_law: std.resource_release_law.QuiescenceRequired }) }
             }
           } else {
             acc.found
           }
-        PoolSettled { reference: r, actual: _ } => if (r as String) == (reference as String) { none } else { acc.found }
-        PoolReleased { reference: r, reason: _ } => if (r as String) == (reference as String) { none } else { acc.found }
-        PoolLapsed => none
-        PoolUpstreamObserved { remaining: _, term_seconds: _ } => acc.found
-        PoolResetObserved { reset_at: _ } => acc.found
+        product.capacity.pool_events.PoolSettled { reference: r, actual: _ } => if (r as String) == (reference as String) { none } else { acc.found }
+        product.capacity.pool_events.PoolReleased { reference: r, reason: _ } => if (r as String) == (reference as String) { none } else { acc.found }
+        product.capacity.pool_events.PoolLapsed => none
+        product.capacity.pool_events.PoolUpstreamObserved { remaining: _, term_seconds: _ } => acc.found
+        product.capacity.pool_events.PoolResetObserved { reset_at: _ } => acc.found
       },
     }
   }).found
 }
 
 type HarnessGrantScan {
-  seen: Nat
-  found: LeaseGrant?
+  seen: std.nat.Nat
+  found: product.capacity.lease.LeaseGrant?
 }
 
 type HarnessCommitFence
-  = HarnessCommitFenceReady { fence: AttemptFence }
+  = HarnessCommitFenceReady { fence: gunbc.serving.caller_backlog.AttemptFence }
   | HarnessCommitGrantUnread
   | HarnessCommitClockUnread
 
-fn harness_commit_fence(current: LeaseGrant?, presented: Fence, at: EpochSecs?) -> HarnessCommitFence {
+fn harness_commit_fence(current: product.capacity.lease.LeaseGrant?, presented: std.durable_fence.Fence, at: std.types.EpochSecs?) -> HarnessCommitFence {
   match current {
-    Absent => HarnessCommitGrantUnread
-    Present { value: g } =>
+    std.optional.Absent => HarnessCommitGrantUnread
+    std.optional.Present { value: g } =>
       match at {
-        Absent => HarnessCommitClockUnread
-        Present { value: t } => HarnessCommitFenceReady { fence: SeatLeaseFence { grant: g, holder: presented, at: t } }
+        std.optional.Absent => HarnessCommitClockUnread
+        std.optional.Present { value: t } => HarnessCommitFenceReady { fence: gunbc.serving.caller_backlog.SeatLeaseFence { grant: g, holder: presented, at: t } }
       }
   }
 }
 
 type HarnessCallerCompletion
-  = HarnessCallerTurnCompleted { record: CallerWorkRecord }
+  = HarnessCallerTurnCompleted { record: gunbc.serving.caller_backlog.CallerWorkRecord }
   | HarnessCallerCompletionRefused { detail: String }
 
-fn harness_commit_standing_wire(standing: DurableAttemptStanding) -> HarnessCallerCompletion {
+fn harness_commit_standing_wire(standing: gunbc.serving.caller_backlog.DurableAttemptStanding) -> HarnessCallerCompletion {
   match standing {
-    DurableAttemptCommitted { record: r } => HarnessCallerTurnCompleted { record: r }
-    DurableAttemptFenceRefused => HarnessCallerCompletionRefused { detail: "the presented seat grant is not the authority's current grant for this work, or it expired" }
-    DurableAttemptNotWaiting { phase: p } => HarnessCallerCompletionRefused { detail: harness_caller_terminal_wire(phase: p) }
-    DurableAttemptUnknownWork => HarnessCallerCompletionRefused { detail: "the waiting record is absent" }
-    DurableAttemptStoreRefused { detail: d } => HarnessCallerCompletionRefused { detail: d as String }
-    DurableAttemptKeyNotSlotAddressable { work: _ } => HarnessCallerCompletionRefused { detail: "the work id is not a slot-addressable key" }
+    gunbc.serving.caller_backlog.DurableAttemptCommitted { record: r } => HarnessCallerTurnCompleted { record: r }
+    gunbc.serving.caller_backlog.DurableAttemptFenceRefused => HarnessCallerCompletionRefused { detail: "the presented seat grant is not the authority's current grant for this work, or it expired" }
+    gunbc.serving.caller_backlog.DurableAttemptNotWaiting { phase: p } => HarnessCallerCompletionRefused { detail: harness_caller_terminal_wire(phase: p) }
+    gunbc.serving.caller_backlog.DurableAttemptUnknownWork => HarnessCallerCompletionRefused { detail: "the waiting record is absent" }
+    gunbc.serving.caller_backlog.DurableAttemptStoreRefused { detail: d } => HarnessCallerCompletionRefused { detail: d as String }
+    gunbc.serving.caller_backlog.DurableAttemptKeyNotSlotAddressable { work: _ } => HarnessCallerCompletionRefused { detail: "the work id is not a slot-addressable key" }
   }
 }
 
-fn harness_commit_on_walk(hold: HarnessCallerHold, record: CallerWorkRecord, held: SeatRef, presented: LeaseGrant, walk: ChainWalk<PoolEvent>) -> HarnessCallerCompletion {
+fn harness_commit_on_walk(hold: HarnessCallerHold, record: gunbc.serving.caller_backlog.CallerWorkRecord, held: gunbc.serving.caller_backlog.SeatRef, presented: product.capacity.lease.LeaseGrant, walk: product.capacity.event_chain.ChainWalk<product.capacity.pool_events.PoolEvent>) -> HarnessCallerCompletion {
   match walk {
-    ChainIncomplete { missing: m, newest_first_so_far: _ } => HarnessCallerCompletionRefused { detail: join(["the partition chain is missing event ", m as String], "") }
-    ChainBudgetExhausted { at: a } => HarnessCallerCompletionRefused { detail: join(["the partition chain exceeded the read budget at ", a as String], "") }
-    ChainWalked { oldest_first: xs } =>
-      match harness_commit_fence(current: harness_current_grant_in(oldest_first: xs, reference: held.reservation as NonEmptyStr), presented: presented.fence, at: now_epoch_seconds()) {
+    product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } => HarnessCallerCompletionRefused { detail: join(["the partition chain is missing event ", m as String], "") }
+    product.capacity.event_chain.ChainBudgetExhausted { at: a } => HarnessCallerCompletionRefused { detail: join(["the partition chain exceeded the read budget at ", a as String], "") }
+    product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+      match harness_commit_fence(current: harness_current_grant_in(oldest_first: xs, reference: held.reservation as std.types.NonEmptyStr), presented: presented.fence, at: gunbc.fabric.fabric_event_log_host.now_epoch_seconds()) {
         HarnessCommitGrantUnread => HarnessCallerCompletionRefused { detail: join(["no acquisition of the record's reservation ", held.reservation as String, " appears in the seat partition"], "") }
         HarnessCommitClockUnread => HarnessCallerCompletionRefused { detail: "the clock could not be read as epoch seconds, so completion is not authorized" }
         HarnessCommitFenceReady { fence: f } =>
-          harness_commit_standing_wire(standing: commit_attempt_durable(root: hold.root, snapshot: CallerBacklogSnapshot { records: [record] }, fence: f, work: hold.work))
+          harness_commit_standing_wire(standing: gunbc.serving.caller_backlog.commit_attempt_durable(root: hold.root, snapshot: gunbc.serving.caller_backlog.CallerBacklogSnapshot { records: [record] }, fence: f, work: hold.work))
       }
   }
 }
@@ -1123,129 +998,129 @@ fn harness_complete_caller_turn(turn: HarnessCallerTurn, binding: HarnessSeatBin
   }
 }
 
-fn harness_complete_with_grant(turn: HarnessCallerTurn, presented: LeaseGrant, store: FabricStorageBinding) -> HarnessCallerCompletion {
-  match logical_work_id_of(key: DispatchTurnKey { dispatch_node: turn.dispatch_node, ordinal: turn.ordinal }) {
-    WorkIdKeyNotOctets { observed: o } => HarnessCallerCompletionRefused { detail: join(["the dispatch turn key is not octets (observed ", to_string(o), ")"], "") }
-    WorkIdDerived { work: w } =>
-      match resume_waiting_durable(root: turn.state_root, work: w) {
-        DurableResumedWaiting { record: r } =>
+fn harness_complete_with_grant(turn: HarnessCallerTurn, presented: product.capacity.lease.LeaseGrant, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> HarnessCallerCompletion {
+  match gunbc.serving.caller_backlog.logical_work_id_of(key: (gunbc.serving.caller_backlog.DispatchTurnKey { dispatch_node: turn.dispatch_node, ordinal: turn.ordinal })) {
+    gunbc.serving.caller_backlog.WorkIdKeyNotOctets { observed: o } => HarnessCallerCompletionRefused { detail: join(["the dispatch turn key is not octets (observed ", to_string(o), ")"], "") }
+    gunbc.serving.caller_backlog.WorkIdDerived { work: w } =>
+      match gunbc.serving.caller_backlog.resume_waiting_durable(root: turn.state_root, work: w) {
+        gunbc.serving.caller_backlog.DurableResumedWaiting { record: r } =>
           match r.seat {
-            Absent => HarnessCallerCompletionRefused { detail: "the record holds no seat, so there is no grant a completion could be fenced against" }
-            Present { value: held } =>
-              match event_log_read_partition(store: store, partition: held.partition, budget: 4096) {
-                PartitionReadRefused { cause: c } => HarnessCallerCompletionRefused { detail: event_log_refusal_wire(cause: c) }
-                PartitionReadOk { head: _, walk: walk } => harness_commit_on_walk(hold: HarnessCallerHold { work: w, root: turn.state_root }, record: r, held: held, presented: presented, walk: walk)
+            std.optional.Absent => HarnessCallerCompletionRefused { detail: "the record holds no seat, so there is no grant a completion could be fenced against" }
+            std.optional.Present { value: held } =>
+              match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: held.partition, budget: 4096) {
+                gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } => HarnessCallerCompletionRefused { detail: gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c) }
+                gunbc.fabric.fabric_event_log.PartitionReadOk { head: _, walk: walk } => harness_commit_on_walk(hold: HarnessCallerHold { work: w, root: turn.state_root }, record: r, held: held, presented: presented, walk: walk)
               }
           }
-        DurableResumedTerminal { phase: ph } => HarnessCallerCompletionRefused { detail: harness_caller_terminal_wire(phase: ph) }
-        DurableResumeUnknownWork => HarnessCallerCompletionRefused { detail: "the waiting record is absent" }
-        DurableResumeStoreUnreadable { detail: d } => HarnessCallerCompletionRefused { detail: d as String }
-        DurableResumePayloadUndecodable => HarnessCallerCompletionRefused { detail: "the caller backlog slot does not decode" }
-        DurableResumeWorkMismatch => HarnessCallerCompletionRefused { detail: "the caller backlog slot names different work" }
+        gunbc.serving.caller_backlog.DurableResumedTerminal { phase: ph } => HarnessCallerCompletionRefused { detail: harness_caller_terminal_wire(phase: ph) }
+        gunbc.serving.caller_backlog.DurableResumeUnknownWork => HarnessCallerCompletionRefused { detail: "the waiting record is absent" }
+        gunbc.serving.caller_backlog.DurableResumeStoreUnreadable { detail: d } => HarnessCallerCompletionRefused { detail: d as String }
+        gunbc.serving.caller_backlog.DurableResumePayloadUndecodable => HarnessCallerCompletionRefused { detail: "the caller backlog slot does not decode" }
+        gunbc.serving.caller_backlog.DurableResumeWorkMismatch => HarnessCallerCompletionRefused { detail: "the caller backlog slot names different work" }
       }
   }
 }
 
-fn harness_bind_seat(short_hostname: String, class: ServingCoTenancyClass, requirement: ServingModelRequirement, shape: HarnessWireShape, inputs: List<String>, actor: NonEmptyStr, attempt: NonEmptyStr, policy: LeasePolicy, session: ServingSessionEntry?, admission: AdmissionTerms, turn: HarnessCallerTurn?) -> HarnessSeatBinding {
+fn harness_bind_seat(short_hostname: String, class: gunbc.serving.turn_admission.ServingCoTenancyClass, requirement: ServingModelRequirement, shape: gunbc.harness.harness_wire.HarnessWireShape, inputs: std.types.List<String>, actor: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, policy: product.capacity.lease.LeasePolicy, session: gunbc.serving.session_store.ServingSessionEntry?, admission: product.fabric.demand.AdmissionTerms, turn: HarnessCallerTurn?) -> HarnessSeatBinding {
   match harness_requirement_placement(requirement: requirement, class: class) {
-    none => HarnessSeatRefused { detail: operator_route_refusal_detail(unit: harness_operator_unit_policy) }
-    Present { value: LeasedFromHostedQuota } => HarnessSeatRefused { detail: "the required unit is reached through a hosted quota lease, not a fleet seat; bind it with harness_bind_hosted" }
-    Present { value: PlacedOnFleetSeat } => harness_bind_fleet_seat(short_hostname: short_hostname, class: class, requirement: requirement, shape: shape, inputs: inputs, actor: actor, attempt: attempt, policy: policy, session: session, admission: admission, turn: turn)
-    Present { value: RunOnOperatorEndpoint } =>
+    none => HarnessSeatRefused { detail: gunbc.harness.harness_operator_route.operator_route_refusal_detail(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) }
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.LeasedFromHostedQuota } => HarnessSeatRefused { detail: "the required unit is reached through a hosted quota lease, not a fleet seat; bind it with harness_bind_hosted" }
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.PlacedOnFleetSeat } => harness_bind_fleet_seat(short_hostname: short_hostname, class: class, requirement: requirement, shape: shape, inputs: inputs, actor: actor, attempt: attempt, policy: policy, session: session, admission: admission, turn: turn)
+    std.optional.Present { value: gunbc.harness.harness_reasoning_wire.RunOnOperatorEndpoint } =>
       match turn {
-        Present { value: _ } => HarnessSeatRefused { detail: "the turn is durable but its placement is the operator endpoint, which takes no seat, so there is no grant a completion could be fenced against; no work was offered" }
+        std.optional.Present { value: _ } => HarnessSeatRefused { detail: "the turn is durable but its placement is the operator endpoint, which takes no seat, so there is no grant a completion could be fenced against; no work was offered" }
         none => harness_bind_operator(class: class, shape: shape)
       }
   }
 }
 
-fn harness_bind_operator(class: ServingCoTenancyClass, shape: HarnessWireShape) -> HarnessSeatBinding {
+fn harness_bind_operator(class: gunbc.serving.turn_admission.ServingCoTenancyClass, shape: gunbc.harness.harness_wire.HarnessWireShape) -> HarnessSeatBinding {
   match shape {
-    AnthropicMessagesShape => HarnessSeatRefused { detail: "the operator endpoint speaks the OpenAI chat-completions shape only" }
-    OpenAiChatCompletionsShape =>
-      match operator_route_for_unit(unit: harness_operator_unit_policy) {
-        none => HarnessSeatRefused { detail: operator_route_refusal_detail(unit: harness_operator_unit_policy) }
-        Present { value: route } => harness_bind_operator_route(class: class, route: route)
+    gunbc.harness.harness_wire.AnthropicMessagesShape => HarnessSeatRefused { detail: "the operator endpoint speaks the OpenAI chat-completions shape only" }
+    gunbc.harness.harness_wire.OpenAiChatCompletionsShape =>
+      match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) {
+        none => HarnessSeatRefused { detail: gunbc.harness.harness_operator_route.operator_route_refusal_detail(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy) }
+        std.optional.Present { value: route } => harness_bind_operator_route(class: class, route: route)
       }
   }
 }
 
-fn harness_bind_operator_route(class: ServingCoTenancyClass, route: HarnessOperatorRoute) -> HarnessSeatBinding {
-  match operator_class_admission(route: route, class: class) {
-        OperatorClassRefused { detail: d } => HarnessSeatRefused { detail: d }
-        OperatorClassAdmitted =>
-      match operator_chat_completions_url(route: route) {
-        Absent => HarnessSeatRefused { detail: "the operator endpoint URL could not be composed" }
-        Present { value: u } =>
-          match operator_open_header(route: route) {
-            OperatorHeaderRefused { detail: d } => HarnessSeatRefused { detail: d }
-            OperatorHeaderOpened { header_dir: dir, header_file: hf } =>
-              HarnessOperatorBound { url: u as String, model: harness_unit_model_id(unit: route.unit), unit: route.unit, header_dir: dir, header_file: hf }
+fn harness_bind_operator_route(class: gunbc.serving.turn_admission.ServingCoTenancyClass, route: gunbc.harness.harness_operator_route.HarnessOperatorRoute) -> HarnessSeatBinding {
+  match gunbc.harness.harness_operator_route.operator_class_admission(route: route, class: class) {
+        gunbc.harness.harness_operator_route.OperatorClassRefused { detail: d } => HarnessSeatRefused { detail: d }
+        gunbc.harness.harness_operator_route.OperatorClassAdmitted =>
+      match gunbc.harness.harness_operator_route.operator_chat_completions_url(route: route) {
+        std.optional.Absent => HarnessSeatRefused { detail: "the operator endpoint URL could not be composed" }
+        std.optional.Present { value: u } =>
+          match gunbc.harness.harness_operator_route.operator_open_header(route: route) {
+            gunbc.harness.harness_operator_route.OperatorHeaderRefused { detail: d } => HarnessSeatRefused { detail: d }
+            gunbc.harness.harness_operator_route.OperatorHeaderOpened { header_dir: dir, header_file: hf } =>
+              HarnessOperatorBound { url: u as String, model: gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: route.unit), unit: route.unit, header_dir: dir, header_file: hf }
           }
       }
   }
 }
 
-fn harness_requirement_placement(requirement: ServingModelRequirement, class: ServingCoTenancyClass) -> HarnessUnitPlacement? {
+fn harness_requirement_placement(requirement: ServingModelRequirement, class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> gunbc.harness.harness_reasoning_wire.HarnessUnitPlacement? {
   match requirement {
-    AnyAdmittedModel => harness_operator_placement_for_unit(unit: harness_operator_unit_policy, class: class)
-    ExactServingUnit { unit: u } => Present { value: harness_unit_placement(unit: u) }
+    AnyAdmittedModel => harness_operator_placement_for_unit(unit: gunbc.harness.harness_operator_route.harness_operator_unit_policy, class: class)
+    ExactServingUnit { unit: u } => std.optional.Present { value: gunbc.harness.harness_reasoning_wire.harness_unit_placement(unit: u) }
   }
 }
 
-fn harness_operator_placement_for_unit(unit: HarnessServingUnit, class: ServingCoTenancyClass) -> HarnessUnitPlacement? {
-  match operator_route_for_unit(unit: unit) {
+fn harness_operator_placement_for_unit(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> gunbc.harness.harness_reasoning_wire.HarnessUnitPlacement? {
+  match gunbc.harness.harness_operator_route.operator_route_for_unit(unit: unit) {
     none => none
-    Present { value: route } =>
-      match operator_class_admission(route: route, class: class) {
-        OperatorClassAdmitted => Present { value: harness_unit_placement(unit: route.unit) }
-        OperatorClassRefused { detail: _ } => Present { value: PlacedOnFleetSeat }
+    std.optional.Present { value: route } =>
+      match gunbc.harness.harness_operator_route.operator_class_admission(route: route, class: class) {
+        gunbc.harness.harness_operator_route.OperatorClassAdmitted => std.optional.Present { value: gunbc.harness.harness_reasoning_wire.harness_unit_placement(unit: route.unit) }
+        gunbc.harness.harness_operator_route.OperatorClassRefused { detail: _ } => std.optional.Present { value: gunbc.harness.harness_reasoning_wire.PlacedOnFleetSeat }
       }
   }
 }
 
-fn harness_bind_hosted(short_hostname: String, unit: HarnessServingUnit, actor: NonEmptyStr, max_tokens: TokenCount) -> HarnessSeatBinding {
-  match harness_unit_placement(unit: unit) {
-    PlacedOnFleetSeat => HarnessSeatRefused { detail: join(["the unit ", harness_serving_unit_wire(unit: unit) as String, " is served on a fleet seat; bind it with harness_bind_seat"], "") }
-    RunOnOperatorEndpoint => HarnessSeatRefused { detail: join(["the unit ", harness_serving_unit_wire(unit: unit) as String, " is served by the operator endpoint; bind it with harness_bind_seat"], "") }
-    LeasedFromHostedQuota =>
-      match harness_hosted_bind(unit: unit, short_hostname: short_hostname, actor: actor, max_tokens: max_tokens) {
-        HostedBindRefused { detail: d } => HarnessSeatRefused { detail: d }
-        HostedBound { url: u, model: m, unit: un, level: l, access: a } => HarnessHostedBound { url: u as String, model: m, unit: un, level: l, access: a }
+fn harness_bind_hosted(short_hostname: String, unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, actor: std.types.NonEmptyStr, max_tokens: std.measure.TokenCount) -> HarnessSeatBinding {
+  match gunbc.harness.harness_reasoning_wire.harness_unit_placement(unit: unit) {
+    gunbc.harness.harness_reasoning_wire.PlacedOnFleetSeat => HarnessSeatRefused { detail: join(["the unit ", gunbc.harness.harness_reasoning_wire.harness_serving_unit_wire(unit: unit) as String, " is served on a fleet seat; bind it with harness_bind_seat"], "") }
+    gunbc.harness.harness_reasoning_wire.RunOnOperatorEndpoint => HarnessSeatRefused { detail: join(["the unit ", gunbc.harness.harness_reasoning_wire.harness_serving_unit_wire(unit: unit) as String, " is served by the operator endpoint; bind it with harness_bind_seat"], "") }
+    gunbc.harness.harness_reasoning_wire.LeasedFromHostedQuota =>
+      match gunbc.harness.harness_hosted_route.harness_hosted_bind(unit: unit, short_hostname: short_hostname, actor: actor, max_tokens: max_tokens) {
+        gunbc.harness.harness_hosted_route.HostedBindRefused { detail: d } => HarnessSeatRefused { detail: d }
+        gunbc.harness.harness_hosted_route.HostedBound { url: u, model: m, unit: un, level: l, access: a } => HarnessHostedBound { url: u as String, model: m, unit: un, level: l, access: a }
       }
   }
 }
 
-fn harness_bind_fleet_seat(short_hostname: String, class: ServingCoTenancyClass, requirement: ServingModelRequirement, shape: HarnessWireShape, inputs: List<String>, actor: NonEmptyStr, attempt: NonEmptyStr, policy: LeasePolicy, session: ServingSessionEntry?, admission: AdmissionTerms, turn: HarnessCallerTurn?) -> HarnessSeatBinding {
+fn harness_bind_fleet_seat(short_hostname: String, class: gunbc.serving.turn_admission.ServingCoTenancyClass, requirement: ServingModelRequirement, shape: gunbc.harness.harness_wire.HarnessWireShape, inputs: std.types.List<String>, actor: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, policy: product.capacity.lease.LeasePolicy, session: gunbc.serving.session_store.ServingSessionEntry?, admission: product.fabric.demand.AdmissionTerms, turn: HarnessCallerTurn?) -> HarnessSeatBinding {
   match turn {
-    Absent => harness_place_fleet_seat(short_hostname: short_hostname, class: class, requirement: requirement, shape: shape, inputs: inputs, actor: actor, attempt: attempt, policy: policy, session: session, admission: admission, hold: none)
-    Present { value: t } =>
+    std.optional.Absent => harness_place_fleet_seat(short_hostname: short_hostname, class: class, requirement: requirement, shape: shape, inputs: inputs, actor: actor, attempt: attempt, policy: policy, session: session, admission: admission, hold: none)
+    std.optional.Present { value: t } =>
       match harness_caller_admit(turn: t) {
         HarnessCallerRefused { detail: d } => HarnessSeatRefused { detail: d }
-        HarnessCallerHeld { hold: h } => harness_place_fleet_seat(short_hostname: short_hostname, class: class, requirement: requirement, shape: shape, inputs: inputs, actor: actor, attempt: attempt, policy: policy, session: session, admission: admission, hold: Present { value: h })
+        HarnessCallerHeld { hold: h } => harness_place_fleet_seat(short_hostname: short_hostname, class: class, requirement: requirement, shape: shape, inputs: inputs, actor: actor, attempt: attempt, policy: policy, session: session, admission: admission, hold: std.optional.Present { value: h })
       }
   }
 }
 
-fn harness_place_fleet_seat(short_hostname: String, class: ServingCoTenancyClass, requirement: ServingModelRequirement, shape: HarnessWireShape, inputs: List<String>, actor: NonEmptyStr, attempt: NonEmptyStr, policy: LeasePolicy, session: ServingSessionEntry?, admission: AdmissionTerms, hold: HarnessCallerHold?) -> HarnessSeatBinding {
+fn harness_place_fleet_seat(short_hostname: String, class: gunbc.serving.turn_admission.ServingCoTenancyClass, requirement: ServingModelRequirement, shape: gunbc.harness.harness_wire.HarnessWireShape, inputs: std.types.List<String>, actor: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, policy: product.capacity.lease.LeasePolicy, session: gunbc.serving.session_store.ServingSessionEntry?, admission: product.fabric.demand.AdmissionTerms, hold: HarnessCallerHold?) -> HarnessSeatBinding {
   let subject = harness_turn_subject(request: harness_turn_request(shape: shape, requirement: requirement, inputs: inputs), attempt: attempt, admission: admission)
-  match event_log_store_for_host(short_hostname: short_hostname) {
-    HostStoreRefused { detail: d } => HarnessSeatRefused { detail: d }
-    HostStoreResolved { store: store, executor: _ } =>
-      match now_epoch_seconds() {
-        Absent => HarnessSeatRefused { detail: "the clock could not be read as epoch seconds" }
-        Present { value: now } => {
-          let routes = rented_enrolled_routes(index: rented_cohort_index)
-          let placed = fold(nat_range_inclusive(lo: 1, hi: harness_placement_rounds), init: PlacementRound { done: none, excluded: [], notes: [], retryable: false, ready: Zero, recovery: [] }, f: (acc, round) =>
-            harness_placement_round(acc: acc, session: serving_session_record_for_request(entry: session, next_inputs: inputs), class: class, requirement: requirement, subject: subject, store: store, shape: shape, actor: actor, attempt: attempt, policy: policy, now: now, round: round, routes: routes))
+  match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: short_hostname) {
+    gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => HarnessSeatRefused { detail: d }
+    gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        std.optional.Absent => HarnessSeatRefused { detail: "the clock could not be read as epoch seconds" }
+        std.optional.Present { value: now } => {
+          let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_cohort_index)
+          let placed = fold(std.nat.nat_range_inclusive(lo: 1, hi: harness_placement_rounds), init: PlacementRound { done: none, excluded: [], notes: [], retryable: false, ready: std.nat.Zero, recovery: [] }, f: (acc, round) =>
+            harness_placement_round(acc: acc, session: gunbc.serving.session_store.serving_session_record_for_request(entry: session, next_inputs: inputs), class: class, requirement: requirement, subject: subject, store: store, shape: shape, actor: actor, attempt: attempt, policy: policy, now: now, round: round, routes: routes))
           let outcome = match placed.done {
-            Present { value: b } => b
-            Absent =>
+            std.optional.Present { value: b } => b
+            std.optional.Absent =>
               HarnessSeatPending { detail: join(["every selected seat was taken by another request within ", to_string(harness_placement_rounds), " rounds: ", join(placed.notes, "; ")], "") }
           }
           match hold {
-            Absent => outcome
-            Present { value: h } => harness_settle_caller_turn(hold: h, placed: placed, outcome: outcome)
+            std.optional.Absent => outcome
+            std.optional.Present { value: h } => harness_settle_caller_turn(hold: h, placed: placed, outcome: outcome)
           }
         }
       }
@@ -1253,7 +1128,7 @@ fn harness_place_fleet_seat(short_hostname: String, class: ServingCoTenancyClass
 }
 
 type HarnessSeatRelease
-  = HarnessSeatReleased { partition: PartitionId }
+  = HarnessSeatReleased { partition: product.capacity.event_chain.PartitionId }
   | HarnessHostedCredentialRemoved
   | HarnessSeatReleaseRefused { detail: String }
 
@@ -1261,42 +1136,42 @@ type ReleaseFold {
   done: HarnessSeatRelease?
 }
 
-fn release_proposal(pool: Pool<Count, One>, reference: NonEmptyStr, reason: NonEmptyStr, now: EpochSecs) -> String? {
-  match pool_release(pool: pool, reference: reference, reason: reason, at: now) {
-    PoolAdvanced { pool: _ } => none
-    PoolRefused { refusal: r } => Present { value: pool_refusal_wire(r: r) }
+fn release_proposal(pool: product.capacity.pool.Pool<std.measure.Count, std.measure.One>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, now: std.types.EpochSecs) -> String? {
+  match product.capacity.pool.pool_release(pool: pool, reference: reference, reason: reason, at: now) {
+    product.capacity.pool.PoolAdvanced { pool: _ } => none
+    product.capacity.pool.PoolRefused { refusal: r } => std.optional.Present { value: product.capacity.pool.pool_refusal_wire(r: r) }
   }
 }
 
-fn release_append(store: FabricStorageBinding, partition: PartitionId, ceiling: Nat, reference: NonEmptyStr, reason: NonEmptyStr, now: EpochSecs) -> HarnessSeatRelease? {
-  match event_log_read_partition(store: store, partition: partition, budget: 4096) {
-    PartitionReadRefused { cause: c } => Present { value: HarnessSeatReleaseRefused { detail: event_log_refusal_wire(cause: c) } }
-    PartitionReadOk { head: head, walk: walk } =>
+fn release_append(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, ceiling: std.nat.Nat, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, now: std.types.EpochSecs) -> HarnessSeatRelease? {
+  match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: partition, budget: 4096) {
+    gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } => std.optional.Present { value: HarnessSeatReleaseRefused { detail: gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c) } }
+    gunbc.fabric.fabric_event_log.PartitionReadOk { head: head, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } =>
-          Present { value: HarnessSeatReleaseRefused { detail: join(["the partition chain is missing event ", m as String], "") } }
-        ChainBudgetExhausted { at: a } =>
-          Present { value: HarnessSeatReleaseRefused { detail: join(["the partition chain exceeded the read budget at ", a as String], "") } }
-        ChainWalked { oldest_first: xs } =>
-          match pool_fold(root: harness_seat_pool_root(partition: partition, ceiling: ceiling), oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } =>
-              Present { value: HarnessSeatReleaseRefused { detail: join(["the partition does not fold: event ", e as String, " refused: ", w], "") } }
-            PoolFolded { pool: p, generation: _ } =>
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } =>
+          std.optional.Present { value: HarnessSeatReleaseRefused { detail: join(["the partition chain is missing event ", m as String], "") } }
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } =>
+          std.optional.Present { value: HarnessSeatReleaseRefused { detail: join(["the partition chain exceeded the read budget at ", a as String], "") } }
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+          match product.capacity.pool_events.pool_fold(root: harness_seat_pool_root(partition: partition, ceiling: ceiling), oldest_first: xs) {
+            product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } =>
+              std.optional.Present { value: HarnessSeatReleaseRefused { detail: join(["the partition does not fold: event ", e as String, " refused: ", w], "") } }
+            product.capacity.pool_events.PoolFolded { pool: p, generation: _ } =>
               match release_proposal(pool: p, reference: reference, reason: reason, now: now) {
-                Present { value: why } =>
-                  Present { value: HarnessSeatReleaseRefused { detail: join(["this release does not apply to the standing pool: ", why], "") } }
-                Absent => {
-                  let event = ChainEvent {
+                std.optional.Present { value: why } =>
+                  std.optional.Present { value: HarnessSeatReleaseRefused { detail: join(["this release does not apply to the standing pool: ", why], "") } }
+                std.optional.Absent => {
+                  let event = product.capacity.event_chain.ChainEvent {
                     partition: partition,
-                    parent: match head { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
+                    parent: match head { product.capacity.event_chain.HeadAbsent => none  product.capacity.event_chain.HeadAt { id: h } => std.optional.Present { value: h } },
                     recorded_at: now,
                     actor: reference,
-                    payload: PoolReleased { reference: reference, reason: reason },
+                    payload: product.capacity.pool_events.PoolReleased { reference: reference, reason: reason },
                   }
-                  match event_log_append(store: store, partition: partition, event: event, expected: head) {
-                    EventAppended { id: _ } => Present { value: HarnessSeatReleased { partition: partition } }
-                    EventAppendStale { expected: _, observed: _ } => none
-                    EventAppendRefused { cause: c } => Present { value: HarnessSeatReleaseRefused { detail: event_log_refusal_wire(cause: c) } }
+                  match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: partition, event: event, expected: head) {
+                    gunbc.fabric.fabric_event_log.EventAppended { id: _ } => std.optional.Present { value: HarnessSeatReleased { partition: partition } }
+                    gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: _ } => none
+                    gunbc.fabric.fabric_event_log.EventAppendRefused { cause: c } => std.optional.Present { value: HarnessSeatReleaseRefused { detail: gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c) } }
                   }
                 }
               }
@@ -1305,37 +1180,37 @@ fn release_append(store: FabricStorageBinding, partition: PartitionId, ceiling: 
   }
 }
 
-fn release_retry(store: FabricStorageBinding, partition: PartitionId, ceiling: Nat, reference: NonEmptyStr, reason: NonEmptyStr, now: EpochSecs) -> HarnessSeatRelease {
-  match fabric_redemption_read(store: store, pool_partition: partition, reference: reference) {
-    RedemptionReadRefused { cause: c } =>
-      HarnessSeatReleaseRefused { detail: join(["the seat's redemption chain could not be read, so whether a request is in flight on it is unknown: ", event_log_refusal_wire(cause: c)], "") }
-    RedemptionReadAt { head: _, state: st } =>
-      match redemption_release_owner(state: st) {
-        ReleaseOwnedByGate { request: q, holder: h } =>
+fn release_retry(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, ceiling: std.nat.Nat, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, now: std.types.EpochSecs) -> HarnessSeatRelease {
+  match gunbc.fabric.fabric_event_log.fabric_redemption_read(store: store, pool_partition: partition, reference: reference) {
+    gunbc.fabric.fabric_event_log.RedemptionReadRefused { cause: c } =>
+      HarnessSeatReleaseRefused { detail: join(["the seat's redemption chain could not be read, so whether a request is in flight on it is unknown: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "") }
+    gunbc.fabric.fabric_event_log.RedemptionReadAt { head: _, state: st } =>
+      match product.capacity.redemption.redemption_release_owner(state: st) {
+        product.capacity.redemption.ReleaseOwnedByGate { request: q, holder: h } =>
           HarnessSeatReleaseRefused { detail: join(["request ", q as String, " is in flight on this seat through ", h as String, "; its release belongs to the front door at stream end"], "") }
-        ReleaseUndecidable { detail: d } =>
+        product.capacity.redemption.ReleaseUndecidable { detail: d } =>
           HarnessSeatReleaseRefused { detail: join(["whether a request is in flight on this seat is undecidable: ", d], "") }
-        ReleaseOpen => release_retry_open(store: store, partition: partition, ceiling: ceiling, reference: reference, reason: reason, now: now)
+        product.capacity.redemption.ReleaseOpen => release_retry_open(store: store, partition: partition, ceiling: ceiling, reference: reference, reason: reason, now: now)
       }
   }
 }
 
-fn release_retry_open(store: FabricStorageBinding, partition: PartitionId, ceiling: Nat, reference: NonEmptyStr, reason: NonEmptyStr, now: EpochSecs) -> HarnessSeatRelease {
-  let st = fold(nat_range_inclusive(lo: 1, hi: 3), init: ReleaseFold { done: none }, f: (acc, _i) =>
+fn release_retry_open(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, ceiling: std.nat.Nat, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, now: std.types.EpochSecs) -> HarnessSeatRelease {
+  let st = fold(std.nat.nat_range_inclusive(lo: 1, hi: 3), init: ReleaseFold { done: none }, f: (acc, _i) =>
     match acc.done {
-      Present { value: _ } => acc
-      Absent => ReleaseFold { done: release_append(store: store, partition: partition, ceiling: ceiling, reference: reference, reason: reason, now: now) }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => ReleaseFold { done: release_append(store: store, partition: partition, ceiling: ceiling, reference: reference, reason: reason, now: now) }
     })
   match st.done {
-    Present { value: r } => r
-    Absent => HarnessSeatReleaseRefused { detail: "release contended three times" }
+    std.optional.Present { value: r } => r
+    std.optional.Absent => HarnessSeatReleaseRefused { detail: "release contended three times" }
   }
 }
 
-fn harness_seat_pointer_of(binding: HarnessSeatBinding) -> HarnessSeatPointer? {
+fn harness_seat_pointer_of(binding: HarnessSeatBinding) -> gunbc.harness.harness_seat_pointer.HarnessSeatPointer? {
   match binding {
     HarnessSeatBound { url: _, grant: g, partition: p, ceiling: _, replica_wire: _, launch: _, store: _, model: _, unit: _, class: _, seat: r } =>
-      Present { value: HarnessSeatPointer { partition: p, reference: g.reference, owner: r.attempt } }
+      std.optional.Present { value: gunbc.harness.harness_seat_pointer.HarnessSeatPointer { partition: p, reference: g.reference, owner: r.attempt } }
     HarnessSeatRefused { detail: _ } => none
     HarnessSeatPending { detail: _ } => none
     HarnessHostedBound { url: _, model: _, unit: _, level: _, access: _ } => none
@@ -1343,103 +1218,103 @@ fn harness_seat_pointer_of(binding: HarnessSeatBinding) -> HarnessSeatPointer? {
   }
 }
 
-fn harness_release_seat(binding: HarnessSeatBinding, reason: NonEmptyStr) -> HarnessSeatRelease {
+fn harness_release_seat(binding: HarnessSeatBinding, reason: std.types.NonEmptyStr) -> HarnessSeatRelease {
   match binding {
     HarnessSeatRefused { detail: d } => HarnessSeatReleaseRefused { detail: join(["nothing to release: ", d], "") }
     HarnessSeatPending { detail: d } => HarnessSeatReleaseRefused { detail: join(["nothing to release, the placement is pending: ", d], "") }
     HarnessOperatorBound { url: _, model: _, unit: _, header_dir: d, header_file: _ } =>
-      if operator_close_header(header_dir: d) { HarnessHostedCredentialRemoved } else { HarnessSeatReleaseRefused { detail: join(["the operator bearer header directory ", d as String, " could not be removed"], "") } }
+      if gunbc.harness.harness_operator_route.operator_close_header(header_dir: d) { HarnessHostedCredentialRemoved } else { HarnessSeatReleaseRefused { detail: join(["the operator bearer header directory ", d as String, " could not be removed"], "") } }
     HarnessHostedBound { url: _, model: _, unit: _, level: _, access: a } =>
-      match harness_hosted_release(access: a) {
-        HostedReleased => HarnessHostedCredentialRemoved
-        HostedReleaseRefused { detail: d } => HarnessSeatReleaseRefused { detail: d }
+      match gunbc.harness.harness_hosted_route.harness_hosted_release(access: a) {
+        gunbc.harness.harness_hosted_route.HostedReleased => HarnessHostedCredentialRemoved
+        gunbc.harness.harness_hosted_route.HostedReleaseRefused { detail: d } => HarnessSeatReleaseRefused { detail: d }
       }
     HarnessSeatBound { url: _, grant: g, partition: p, ceiling: ceiling, replica_wire: _, launch: _, store: store, model: _, unit: _, class: _, seat: _ } =>
-      match now_epoch_seconds() {
-        Absent => HarnessSeatReleaseRefused { detail: "the clock could not be read as epoch seconds" }
-        Present { value: now } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        std.optional.Absent => HarnessSeatReleaseRefused { detail: "the clock could not be read as epoch seconds" }
+        std.optional.Present { value: now } =>
           release_retry(store: store, partition: p, ceiling: ceiling, reference: g.reference, reason: reason, now: now)
       }
   }
 }
 
 type HarnessReleaseCapability {
-  partition: PartitionId
-  ceiling: Nat
-  reference: NonEmptyStr
-  grant: GrantIdentity
-  generation: CasGeneration
+  partition: product.capacity.event_chain.PartitionId
+  ceiling: std.nat.Nat
+  reference: std.types.NonEmptyStr
+  grant: product.capacity.lease.GrantIdentity
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
-fn harness_release_capability(partition: PartitionId, ceiling: Nat, grant: LeaseGrant) -> HarnessReleaseCapability {
-  HarnessReleaseCapability { partition: partition, ceiling: ceiling, reference: grant.reference, grant: (grant.fence.resource as String) as GrantIdentity, generation: grant.fence.generation }
+fn harness_release_capability(partition: product.capacity.event_chain.PartitionId, ceiling: std.nat.Nat, grant: product.capacity.lease.LeaseGrant) -> HarnessReleaseCapability {
+  HarnessReleaseCapability { partition: partition, ceiling: ceiling, reference: grant.reference, grant: (grant.fence.resource as String) as product.capacity.lease.GrantIdentity, generation: grant.fence.generation }
 }
 
 fn harness_release_capability_wire(c: HarnessReleaseCapability) -> String {
-  join([c.partition as String, "/", c.reference as String, "/", c.grant as String, "/", to_string(cas_generation_count(g: c.generation)), "/", to_string(c.ceiling)], "")
+  join([c.partition as String, "/", c.reference as String, "/", c.grant as String, "/", to_string(std.durable_compare_and_set.cas_generation_count(g: c.generation)), "/", to_string(c.ceiling)], "")
 }
 
-fn harness_release_held(short_hostname: String, capability: HarnessReleaseCapability, reason: NonEmptyStr) -> HarnessSeatRelease {
-  match event_log_store_for_host(short_hostname: short_hostname) {
-    HostStoreRefused { detail: d } => HarnessSeatReleaseRefused { detail: d }
-    HostStoreResolved { store: store, executor: _ } =>
-      match now_epoch_seconds() {
-        Absent => HarnessSeatReleaseRefused { detail: "the clock could not be read as epoch seconds" }
-        Present { value: now } =>
-          match fabric_seat_observe(store: store, partition: capability.partition, root: harness_seat_pool_root(partition: capability.partition, ceiling: capability.ceiling), at: now, budget: 4096) {
-            SeatStandingUnobserved { step: st, reason: why } =>
+fn harness_release_held(short_hostname: String, capability: HarnessReleaseCapability, reason: std.types.NonEmptyStr) -> HarnessSeatRelease {
+  match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: short_hostname) {
+    gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => HarnessSeatReleaseRefused { detail: d }
+    gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        std.optional.Absent => HarnessSeatReleaseRefused { detail: "the clock could not be read as epoch seconds" }
+        std.optional.Present { value: now } =>
+          match gunbc.fabric.fabric_event_log.fabric_seat_observe(store: store, partition: capability.partition, root: harness_seat_pool_root(partition: capability.partition, ceiling: capability.ceiling), at: now, budget: 4096) {
+            gunbc.fabric.fabric_event_log.SeatStandingUnobserved { step: st, reason: why } =>
               HarnessSeatReleaseRefused { detail: join(["the seat pool could not be read at ", st, ", so the fence could not be checked: ", why], "") }
-            SeatStandingStoreRefused { cause: c } =>
-              HarnessSeatReleaseRefused { detail: join(["the seat pool could not be read from the fabric DB, so the fence could not be checked: ", event_log_refusal_wire(cause: c)], "") }
-            SeatFullObserved { generation: gen } => harness_release_fenced(store: store, capability: capability, observed: gen, reason: reason, now: now)
-            SeatRoomObserved { headroom: _, generation: gen } => harness_release_fenced(store: store, capability: capability, observed: gen, reason: reason, now: now)
+            gunbc.fabric.fabric_event_log.SeatStandingStoreRefused { cause: c } =>
+              HarnessSeatReleaseRefused { detail: join(["the seat pool could not be read from the fabric DB, so the fence could not be checked: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "") }
+            gunbc.fabric.fabric_event_log.SeatFullObserved { generation: gen } => harness_release_fenced(store: store, capability: capability, observed: gen, reason: reason, now: now)
+            gunbc.fabric.fabric_event_log.SeatRoomObserved { headroom: _, generation: gen } => harness_release_fenced(store: store, capability: capability, observed: gen, reason: reason, now: now)
           }
       }
   }
 }
 
-fn admitting_event_for(walk: ChainWalk<PoolEvent>, reference: NonEmptyStr) -> EventId? {
+fn admitting_event_for(walk: product.capacity.event_chain.ChainWalk<product.capacity.pool_events.PoolEvent>, reference: std.types.NonEmptyStr) -> product.capacity.event_chain.EventId? {
   match walk {
-    ChainIncomplete { missing: _, newest_first_so_far: _ } => none
-    ChainBudgetExhausted { at: _ } => none
-    ChainWalked { oldest_first: xs } =>
+    product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => none
+    product.capacity.event_chain.ChainBudgetExhausted { at: _ } => none
+    product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
       fold(xs, init: none, f: (acc, env) =>
         match acc {
-          Present { value: e } => Present { value: e }
-          Absent =>
+          std.optional.Present { value: e } => std.optional.Present { value: e }
+          std.optional.Absent =>
             match env.event.payload {
-              PoolAcquired { reference: r, amount: _, term_seconds: _ } =>
-                if (r as String) == (reference as String) { Present { value: env.id } } else { none }
-              PoolSettled { reference: _, actual: _ } => none
-              PoolReleased { reference: _, reason: _ } => none
-              PoolLapsed => none
-              PoolUpstreamObserved { remaining: _, term_seconds: _ } => none
-              PoolResetObserved { reset_at: _ } => none
+              product.capacity.pool_events.PoolAcquired { reference: r, amount: _, term_seconds: _ } =>
+                if (r as String) == (reference as String) { std.optional.Present { value: env.id } } else { none }
+              product.capacity.pool_events.PoolSettled { reference: _, actual: _ } => none
+              product.capacity.pool_events.PoolReleased { reference: _, reason: _ } => none
+              product.capacity.pool_events.PoolLapsed => none
+              product.capacity.pool_events.PoolUpstreamObserved { remaining: _, term_seconds: _ } => none
+              product.capacity.pool_events.PoolResetObserved { reset_at: _ } => none
             }
         })
   }
 }
 
-fn harness_release_fenced(store: FabricStorageBinding, capability: HarnessReleaseCapability, observed: Nat, reason: NonEmptyStr, now: EpochSecs) -> HarnessSeatRelease {
-  if (observed as Int) < cas_generation_count(g: capability.generation) {
+fn harness_release_fenced(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, capability: HarnessReleaseCapability, observed: std.nat.Nat, reason: std.types.NonEmptyStr, now: std.types.EpochSecs) -> HarnessSeatRelease {
+  if (observed as Int) < std.durable_compare_and_set.cas_generation_count(g: capability.generation) {
     HarnessSeatReleaseRefused {
       detail: join([
         "the seat pool at ", capability.partition as String, " reads generation ", to_string(observed),
-        " while the grant was issued at ", to_string(cas_generation_count(g: capability.generation)),
+        " while the grant was issued at ", to_string(std.durable_compare_and_set.cas_generation_count(g: capability.generation)),
         ", so this capability does not name the pool that is standing",
       ], ""),
     }
   } else {
-    match event_log_read_partition(store: store, partition: capability.partition, budget: 4096) {
-      PartitionReadRefused { cause: c } =>
-        HarnessSeatReleaseRefused { detail: join(["the partition could not be read, so the grant could not be checked: ", event_log_refusal_wire(cause: c)], "") }
-      PartitionReadOk { head: _, walk: walk } =>
+    match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: capability.partition, budget: 4096) {
+      gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } =>
+        HarnessSeatReleaseRefused { detail: join(["the partition could not be read, so the grant could not be checked: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "") }
+      gunbc.fabric.fabric_event_log.PartitionReadOk { head: _, walk: walk } =>
         match admitting_event_for(walk: walk, reference: capability.reference) {
-          Absent =>
+          std.optional.Absent =>
             HarnessSeatReleaseRefused {
               detail: join(["no acquisition of ", capability.reference as String, " appears in the partition at ", capability.partition as String], ""),
             }
-          Present { value: admitting } =>
+          std.optional.Present { value: admitting } =>
             if (admitting as String) != (capability.grant as String) {
               HarnessSeatReleaseRefused {
                 detail: join([
@@ -1464,47 +1339,43 @@ fn harness_seat_release_wire(r: HarnessSeatRelease) -> String {
   }
 }
 
-fn harness_now_epoch() -> EpochSecs? {
-  now_epoch_seconds()
+fn harness_now_epoch() -> std.types.EpochSecs? {
+  gunbc.fabric.fabric_event_log_host.now_epoch_seconds()
 }
 
-data hosted_inflight_none: Nat = 0
+data hosted_inflight_none: std.nat.Nat = 0
 
-fn hosted_inflight_partition(quota: HarnessHostedQuota) -> PartitionId {
-  join(["inflight-", upstream_rate_limit_key(l: quota.per_minute) as String], "") as PartitionId
+fn hosted_inflight_partition(quota: gunbc.harness.harness_hosted_route.HarnessHostedQuota) -> product.capacity.event_chain.PartitionId {
+  join(["inflight-", extdeps.api_rate_limit.upstream_rate_limit_key(l: quota.per_minute) as String], "") as product.capacity.event_chain.PartitionId
 }
 
-fn hosted_inflight_ceiling(quota: HarnessHostedQuota) -> Nat {
+fn hosted_inflight_ceiling(quota: gunbc.harness.harness_hosted_route.HarnessHostedQuota) -> std.nat.Nat {
   quota.per_minute.requests
 }
 
 type HostedInflightSeat {
-  reference: NonEmptyStr
-  acquired_at: EpochSecs
+  reference: std.types.NonEmptyStr
+  acquired_at: std.types.EpochSecs
 }
 
-fn hosted_inflight_held(pool: Pool<Count, One>) -> List<HostedInflightSeat> {
-  let held = filter(pool.ledger.entries, e => match e.state {
-    Held { maximum_liability: _ } => true
-    Expended { actual: _, settled_at: _ } => false
-    Released { reason: _, released_at: _ } => false
+fn hosted_inflight_held(pool: product.capacity.pool.Pool<std.measure.Count, std.measure.One>) -> std.types.List<HostedInflightSeat> {
+  let held = filter(pool.leases, l => match l.encumbrance.state {
+    extdeps.accounting.encumbrance.Held { maximum_liability: _ } => true
+    extdeps.accounting.encumbrance.Expended { actual: _, settled_at: _ } => false
+    extdeps.accounting.encumbrance.Released { reason: _, released_at: _ } => false
   })
-  fold(held, init: [] as List<HostedInflightSeat>, f: (acc, e) =>
-    match filter(pool.terms, t => (t.reference as String) == (e.reference as String)).first() {
-      Absent => acc
-      Present { value: t } => concat(acc, [HostedInflightSeat { reference: e.reference, acquired_at: t.acquired_at }])
-    })
+  map(held, l => HostedInflightSeat { reference: product.capacity.pool.pool_lease_reference(lease: l), acquired_at: l.acquired_at })
 }
 
-fn hosted_inflight_carried(pool: Pool<Count, One>, window_start: EpochSecs) -> Nat {
+fn hosted_inflight_carried(pool: product.capacity.pool.Pool<std.measure.Count, std.measure.One>, window_start: std.types.EpochSecs) -> std.nat.Nat {
   fold(filter(hosted_inflight_held(pool: pool), s => s.acquired_at < window_start), init: hosted_inflight_none, f: (n, _s) => n + 1)
 }
 
 type HostedInflightReading
-  = HostedInflightRead { pool: Pool<Count, One>, generation: Nat, store: FabricStorageBinding, release_hint: String }
+  = HostedInflightRead { pool: product.capacity.pool.Pool<std.measure.Count, std.measure.One>, generation: std.nat.Nat, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, release_hint: String }
   | HostedInflightUnread { detail: String }
 
-fn hosted_inflight_release_hint(quota: HarnessHostedQuota, pool: Pool<Count, One>, generation: Nat, walk: ChainWalk<PoolEvent>) -> String {
+fn hosted_inflight_release_hint(quota: gunbc.harness.harness_hosted_route.HarnessHostedQuota, pool: product.capacity.pool.Pool<std.measure.Count, std.measure.One>, generation: std.nat.Nat, walk: product.capacity.event_chain.ChainWalk<product.capacity.pool_events.PoolEvent>) -> String {
   let seats = hosted_inflight_held(pool: pool)
   if count(seats) == 0 { "" } else {
     join([
@@ -1512,27 +1383,27 @@ fn hosted_inflight_release_hint(quota: HarnessHostedQuota, pool: Pool<Count, One
       " --arg ceiling=", to_string(hosted_inflight_ceiling(quota: quota)), " --arg generation=", to_string(generation), " --arg reason=<why> --arg reference=<seat> --arg grant=<grant>): ",
       join(map(seats, s => join([
         s.reference as String, " acquired_at=", to_string(s.acquired_at),
-        " grant=", match admitting_event_for(walk: walk, reference: s.reference) { Present { value: g } => g as String  Absent => "unknown" },
+        " grant=", match admitting_event_for(walk: walk, reference: s.reference) { std.optional.Present { value: g } => g as String  std.optional.Absent => "unknown" },
       ], "")), "; "),
     ], "")
   }
 }
 
-fn harness_hosted_inflight_read(quota: HarnessHostedQuota) -> HostedInflightReading {
-  match event_log_store_for_host(short_hostname: quota.short_hostname) {
-    HostStoreRefused { detail: d } => HostedInflightUnread { detail: d }
-    HostStoreResolved { store: store, executor: _ } => {
+fn harness_hosted_inflight_read(quota: gunbc.harness.harness_hosted_route.HarnessHostedQuota) -> HostedInflightReading {
+  match gunbc.fabric.fabric_event_log_host.event_log_store_for_host(short_hostname: quota.short_hostname) {
+    gunbc.fabric.fabric_event_log_host.HostStoreRefused { detail: d } => HostedInflightUnread { detail: d }
+    gunbc.fabric.fabric_event_log_host.HostStoreResolved { store: store, executor: _ } => {
       let partition = hosted_inflight_partition(quota: quota)
-      match event_log_read_partition(store: store, partition: partition, budget: 4096) {
-        PartitionReadRefused { cause: c } => HostedInflightUnread { detail: join(["the in-flight partition could not be read: ", event_log_refusal_wire(cause: c)], "") }
-        PartitionReadOk { head: _, walk: walk } =>
+      match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: partition, budget: 4096) {
+        gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } => HostedInflightUnread { detail: join(["the in-flight partition could not be read: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "") }
+        gunbc.fabric.fabric_event_log.PartitionReadOk { head: _, walk: walk } =>
           match walk {
-            ChainIncomplete { missing: m, newest_first_so_far: _ } => HostedInflightUnread { detail: join(["the in-flight partition chain is missing event ", m as String], "") }
-            ChainBudgetExhausted { at: a } => HostedInflightUnread { detail: join(["the in-flight partition exceeded the read budget at ", a as String], "") }
-            ChainWalked { oldest_first: xs } =>
-              match pool_fold(root: harness_seat_pool_root(partition: partition, ceiling: hosted_inflight_ceiling(quota: quota)), oldest_first: xs) {
-                PoolFoldRefused { at_event: e, wire: w } => HostedInflightUnread { detail: join(["the in-flight partition does not fold at ", e as String, ": ", w], "") }
-                PoolFolded { pool: p, generation: g } =>
+            product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } => HostedInflightUnread { detail: join(["the in-flight partition chain is missing event ", m as String], "") }
+            product.capacity.event_chain.ChainBudgetExhausted { at: a } => HostedInflightUnread { detail: join(["the in-flight partition exceeded the read budget at ", a as String], "") }
+            product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+              match product.capacity.pool_events.pool_fold(root: harness_seat_pool_root(partition: partition, ceiling: hosted_inflight_ceiling(quota: quota)), oldest_first: xs) {
+                product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } => HostedInflightUnread { detail: join(["the in-flight partition does not fold at ", e as String, ": ", w], "") }
+                product.capacity.pool_events.PoolFolded { pool: p, generation: g } =>
                   HostedInflightRead { pool: p, generation: g, store: store, release_hint: hosted_inflight_release_hint(quota: quota, pool: p, generation: g, walk: walk) }
               }
           }
@@ -1542,42 +1413,42 @@ fn harness_hosted_inflight_read(quota: HarnessHostedQuota) -> HostedInflightRead
 }
 
 type HostedInflightHold
-  = HostedInflightHeld { reference: NonEmptyStr, store: FabricStorageBinding }
+  = HostedInflightHeld { reference: std.types.NonEmptyStr, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding }
   | HostedInflightRefused { detail: String }
 
-fn harness_hosted_inflight_acquire(quota: HarnessHostedQuota, store: FabricStorageBinding, reference: NonEmptyStr, term: Second) -> HostedInflightHold {
-  match now_epoch_seconds() {
-    Absent => HostedInflightRefused { detail: "the clock could not be read as epoch seconds" }
-    Present { value: now } => {
+fn harness_hosted_inflight_acquire(quota: gunbc.harness.harness_hosted_route.HarnessHostedQuota, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, reference: std.types.NonEmptyStr, term: std.measure.Second) -> HostedInflightHold {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => HostedInflightRefused { detail: "the clock could not be read as epoch seconds" }
+    std.optional.Present { value: now } => {
       let partition = hosted_inflight_partition(quota: quota)
-      let term_seconds = second_count(s: term)
-      match fabric_seat_acquire(
+      let term_seconds = std.measure.second_count(s: term)
+      match gunbc.fabric.fabric_event_log.fabric_seat_acquire(
         store: store, partition: partition,
         root: harness_seat_pool_root(partition: partition, ceiling: hosted_inflight_ceiling(quota: quota)),
         actor: quota.actor,
-        request: SeatRequest { reference: reference, amount: Measure { count: 1 }, at: now, term_seconds: term_seconds },
-        policy: LeasePolicy { maximum_duration_seconds: term_seconds, release_law: QuiescenceRequired },
+        request: (product.capacity.pool_events.SeatRequest { reference: reference, amount: (std.measure.Measure { count: 1 }), at: now, term_seconds: term_seconds }),
+        policy: (product.capacity.lease.LeasePolicy { maximum_duration_seconds: term_seconds, release_law: std.resource_release_law.QuiescenceRequired }),
         attempts: 3, budget: 4096,
       ) {
-        SeatGranted { grant: _, generation: _, attempts_used: _ } => HostedInflightHeld { reference: reference, store: store }
-        SeatFull { wire: w, attempts_used: _ } => HostedInflightRefused { detail: join(["every in-flight seat is held (", w, "), so another send cannot be accounted for"], "") }
-        other => HostedInflightRefused { detail: seat_acquisition_wire(a: other) }
+        gunbc.fabric.fabric_event_log.SeatGranted { grant: _, generation: _, attempts_used: _ } => HostedInflightHeld { reference: reference, store: store }
+        gunbc.fabric.fabric_event_log.SeatFull { wire: w, attempts_used: _ } => HostedInflightRefused { detail: join(["every in-flight seat is held (", w, "), so another send cannot be accounted for"], "") }
+        other => HostedInflightRefused { detail: gunbc.fabric.fabric_event_log.seat_acquisition_wire(a: other) }
       }
     }
   }
 }
 
-fn harness_hosted_inflight_release(quota: HarnessHostedQuota, hold: HostedInflightHold, reason: NonEmptyStr) -> String? {
+fn harness_hosted_inflight_release(quota: gunbc.harness.harness_hosted_route.HarnessHostedQuota, hold: HostedInflightHold, reason: std.types.NonEmptyStr) -> String? {
   match hold {
     HostedInflightRefused { detail: _ } => none
     HostedInflightHeld { reference: r, store: store } =>
-      match now_epoch_seconds() {
-        Absent => Present { value: join(["the in-flight seat ", r as String, " could not be released: the clock could not be read"], "") }
-        Present { value: now } =>
+      match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+        std.optional.Absent => std.optional.Present { value: join(["the in-flight seat ", r as String, " could not be released: the clock could not be read"], "") }
+        std.optional.Present { value: now } =>
           match release_retry(store: store, partition: hosted_inflight_partition(quota: quota), ceiling: hosted_inflight_ceiling(quota: quota), reference: r, reason: reason, now: now) {
             HarnessSeatReleased { partition: _ } => none
-            HarnessHostedCredentialRemoved => Present { value: join(["the in-flight seat ", r as String, " release answered as a credential removal"], "") }
-            HarnessSeatReleaseRefused { detail: d } => Present { value: join(["the in-flight seat ", r as String, " could not be released: ", d], "") }
+            HarnessHostedCredentialRemoved => std.optional.Present { value: join(["the in-flight seat ", r as String, " release answered as a credential removal"], "") }
+            HarnessSeatReleaseRefused { detail: d } => std.optional.Present { value: join(["the in-flight seat ", r as String, " could not be released: ", d], "") }
           }
       }
   }

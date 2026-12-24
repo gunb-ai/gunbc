@@ -1,0 +1,27 @@
+module gunbc.planning.piece.lab_belt_redelivers_request_pending_attempts_on_a_timer
+
+
+data belt_redelivery_sweep_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.roadmap.roadmap_belt_redelivery_sweep")
+
+data belt_redelivery_sweep_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.roadmap.belt_redelivery_sweep_witness")
+
+data lab_belt_redelivers_request_pending_attempts_on_a_timer: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "lab-belt-redelivers-request-pending-attempts-on-a-timer"),
+  identity: gunbc.planning.piece.minted(s: "rn_YGQXVBYFP7GXG4GGWZCMQNDGEE"),
+  owner: gunbc.planning.piece.RoadmapOwner,
+  name: "A 15-minute belt sweep re-delivers each request-pending attempt once it is due",
+  produces: [
+    gunbc.planning.piece.creates(module_path: belt_redelivery_sweep_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_spawn_route_for_decision"),
+    gunbc.planning.piece.changes(module_path: "gunbc.live_deploy.apply_legs", decl_name: "deploy_apply_belt_legs"),
+    gunbc.planning.piece.creates(module_path: belt_redelivery_sweep_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: belt_redelivery_sweep_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.harness_session_recovery_witness", anchor: "patient_claim_due_resumes_the_same_attempt"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.harness_session_recovery_witness", anchor: "patient_claim_not_due_holds_naming_the_next_redelivery_instant"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.harness_session_recovery_witness", anchor: "patient_claim_interrupted_calls_hold_even_when_due"),
+  ],
+}

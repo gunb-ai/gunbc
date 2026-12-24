@@ -1,88 +1,63 @@
 module gunbc.workspace_acquisition_invocation
 
-import std.optional { Absent, Present }
-import extdeps.systemd.systemctl
 
-import std.types { String, NonEmptyStr, Bool }
-import std.algebra { trim }
-import std.resources { Filesystem }
-import std.decl_ref { decl_ref }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
-import std.durable_compare_and_set { CasGeneration, ExpectSlotAbsent, ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused, CasObservedReadable, CasObservedUnreadable, CasReadablePresent, CasReadableAbsent }
-import extdeps.systemd.invocation_id { SystemdInvocationId, systemd_invocation_id_of }
-import gunbc.fabric.durable_cas_fabric_storage { fabric_storage_compare_and_set, fabric_storage_observe_cas_slot }
-import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.workspace_reservation_record { WorkspaceReservationPlan, workspace_reservation_plan_json, workspace_reservation_plan_reservation }
-import gunbc.runner.runner_microvm_slot_unit_identity { microvm_slot_unit_instance_name }
-import gunbc.build_cache.build_cache_instance { runner_slot_instance_name }
-import extdeps.systemd { InvocationIDProperty, MainPID, systemd_unit_property_wire }
-import std.durable_exclusive_hold { HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable }
-import gunbc.systemd_unit_invocation_liveness {
-  UnitInvocationObservation, UnitInvocationPresent, UnitInvocationAbsent, UnitInvocationUnreadable, UnitRunIdentity, SystemManager,
-  unit_invocation_observation, unit_invocation_holder_liveness, unit_run_wire, unit_run_of_wire,
-}
-import extdeps.linux.kernel_random { kernel_boot_id_path }
-import extdeps.linux.proc_stat { proc_stat_path }
-import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, json_field_value }
 
-type WorkspaceAcquisitionSlotsDeclaration { actor_member: NonEmptyStr, protocol_member: NonEmptyStr }
+type WorkspaceAcquisitionSlotsDeclaration { actor_member: std.types.NonEmptyStr, protocol_member: std.types.NonEmptyStr }
 
 data workspace_acquisition_slots: WorkspaceAcquisitionSlotsDeclaration = WorkspaceAcquisitionSlotsDeclaration {
-  actor_member: "workspace-acquisition-actor" as NonEmptyStr,
-  protocol_member: "workspace-acquisition-protocol" as NonEmptyStr,
+  actor_member: "workspace-acquisition-actor" as std.types.NonEmptyStr,
+  protocol_member: "workspace-acquisition-protocol" as std.types.NonEmptyStr,
 }
 
-type WorkspaceAcquisitionStore sole_constructor { binding: FabricStorageBinding, actor_member: NonEmptyStr, protocol_member: NonEmptyStr }
+type WorkspaceAcquisitionStore sole_constructor { binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding, actor_member: std.types.NonEmptyStr, protocol_member: std.types.NonEmptyStr }
 
-fn workspace_acquisition_store(binding: FabricStorageBinding) -> WorkspaceAcquisitionStore {
+fn workspace_acquisition_store(binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> WorkspaceAcquisitionStore {
   WorkspaceAcquisitionStore { binding: binding, actor_member: workspace_acquisition_slots.actor_member, protocol_member: workspace_acquisition_slots.protocol_member }
 }
 
-fn workspace_current_acquisition_invocation(plan: WorkspaceReservationPlan) -> UnitRunIdentity?
-  uses fs: Filesystem
+fn workspace_current_acquisition_invocation(plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> gunbc.systemd_unit_invocation_liveness.UnitRunIdentity?
+  uses fs: std.resources.Filesystem
 {
-  let reservation = workspace_reservation_plan_reservation(plan: plan)
-  let unit = microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: reservation.slot))
-  let before = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: InvocationIDProperty))
-  let main = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: MainPID))
-  let own = Filesystem.Read(path: "/proc/self/stat")
-  let boot = Filesystem.Read(path: kernel_boot_id_path)
-  let stat = Filesystem.Read(path: proc_stat_path)
-  let after = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: InvocationIDProperty))
+  let reservation = gunbc.workspace_reservation_record.workspace_reservation_plan_reservation(plan: plan)
+  let unit = gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: reservation.slot))
+  let before = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
+  let main = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.MainPID))
+  let own = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/proc/self/stat")
+  let boot = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.kernel_random.kernel_boot_id_path)
+  let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.proc_stat.proc_stat_path)
+  let after = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
   if !before.success || !main.success || !own.success || !boot.success || !stat.success || !after.success { none }
-  else { match shell.Env.Get(name: "INVOCATION_ID" as NonEmptyStr).value {
-    Absent => none
-    Present { value: actual } => match split(s: own.content, delimiter: " ").first() {
-      Absent => none
-      Present { value: pid } => if trim(s: actual) != "" && trim(s: before.value) == trim(s: actual)
-        && trim(s: after.value) == trim(s: actual) && trim(s: main.value) == pid && pid != "0" {
-        match unit_invocation_observation(manager: SystemManager, unit: unit as NonEmptyStr, boot_id_text: boot.content, proc_stat_text: stat.content, invocation_text: actual) {
-          UnitInvocationPresent { unit: _, run: r } => Present { value: r }
-          UnitInvocationAbsent { unit: _, manager: _, boot_id: _, boot_started_at: _ } => none
-          UnitInvocationUnreadable { cause: _ } => none
+  else { match shell.Env.Get(name: "INVOCATION_ID" as std.types.NonEmptyStr).value {
+    std.optional.Absent => none
+    std.optional.Present { value: actual } => match split(s: own.content, delimiter: " ").first() {
+      std.optional.Absent => none
+      std.optional.Present { value: pid } => if std.algebra.trim(s: actual) != "" && std.algebra.trim(s: before.value) == std.algebra.trim(s: actual)
+        && std.algebra.trim(s: after.value) == std.algebra.trim(s: actual) && std.algebra.trim(s: main.value) == pid && pid != "0" {
+        match gunbc.systemd_unit_invocation_liveness.unit_invocation_observation(manager: gunbc.systemd_unit_invocation_liveness.SystemManager, unit: unit as std.types.NonEmptyStr, boot_id_text: boot.content, proc_stat_text: stat.content, invocation_text: actual) {
+          gunbc.systemd_unit_invocation_liveness.UnitInvocationPresent { unit: _, run: r } => std.optional.Present { value: r }
+          gunbc.systemd_unit_invocation_liveness.UnitInvocationAbsent { unit: _, manager: _, boot_id: _, boot_started_at: _ } => none
+          gunbc.systemd_unit_invocation_liveness.UnitInvocationUnreadable { cause: _ } => none
         }
       } else { none }
     }
   } }
 }
 
-fn workspace_acquisition_actor_admits(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> Bool
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_apply_recorded_plan")]
+fn workspace_acquisition_actor_admits(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> Bool
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_apply_recorded_plan")]
 {
   match workspace_current_acquisition_invocation(plan: plan) {
-    Absent => false
-    Present { value: run } => {
-      let invocation = unit_run_wire(run: run)
-      let plan_wire = serialize_json(v: workspace_reservation_plan_json(plan: plan))
+    std.optional.Absent => false
+    std.optional.Present { value: run } => {
+      let invocation = gunbc.systemd_unit_invocation_liveness.unit_run_wire(run: run)
+      let plan_wire = extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_reservation_record.workspace_reservation_plan_json(plan: plan))
       let key = workspace_acquisition_actor_key(store: store, plan: plan)
-      let wire = serialize_json(v: json_object(members: [json_kv(key: "plan", value: json_string(s: plan_wire)), json_kv(key: "invocation", value: json_string(s: invocation))])) as NonEmptyStr
-      match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotAbsent, proposed: wire) {
-        DerivedPayloadAdmitted { verified: proposed } => match fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
-          CasCommitted { committed: _ } => true
-          other => match fabric_storage_observe_cas_slot(store: store.binding, key: key) {
-            CasObservedReadable { readable: CasReadablePresent { version: recorded } } => recorded.value == wire
+      let wire = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "plan", value: extdeps.languages.json.emit.json_string(s: plan_wire)), extdeps.languages.json.emit.json_kv(key: "invocation", value: extdeps.languages.json.emit.json_string(s: invocation))])) as std.types.NonEmptyStr
+      match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: wire) {
+        gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: proposed } => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
+          std.durable_compare_and_set.CasCommitted { committed: _ } => true
+          other => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_observe_cas_slot(store: store.binding, key: key) {
+            std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: recorded } } => recorded.value == wire
             other => false
           }
         }
@@ -92,18 +67,18 @@ fn workspace_acquisition_actor_admits(store: WorkspaceAcquisitionStore, plan: Wo
   }
 }
 
-fn workspace_cancel_unelected_actor(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> Bool
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_settle_unelected_retirement")]
+fn workspace_cancel_unelected_actor(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> Bool
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_settle_unelected_retirement")]
 {
-  let plan_wire = serialize_json(v: workspace_reservation_plan_json(plan: plan))
+  let plan_wire = extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_reservation_record.workspace_reservation_plan_json(plan: plan))
   let key = workspace_acquisition_actor_key(store: store, plan: plan)
-  let tombstone = serialize_json(v: json_object(members: [json_kv(key: "plan", value: json_string(s: plan_wire)), json_kv(key: "cancelled_before_actor", value: json_string(s: "true"))])) as NonEmptyStr
+  let tombstone = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "plan", value: extdeps.languages.json.emit.json_string(s: plan_wire)), extdeps.languages.json.emit.json_kv(key: "cancelled_before_actor", value: extdeps.languages.json.emit.json_string(s: "true"))])) as std.types.NonEmptyStr
   if !workspace_actor_protocol_observed(store: store, plan: plan) { false }
-  else { match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotAbsent, proposed: tombstone) {
-    DerivedPayloadAdmitted { verified: proposed } => match fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
-      CasCommitted { committed: _ } => true
-      other => match fabric_storage_observe_cas_slot(store: store.binding, key: key) {
-        CasObservedReadable { readable: CasReadablePresent { version: recorded } } => recorded.value == tombstone
+  else { match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: tombstone) {
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: proposed } => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
+      std.durable_compare_and_set.CasCommitted { committed: _ } => true
+      other => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_observe_cas_slot(store: store.binding, key: key) {
+        std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: recorded } } => recorded.value == tombstone
         other => false
       }
     }
@@ -111,64 +86,64 @@ fn workspace_cancel_unelected_actor(store: WorkspaceAcquisitionStore, plan: Work
   } }
 }
 
-fn workspace_acquisition_protocol_key(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> NonEmptyStr {
-  concat(concat(store.protocol_member as String, "-"), serialize_content_hash(hash: content_hash_of_value(value: serialize_json(v: workspace_reservation_plan_json(plan: plan)) as NonEmptyStr)) as String) as NonEmptyStr
+fn workspace_acquisition_protocol_key(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> std.types.NonEmptyStr {
+  concat(concat(store.protocol_member as String, "-"), std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_reservation_record.workspace_reservation_plan_json(plan: plan)) as std.types.NonEmptyStr)) as String) as std.types.NonEmptyStr
 }
 
-fn workspace_establish_actor_protocol(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> Bool
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_begin_acquisition")]
+fn workspace_establish_actor_protocol(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> Bool
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_begin_acquisition")]
 {
-  match admit_cas_attempt_for_derived_payload(key: workspace_acquisition_protocol_key(store: store, plan: plan), expected: ExpectSlotAbsent, proposed: "actor-journal/1" as NonEmptyStr) {
-    DerivedPayloadAdmitted { verified: proposed } => match fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
-      CasCommitted { committed: _ } => true
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: workspace_acquisition_protocol_key(store: store, plan: plan), expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: "actor-journal/1" as std.types.NonEmptyStr) {
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: proposed } => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
+      std.durable_compare_and_set.CasCommitted { committed: _ } => true
       other => workspace_actor_protocol_observed(store: store, plan: plan)
     }
     other => false
   }
 }
 
-fn workspace_actor_protocol_observed(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> Bool {
-  match fabric_storage_observe_cas_slot(store: store.binding, key: workspace_acquisition_protocol_key(store: store, plan: plan)) {
-    CasObservedReadable { readable: CasReadablePresent { version: recorded } } => recorded.value == "actor-journal/1"
+fn workspace_actor_protocol_observed(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> Bool {
+  match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_observe_cas_slot(store: store.binding, key: workspace_acquisition_protocol_key(store: store, plan: plan)) {
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: recorded } } => recorded.value == "actor-journal/1"
     other => false
   }
 }
 
-fn workspace_acquisition_actor_key(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> NonEmptyStr {
-  concat(concat(store.actor_member as String, "-"), serialize_content_hash(hash: content_hash_of_value(value: serialize_json(v: workspace_reservation_plan_json(plan: plan)) as NonEmptyStr)) as String) as NonEmptyStr
+fn workspace_acquisition_actor_key(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> std.types.NonEmptyStr {
+  concat(concat(store.actor_member as String, "-"), std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_reservation_record.workspace_reservation_plan_json(plan: plan)) as std.types.NonEmptyStr)) as String) as std.types.NonEmptyStr
 }
 
 type WorkspaceRecordedActor
   = RecordedActorAbsent
-  | RecordedActorInvocation { generation: CasGeneration, run: UnitRunIdentity }
-  | RecordedActorCancelled { generation: CasGeneration }
-  | RecordedActorLegacyBareId { generation: CasGeneration, invocation_id: SystemdInvocationId }
-  | RecordedActorUnreadable { reason: NonEmptyStr }
+  | RecordedActorInvocation { generation: std.durable_compare_and_set.CasGeneration, run: gunbc.systemd_unit_invocation_liveness.UnitRunIdentity }
+  | RecordedActorCancelled { generation: std.durable_compare_and_set.CasGeneration }
+  | RecordedActorLegacyBareId { generation: std.durable_compare_and_set.CasGeneration, invocation_id: extdeps.systemd.invocation_id.SystemdInvocationId }
+  | RecordedActorUnreadable { reason: std.types.NonEmptyStr }
 
-fn workspace_recorded_actor(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan) -> WorkspaceRecordedActor {
-  match fabric_storage_observe_cas_slot(store: store.binding, key: workspace_acquisition_actor_key(store: store, plan: plan)) {
-    CasObservedReadable { readable: CasReadableAbsent } => RecordedActorAbsent
-    CasObservedReadable { readable: CasReadablePresent { version: recorded } } => workspace_recorded_actor_decode(generation: recorded.generation, wire: recorded.value as String)
-    CasObservedUnreadable { cause: _ } => RecordedActorUnreadable { reason: "acquisition actor slot is unreadable" }
+fn workspace_recorded_actor(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> WorkspaceRecordedActor {
+  match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_observe_cas_slot(store: store.binding, key: workspace_acquisition_actor_key(store: store, plan: plan)) {
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => RecordedActorAbsent
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: recorded } } => workspace_recorded_actor_decode(generation: recorded.generation, wire: recorded.value as String)
+    std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => RecordedActorUnreadable { reason: "acquisition actor slot is unreadable" }
   }
 }
 
-fn workspace_recorded_actor_decode(generation: CasGeneration, wire: String) -> WorkspaceRecordedActor {
-  match parse_json_document(s: wire) {
-    JsonDocumentUnreadable { gap: _ } => RecordedActorUnreadable { reason: "acquisition actor record is not JSON" }
-    JsonDocumentParsed { value: record } => match json_field_value(r: json_field_string(obj: record, key: "invocation")) {
-      Present { value: invocation } => match unit_run_of_wire(wire: invocation) {
-        Absent => match systemd_invocation_id_of(text: invocation) {
-          Present { value: bare } => RecordedActorLegacyBareId { generation: generation, invocation_id: bare }
-          Absent => RecordedActorUnreadable { reason: "acquisition actor names no unit run and no InvocationID" }
+fn workspace_recorded_actor_decode(generation: std.durable_compare_and_set.CasGeneration, wire: String) -> WorkspaceRecordedActor {
+  match extdeps.languages.json.parse.parse_json_document(s: wire) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => RecordedActorUnreadable { reason: "acquisition actor record is not JSON" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: record } => match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: record, key: "invocation")) {
+      std.optional.Present { value: invocation } => match gunbc.systemd_unit_invocation_liveness.unit_run_of_wire(wire: invocation) {
+        std.optional.Absent => match extdeps.systemd.invocation_id.systemd_invocation_id_of(text: invocation) {
+          std.optional.Present { value: bare } => RecordedActorLegacyBareId { generation: generation, invocation_id: bare }
+          std.optional.Absent => RecordedActorUnreadable { reason: "acquisition actor names no unit run and no InvocationID" }
         }
-        Present { value: run } => RecordedActorInvocation { generation: generation, run: run }
+        std.optional.Present { value: run } => RecordedActorInvocation { generation: generation, run: run }
       }
-      Absent => match json_field_value(r: json_field_string(obj: record, key: "cancelled_before_actor")) {
-        Present { value: _ } => RecordedActorCancelled { generation: generation }
-        Absent => match json_field_value(r: json_field_string(obj: record, key: "cancelled_after_actor")) {
-          Present { value: _ } => RecordedActorCancelled { generation: generation }
-          Absent => RecordedActorUnreadable { reason: "acquisition actor record names neither an invocation nor a cancellation" }
+      std.optional.Absent => match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: record, key: "cancelled_before_actor")) {
+        std.optional.Present { value: _ } => RecordedActorCancelled { generation: generation }
+        std.optional.Absent => match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: record, key: "cancelled_after_actor")) {
+          std.optional.Present { value: _ } => RecordedActorCancelled { generation: generation }
+          std.optional.Absent => RecordedActorUnreadable { reason: "acquisition actor record names neither an invocation nor a cancellation" }
         }
       }
     }
@@ -178,61 +153,61 @@ fn workspace_recorded_actor_decode(generation: CasGeneration, wire: String) -> W
 type WorkspacePriorActorStanding
   = PriorActorRunning
   | PriorActorTerminal
-  | PriorActorUnobservable { reason: NonEmptyStr }
+  | PriorActorUnobservable { reason: std.types.NonEmptyStr }
 
-fn workspace_slot_invocation_reading(plan: WorkspaceReservationPlan) -> UnitInvocationObservation
-  uses fs: Filesystem
+fn workspace_slot_invocation_reading(plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> gunbc.systemd_unit_invocation_liveness.UnitInvocationObservation
+  uses fs: std.resources.Filesystem
 {
-  let unit = microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: workspace_reservation_plan_reservation(plan: plan).slot))
-  let observed = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: InvocationIDProperty))
-  let boot = Filesystem.Read(path: kernel_boot_id_path)
-  let stat = Filesystem.Read(path: proc_stat_path)
+  let unit = gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: gunbc.workspace_reservation_record.workspace_reservation_plan_reservation(plan: plan).slot))
+  let observed = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
+  let boot = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.kernel_random.kernel_boot_id_path)
+  let stat = extdeps.filesystem.filesystem_io.Filesystem.Read(path: extdeps.linux.proc_stat.proc_stat_path)
   if !observed.success || !boot.success || !stat.success {
-    UnitInvocationUnreadable { cause: "the slot unit's run is unreadable; the elected actor may still be running" as NonEmptyStr }
+    gunbc.systemd_unit_invocation_liveness.UnitInvocationUnreadable { cause: "the slot unit's run is unreadable; the elected actor may still be running" as std.types.NonEmptyStr }
   } else {
-    unit_invocation_observation(manager: SystemManager, unit: unit as NonEmptyStr, boot_id_text: boot.content, proc_stat_text: stat.content, invocation_text: observed.value)
+    gunbc.systemd_unit_invocation_liveness.unit_invocation_observation(manager: gunbc.systemd_unit_invocation_liveness.SystemManager, unit: unit as std.types.NonEmptyStr, boot_id_text: boot.content, proc_stat_text: stat.content, invocation_text: observed.value)
   }
 }
 
-fn workspace_slot_unit(plan: WorkspaceReservationPlan) -> NonEmptyStr {
-  microvm_slot_unit_instance_name(slot_instance: runner_slot_instance_name(slot: workspace_reservation_plan_reservation(plan: plan).slot)) as NonEmptyStr
+fn workspace_slot_unit(plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> std.types.NonEmptyStr {
+  gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: gunbc.workspace_reservation_record.workspace_reservation_plan_reservation(plan: plan).slot)) as std.types.NonEmptyStr
 }
 
-fn workspace_prior_actor_standing(recorded: UnitRunIdentity, plan: WorkspaceReservationPlan, slot: UnitInvocationObservation) -> WorkspacePriorActorStanding {
-  match unit_invocation_holder_liveness(recorded: recorded, holder_unit: workspace_slot_unit(plan: plan), observed: slot) {
-    HolderObservedLive { evidence: _ } => PriorActorRunning
-    HolderObservedDead { evidence: _ } => PriorActorTerminal
-    HolderLivenessUnobservable { cause: c } => PriorActorUnobservable { reason: c }
+fn workspace_prior_actor_standing(recorded: gunbc.systemd_unit_invocation_liveness.UnitRunIdentity, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan, slot: gunbc.systemd_unit_invocation_liveness.UnitInvocationObservation) -> WorkspacePriorActorStanding {
+  match gunbc.systemd_unit_invocation_liveness.unit_invocation_holder_liveness(recorded: recorded, holder_unit: workspace_slot_unit(plan: plan), observed: slot) {
+    std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => PriorActorRunning
+    std.durable_exclusive_hold.HolderObservedDead { evidence: _ } => PriorActorTerminal
+    std.durable_exclusive_hold.HolderLivenessUnobservable { cause: c } => PriorActorUnobservable { reason: c }
   }
 }
 
-fn workspace_rearm_actor(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan, generation: CasGeneration, invocation: UnitRunIdentity) -> Bool
+fn workspace_rearm_actor(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan, generation: std.durable_compare_and_set.CasGeneration, invocation: gunbc.systemd_unit_invocation_liveness.UnitRunIdentity) -> Bool
   admit_callers: [
-    decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_take_over_recorded"),
-    decl_ref(module_path: "test.claim.workspace_acquisition_storage_wet_witness", decl_name: "actor_rearm_race"),
+    std.decl_ref.decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_take_over_recorded"),
+    std.decl_ref.decl_ref(module_path: "test.claim.workspace_acquisition_storage_wet_witness", decl_name: "actor_rearm_race"),
   ]
 {
-  let plan_wire = serialize_json(v: workspace_reservation_plan_json(plan: plan))
-  let wire = serialize_json(v: json_object(members: [json_kv(key: "plan", value: json_string(s: plan_wire)), json_kv(key: "invocation", value: json_string(s: unit_run_wire(run: invocation)))])) as NonEmptyStr
+  let plan_wire = extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_reservation_record.workspace_reservation_plan_json(plan: plan))
+  let wire = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "plan", value: extdeps.languages.json.emit.json_string(s: plan_wire)), extdeps.languages.json.emit.json_kv(key: "invocation", value: extdeps.languages.json.emit.json_string(s: gunbc.systemd_unit_invocation_liveness.unit_run_wire(run: invocation)))])) as std.types.NonEmptyStr
   workspace_actor_slot_replace(store: store, plan: plan, generation: generation, wire: wire)
 }
 
-fn workspace_cancel_elected_actor(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan, generation: CasGeneration, prior_wire: NonEmptyStr) -> Bool
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_take_over_recorded")]
+fn workspace_cancel_elected_actor(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan, generation: std.durable_compare_and_set.CasGeneration, prior_wire: std.types.NonEmptyStr) -> Bool
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_take_over_recorded")]
 {
-  let plan_wire = serialize_json(v: workspace_reservation_plan_json(plan: plan))
-  let wire = serialize_json(v: json_object(members: [json_kv(key: "plan", value: json_string(s: plan_wire)), json_kv(key: "cancelled_after_actor", value: json_string(s: prior_wire))])) as NonEmptyStr
+  let plan_wire = extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_reservation_record.workspace_reservation_plan_json(plan: plan))
+  let wire = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "plan", value: extdeps.languages.json.emit.json_string(s: plan_wire)), extdeps.languages.json.emit.json_kv(key: "cancelled_after_actor", value: extdeps.languages.json.emit.json_string(s: prior_wire))])) as std.types.NonEmptyStr
   workspace_actor_slot_replace(store: store, plan: plan, generation: generation, wire: wire)
 }
 
-fn workspace_actor_slot_replace(store: WorkspaceAcquisitionStore, plan: WorkspaceReservationPlan, generation: CasGeneration, wire: NonEmptyStr) -> Bool {
+fn workspace_actor_slot_replace(store: WorkspaceAcquisitionStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan, generation: std.durable_compare_and_set.CasGeneration, wire: std.types.NonEmptyStr) -> Bool {
   let key = workspace_acquisition_actor_key(store: store, plan: plan)
-  match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotGeneration { generation: generation }, proposed: wire) {
-    DerivedPayloadAdmitted { verified: proposed } => match fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
-      CasCommitted { committed: _ } => true
-      CasPreconditionFailed { expected: _, observed: _ } => false
-      CasStoreRefused { cause: _ } => false
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: (std.durable_compare_and_set.ExpectSlotGeneration { generation: generation }), proposed: wire) {
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: proposed } => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
+      std.durable_compare_and_set.CasCommitted { committed: _ } => true
+      std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => false
+      std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
     }
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
   }
 }

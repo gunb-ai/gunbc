@@ -1,15 +1,8 @@
 module test.claim.compute.build_slice_key_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import std.content_hash { Sha256Digest }
-import extdeps.git.object_store { git_null_sha1_object_id }
-import gunbc.compute.work_request { WorkSubject, GitTreeProvenance, work_default_build }
-import gunbc.compute.work_provider_local { compute_subject_manifests, SubjectManifests, SubjectManifestsIdentified, SubjectManifestsRefused }
-import test.claim.compute.work_request_witness { key_with, tc_default }
 
-fn hex(c: String) -> Digest {
-  sha256_digest(hex: match c {
+fn hex(c: String) -> extdeps.crypto.hash.Digest {
+  extdeps.crypto.hash.sha256_digest(hex: match c {
     "1" => "1111111111111111111111111111111111111111111111111111111111111111"
     "2" => "2222222222222222222222222222222222222222222222222222222222222222"
     "3" => "3333333333333333333333333333333333333333333333333333333333333333"
@@ -24,43 +17,43 @@ fn hex(c: String) -> Digest {
     "c" => "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     "d" => "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
     _ => "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-  } as NonEmptyStr)
+  } as std.types.NonEmptyStr)
 }
 
-data base_paths: List<String> = [
+data base_paths: std.types.List<String> = [
   ".cargo/config.toml", "Cargo.lock", "Cargo.toml", "dag/gunbc/a.dag", "rust-toolchain.toml", "src/v1/stage0/src/lib.rs", "src/v2/std/b.dag",
 ]
 
-fn digests(cargo_config: String, dag: String, v1: String, v2: String) -> List<Digest> {
+fn digests(cargo_config: String, dag: String, v1: String, v2: String) -> std.types.List<extdeps.crypto.hash.Digest> {
   [hex(c: cargo_config), hex(c: "2"), hex(c: "3"), hex(c: dag), hex(c: "5"), hex(c: v1), hex(c: v2)]
 }
 
-fn manifests(cargo_config: String, dag: String, v1: String, v2: String) -> SubjectManifests {
-  compute_subject_manifests(paths: base_paths, digests: digests(cargo_config: cargo_config, dag: dag, v1: v1, v2: v2))
+fn manifests(cargo_config: String, dag: String, v1: String, v2: String) -> gunbc.compute.work_provider_local.SubjectManifests {
+  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, paths: base_paths, digests: digests(cargo_config: cargo_config, dag: dag, v1: v1, v2: v2))
 }
 
-fn subject_of(manifest: Sha256Digest) -> WorkSubject {
-  WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
+fn subject_of(manifest: std.content_hash.Sha256Digest) -> gunbc.compute.work_request.WorkSubject {
+  gunbc.compute.work_request.WorkSubject { manifest: manifest, provenance: gunbc.compute.work_request.GitTreeProvenance { tree: extdeps.git.object_store.git_null_sha1_object_id } }
 }
 
-fn build_key(m: SubjectManifests) -> String {
+fn build_key(m: gunbc.compute.work_provider_local.SubjectManifests) -> String {
   match m {
-    SubjectManifestsRefused { detail } => join(["refused: ", detail], "")
-    SubjectManifestsIdentified { manifest: _, build_manifest, files: _ } => key_with(subject: subject_of(manifest: build_manifest), op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.93.0"))
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => join(["refused: ", detail], "")
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest: _, build_manifest, files: _ } => test.claim.compute.work_request_witness.key_with(subject: subject_of(manifest: build_manifest), op: gunbc.compute.work_request.work_default_build(), toolchain: test.claim.compute.work_request_witness.tc_default(rustc: "rustc 1.93.0"))
   }
 }
 
-fn tree_key(m: SubjectManifests) -> String {
+fn tree_key(m: gunbc.compute.work_provider_local.SubjectManifests) -> String {
   match m {
-    SubjectManifestsRefused { detail } => join(["refused: ", detail], "")
-    SubjectManifestsIdentified { manifest, build_manifest: _, files: _ } => key_with(subject: subject_of(manifest: manifest), op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.93.0"))
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => join(["refused: ", detail], "")
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest: _, files: _ } => test.claim.compute.work_request_witness.key_with(subject: subject_of(manifest: manifest), op: gunbc.compute.work_request.work_default_build(), toolchain: test.claim.compute.work_request_witness.tc_default(rustc: "rustc 1.93.0"))
   }
 }
 
-fn identified(m: SubjectManifests) -> Bool {
+fn identified(m: gunbc.compute.work_provider_local.SubjectManifests) -> Bool {
   match m {
-    SubjectManifestsRefused { detail: _ } => false
-    SubjectManifestsIdentified { manifest: _, build_manifest: _, files } => files == 7
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail: _ } => false
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest: _, build_manifest: _, files } => files == 7
   }
 }
 
@@ -75,4 +68,51 @@ test fn a_dag_only_change_reuses_the_build_and_a_seed_source_change_rebuilds_it(
     && build_key(m: v2_only) == build_key(m: base) && tree_key(m: v2_only) != tree_key(m: base)
     && build_key(m: seed_source) != build_key(m: base) && tree_key(m: seed_source) != tree_key(m: base)
     && build_key(m: cargo_config) != build_key(m: base) && tree_key(m: cargo_config) != tree_key(m: base)
+}
+
+data claim_run_paths: std.types.List<String> = [
+  ".cargo/config.toml", "Cargo.lock", "Cargo.toml", "artifacts/bmc/run/capture.txt", "dag/gunbc/a.dag", "rust-toolchain.toml", "src/v1/stage0/src/lib.rs", "src/v2/std/b.dag",
+]
+
+fn claim_run_digests(artifact: String) -> std.types.List<extdeps.crypto.hash.Digest> {
+  [hex(c: "1"), hex(c: "2"), hex(c: "3"), hex(c: artifact), hex(c: "4"), hex(c: "5"), hex(c: "6"), hex(c: "7")]
+}
+
+fn claim_run_manifests(artifact: String) -> gunbc.compute.work_provider_local.SubjectManifests {
+  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_claim_run_source, paths: claim_run_paths, digests: claim_run_digests(artifact: artifact))
+}
+
+fn declared_projection_manifests(artifact: String) -> gunbc.compute.work_provider_local.SubjectManifests {
+  let kept = filter(claim_run_paths, p => gunbc.compute.work_provider_local.compute_subject_in_declared_source(path: p))
+  let kept_digests = std.algebra.zip_map(a: claim_run_paths, b: claim_run_digests(artifact: artifact), f: (p, d) => if gunbc.compute.work_provider_local.compute_subject_in_declared_source(path: p) { [d] } else { [] as std.types.List<extdeps.crypto.hash.Digest> }) |> flat_map(x => x)
+  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, paths: kept, digests: kept_digests)
+}
+
+fn claim_run_files(m: gunbc.compute.work_provider_local.SubjectManifests) -> Int {
+  match m {
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail: _ } => 0
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest: _, build_manifest: _, files } => files
+  }
+}
+
+test fn a_claim_run_key_moves_when_a_committed_file_under_artifacts_changes() -> Bool {
+  let base = claim_run_manifests(artifact: "8")
+  let changed = claim_run_manifests(artifact: "9")
+  claim_run_files(m: base) == 8 && claim_run_files(m: changed) == 8
+    && tree_key(m: changed) != tree_key(m: base)
+    && build_key(m: changed) == build_key(m: base)
+}
+
+test fn claim_run_RED_the_declared_source_projection_is_blind_to_an_artifacts_change() -> Bool {
+  let base = declared_projection_manifests(artifact: "8")
+  let changed = declared_projection_manifests(artifact: "9")
+  claim_run_files(m: base) == 7 && tree_key(m: changed) == tree_key(m: base)
+    && tree_key(m: claim_run_manifests(artifact: "8")) != tree_key(m: base)
+}
+
+test fn claim_run_RED_the_declared_source_composition_refuses_a_path_under_artifacts() -> Bool {
+  match gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, paths: claim_run_paths, digests: claim_run_digests(artifact: "8")) {
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => std.algebra.string_contains(s: detail, pattern: "artifacts/bmc/run/capture.txt")
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest: _, build_manifest: _, files: _ } => false
+  }
 }

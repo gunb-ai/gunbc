@@ -1,80 +1,56 @@
 module v1.compiler.infer_method
 
-import std.occurrence_identity { OccurrenceSynthetic }
 
-import std.types { SourceSpan }
 
-import std.algebra {
-  AlgebraProfile, FreeMonoidCollectionProfile, all_algebra_profiles,
-  AlgebraFieldTemplate, algebra_templates_for_profile,
-  AlgebraTypeTemplate, ReceiverSelf, ReceiverElement, ReceiverKey, ReceiverValue,
-  NamedTemplate, ContainerOf, ContainerSource, SameAsReceiver, Named,
-  OptionalOf, WitnessOf, TupleOf, CallableOf, AlgebraTypeVariable,
-  free_monoid_scalar_templates, kernel_algebra_profile, collection_join_shape
-}
 
-import v1.std.core { Unmarked,
-  Node, TypeVariable, Resolved,
-  NoConnective,
-  Required,
-  NoExprData,
-  ErrorNode,
-  no_span, with_optional_cardinality,
-  unit_type, bool_type, string_type, int_type, error_type
-}
-import v1.compiler.infer_types {
-  make_container_type, make_map_type, nominal_type_ref,
-  make_kernel_record_type, make_kernel_record_field
-}
-import v1.compiler.infer_env { node_with_children }
 
 type BuiltinParam {
   name: String
-  ty: AlgebraTypeTemplate
+  ty: std.algebra.AlgebraTypeTemplate
 }
 
 type BuiltinSignature {
   params: List<BuiltinParam>
-  returns: Node
+  returns: v1.std.core.Node
 }
 
-fn algebra_param_templates(method: String) -> List<AlgebraTypeTemplate> {
-  match all_algebra_profiles()
-    |> flat_map(p => algebra_templates_for_profile(profile: p) |> filter(t => t.name == method))
+fn algebra_param_templates(method: String) -> List<std.algebra.AlgebraTypeTemplate> {
+  match std.algebra.all_algebra_profiles()
+    |> flat_map(p => std.algebra.algebra_templates_for_profile(profile: p) |> filter(t => t.name == method))
     |> first {
     Present { value: t } => t.param_types
     Absent => []
   }
 }
 
-fn algebra_param_templates_in(profile: AlgebraProfile, method: String) -> List<AlgebraTypeTemplate> {
-  match algebra_templates_for_profile(profile: profile) |> filter(t => t.name == method) |> first {
+fn algebra_param_templates_in(profile: std.algebra.AlgebraProfile, method: String) -> List<std.algebra.AlgebraTypeTemplate> {
+  match std.algebra.algebra_templates_for_profile(profile: profile) |> filter(t => t.name == method) |> first {
     Present { value: t } => t.param_types
     Absent => []
   }
 }
 
-fn pair_declared_names(names: List<String>, templates: List<AlgebraTypeTemplate>) -> List<BuiltinParam> {
+fn pair_declared_names(names: List<String>, templates: List<std.algebra.AlgebraTypeTemplate>) -> List<BuiltinParam> {
   names |> enumerate |> map(pair =>
     BuiltinParam {
       name: pair.second,
       ty: match templates |> get(pair.first) {
         Present { value: t } => t
-        Absent => AlgebraTypeVariable { id: "unpaired_declared_parameter" }
+        Absent => std.algebra.AlgebraTypeVariable { id: "unpaired_declared_parameter" }
       }
     })
 }
 
-fn algebra_named_return(method: String) -> Node {
-  match all_algebra_profiles()
-    |> flat_map(p => algebra_templates_for_profile(profile: p) |> filter(t => t.name == method))
+fn algebra_named_return(method: String) -> v1.std.core.Node {
+  match std.algebra.all_algebra_profiles()
+    |> flat_map(p => std.algebra.algebra_templates_for_profile(profile: p) |> filter(t => t.name == method))
     |> first {
     Present { value: t } =>
       match t.return_type {
-        NamedTemplate { name: n } => nominal_type_ref(name: n)
-        _ => error_type
+        std.algebra.NamedTemplate { name: n } => v1.compiler.infer_types.nominal_type_ref(name: n)
+        _ => v1.std.core.error_type
       }
-    Absent => error_type
+    Absent => v1.std.core.error_type
   }
 }
 
@@ -82,131 +58,129 @@ fn derived_signature_and_return(names: List<String>, method: String) -> BuiltinS
   derived_signature(names: names, method: method, returns: algebra_named_return(method: method))
 }
 
-fn derived_signature(names: List<String>, method: String, returns: Node) -> BuiltinSignature {
+fn derived_signature(names: List<String>, method: String, returns: v1.std.core.Node) -> BuiltinSignature {
   BuiltinSignature {
     params: pair_declared_names(names: names, templates: algebra_param_templates(method: method)),
     returns: returns
   }
 }
 
-fn derived_signature_in(profile: AlgebraProfile, names: List<String>, method: String, returns: Node) -> BuiltinSignature {
+fn derived_signature_in(profile: std.algebra.AlgebraProfile, names: List<String>, method: String, returns: v1.std.core.Node) -> BuiltinSignature {
   BuiltinSignature {
     params: pair_declared_names(names: names, templates: algebra_param_templates_in(profile: profile, method: method)),
     returns: returns
   }
 }
 
-fn filesystem_read_result_type() -> Node {
-  make_kernel_record_type(
+fn filesystem_read_result_type() -> v1.std.core.Node {
+  v1.compiler.infer_types.make_kernel_record_type(
     type_name: "FilesystemReadResult",
-    fields: [make_kernel_record_field(field_name: "content", field_type: string_type)]
+    fields: [v1.compiler.infer_types.make_kernel_record_field(field_name: "content", field_type: v1.std.core.string_type)]
   )
 }
 
-fn type_variable_node(id: String) -> Node {
-  Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "", span: no_span(), ident_span: none, children: [], connective: NoConnective, params: [], inferred: Present { value: TypeVariable { id: id } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+fn type_variable_node(id: String) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.TypeVariable { id: id } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
 }
 
-fn map_of_type_variables() -> Node {
-  make_map_type(key: type_variable_node(id: "map_key"), value: type_variable_node(id: "map_value")).ty
+fn map_of_type_variables() -> v1.std.core.Node {
+  v1.compiler.infer_types.make_map_type(key: type_variable_node(id: "map_key"), value: type_variable_node(id: "map_value")).ty
 }
 
-fn list_of_type_variable(id: String) -> Node {
-  make_container_type(kind_name: "List", element: type_variable_node(id: id)).ty
+fn list_of_type_variable(id: String) -> v1.std.core.Node {
+  v1.compiler.infer_types.make_container_type(kind_name: "List", element: type_variable_node(id: id)).ty
 }
 
-fn list_of_element(element: Node) -> Node {
-  make_container_type(kind_name: "List", element: element).ty
+fn list_of_element(element: v1.std.core.Node) -> v1.std.core.Node {
+  v1.compiler.infer_types.make_container_type(kind_name: "List", element: element).ty
 }
 
-fn builtin_kernel_seed_diagnostics() -> List<ErrorNode> {
+fn builtin_kernel_seed_diagnostics() -> List<v1.std.core.ErrorNode> {
   concat(
     concat(
-      make_map_type(key: type_variable_node(id: "map_key"), value: type_variable_node(id: "map_value")).diagnostics,
-      make_container_type(kind_name: "List", element: type_variable_node(id: "collection_element")).diagnostics
+      v1.compiler.infer_types.make_map_type(key: type_variable_node(id: "map_key"), value: type_variable_node(id: "map_value")).diagnostics,
+      v1.compiler.infer_types.make_container_type(kind_name: "List", element: type_variable_node(id: "collection_element")).diagnostics
     ),
-    make_container_type(kind_name: "Set", element: type_variable_node(id: "set_elem")).diagnostics
+    v1.compiler.infer_types.make_container_type(kind_name: "Set", element: type_variable_node(id: "set_elem")).diagnostics
   )
 }
 
 data builtin_function_registry: Map<String, BuiltinSignature> = {
   "count": derived_signature_and_return(names: ["xs"], method: "count"),
-  "hmac_sha256_verify_hex": BuiltinSignature { params: [BuiltinParam { name: "key_hex", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "message", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "tag_hex", ty: NamedTemplate { name: "String" } }], returns: bool_type },
-  "hmac_sha256_hex": BuiltinSignature { params: [BuiltinParam { name: "key_hex", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "message", ty: NamedTemplate { name: "String" } }], returns: with_optional_cardinality(n: string_type) },
-  "sha256_hex_of_text": BuiltinSignature { params: [BuiltinParam { name: "text", ty: NamedTemplate { name: "String" } }], returns: string_type },
-  "string_length": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }], returns: int_type },
-  "code_point": BuiltinSignature { params: [BuiltinParam { name: "c", ty: NamedTemplate { name: "String" } }], returns: int_type },
-  "to_int": derived_signature(names: ["s"], method: "to_int", returns: int_type),
-  "scan_while": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: NamedTemplate { name: "Int" } }, BuiltinParam { name: "pred", ty: CallableOf { params: [NamedTemplate { name: "String" }], return_type: NamedTemplate { name: "Bool" } } }], returns: int_type },
-  "scan_string_end": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: NamedTemplate { name: "Int" } }], returns: int_type },
-  "scan_to_eol": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: NamedTemplate { name: "Int" } }], returns: int_type },
-  "skip_horizontal_ws": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: NamedTemplate { name: "Int" } }], returns: int_type },
-  "parse_int": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }], returns: with_optional_cardinality(n: int_type) },
-  "char_at": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "pos", ty: NamedTemplate { name: "Int" } }], returns: string_type },
-  "substring": derived_signature(names: ["s", "start", "end"], method: "substring", returns: string_type),
-  "json_unescape_checked": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }], returns: with_optional_cardinality(n: string_type) },
-  "chars_to_string": BuiltinSignature { params: [BuiltinParam { name: "chars", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Int" } } }, BuiltinParam { name: "start", ty: NamedTemplate { name: "Int" } }, BuiltinParam { name: "end", ty: NamedTemplate { name: "Int" } }], returns: string_type },
-  "record_source_chars_index_lookup": BuiltinSignature { params: [], returns: unit_type },
-  "record_host_text_chars_conversion": BuiltinSignature { params: [], returns: unit_type },
-  "resolution_silent_pick_is_enabled": BuiltinSignature { params: [], returns: bool_type },
-  "name_resolution_policy_is_namespace_only": BuiltinSignature { params: [], returns: bool_type },
-  "type_ref_hit_ne_bind_measure_active": BuiltinSignature { params: [], returns: bool_type },
-  "resolution_silent_pick_record_global_bare_lcp_pick": BuiltinSignature { params: [BuiltinParam { name: "env_module_path", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "candidate_count", ty: NamedTemplate { name: "Int" } }, BuiltinParam { name: "chosen_module_path", ty: NamedTemplate { name: "String" } }], returns: unit_type },
-  "resolution_silent_pick_record_global_bare_lcp_tie": BuiltinSignature { params: [BuiltinParam { name: "env_module_path", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "candidate_count", ty: NamedTemplate { name: "Int" } }], returns: unit_type },
-  "resolution_silent_pick_record_fn_parent_first_hit": BuiltinSignature { params: [BuiltinParam { name: "env_module_path", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "parent_match_count", ty: NamedTemplate { name: "Int" } }, BuiltinParam { name: "chosen_parent_module", ty: NamedTemplate { name: "String" } }], returns: unit_type },
-  "to_string": derived_signature(names: ["value"], method: "to_string", returns: string_type),
-  "discriminant": BuiltinSignature { params: [BuiltinParam { name: "v", ty: AlgebraTypeVariable { id: "discriminant_subject" } }], returns: string_type },
-  "concat": derived_signature(names: ["a", "b"], method: "concat", returns: string_type),
+  "hmac_sha256_verify_hex": BuiltinSignature { params: [BuiltinParam { name: "key_hex", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "message", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "tag_hex", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.bool_type },
+  "hmac_sha256_hex": BuiltinSignature { params: [BuiltinParam { name: "key_hex", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "message", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.with_optional_cardinality(n: v1.std.core.string_type) },
+  "sha256_hex_of_text": BuiltinSignature { params: [BuiltinParam { name: "text", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.string_type },
+  "string_length": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.int_type },
+  "code_point": BuiltinSignature { params: [BuiltinParam { name: "c", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.int_type },
+  "to_int": derived_signature(names: ["s"], method: "to_int", returns: v1.std.core.int_type),
+  "scan_while": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: std.algebra.NamedTemplate { name: "Int" } }, BuiltinParam { name: "pred", ty: std.algebra.CallableOf { params: [std.algebra.NamedTemplate { name: "String" }], return_type: std.algebra.NamedTemplate { name: "Bool" } } }], returns: v1.std.core.int_type },
+  "scan_string_end": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.int_type },
+  "scan_to_eol": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.int_type },
+  "skip_horizontal_ws": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.int_type },
+  "parse_int": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.with_optional_cardinality(n: v1.std.core.int_type) },
+  "char_at": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "pos", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.string_type },
+  "substring": derived_signature(names: ["s", "start", "end"], method: "substring", returns: v1.std.core.string_type),
+  "json_unescape_checked": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.with_optional_cardinality(n: v1.std.core.string_type) },
+  "chars_to_string": BuiltinSignature { params: [BuiltinParam { name: "chars", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Int" } } }, BuiltinParam { name: "start", ty: std.algebra.NamedTemplate { name: "Int" } }, BuiltinParam { name: "end", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.string_type },
+  "record_source_chars_index_lookup": BuiltinSignature { params: [], returns: v1.std.core.unit_type },
+  "record_host_text_chars_conversion": BuiltinSignature { params: [], returns: v1.std.core.unit_type },
+  "resolution_silent_pick_is_enabled": BuiltinSignature { params: [], returns: v1.std.core.bool_type },
+  "name_resolution_policy_is_namespace_only": BuiltinSignature { params: [], returns: v1.std.core.bool_type },
+  "type_ref_hit_ne_bind_measure_active": BuiltinSignature { params: [], returns: v1.std.core.bool_type },
+  "resolution_silent_pick_record_global_bare_lcp_pick": BuiltinSignature { params: [BuiltinParam { name: "env_module_path", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "candidate_count", ty: std.algebra.NamedTemplate { name: "Int" } }, BuiltinParam { name: "chosen_module_path", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.unit_type },
+  "resolution_silent_pick_record_global_bare_lcp_tie": BuiltinSignature { params: [BuiltinParam { name: "env_module_path", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "candidate_count", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.unit_type },
+  "resolution_silent_pick_record_fn_parent_first_hit": BuiltinSignature { params: [BuiltinParam { name: "env_module_path", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "parent_match_count", ty: std.algebra.NamedTemplate { name: "Int" } }, BuiltinParam { name: "chosen_parent_module", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.unit_type },
+  "to_string": derived_signature(names: ["value"], method: "to_string", returns: v1.std.core.string_type),
+  "discriminant": BuiltinSignature { params: [BuiltinParam { name: "v", ty: std.algebra.AlgebraTypeVariable { id: "discriminant_subject" } }], returns: v1.std.core.string_type },
+  "concat": derived_signature(names: ["a", "b"], method: "concat", returns: v1.std.core.string_type),
   "map_insert": derived_signature(names: ["m", "key", "value"], method: "map_insert", returns: map_of_type_variables()),
   "map_merge": derived_signature(names: ["m", "overlay"], method: "map_merge", returns: map_of_type_variables()),
   "with": derived_signature(names: ["m", "key", "value"], method: "with", returns: map_of_type_variables()),
-  "empty_set": BuiltinSignature { params: [], returns: make_container_type(kind_name: "Set", element: type_variable_node(id: "set_elem")).ty },
-  "set_insert": BuiltinSignature { params: [BuiltinParam { name: "set", ty: ContainerOf { source: Named { name: "Set" }, element: AlgebraTypeVariable { id: "set_elem" } } }, BuiltinParam { name: "item", ty: AlgebraTypeVariable { id: "set_elem" } }], returns: make_container_type(kind_name: "Set", element: type_variable_node(id: "set_elem")).ty },
-  "set_union": BuiltinSignature { params: [BuiltinParam { name: "set", ty: ContainerOf { source: Named { name: "Set" }, element: AlgebraTypeVariable { id: "set_elem" } } }, BuiltinParam { name: "other", ty: ContainerOf { source: Named { name: "Set" }, element: AlgebraTypeVariable { id: "set_elem" } } }], returns: make_container_type(kind_name: "Set", element: type_variable_node(id: "set_elem")).ty },
-  "map_contains_key": derived_signature(names: ["m", "key"], method: "map_contains_key", returns: bool_type),
-  "map_has": derived_signature(names: ["m", "key"], method: "map_has", returns: bool_type),
-  "map_is_empty": BuiltinSignature { params: [BuiltinParam { name: "m", ty: AlgebraTypeVariable { id: "map_subject" } }], returns: bool_type },
-  "rc_ptr_eq": BuiltinSignature { params: [BuiltinParam { name: "a", ty: AlgebraTypeVariable { id: "rc_subject" } }, BuiltinParam { name: "b", ty: AlgebraTypeVariable { id: "rc_subject" } }], returns: bool_type },
-  "rc_vec_ptr_eq": BuiltinSignature { params: [BuiltinParam { name: "a", ty: ContainerOf { source: Named { name: "List" }, element: AlgebraTypeVariable { id: "rc_subject" } } }, BuiltinParam { name: "b", ty: ContainerOf { source: Named { name: "List" }, element: AlgebraTypeVariable { id: "rc_subject" } } }], returns: bool_type },
-  "set_contains": BuiltinSignature { params: [BuiltinParam { name: "set", ty: ContainerOf { source: Named { name: "Set" }, element: AlgebraTypeVariable { id: "set_elem" } } }, BuiltinParam { name: "item", ty: AlgebraTypeVariable { id: "set_elem" } }], returns: bool_type },
-  "lookup": derived_signature(names: ["m", "key"], method: "lookup", returns: with_optional_cardinality(n: type_variable_node(id: "map_value"))),
-  "map_get": derived_signature(names: ["m", "key"], method: "map_get", returns: with_optional_cardinality(n: type_variable_node(id: "map_value"))),
-  "Some": BuiltinSignature { params: [BuiltinParam { name: "value", ty: AlgebraTypeVariable { id: "some_inner" } }], returns: with_optional_cardinality(n: type_variable_node(id: "some_inner")) },
+  "empty_set": BuiltinSignature { params: [], returns: v1.compiler.infer_types.make_container_type(kind_name: "Set", element: type_variable_node(id: "set_elem")).ty },
+  "set_insert": BuiltinSignature { params: [BuiltinParam { name: "set", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "Set" }, element: std.algebra.AlgebraTypeVariable { id: "set_elem" } } }, BuiltinParam { name: "item", ty: std.algebra.AlgebraTypeVariable { id: "set_elem" } }], returns: v1.compiler.infer_types.make_container_type(kind_name: "Set", element: type_variable_node(id: "set_elem")).ty },
+  "set_union": BuiltinSignature { params: [BuiltinParam { name: "set", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "Set" }, element: std.algebra.AlgebraTypeVariable { id: "set_elem" } } }, BuiltinParam { name: "other", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "Set" }, element: std.algebra.AlgebraTypeVariable { id: "set_elem" } } }], returns: v1.compiler.infer_types.make_container_type(kind_name: "Set", element: type_variable_node(id: "set_elem")).ty },
+  "map_contains_key": derived_signature(names: ["m", "key"], method: "map_contains_key", returns: v1.std.core.bool_type),
+  "map_has": derived_signature(names: ["m", "key"], method: "map_has", returns: v1.std.core.bool_type),
+  "map_is_empty": BuiltinSignature { params: [BuiltinParam { name: "m", ty: std.algebra.AlgebraTypeVariable { id: "map_subject" } }], returns: v1.std.core.bool_type },
+  "rc_ptr_eq": BuiltinSignature { params: [BuiltinParam { name: "a", ty: std.algebra.AlgebraTypeVariable { id: "rc_subject" } }, BuiltinParam { name: "b", ty: std.algebra.AlgebraTypeVariable { id: "rc_subject" } }], returns: v1.std.core.bool_type },
+  "rc_vec_ptr_eq": BuiltinSignature { params: [BuiltinParam { name: "a", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.AlgebraTypeVariable { id: "rc_subject" } } }, BuiltinParam { name: "b", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.AlgebraTypeVariable { id: "rc_subject" } } }], returns: v1.std.core.bool_type },
+  "set_contains": BuiltinSignature { params: [BuiltinParam { name: "set", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "Set" }, element: std.algebra.AlgebraTypeVariable { id: "set_elem" } } }, BuiltinParam { name: "item", ty: std.algebra.AlgebraTypeVariable { id: "set_elem" } }], returns: v1.std.core.bool_type },
+  "lookup": derived_signature(names: ["m", "key"], method: "lookup", returns: v1.std.core.with_optional_cardinality(n: type_variable_node(id: "map_value"))),
+  "map_get": derived_signature(names: ["m", "key"], method: "map_get", returns: v1.std.core.with_optional_cardinality(n: type_variable_node(id: "map_value"))),
+  "Some": BuiltinSignature { params: [BuiltinParam { name: "value", ty: std.algebra.AlgebraTypeVariable { id: "some_inner" } }], returns: v1.std.core.with_optional_cardinality(n: type_variable_node(id: "some_inner")) },
   "map_keys": derived_signature(names: ["m"], method: "map_keys", returns: list_of_type_variable(id: "collection_element")),
-  "sorted_map_keys": BuiltinSignature { params: [BuiltinParam { name: "m", ty: AlgebraTypeVariable { id: "map_subject" } }], returns: list_of_type_variable(id: "collection_element") },
+  "sorted_map_keys": BuiltinSignature { params: [BuiltinParam { name: "m", ty: std.algebra.AlgebraTypeVariable { id: "map_subject" } }], returns: list_of_type_variable(id: "collection_element") },
   "map_values": derived_signature(names: ["m"], method: "map_values", returns: list_of_type_variable(id: "collection_element")),
-  "get": derived_signature_in(profile: FreeMonoidCollectionProfile, names: ["xs", "index"], method: "get", returns: with_optional_cardinality(n: type_variable_node(id: "collection_element"))),
+  "get": derived_signature_in(profile: std.algebra.FreeMonoidCollectionProfile, names: ["xs", "index"], method: "get", returns: v1.std.core.with_optional_cardinality(n: type_variable_node(id: "collection_element"))),
   "reverse": derived_signature(names: ["xs"], method: "reverse", returns: list_of_type_variable(id: "collection_element")),
   "list_push": derived_signature(names: ["xs", "item"], method: "list_push", returns: list_of_type_variable(id: "collection_element")),
-  "hash_combine": BuiltinSignature { params: [BuiltinParam { name: "a", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "b", ty: NamedTemplate { name: "String" } }], returns: nominal_type_ref(name: "std.content_hash.Fnv1a64StructuralDigestHex") },
-  "atom_identity_hash": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }], returns: nominal_type_ref(name: "std.content_hash.Fnv1a64StructuralDigestHex") },
-  "trace_mark": BuiltinSignature { params: [BuiltinParam { name: "label", ty: NamedTemplate { name: "String" } }], returns: unit_type },
-  "observed_peak_resident_bytes": BuiltinSignature { params: [], returns: int_type },
-  "observed_monotonic_nanos": BuiltinSignature { params: [BuiltinParam { name: "label", ty: NamedTemplate { name: "String" } }], returns: int_type },
-  "observed_thread_cpu_nanos": BuiltinSignature { params: [BuiltinParam { name: "label", ty: NamedTemplate { name: "String" } }], returns: int_type },
-  "observed_allocation_available": BuiltinSignature { params: [BuiltinParam { name: "label", ty: NamedTemplate { name: "String" } }], returns: bool_type },
-  "observed_allocation_operations": BuiltinSignature { params: [BuiltinParam { name: "label", ty: NamedTemplate { name: "String" } }], returns: int_type },
-  "observed_allocation_bytes": BuiltinSignature { params: [BuiltinParam { name: "label", ty: NamedTemplate { name: "String" } }], returns: int_type },
-  "string_contains": BuiltinSignature { params: [BuiltinParam { name: "s", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "pattern", ty: NamedTemplate { name: "String" } }], returns: bool_type },
+  "hash_combine": BuiltinSignature { params: [BuiltinParam { name: "a", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "b", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.compiler.infer_types.nominal_type_ref(name: "std.content_hash.Fnv1a64StructuralDigestHex") },
+  "atom_identity_hash": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.compiler.infer_types.nominal_type_ref(name: "std.content_hash.Fnv1a64StructuralDigestHex") },
+  "trace_mark": BuiltinSignature { params: [BuiltinParam { name: "label", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.unit_type },
+  "observed_peak_resident_bytes": BuiltinSignature { params: [], returns: v1.std.core.int_type },
+  "observed_monotonic_nanos": BuiltinSignature { params: [BuiltinParam { name: "label", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.int_type },
+  "observed_thread_cpu_nanos": BuiltinSignature { params: [BuiltinParam { name: "label", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.int_type },
+  "observed_allocation_available": BuiltinSignature { params: [BuiltinParam { name: "label", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.bool_type },
+  "observed_allocation_operations": BuiltinSignature { params: [BuiltinParam { name: "label", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.int_type },
+  "observed_allocation_bytes": BuiltinSignature { params: [BuiltinParam { name: "label", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.int_type },
+  "string_contains": BuiltinSignature { params: [BuiltinParam { name: "s", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "pattern", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.bool_type },
   "length": derived_signature_and_return(names: ["xs"], method: "length"),
-  "starts_with": derived_signature(names: ["s", "prefix"], method: "starts_with", returns: bool_type),
-  "replace": derived_signature(names: ["s", "from", "to"], method: "replace", returns: string_type),
-  "filesystem_read": BuiltinSignature { params: [BuiltinParam { name: "path", ty: NamedTemplate { name: "String" } }], returns: filesystem_read_result_type() },
-  "toolchain_home_interference_probe": BuiltinSignature { params: [], returns: nominal_type_ref(name: "v2.extdeps.toolchain_interference.ToolchainInterferenceProbeResult") },
-  "emit_host_run_transport": BuiltinSignature { params: [BuiltinParam { name: "admission", ty: AlgebraTypeVariable { id: "emit_host_admission" } }, BuiltinParam { name: "files", ty: AlgebraTypeVariable { id: "emit_host_files" } }, BuiltinParam { name: "build", ty: AlgebraTypeVariable { id: "emit_host_build" } }, BuiltinParam { name: "run", ty: AlgebraTypeVariable { id: "emit_host_run" } }, BuiltinParam { name: "environment", ty: AlgebraTypeVariable { id: "emit_host_environment" } }], returns: nominal_type_ref(name: "v2.std.host_run.EmitHostTransportResult") },
-  "emit_host_run_transport_cached": BuiltinSignature { params: [BuiltinParam { name: "admission", ty: AlgebraTypeVariable { id: "emit_host_admission" } }, BuiltinParam { name: "workspace_dir", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "files", ty: AlgebraTypeVariable { id: "emit_host_files" } }, BuiltinParam { name: "build", ty: AlgebraTypeVariable { id: "emit_host_build" } }, BuiltinParam { name: "run", ty: AlgebraTypeVariable { id: "emit_host_run" } }, BuiltinParam { name: "environment", ty: AlgebraTypeVariable { id: "emit_host_environment" } }], returns: nominal_type_ref(name: "v2.std.host_run.EmitHostTransportResult") },
-  "contiguous_loop_elementwise_kernel": BuiltinSignature { params: [BuiltinParam { name: "op_codes", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Int" } } }, BuiltinParam { name: "a", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Int" } } }, BuiltinParam { name: "b", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Int" } } }, BuiltinParam { name: "c", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Int" } } }], returns: list_of_type_variable(id: "collection_element") },
-  "contiguous_loop_elementwise_float_kernel": BuiltinSignature { params: [BuiltinParam { name: "op_codes", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Int" } } }, BuiltinParam { name: "fma_contraction_policy", ty: NamedTemplate { name: "std.numerical_contract.FmaContractionPolicy" } }, BuiltinParam { name: "a", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Float" } } }, BuiltinParam { name: "b", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Float" } } }, BuiltinParam { name: "c", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "Float" } } }], returns: list_of_type_variable(id: "collection_element") },
+  "starts_with": derived_signature(names: ["s", "prefix"], method: "starts_with", returns: v1.std.core.bool_type),
+  "replace": derived_signature(names: ["s", "from", "to"], method: "replace", returns: v1.std.core.string_type),
+  "filesystem_read": BuiltinSignature { params: [BuiltinParam { name: "path", ty: std.algebra.NamedTemplate { name: "String" } }], returns: filesystem_read_result_type() },
+  "toolchain_home_interference_probe": BuiltinSignature { params: [], returns: v1.compiler.infer_types.nominal_type_ref(name: "v2.extdeps.toolchain_interference.ToolchainInterferenceProbeResult") },
+  "emit_host_run_transport": BuiltinSignature { params: [BuiltinParam { name: "admission", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_admission" } }, BuiltinParam { name: "files", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_files" } }, BuiltinParam { name: "build", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_build" } }, BuiltinParam { name: "run", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_run" } }, BuiltinParam { name: "environment", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_environment" } }], returns: v1.compiler.infer_types.nominal_type_ref(name: "v2.std.host_run.EmitHostTransportResult") },
+  "emit_host_run_transport_cached": BuiltinSignature { params: [BuiltinParam { name: "admission", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_admission" } }, BuiltinParam { name: "workspace_dir", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "files", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_files" } }, BuiltinParam { name: "build", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_build" } }, BuiltinParam { name: "run", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_run" } }, BuiltinParam { name: "environment", ty: std.algebra.AlgebraTypeVariable { id: "emit_host_environment" } }], returns: v1.compiler.infer_types.nominal_type_ref(name: "v2.std.host_run.EmitHostTransportResult") },
+  "contiguous_loop_elementwise_kernel": BuiltinSignature { params: [BuiltinParam { name: "op_codes", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Int" } } }, BuiltinParam { name: "a", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Int" } } }, BuiltinParam { name: "b", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Int" } } }, BuiltinParam { name: "c", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Int" } } }], returns: list_of_type_variable(id: "collection_element") },
+  "contiguous_loop_elementwise_float_kernel": BuiltinSignature { params: [BuiltinParam { name: "op_codes", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Int" } } }, BuiltinParam { name: "fma_contraction_policy", ty: std.algebra.NamedTemplate { name: "std.numerical_contract.FmaContractionPolicy" } }, BuiltinParam { name: "a", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Float" } } }, BuiltinParam { name: "b", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Float" } } }, BuiltinParam { name: "c", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "Float" } } }], returns: list_of_type_variable(id: "collection_element") },
   "shell_transport_operation_rows": BuiltinSignature { params: [], returns: list_of_type_variable(id: "shell_transport_operation_row_elem") },
-  "namespace_structural_observation_admissions": BuiltinSignature { params: [BuiltinParam { name: "file", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "source", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "neighbour_name", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "branch_binder_name", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "later_name", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "homonym_name", ty: NamedTemplate { name: "String" } }], returns: list_of_type_variable(id: "ordinary_compile_structural_admission_elem") },
-  "compile_dag_diagnostic_census": BuiltinSignature { params: [BuiltinParam { name: "source", ty: NamedTemplate { name: "String" } }], returns: nominal_type_ref(name: "gunbc.compile_diagnostic_census.CompileDiagnosticCensus") },
-  "compile_dag_multi_module_fixture": BuiltinSignature { params: [BuiltinParam { name: "paths", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "contents", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "entry", ty: NamedTemplate { name: "String" } }], returns: nominal_type_ref(name: "gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixtureOutcome") },
-  "claim_scope_dag_multi_module_fixture": BuiltinSignature { params: [BuiltinParam { name: "paths", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "contents", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "entry_module_path", ty: NamedTemplate { name: "String" } }], returns: nominal_type_ref(name: "gunbc.instruments.multi_module_compile_fixture.ClaimScopeFixtureOutcome") },
-  "parsed_import_statements": BuiltinSignature { params: [BuiltinParam { name: "file", ty: NamedTemplate { name: "String" } }, BuiltinParam { name: "source", ty: NamedTemplate { name: "String" } }], returns: node_with_children(n: nominal_type_ref(name: "std.import_statement.ParsedImportObservation"), children: [nominal_type_ref(name: "v2.std.compilers.lexing.Token")]) },
-  "dependency_resolution_facts_accounted": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "importer_roots", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }, BuiltinParam { name: "exclude_substrings", ty: ContainerOf { source: Named { name: "List" }, element: NamedTemplate { name: "String" } } }], returns: list_of_element(string_type) },
-  "is_xid_start": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: NamedTemplate { name: "Int" } }], returns: bool_type },
-  "is_xid_continue": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: NamedTemplate { name: "Int" } }], returns: bool_type },
-  "is_emoji_ident": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: NamedTemplate { name: "Int" } }], returns: bool_type }
+  "namespace_structural_observation_admissions": BuiltinSignature { params: [BuiltinParam { name: "file", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "source", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "neighbour_name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "branch_binder_name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "later_name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "homonym_name", ty: std.algebra.NamedTemplate { name: "String" } }], returns: list_of_type_variable(id: "ordinary_compile_structural_admission_elem") },
+
+  "parsed_import_statements": BuiltinSignature { params: [BuiltinParam { name: "file", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "source", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.compiler.infer_env.node_with_children(n: v1.compiler.infer_types.nominal_type_ref(name: "std.import_statement.ParsedImportObservation"), children: [v1.compiler.infer_types.nominal_type_ref(name: "v2.std.compilers.lexing.Token")]) },
+  "dependency_resolution_facts_accounted": BuiltinSignature { params: [BuiltinParam { name: "pool_roots", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "String" } } }, BuiltinParam { name: "importer_roots", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "String" } } }, BuiltinParam { name: "exclude_substrings", ty: std.algebra.ContainerOf { source: std.algebra.Named { name: "List" }, element: std.algebra.NamedTemplate { name: "String" } } }], returns: list_of_element(v1.std.core.string_type) },
+  "is_xid_start": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.bool_type },
+  "is_xid_continue": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.bool_type },
+  "is_emoji_ident": BuiltinSignature { params: [BuiltinParam { name: "cp", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.bool_type }
 }
 
 fn is_empty_map_constructor(name: String) -> Bool {
@@ -218,8 +192,8 @@ fn is_empty_set_constructor(name: String) -> Bool {
 }
 
 fn is_kernel_method_name(name: String) -> Bool {
-  kernel_algebra_profile |> map_values |> any(profile =>
-    algebra_templates_for_profile(profile: profile) |> any(t => t.name == name)
+  std.algebra.kernel_algebra_profile |> map_values |> any(profile =>
+    std.algebra.algebra_templates_for_profile(profile: profile) |> any(t => t.name == name)
   )
 }
 
@@ -267,27 +241,27 @@ fn builtin_host_text_param_names(name: String) -> List<String> {
   match builtin_signature(name: name) {
     Absent => []
     Present { value: sig } =>
-      let scalar_string_method = free_monoid_scalar_templates() |> any(t => t.name == name)
+      let scalar_string_method = std.algebra.free_monoid_scalar_templates() |> any(t => t.name == name)
       sig.params |> filter(p =>
         match p.ty {
-          NamedTemplate { name: n } => n == "String"
-          ReceiverSelf => scalar_string_method
+          std.algebra.NamedTemplate { name: n } => n == "String"
+          std.algebra.ReceiverSelf => scalar_string_method
           _ => false
         }
       ) |> map(p => p.name)
   }
 }
 
-fn template_renders_receiver_elements_as_host_text(template: AlgebraFieldTemplate) -> Bool {
-  template == collection_join_shape()
+fn template_renders_receiver_elements_as_host_text(template: std.algebra.AlgebraFieldTemplate) -> Bool {
+  template == std.algebra.collection_join_shape()
 }
 
 fn builtin_receiver_self_host_text_param_names(name: String) -> List<String> {
   match builtin_signature(name: name) {
     Absent => []
     Present { value: sig } =>
-      if free_monoid_scalar_templates() |> any(t => t.name == name) {
-        sig.params |> filter(p => match p.ty { ReceiverSelf => true  _ => false }) |> map(p => p.name)
+      if std.algebra.free_monoid_scalar_templates() |> any(t => t.name == name) {
+        sig.params |> filter(p => match p.ty { std.algebra.ReceiverSelf => true  _ => false }) |> map(p => p.name)
       } else { [] }
   }
 }
@@ -301,16 +275,16 @@ fn builtin_host_display_deferred_param_names(name: String) -> List<String> {
   }
 }
 
-fn infer_builtin_call_type(name: String) -> Node? {
+fn infer_builtin_call_type(name: String) -> v1.std.core.Node? {
   match builtin_signature(name: name) {
     Present { value: sig } => Present { value: sig.returns }
     Absent => Absent
   }
 }
 
-fn resolve_builtin_call_type(name: String) -> Node {
+fn resolve_builtin_call_type(name: String) -> v1.std.core.Node {
   match infer_builtin_call_type(name: name) {
     Present { value: v } => v
-    Absent => unit_type
+    Absent => v1.std.core.unit_type
   }
 }

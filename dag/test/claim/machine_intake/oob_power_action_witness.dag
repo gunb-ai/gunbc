@@ -1,57 +1,26 @@
 module test.claim.machine_intake.oob_power_action_witness
 
-import std.types { Bool, Int, List, String }
-import extdeps.filesystem.filesystem_io
-import extdeps.bmc.ipmi_chassis_control {
-  ChassisPowerObservation,
-  ChassisUnreadable,
-  chassis_observation,
-}
-import gunbc.machine_intake.oob_boot_handoff {
-  OobPowerAction,
-  OobPowerCycle,
-  OobPowerUp,
-  PowerActionSelected,
-  PowerActionUnselectable,
-  PowerNeverLeftOn,
-  PowerNeverReachedOn,
-  PowerReachedOffNotReturnedOn,
-  PowerReadbackUnavailable,
-  PowerTransitionObserved,
-  PowerTransitionPending,
-  PowerTransitionProgress,
-  oob_power_action_selection,
-  oob_power_action_verb,
-  power_readback_start,
-  power_readback_step,
-  power_transition_progress,
-}
-import gunbc.machine_intake.mtcollins1_platform_observation {
-  SupplyUncabledOperatorReported,
-  mtcollins1_psu2_ac_loss_cause,
-}
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable }
 
-fn off() -> ChassisPowerObservation { chassis_observation(success: true, stdout: "System Power         : off\n") }
+fn off() -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation { extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : off\n") }
 
-fn on() -> ChassisPowerObservation { chassis_observation(success: true, stdout: "System Power         : on\n") }
+fn on() -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation { extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : on\n") }
 
 type ReadbackOutcome
   = ReadbackObserved
-  | ReadbackExhausted { progress: PowerTransitionProgress }
+  | ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.PowerTransitionProgress }
 
-fn read_back(action: OobPowerAction, samples: List<ChassisPowerObservation>) -> ReadbackOutcome {
-  let decided = fold(samples, init: PowerTransitionPending { progress: power_readback_start(action: action) }, f: (acc, s) => match acc {
-    PowerTransitionObserved => PowerTransitionObserved
-    PowerTransitionPending { progress: p } => power_readback_step(progress: p, sample: s)
+fn read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerAction, samples: std.types.List<extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation>) -> ReadbackOutcome {
+  let decided = fold(samples, init: gunbc.machine_intake.oob_boot_handoff.PowerTransitionPending { progress: gunbc.machine_intake.oob_boot_handoff.power_readback_start(action: action) }, f: (acc, s) => match acc {
+    gunbc.machine_intake.oob_boot_handoff.PowerTransitionObserved => gunbc.machine_intake.oob_boot_handoff.PowerTransitionObserved
+    gunbc.machine_intake.oob_boot_handoff.PowerTransitionPending { progress: p } => gunbc.machine_intake.oob_boot_handoff.power_readback_step(progress: p, sample: s)
   })
   match decided {
-    PowerTransitionObserved => ReadbackObserved
-    PowerTransitionPending { progress: p } => ReadbackExhausted { progress: power_transition_progress(progress: p) }
+    gunbc.machine_intake.oob_boot_handoff.PowerTransitionObserved => ReadbackObserved
+    gunbc.machine_intake.oob_boot_handoff.PowerTransitionPending { progress: p } => ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.power_transition_progress(progress: p) }
   }
 }
 
-fn observed_within(action: OobPowerAction, samples: List<ChassisPowerObservation>) -> Bool {
+fn observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerAction, samples: std.types.List<extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation>) -> Bool {
   match read_back(action: action, samples: samples) {
     ReadbackObserved => true
     ReadbackExhausted { progress: _ } => false
@@ -59,83 +28,83 @@ fn observed_within(action: OobPowerAction, samples: List<ChassisPowerObservation
 }
 
 test fn an_off_host_selects_power_up_not_the_restart_verb() -> Bool {
-  match oob_power_action_selection(observed: off()) {
-    PowerActionSelected { action: a } => oob_power_action_verb(action: a) == "on"
-    PowerActionUnselectable { observed_state: _ } => false
+  match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: off()) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: a } => gunbc.machine_intake.oob_boot_handoff.oob_power_action_verb(action: a) == "on"
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => false
   }
 }
 
 test fn an_on_host_selects_power_cycle_and_never_power_up() -> Bool {
-  match oob_power_action_selection(observed: on()) {
-    PowerActionSelected { action: a } => oob_power_action_verb(action: a) == "cycle"
-    PowerActionUnselectable { observed_state: _ } => false
+  match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: on()) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: a } => gunbc.machine_intake.oob_boot_handoff.oob_power_action_verb(action: a) == "cycle"
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => false
   }
 }
 
 test fn an_unread_or_undecodable_power_state_selects_nothing() -> Bool {
-  let unread = match oob_power_action_selection(observed: ChassisUnreadable) {
-    PowerActionUnselectable { observed_state: _ } => true
-    PowerActionSelected { action: _ } => false
+  let unread = match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: extdeps.bmc.ipmi_chassis_control.ChassisUnreadable) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => true
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: _ } => false
   }
-  let unknown = match oob_power_action_selection(observed: chassis_observation(success: true, stdout: "System Power         : unknown\n")) {
-    PowerActionUnselectable { observed_state: _ } => true
-    PowerActionSelected { action: _ } => false
+  let unknown = match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : unknown\n")) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => true
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: _ } => false
   }
   unread && unknown
 }
 
 test fn two_system_power_lines_select_nothing() -> Bool {
-  (match oob_power_action_selection(observed: chassis_observation(success: true, stdout: "System Power         : on\nSystem Power         : on\n")) {
-    PowerActionUnselectable { observed_state: _ } => true
-    PowerActionSelected { action: _ } => false
-  }) && (match oob_power_action_selection(observed: chassis_observation(success: true, stdout: "System Power         : on\nSystem Power         : off\n")) {
-    PowerActionUnselectable { observed_state: _ } => true
-    PowerActionSelected { action: _ } => false
+  (match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : on\nSystem Power         : on\n")) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => true
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: _ } => false
+  }) && (match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : on\nSystem Power         : off\n")) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => true
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: _ } => false
   })
 }
 
 test fn a_system_power_line_with_trailing_fields_selects_nothing() -> Bool {
-  (match oob_power_action_selection(observed: chassis_observation(success: true, stdout: "System Power         : on : trailing\n")) {
-    PowerActionUnselectable { observed_state: _ } => true
-    PowerActionSelected { action: _ } => false
-  }) && (match oob_power_action_selection(observed: chassis_observation(success: true, stdout: "System Power         : off : trailing\n")) {
-    PowerActionUnselectable { observed_state: _ } => true
-    PowerActionSelected { action: _ } => false
-  }) && (match oob_power_action_selection(observed: chassis_observation(success: true, stdout: "System Power\n")) {
-    PowerActionUnselectable { observed_state: _ } => true
-    PowerActionSelected { action: _ } => false
+  (match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : on : trailing\n")) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => true
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: _ } => false
+  }) && (match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : off : trailing\n")) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => true
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: _ } => false
+  }) && (match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power\n")) {
+    gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => true
+    gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: _ } => false
   })
 }
 
 test fn an_off_host_cycled_with_no_transition_is_not_observed() -> Bool {
-  !observed_within(action: OobPowerCycle, samples: [off(), off(), off(), off()])
+  !observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [off(), off(), off(), off()])
 }
 
 test fn a_cycle_that_never_leaves_on_is_not_observed() -> Bool {
-  match read_back(action: OobPowerCycle, samples: [on(), on(), on()]) {
-    ReadbackExhausted { progress: PowerNeverLeftOn } => true
+  match read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [on(), on(), on()]) {
+    ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.PowerNeverLeftOn } => true
     _ => false
   }
 }
 
 test fn a_cycle_that_reached_off_and_exhausted_keeps_the_off_half() -> Bool {
-  (match read_back(action: OobPowerCycle, samples: [on(), off(), ChassisUnreadable, ChassisUnreadable]) {
-    ReadbackExhausted { progress: PowerReachedOffNotReturnedOn } => true
+  (match read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [on(), off(), extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, extdeps.bmc.ipmi_chassis_control.ChassisUnreadable]) {
+    ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.PowerReachedOffNotReturnedOn } => true
     _ => false
-  }) && (match read_back(action: OobPowerCycle, samples: [ChassisUnreadable, ChassisUnreadable]) {
-    ReadbackExhausted { progress: PowerReadbackUnavailable } => true
+  }) && (match read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, extdeps.bmc.ipmi_chassis_control.ChassisUnreadable]) {
+    ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.PowerReadbackUnavailable } => true
     _ => false
   })
 }
 
 test fn a_cycle_observed_off_then_on_within_the_bound_passes() -> Bool {
-  observed_within(action: OobPowerCycle, samples: [on(), off(), ChassisUnreadable, on()])
+  observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [on(), off(), extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, on()])
 }
 
 test fn a_power_up_observed_on_within_the_bound_passes() -> Bool {
-  observed_within(action: OobPowerUp, samples: [off(), off(), on()])
-    && (match read_back(action: OobPowerUp, samples: [off(), ChassisUnreadable, off()]) {
-      ReadbackExhausted { progress: PowerNeverReachedOn } => true
+  observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerUp, samples: [off(), off(), on()])
+    && (match read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerUp, samples: [off(), extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, off()]) {
+      ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.PowerNeverReachedOn } => true
       _ => false
     })
 }
@@ -151,41 +120,43 @@ fn action_source(arg_import: String, arg: String) -> String {
   ], "\n")
 }
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
+fn not_inhabited_absent_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    classes: ["DeclaredTypeNotInhabited"],
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    k: 0,
+  )
 }
 
-fn not_inhabited_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows |> filter(r => (r.diagnostic_class as String) == "DeclaredTypeNotInhabited" && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
+fn not_inhabited_refused_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    classes: ["DeclaredTypeNotInhabited"],
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+    k: 1,
+  )
 }
 
 fn chassis_action_source(action: String) -> String {
   action_source(arg_import: concat("import extdeps.bmc.ipmi_chassis_control { ", action, " }"), arg: action)
 }
 
-test fn the_modeled_power_action_compiles_clean() -> Bool {
-  not_inhabited_count(source: action_source(arg_import: "import gunbc.machine_intake.oob_boot_handoff { OobPowerCycle }", arg: "OobPowerCycle")) == 0
-}
+test data the_modeled_power_action_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  not_inhabited_absent_row(source: action_source(arg_import: "import gunbc.machine_intake.oob_boot_handoff { OobPowerCycle }", arg: "OobPowerCycle"))
 
-test fn power_down_cannot_reach_the_power_write() -> Bool {
-  not_inhabited_count(source: chassis_action_source(action: "IpmiChassisPowerDown")) >= 1
-}
+test data power_down_cannot_reach_the_power_write: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  not_inhabited_refused_row(source: chassis_action_source(action: "IpmiChassisPowerDown"))
 
-test fn hard_reset_cannot_reach_the_power_write() -> Bool {
-  not_inhabited_count(source: chassis_action_source(action: "IpmiChassisHardReset")) >= 1
-}
+test data hard_reset_cannot_reach_the_power_write: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  not_inhabited_refused_row(source: chassis_action_source(action: "IpmiChassisHardReset"))
 
-test fn a_broad_power_up_cannot_reach_the_power_write() -> Bool {
-  not_inhabited_count(source: chassis_action_source(action: "IpmiChassisPowerUp")) >= 1
-}
+test data a_broad_power_up_cannot_reach_the_power_write: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  not_inhabited_refused_row(source: chassis_action_source(action: "IpmiChassisPowerUp"))
 
 test fn the_psu2_ac_loss_carries_the_operator_report() -> Bool {
-  match mtcollins1_psu2_ac_loss_cause {
-    SupplyUncabledOperatorReported { reported_at: at, statement: _ } => at == "2026-09-24"
+  match gunbc.machine_intake.mtcollins1_platform_observation.mtcollins1_psu2_ac_loss_cause {
+    gunbc.machine_intake.mtcollins1_platform_observation.SupplyUncabledOperatorReported { reported_at: at, statement: _ } => at == "2026-09-24"
     _ => false
   }
 }

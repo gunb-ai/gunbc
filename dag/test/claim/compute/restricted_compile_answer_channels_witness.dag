@@ -1,0 +1,50 @@
+module test.claim.compute.restricted_compile_answer_channels_witness
+
+
+fn w_full(d: gunbc.output_policy.OutputDecision) -> Bool {
+  match d { gunbc.output_policy.Full => true  gunbc.output_policy.Suppressed => false  gunbc.output_policy.Condensed => false }
+}
+
+fn w_suppressed(d: gunbc.output_policy.OutputDecision) -> Bool {
+  match d { gunbc.output_policy.Suppressed => true  gunbc.output_policy.Full => false  gunbc.output_policy.Condensed => false }
+}
+
+fn w_answer(channel: gunbc.output_policy.OutputChannel) -> gunbc.output_policy.OutputDecision {
+  gunbc.output_policy.channel_decision_for_reader(channel: channel, read: gunbc.compute.restricted_compile_units.restricted_compile_answer_read_channels)
+}
+
+data w_answer_policy_line: String = "Environment=GUNBC_OUTPUT_POLICY=diagnostic:Full,advisory_diagnostic:Suppressed,claim_result:Full,progress:Suppressed,shell_trace:Suppressed,instrumentation:Suppressed"
+
+test fn the_remote_answer_installs_a_policy_that_writes_only_what_its_reader_reads() -> Bool {
+  w_full(d: w_answer(channel: gunbc.output_policy.Diagnostic))
+    && w_full(d: w_answer(channel: gunbc.output_policy.ClaimResult))
+    && w_suppressed(d: w_answer(channel: gunbc.output_policy.AdvisoryDiagnostic))
+    && w_suppressed(d: w_answer(channel: gunbc.output_policy.Progress))
+    && w_suppressed(d: w_answer(channel: gunbc.output_policy.ShellTrace))
+    && w_suppressed(d: w_answer(channel: gunbc.output_policy.Instrumentation))
+    && gunbc.output_policy.installed_output_policy_value(read: [gunbc.output_policy.ShellTrace]) == "diagnostic:Suppressed,advisory_diagnostic:Suppressed,claim_result:Suppressed,progress:Suppressed,shell_trace:Full,instrumentation:Suppressed"
+}
+
+fn w_service_text() -> String? {
+  match std.content_hash.sha256_hex_digest(hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0") {
+    std.optional.Absent => none
+    std.optional.Present { value: d } => {
+      let bundle = gunbc.compute.restricted_compile_units.RestrictedCompileBundle { version: "fixture-a", lockfile_sha256: d, triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } } }
+      match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: 707, slots: 1) {
+        gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => none
+        gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units } => match units |> filter(u => u.name == gunbc.compute.restricted_compile_units.restricted_compile_service_template_name) |> first { std.optional.Present { value: u } => std.optional.Present { value: u.text }  std.optional.Absent => none }
+      }
+    }
+  }
+}
+
+test fn the_build_unit_declares_the_policy_its_answer_reader_derives() -> Bool {
+  match w_service_text() {
+    std.optional.Absent => false
+    std.optional.Present { value: text } => {
+      let lines = split(s: text, delimiter: "\n")
+      any(lines, l => l == w_answer_policy_line)
+        && count(lines |> filter(l => std.algebra.string_contains(s: l, pattern: "GUNBC_OUTPUT_POLICY="))) == 1
+    }
+  }
+}

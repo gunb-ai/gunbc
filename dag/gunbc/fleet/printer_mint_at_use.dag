@@ -1,122 +1,79 @@
 module gunbc.fleet.printer_mint_at_use
 
-import std.types { String, Int, NonEmptyStr, Secret }
-import std.resources { Network }
-import std.measure { nanosecond }
-import extdeps.cloud.gcp.iam { gcp_impersonated_presentation }
-import extdeps.cloud.gcp.gcp { cloud_platform_scope }
-import std.credential_admission { CredentialPresented, CredentialPresentationRefused, CredentialUseRequirement }
-import extdeps.transports.rest { rest_refusal_text, rest_credential_refusal_cause }
-import gunbc.auth.federated_workload_credential {
-  FederatedWorkloadCredential,
-  FederatedWorkloadCredentialMint,
-  federated_workload_credential,
-  FederatedWorkloadCredentialMinted,
-  FederatedWorkloadCredentialLifetimeBeyondOrdinary,
-  FederatedWorkloadCredentialAssertionEndpointMissing,
-  FederatedWorkloadCredentialAssertionAuthMissing,
-  FederatedWorkloadCredentialAssertionRefused,
-  FederatedWorkloadCredentialExchangeRefused,
-  FederatedWorkloadCredentialClockUnread,
-  FederatedWorkloadCredentialImpersonationRefused,
-  env_value,
-}
-import gunbc.fleet.printer_federation {
-  printer_provider_resource,
-  printer_service_account,
-  printer_federated_workload_token_lifetime,
-  mint_pre_send_refusal,
-}
-import extdeps.github.actions_environment {
-  github_ref_variable_name,
-  github_workflow_ref_variable_name,
-  github_event_name_variable_name,
-}
-import gunbc.fleet.printer_credential_source {
-  GooglePrinterCredentialSource,
-  PrinterGoogleTokenSource,
-  PrinterGoogleMintAtUse,
-}
-import gunbc.auth.access_token_source {
-  ensure_access_token,
-  AccessTokenReady,
-  AccessTokenUpsertRequired,
-  AccessTokenEnsureRefused,
-}
 
 type PrinterMintAtUseOutcome
   = MintAtUseTokenPresent { token: Secret }
   | MintAtUseTokenRefused { cause: String }
 
-data printer_mint_at_use_requirement: CredentialUseRequirement = CredentialUseRequirement {
-  required_remaining: nanosecond(count: 30000000000),
-  skew_margin: nanosecond(count: 10000000000),
+data printer_mint_at_use_requirement: std.credentials.CredentialUseRequirement = std.credentials.CredentialUseRequirement {
+  required_remaining: std.measure.nanosecond(count: 30000000000),
+  skew_margin: std.measure.nanosecond(count: 10000000000),
 }
 
-fn printer_federated_workload_mint() -> FederatedWorkloadCredentialMint {
-  FederatedWorkloadCredentialMint {
-    assertion_audience: concat("https://iam.googleapis.com/", printer_provider_resource()) as NonEmptyStr,
-    exchange_audience: concat("//iam.googleapis.com/", printer_provider_resource()) as NonEmptyStr,
-    service_account: printer_service_account,
-    scope: cloud_platform_scope as String,
-    lifetime: printer_federated_workload_token_lifetime,
+fn printer_federated_workload_mint() -> gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialMint {
+  gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialMint {
+    assertion_audience: concat("https://iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as std.types.NonEmptyStr,
+    exchange_audience: concat("//iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as std.types.NonEmptyStr,
+    service_account: gunbc.fleet.printer_federation.printer_service_account,
+    scope: extdeps.cloud.gcp.gcp.cloud_platform_scope as String,
+    lifetime: gunbc.fleet.printer_federation.printer_federated_workload_token_lifetime,
   }
 }
 
-fn printer_mint_at_use_token(mint: FederatedWorkloadCredentialMint) -> PrinterMintAtUseOutcome
-  uses net: Network, clk: std.resources.Clock
+fn printer_mint_at_use_token(mint: gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialMint) -> PrinterMintAtUseOutcome
+  uses net: std.resources.Network, clk: std.resources.Clock
 {
-  match mint_pre_send_refusal(
-    ref_value: match env_value(name: github_ref_variable_name as NonEmptyStr) { Present { value: v } => v  Absent => "" },
-    workflow_ref_value: match env_value(name: github_workflow_ref_variable_name as NonEmptyStr) { Present { value: v } => v  Absent => "" },
-    event_name_value: match env_value(name: github_event_name_variable_name as NonEmptyStr) { Present { value: v } => v  Absent => "" },
+  match gunbc.fleet.printer_federation.mint_pre_send_refusal(
+    ref_value: match gunbc.auth.federated_workload_credential.env_value(name: extdeps.github.actions_environment.github_ref_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
+    workflow_ref_value: match gunbc.auth.federated_workload_credential.env_value(name: extdeps.github.actions_environment.github_workflow_ref_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
+    event_name_value: match gunbc.auth.federated_workload_credential.env_value(name: extdeps.github.actions_environment.github_event_name_variable_name as std.types.NonEmptyStr) { Present { value: v } => v  Absent => "" },
   ) {
     Present { value: cause } => MintAtUseTokenRefused { cause: cause }
-    Absent => match federated_workload_credential(mint: mint) {
-    FederatedWorkloadCredentialMinted { credential: issued } =>
-      match gcp_impersonated_presentation(
+    Absent => match gunbc.auth.federated_workload_credential.federated_workload_credential(mint: mint) {
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialMinted { credential: issued } =>
+      match extdeps.cloud.gcp.iam.gcp_impersonated_presentation(
         credential: issued,
         required_service_account: mint.service_account,
         required_scopes: [mint.scope],
         requirement: printer_mint_at_use_requirement,
       ) {
-        CredentialPresented { secret_released_only_by_admission: token } =>
+        std.credential_admission.CredentialPresented { secret_released_only_by_admission: token } =>
           MintAtUseTokenPresent { token: token }
-        CredentialPresentationRefused { refusal } => {
-          let cause = rest_credential_refusal_cause(refusal: refusal)
+        std.credential_admission.CredentialPresentationRefused { refusal } => {
+          let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: refusal)
           MintAtUseTokenRefused { cause: concat("credential presentation refused: ", cause as String) }
         }
       }
-    FederatedWorkloadCredentialLifetimeBeyondOrdinary =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialLifetimeBeyondOrdinary =>
       MintAtUseTokenRefused { cause: "lifetime exceeds ordinary maximum" }
-    FederatedWorkloadCredentialAssertionEndpointMissing =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialAssertionEndpointMissing =>
       MintAtUseTokenRefused { cause: "ACTIONS_ID_TOKEN_REQUEST_URL is unset" }
-    FederatedWorkloadCredentialAssertionAuthMissing =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialAssertionAuthMissing =>
       MintAtUseTokenRefused { cause: "ACTIONS_ID_TOKEN_REQUEST_TOKEN is unset" }
-    FederatedWorkloadCredentialAssertionRefused { refusal } =>
-      MintAtUseTokenRefused { cause: concat("assertion refused: ", rest_refusal_text(o: refusal)) }
-    FederatedWorkloadCredentialExchangeRefused { refusal } =>
-      MintAtUseTokenRefused { cause: concat("exchange refused: ", rest_refusal_text(o: refusal)) }
-    FederatedWorkloadCredentialClockUnread { detail } =>
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialAssertionRefused { refusal } =>
+      MintAtUseTokenRefused { cause: concat("assertion refused: ", extdeps.transports.rest.rest_refusal_text(o: refusal)) }
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialExchangeRefused { refusal } =>
+      MintAtUseTokenRefused { cause: concat("exchange refused: ", extdeps.transports.rest.rest_refusal_text(o: refusal)) }
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialClockUnread { detail } =>
       MintAtUseTokenRefused { cause: concat("clock unread: ", detail) }
-    FederatedWorkloadCredentialImpersonationRefused { refusal } =>
-      MintAtUseTokenRefused { cause: concat("impersonation refused: ", rest_refusal_text(o: refusal)) }
+    gunbc.auth.federated_workload_credential.FederatedWorkloadCredentialImpersonationRefused { refusal } =>
+      MintAtUseTokenRefused { cause: concat("impersonation refused: ", extdeps.transports.rest.rest_refusal_text(o: refusal)) }
     }
   }
 }
 
-fn resolve_printer_google_token(source: GooglePrinterCredentialSource) -> PrinterMintAtUseOutcome
-  uses net: Network, clk: std.resources.Clock
+fn resolve_printer_google_token(source: gunbc.fleet.printer_credential_source.GooglePrinterCredentialSource) -> PrinterMintAtUseOutcome
+  uses net: std.resources.Network, clk: std.resources.Clock
 {
   match source {
-    PrinterGoogleTokenSource { token_source } =>
-      match ensure_access_token(source: token_source) {
-        AccessTokenReady { token } => MintAtUseTokenPresent { token: token }
-        AccessTokenUpsertRequired { plan: _ } =>
+    gunbc.fleet.printer_credential_source.PrinterGoogleTokenSource { token_source } =>
+      match gunbc.auth.access_token_source.ensure_access_token(source: token_source) {
+        gunbc.auth.access_token_source.AccessTokenReady { token } => MintAtUseTokenPresent { token: token }
+        gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: _ } =>
           MintAtUseTokenRefused { cause: "access token requires an upsert before use" }
-        AccessTokenEnsureRefused { reason } =>
+        gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason } =>
           MintAtUseTokenRefused { cause: concat("access token ensure refused: ", reason as String) }
       }
-    PrinterGoogleMintAtUse { mint } => printer_mint_at_use_token(mint: mint)
+    gunbc.fleet.printer_credential_source.PrinterGoogleMintAtUse { mint } => printer_mint_at_use_token(mint: mint)
   }
 }

@@ -1,114 +1,49 @@
 module test.claim.roadmap_publication_helper_witness
 
-import std.optional { Present, Absent }
-import std.types { Bool, String, NonEmptyStr, CommitSha, FilePath }
-import extdeps.filesystem.filesystem_io {
-  FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateKindUnrecognized, FilesystemCreateRefused, FilesystemOtherFailure,
-}
-import std.layout { render }
-import gunbc.repository { gunbc_repository }
-import extdeps.github.github { Repository }
-import gunbc.roadmap.roadmap_publish { RoadmapPublicationSubject }
-import gunbc.roadmap.roadmap_publication_helper {
-  publication_helper_disposition_detail,
-  publication_spool_key,
-  PublicationCapabilityAdmission, SubjectWithinCapability, SubjectOutsideCapability,
-  publication_helper_capability_admits,
-  publication_spool_entry_name,
-  publication_request_json,
-  publication_request_decode,
-  PublicationRequestDecode, RequestDecoded, RequestUndecodable,
-  publication_request_path_for,
-  publication_answer_path_for,
-  PublicationHelperOutcome,
-  HelperAnswered, HelperRequestNotConsumed, HelperRequestUnreadable,
-  HelperRequestRefused, HelperRequestNotQuarantined,
-  HelperAnswerWriteFailed, HelperSpoolRefused, HelperSubjectOutsideCapability,
-  PublicationHelperDisposition, OutcomeRecorded, OutcomeStopsTheLine,
-  publication_helper_outcome_disposition,
-  publication_helper_outcome_key,
-  PublicationHelperRunStanding, HelperRunCompleted, HelperRunStopped,
-  publication_helper_run_standing,
-  publication_request_admission,
-  publication_request_from_create,
-  PublicationRequestEnqueue, RequestEnqueued, RequestAlreadyPresent, RequestNotEnqueued,
-  RequestAdmission, RequestAdmitted, RequestUndecodableDocument,
-  RequestOutsideCapability, RequestMisaddressed,
-}
-import gunbc.roadmap.roadmap_publish_observe {
-  PublicationCredentialSource, CredentialSourceAbsent,
-}
-import gunbc.host.host_layout {
-  
-  publication_answer_dir,
-  
-  publication_bare_mirror_path,
-}
-import gunbc.live_deploy.emit {
-  live_deploy_protocol,
-  emit_publication_service_unit_doc,
-  live_deploy_publication_path_unit_file,
-  emit_belt_service_unit_doc,
-  emit_systemd_unit_doc,
-}
-import test.claim.live_deploy.apply_emission_projection { claim_oidc_now_for }
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding,
-  RevisionBoundAtEmission,
-}
-import gunbc.live_deploy.spec {
-  DeploymentSpec,
-  deployment_publication_service_unit_name,
-  deployment_owned_steps,
-}
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import extdeps.systemd.unit_file { systemd_unit_file_lines }
-import gunbc.spool_queue { SpoolPublication, SpoolRole, RolePending, RoleRefused, spool_open, spool_role_path, SpoolKind }
 
-fn live_spec() -> DeploymentSpec {
-  deployment_spec_srv1()
+fn live_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.desired.deployment_spec_srv1()
 }
 
-fn live_revision() -> ReleaseRevisionBinding {
-  RevisionBoundAtEmission { revision: "0000000000000000000000000000000000000000" as CommitSha }
+fn live_revision() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: "0000000000000000000000000000000000000000" as std.types.CommitSha }
 }
 
-fn subject_at(node_id: String, attempt_key: String, head: String) -> RoadmapPublicationSubject {
-  RoadmapPublicationSubject {
+fn subject_at(node_id: String, attempt_key: String, head: String) -> gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
+  gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: node_id,
     attempt_key: attempt_key,
-    repository: gunbc_repository,
-    branch: "session/sharp-crab-95" as NonEmptyStr,
-    expected_base: gunbc_repository.default_branch as NonEmptyStr,
-    expected_head: head as CommitSha,
+    repository: gunbc.repository.gunbc_repository,
+    branch: "session/sharp-crab-95" as std.types.NonEmptyStr,
+    expected_base: gunbc.repository.gunbc_repository.default_branch as std.types.NonEmptyStr,
+    expected_head: head as std.types.CommitSha,
   }
 }
 
-fn other_repository() -> Repository {
-  Repository {
+fn other_repository() -> extdeps.github.github.Repository {
+  extdeps.github.github.Repository {
     owner: "other-owner",
     name: "other-repo",
     full_name: "other-owner/other-repo",
     private: false,
-    default_branch: gunbc_repository.default_branch,
+    default_branch: gunbc.repository.gunbc_repository.default_branch,
   }
 }
 
-fn ordinary_subject() -> RoadmapPublicationSubject {
+fn ordinary_subject() -> gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
   subject_at(
-    node_id: "adhoc-27aa0eed-025",
+    node_id: "rn_adhoc-27aa0eed-025",
     attempt_key: "a1",
     head: "1111111111111111111111111111111111111111",
   )
 }
 
-fn key_of(s: RoadmapPublicationSubject) -> String { publication_spool_key(subject: s) }
+fn key_of(s: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject) -> String { gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: s) }
 
 test fn the_spool_key_is_stable_and_names_its_own_entry() -> Bool {
   let k = key_of(s: ordinary_subject())
   k == key_of(s: ordinary_subject())
-    && publication_spool_entry_name(key: k) == join([k, ".json"], "")
+    && gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: k) == join([k, ".json"], "")
     && !string_contains(s: k, pattern: "/")
     && !string_contains(s: k, pattern: ".")
 }
@@ -116,58 +51,58 @@ test fn the_spool_key_is_stable_and_names_its_own_entry() -> Bool {
 test fn every_field_of_the_subject_moves_the_spool_key() -> Bool {
   let base = ordinary_subject()
   let k = key_of(s: base)
-  let node = k != key_of(s: subject_at(node_id: "other-node", attempt_key: "a1", head: "1111111111111111111111111111111111111111"))
-  let attempt = k != key_of(s: subject_at(node_id: "adhoc-27aa0eed-025", attempt_key: "a2", head: "1111111111111111111111111111111111111111"))
-  let head = k != key_of(s: subject_at(node_id: "adhoc-27aa0eed-025", attempt_key: "a1", head: "2222222222222222222222222222222222222222"))
-  let owner = k != key_of(s: RoadmapPublicationSubject {
+  let node = k != key_of(s: subject_at(node_id: "rn_other-node", attempt_key: "a1", head: "1111111111111111111111111111111111111111"))
+  let attempt = k != key_of(s: subject_at(node_id: "rn_adhoc-27aa0eed-025", attempt_key: "a2", head: "1111111111111111111111111111111111111111"))
+  let head = k != key_of(s: subject_at(node_id: "rn_adhoc-27aa0eed-025", attempt_key: "a1", head: "2222222222222222222222222222222222222222"))
+  let owner = k != key_of(s: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: base.node_id, attempt_key: base.attempt_key,
     repository: other_repository(), branch: base.branch,
     expected_base: base.expected_base, expected_head: base.expected_head,
   })
-  let branch = k != key_of(s: RoadmapPublicationSubject {
+  let branch = k != key_of(s: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: base.node_id, attempt_key: base.attempt_key,
-    repository: base.repository, branch: "session/other" as NonEmptyStr,
+    repository: base.repository, branch: "session/other" as std.types.NonEmptyStr,
     expected_base: base.expected_base, expected_head: base.expected_head,
   })
-  let expected_base = k != key_of(s: RoadmapPublicationSubject {
+  let expected_base = k != key_of(s: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: base.node_id, attempt_key: base.attempt_key,
     repository: base.repository, branch: base.branch,
-    expected_base: "release/9" as NonEmptyStr, expected_head: base.expected_head,
+    expected_base: "release/9" as std.types.NonEmptyStr, expected_head: base.expected_head,
   })
   node && attempt && head && owner && branch && expected_base
 }
 
 test fn a_request_for_this_repository_is_within_the_capability() -> Bool {
-  match publication_helper_capability_admits(subject: ordinary_subject()) {
-    SubjectWithinCapability => true
-    SubjectOutsideCapability { detail: _ } => false
+  match gunbc.roadmap.roadmap_publication_helper.publication_helper_capability_admits(subject: ordinary_subject()) {
+    gunbc.roadmap.roadmap_publication_helper.SubjectWithinCapability => true
+    gunbc.roadmap.roadmap_publication_helper.SubjectOutsideCapability { detail: _ } => false
   }
 }
 
 test fn a_request_naming_another_repository_is_refused_before_any_observation() -> Bool {
   let base = ordinary_subject()
-  match publication_helper_capability_admits(subject: RoadmapPublicationSubject {
+  match gunbc.roadmap.roadmap_publication_helper.publication_helper_capability_admits(subject: (gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: base.node_id, attempt_key: base.attempt_key,
     repository: other_repository(), branch: base.branch,
     expected_base: base.expected_base, expected_head: base.expected_head,
-  }) {
-    SubjectOutsideCapability { detail } =>
+  })) {
+    gunbc.roadmap.roadmap_publication_helper.SubjectOutsideCapability { detail } =>
       string_contains(s: detail, pattern: "other-owner")
-        && string_contains(s: detail, pattern: gunbc_repository.owner)
-    SubjectWithinCapability => false
+        && string_contains(s: detail, pattern: gunbc.repository.gunbc_repository.owner)
+    gunbc.roadmap.roadmap_publication_helper.SubjectWithinCapability => false
   }
 }
 
 test fn a_request_outside_the_capability_stops_the_line() -> Bool {
-  disposition_stops(o: HelperSubjectOutsideCapability {
+  disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperSubjectOutsideCapability {
     entry: "e.json", detail: "another repository",
   })
 }
 
 test fn a_request_decodes_back_to_the_subject_it_was_written_from() -> Bool {
-  match publication_request_decode(request: publication_request_json(subject: ordinary_subject())) {
-    RequestUndecodable { reason: _ } => false
-    RequestDecoded { subject } =>
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "fixture-item")) {
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject, item_name: _ } =>
       subject.node_id == ordinary_subject().node_id
       && subject.attempt_key == ordinary_subject().attempt_key
       && (subject.branch as String) == (ordinary_subject().branch as String)
@@ -179,161 +114,161 @@ test fn a_request_decodes_back_to_the_subject_it_was_written_from() -> Bool {
 }
 
 test fn a_document_of_another_schema_is_refused_rather_than_read_as_a_request() -> Bool {
-  match publication_request_decode(
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(
     request: "{\"schema\":\"roadmap-publication-receipt/v2\",\"subject\":{}}",
   ) {
-    RequestUndecodable { reason: _ } => true
-    RequestDecoded { subject: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _ } => false
   }
 }
 
 test fn a_document_that_is_not_json_is_refused_rather_than_read_as_a_request() -> Bool {
-  match publication_request_decode(request: "not a document at all") {
-    RequestUndecodable { reason: _ } => true
-    RequestDecoded { subject: _ } => false
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: "not a document at all") {
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _ } => false
   }
 }
 
 test fn a_request_whose_subject_addresses_another_entry_is_refused_before_any_observation() -> Bool {
-  match publication_request_admission(
-    entry: "some-other-node.a1.2222222222222222222222222222222222222222.json",
-    request_text: publication_request_json(subject: ordinary_subject()),
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(
+    entry: "some-rn_other-node.a1.2222222222222222222222222222222222222222.json",
+    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "fixture-item"),
   ) {
-    RequestMisaddressed { detail } =>
-      string_contains(s: detail, pattern: publication_spool_entry_name(
-        key: publication_spool_key(subject: ordinary_subject()),
+    gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail } =>
+      string_contains(s: detail, pattern: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(
+        key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: ordinary_subject()),
       ))
-    RequestAdmitted { subject: _ } => false
-    RequestUndecodableDocument { reason: _ } => false
-    RequestOutsideCapability { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
   }
 }
 
 test fn a_request_document_that_does_not_decode_is_refused_rather_than_skipped() -> Bool {
-  match publication_request_admission(
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(
     entry: "n.a1.1111111111111111111111111111111111111111.json",
     request_text: "{}",
   ) {
-    RequestUndecodableDocument { reason: _ } => true
-    RequestAdmitted { subject: _ } => false
-    RequestOutsideCapability { detail: _ } => false
-    RequestMisaddressed { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
   }
 }
 
 test fn the_three_terminal_refusals_are_distinguished_rather_than_collapsed() -> Bool {
   let base = ordinary_subject()
-  let foreign = RoadmapPublicationSubject {
+  let foreign = gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: base.node_id, attempt_key: base.attempt_key,
     repository: other_repository(), branch: base.branch,
     expected_base: base.expected_base, expected_head: base.expected_head,
   }
-  let undecodable = match publication_request_admission(
-    entry: publication_spool_entry_name(key: publication_spool_key(subject: base)),
+  let undecodable = match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(
+    entry: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: base)),
     request_text: "{}",
   ) {
-    RequestUndecodableDocument { reason: _ } => true
-    RequestAdmitted { subject: _ } => false
-    RequestOutsideCapability { detail: _ } => false
-    RequestMisaddressed { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
   }
-  let outside = match publication_request_admission(
-    entry: publication_spool_entry_name(key: publication_spool_key(subject: foreign)),
-    request_text: publication_request_json(subject: foreign),
+  let outside = match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(
+    entry: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: foreign)),
+    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: foreign, item_name: "fixture-item"),
   ) {
-    RequestOutsideCapability { detail: _ } => true
-    RequestAdmitted { subject: _ } => false
-    RequestUndecodableDocument { reason: _ } => false
-    RequestMisaddressed { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
   }
-  let admitted = match publication_request_admission(
-    entry: publication_spool_entry_name(key: publication_spool_key(subject: base)),
-    request_text: publication_request_json(subject: base),
+  let admitted = match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(
+    entry: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: base)),
+    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: base, item_name: "fixture-item"),
   ) {
-    RequestAdmitted { subject: _ } => true
-    RequestUndecodableDocument { reason: _ } => false
-    RequestOutsideCapability { detail: _ } => false
-    RequestMisaddressed { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
   }
   undecodable && outside && admitted
 }
 
 test fn a_terminally_refused_request_is_named_apart_from_a_transiently_unreadable_one() -> Bool {
-  publication_helper_outcome_key(o: HelperRequestRefused { entry: "e", detail: "d" })
-    != publication_helper_outcome_key(o: HelperRequestUnreadable { entry: "e", detail: "d" })
+  gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_key(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestRefused { entry: "e", detail: "d" })
+    != gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_key(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestUnreadable { entry: "e", detail: "d" })
 }
 
 test fn a_quarantine_that_fails_is_its_own_outcome_and_stops_the_line() -> Bool {
-  publication_helper_outcome_key(o: HelperRequestNotQuarantined { entry: "e", detail: "d" })
-    != publication_helper_outcome_key(o: HelperRequestRefused { entry: "e", detail: "d" })
-  && disposition_stops(o: HelperRequestNotQuarantined { entry: "e", detail: "d" })
+  gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_key(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestNotQuarantined { entry: "e", detail: "d" })
+    != gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_key(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestRefused { entry: "e", detail: "d" })
+  && disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestNotQuarantined { entry: "e", detail: "d" })
 }
 
 test fn the_quarantine_is_a_third_directory_and_not_the_answer_directory() -> Bool {
-  let requests = spool_witness_dir(kind: SpoolPublication, instance_root: "/opt/gunbc", role: RolePending)
-  let answers = publication_answer_dir(instance_root: "/opt/gunbc")
-  let refused = spool_witness_dir(kind: SpoolPublication, instance_root: "/opt/gunbc", role: RoleRefused)
+  let requests = spool_witness_dir(kind: gunbc.spool_queue.SpoolPublication, instance_root: "/opt/gunbc", role: gunbc.spool_queue.RolePending)
+  let answers = gunbc.host.host_layout.publication_answer_dir(instance_root: "/opt/gunbc")
+  let refused = spool_witness_dir(kind: gunbc.spool_queue.SpoolPublication, instance_root: "/opt/gunbc", role: gunbc.spool_queue.RoleRefused)
   refused != requests && refused != answers && requests != answers
 }
 
-fn disposition_stops(o: PublicationHelperOutcome) -> Bool {
-  match publication_helper_outcome_disposition(o: o) {
-    OutcomeStopsTheLine { detail: _ } => true
-    OutcomeRecorded { detail: _ } => false
+fn disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.PublicationHelperOutcome) -> Bool {
+  match gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_disposition(o: o) {
+    gunbc.roadmap.roadmap_publication_helper.OutcomeStopsTheLine { detail: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.OutcomeRecorded { detail: _ } => false
   }
 }
 
 test fn only_the_helpers_own_failures_stop_the_line() -> Bool {
-  !disposition_stops(o: HelperAnswered { key: "k", outcome_key: "branch-not-published" })
-  && disposition_stops(o: HelperRequestNotConsumed { key: "k", detail: "d" })
-  && disposition_stops(o: HelperRequestUnreadable { entry: "e", detail: "d" })
-  && disposition_stops(o: HelperRequestRefused { entry: "e", detail: "d" })
-  && disposition_stops(o: HelperRequestNotQuarantined { entry: "e", detail: "d" })
-  && disposition_stops(o: HelperAnswerWriteFailed { key: "k", detail: "d" })
-  && disposition_stops(o: HelperSpoolRefused { detail: "d" })
+  !disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperAnswered { key: "k", outcome_key: "branch-not-published" })
+  && disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestNotConsumed { key: "k", detail: "d" })
+  && disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestUnreadable { entry: "e", detail: "d" })
+  && disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestRefused { entry: "e", detail: "d" })
+  && disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperRequestNotQuarantined { entry: "e", detail: "d" })
+  && disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperAnswerWriteFailed { key: "k", detail: "d" })
+  && disposition_stops(o: gunbc.roadmap.roadmap_publication_helper.HelperSpoolRefused { detail: "d" })
 }
 
 test fn a_run_of_answers_completes_and_counts_them() -> Bool {
-  match publication_helper_run_standing(outcomes: [
-    HelperAnswered { key: "a", outcome_key: "branch-not-published" },
-    HelperAnswered { key: "b", outcome_key: "publication-bound" },
+  match gunbc.roadmap.roadmap_publication_helper.publication_helper_run_standing(outcomes: [
+    (gunbc.roadmap.roadmap_publication_helper.HelperAnswered { key: "a", outcome_key: "branch-not-published" }),
+    (gunbc.roadmap.roadmap_publication_helper.HelperAnswered { key: "b", outcome_key: "publication-bound" }),
   ]) {
-    HelperRunCompleted { answered: n } => n == 2
-    HelperRunStopped { first: _, more: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.HelperRunCompleted { answered: n } => n == 2
+    gunbc.roadmap.roadmap_publication_helper.HelperRunStopped { first: _, more: _ } => false
   }
 }
 
 test fn a_mixed_run_stops_and_names_the_outcome_that_stopped_it() -> Bool {
-  match publication_helper_run_standing(outcomes: [
-    HelperAnswered { key: "a", outcome_key: "branch-not-published" },
-    HelperSpoolRefused { detail: "the request directory could not be listed" },
-    HelperAnswerWriteFailed { key: "c", detail: "read-only file system" },
+  match gunbc.roadmap.roadmap_publication_helper.publication_helper_run_standing(outcomes: [
+    (gunbc.roadmap.roadmap_publication_helper.HelperAnswered { key: "a", outcome_key: "branch-not-published" }),
+    (gunbc.roadmap.roadmap_publication_helper.HelperSpoolRefused { detail: "the request directory could not be listed" }),
+    (gunbc.roadmap.roadmap_publication_helper.HelperAnswerWriteFailed { key: "c", detail: "read-only file system" }),
   ]) {
-    HelperRunCompleted { answered: _ } => false
-    HelperRunStopped { first, more } =>
-      publication_helper_disposition_detail(d: publication_helper_outcome_disposition(o: first))
+    gunbc.roadmap.roadmap_publication_helper.HelperRunCompleted { answered: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.HelperRunStopped { first, more } =>
+      gunbc.roadmap.roadmap_publication_helper.publication_helper_disposition_detail(d: gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_disposition(o: first))
         == "the request directory could not be listed"
       && count(more) == 1
   }
 }
 
 test fn an_empty_run_completes_rather_than_stopping() -> Bool {
-  match publication_helper_run_standing(outcomes: []) {
-    HelperRunCompleted { answered: n } => n == 0
-    HelperRunStopped { first: _, more: _ } => false
+  match gunbc.roadmap.roadmap_publication_helper.publication_helper_run_standing(outcomes: []) {
+    gunbc.roadmap.roadmap_publication_helper.HelperRunCompleted { answered: n } => n == 0
+    gunbc.roadmap.roadmap_publication_helper.HelperRunStopped { first: _, more: _ } => false
   }
 }
 
 fn publication_unit_text() -> String {
-  render(doc: emit_publication_service_unit_doc(spec: live_spec()), proto: live_deploy_protocol)
+  std.layout.render(doc: gunbc.live_deploy.emit.emit_publication_service_unit_doc(spec: live_spec()), proto: gunbc.live_deploy.emit.live_deploy_protocol)
 }
 
 fn belt_unit_text() -> String {
-  render(doc: emit_belt_service_unit_doc(spec: live_spec()), proto: live_deploy_protocol)
+  std.layout.render(doc: gunbc.live_deploy.emit.emit_belt_service_unit_doc(spec: live_spec()), proto: gunbc.live_deploy.emit.live_deploy_protocol)
 }
 
 fn serve_unit_text() -> String {
-  render(doc: emit_systemd_unit_doc(spec: live_spec(), revision: live_revision(), now_epoch: claim_oidc_now_for(spec: live_spec())), proto: live_deploy_protocol)
+  std.layout.render(doc: gunbc.live_deploy.emit.emit_systemd_unit_doc(spec: live_spec(), revision: live_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: live_spec())), proto: gunbc.live_deploy.emit.live_deploy_protocol)
 }
 
 test fn the_publication_unit_binds_no_environment_file_and_the_other_two_do_not() -> Bool {
@@ -363,32 +298,32 @@ test fn the_publication_unit_carries_no_spawn_environment() -> Bool {
 }
 
 test fn a_request_and_its_answer_are_addressed_in_different_directories() -> Bool {
-  spool_witness_dir(kind: SpoolPublication, instance_root: "/opt/gunbc", role: RolePending)
-    != publication_answer_dir(instance_root: "/opt/gunbc")
-  && (match publication_request_path_for(instance_root: "/opt/gunbc", key: "k") {
-    Present { value: p } => p != publication_answer_path_for(instance_root: "/opt/gunbc", key: "k")
-    Absent => false
+  spool_witness_dir(kind: gunbc.spool_queue.SpoolPublication, instance_root: "/opt/gunbc", role: gunbc.spool_queue.RolePending)
+    != gunbc.host.host_layout.publication_answer_dir(instance_root: "/opt/gunbc")
+  && (match gunbc.roadmap.roadmap_publication_helper.publication_request_path_for(instance_root: "/opt/gunbc", key: "k") {
+    std.optional.Present { value: p } => p != gunbc.roadmap.roadmap_publication_helper.publication_answer_path_for(instance_root: "/opt/gunbc", key: "k")
+    std.optional.Absent => false
   })
-    && string_contains(s: publication_bare_mirror_path(instance_root: "/opt/gunbc") as String, pattern: "publication-spool")
+    && string_contains(s: gunbc.host.host_layout.publication_bare_mirror_path(instance_root: "/opt/gunbc") as String, pattern: "publication-spool")
 }
 
 test fn two_instances_do_not_share_a_spool() -> Bool {
-  spool_witness_dir(kind: SpoolPublication, instance_root: "/opt/gunbc", role: RolePending)
-    != spool_witness_dir(kind: SpoolPublication, instance_root: "/opt/gunbc-lab", role: RolePending)
+  spool_witness_dir(kind: gunbc.spool_queue.SpoolPublication, instance_root: "/opt/gunbc", role: gunbc.spool_queue.RolePending)
+    != spool_witness_dir(kind: gunbc.spool_queue.SpoolPublication, instance_root: "/opt/gunbc-lab", role: gunbc.spool_queue.RolePending)
 }
 
 test fn the_publication_helper_is_triggered_by_a_path_unit_not_a_timer() -> Bool {
   let spec = live_spec()
-  let lines = systemd_unit_file_lines(file: live_deploy_publication_path_unit_file(spec: spec))
-  let request_dir = spool_witness_dir(kind: SpoolPublication, instance_root: spec.service.instance_root as String, role: RolePending)
+  let lines = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_publication_path_unit_file(spec: spec))
+  let request_dir = spool_witness_dir(kind: gunbc.spool_queue.SpoolPublication, instance_root: spec.service.instance_root as String, role: gunbc.spool_queue.RolePending)
   any(lines, l => l == join(["DirectoryNotEmpty=", request_dir], ""))
-    && any(lines, l => l == join(["Unit=", deployment_publication_service_unit_name(names: spec.names) as String], ""))
+    && any(lines, l => l == join(["Unit=", gunbc.live_deploy.spec.deployment_publication_service_unit_name(names: spec.names) as String], ""))
     && !any(lines, l => string_contains(s: l, pattern: "OnUnitInactiveSec"))
-    && !any(deployment_owned_steps(instance: srv1_live_dashboard_instance(), names: spec.names, holding: spec.role_singletons, lab_plan: spec.target.lab_plan), s => string_contains(s: s.path as String, pattern: "-publication.timer"))
+    && !any(gunbc.live_deploy.spec.deployment_owned_steps(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), names: spec.names, holding: spec.role_singletons, lab_plan: spec.target.lab_plan), s => string_contains(s: s.path as String, pattern: "-publication.timer"))
 }
 
 test fn the_publication_path_unit_bounds_its_trigger_and_start_rates() -> Bool {
-  let lines = systemd_unit_file_lines(file: live_deploy_publication_path_unit_file(spec: live_spec()))
+  let lines = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.emit.live_deploy_publication_path_unit_file(spec: live_spec()))
   any(lines, l => starts_with(s: l, prefix: "TriggerLimitIntervalSec="))
     && any(lines, l => starts_with(s: l, prefix: "TriggerLimitBurst="))
     && any(lines, l => starts_with(s: l, prefix: "StartLimitIntervalSec="))
@@ -396,32 +331,61 @@ test fn the_publication_path_unit_bounds_its_trigger_and_start_rates() -> Bool {
 }
 
 test fn a_second_write_of_the_same_publication_request_key_is_refused_not_overwritten() -> Bool {
-  (match publication_request_from_create(created: FilesystemCreated { path: "/spool/k.json" }) {
-    RequestEnqueued { path: p } => p == "/spool/k.json"
+  (match gunbc.roadmap.roadmap_publication_helper.publication_request_from_create(created: (extdeps.filesystem.filesystem_io.FilesystemCreated { path: "/spool/k.json" })) {
+    gunbc.roadmap.roadmap_publication_helper.RequestEnqueued { path: p } => p == "/spool/k.json"
     _ => false
-  }) && (match publication_request_from_create(created: FilesystemCreateTargetOccupied { path: "/spool/k.json" }) {
-    RequestAlreadyPresent { path: p } => p == "/spool/k.json"
+  }) && (match gunbc.roadmap.roadmap_publication_helper.publication_request_from_create(created: (extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: "/spool/k.json" })) {
+    gunbc.roadmap.roadmap_publication_helper.RequestAlreadyPresent { path: p } => p == "/spool/k.json"
     _ => false
-  }) && (match publication_request_from_create(created: FilesystemCreateRefused { path: "/spool/k.json", kind: FilesystemOtherFailure, error: "eacces" }) {
-    RequestNotEnqueued { detail: d } => string_contains(s: d, pattern: "eacces")
+  }) && (match gunbc.roadmap.roadmap_publication_helper.publication_request_from_create(created: (extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: "/spool/k.json", kind: extdeps.filesystem.filesystem_io.FilesystemOtherFailure, error: "eacces" })) {
+    gunbc.roadmap.roadmap_publication_helper.RequestNotEnqueued { detail: d } => string_contains(s: d, pattern: "eacces")
     _ => false
   })
 }
 
 test fn an_unrecognized_create_failure_kind_is_refused_not_enqueued_nor_already_present() -> Bool {
-  match publication_request_from_create(created: FilesystemCreateKindUnrecognized { path: "/spool/k.json", observed: "weird_kind", error: "boom" }) {
-    RequestNotEnqueued { detail: d } => string_contains(s: d, pattern: "weird_kind") && string_contains(s: d, pattern: "boom")
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_from_create(created: (extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: "/spool/k.json", observed: "weird_kind", error: "boom" })) {
+    gunbc.roadmap.roadmap_publication_helper.RequestNotEnqueued { detail: d } => string_contains(s: d, pattern: "weird_kind") && string_contains(s: d, pattern: "boom")
     _ => false
   }
 }
 
-fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) -> String {
-  match spool_role_path(store: spool_open(kind: kind, instance_root: instance_root), role: role) {
-    Present { value: d } => d
-    Absent => "<the spool declares no directory for this role>"
+fn spool_witness_dir(kind: gunbc.spool_queue.SpoolKind, instance_root: String, role: gunbc.spool_queue.SpoolRole) -> String {
+  match gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: kind, instance_root: instance_root), role: role) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => "<the spool declares no directory for this role>"
   }
 }
 
 test fn the_witnessed_spool_roles_are_declared_for_roadmap_publication_helper_witness() -> Bool {
-  spool_role_path(store: spool_open(kind: SpoolPublication, instance_root: "/opt/gunbc"), role: RolePending) != Absent && spool_role_path(store: spool_open(kind: SpoolPublication, instance_root: "/opt/gunbc"), role: RoleRefused) != Absent
+  gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolPublication, instance_root: "/opt/gunbc"), role: gunbc.spool_queue.RolePending) != std.optional.Absent && gunbc.spool_queue.spool_role_path(store: gunbc.spool_queue.spool_open(kind: gunbc.spool_queue.SpoolPublication, instance_root: "/opt/gunbc"), role: gunbc.spool_queue.RoleRefused) != std.optional.Absent
+}
+
+test fn the_pull_request_names_the_item_and_the_request_keys_by_identity() -> Bool {
+  let subject = ordinary_subject()
+  let title = gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_title(subject: subject, item_name: "readable-item-name") as String
+  let body = gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_body(subject: subject, item_name: "readable-item-name")
+  title == join(["dispatch: readable-item-name a", subject.attempt_key], "")
+    && !string_contains(s: title, pattern: subject.node_id as String)
+    && string_contains(s: body, pattern: "for item readable-item-name (")
+    && admitted_at_the_subject_key_under(subject: subject, name: "readable-item-name")
+    && admitted_at_the_subject_key_under(subject: subject, name: "renamed-item")
+}
+
+fn admitted_at_the_subject_key_under(subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, name: String) -> Bool {
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(entry: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: subject)), request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: subject, item_name: name as std.types.NonEmptyStr)) {
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name } => (item_name as String) == name
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
+  }
+}
+
+test fn a_request_without_an_item_name_is_refused_rather_than_titled_by_its_key() -> Bool {
+  let doc = std.host_text.replace(s: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "x"), from: ", \"item_name\": \"x\"", to: "")
+  !string_contains(s: doc, pattern: "item_name")
+    && match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: doc) {
+      gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason } => string_contains(s: reason, pattern: "item_name")
+      gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _ } => false
+    }
 }

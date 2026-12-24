@@ -113,6 +113,7 @@ fn load_in(
         },
         &functions,
         store,
+        &workspace_root(),
     )
     .unwrap_or_else(|refusal| panic!("{stem} must load: {refusal}"))
 }
@@ -141,12 +142,25 @@ fn a_cold_and_a_warm_load_name_one_subject_on_both_commands() {
 
     let unstored = load_in(&EntrySession::shared(&second), &package, "a", None);
     assert_eq!(cold.subject, unstored.subject);
+    for loaded in [&cold, &warm, &unstored] {
+        for module in loaded.graph.modules.iter() {
+            assert!(module.type_env_cache.str_bindings.is_empty());
+            assert!(module.type_env_cache.deps_map.is_empty());
+            assert!(module.interface.cache.str_bindings.is_empty());
+            assert!(module.interface.cache.deps_map.is_empty());
+            assert!(module.interface.env.str_bindings.is_empty());
+            assert!(module.interface.env.ancestry_str_bindings.is_empty());
+            assert!(module.interface.summary.exports.is_empty());
+            assert!(module.occurrence_transport.is_none());
+        }
+    }
 
     let run_route = load_program(
         &EntrySession::per_entry(&roots),
         ProgramEntry::Path(&package.rel("a.dag")),
         &["a_holds".to_string()],
         store,
+        &workspace_root(),
     )
     .expect("gunbc run loads the same entry");
     assert!(
@@ -368,6 +382,7 @@ fn a_census_that_moves_after_its_session_read_it_is_not_published(
         ProgramEntry::Path(&package.rel("a.dag")),
         &["a_holds".to_string()],
         store,
+        &workspace_root(),
     );
     match after {
         Err(refusal) => assert!(
@@ -417,6 +432,7 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
             ProgramEntry::Path(&package.rel("a.dag")),
             &["a_holds".to_string()],
             store,
+            &workspace_root(),
         )
     };
     let cold = load(&roots).expect("the unrelated module loads");

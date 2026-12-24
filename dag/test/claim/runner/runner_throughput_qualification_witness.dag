@@ -1,104 +1,16 @@
 module test.claim.runner.runner_throughput_qualification_witness
 
-import std.types { Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import extdeps.github.workflow_runs {
-  GitHubWorkflowRunId, github_workflow_run_id_wire_text, WorkflowJobRun, Completed, Success,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value,
-  second, second_count, MoneyPerSecond, money_amount_micro,
-  ObservationInstant, SharedMonotonic, WallClock, nanosecond,
-}
-import std.decl_ref { decl_ref }
-import extdeps.currency.currency { Usd }
-import extdeps.exec.command { argv_words }
-import extdeps.systemd.systemd_run { SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused }
-import extdeps.toolchain.types { Architecture, Aarch64, X86_64 }
-import product.host_identity { HostIdentity }
-import product.fabric.work { ControlPlaneCapacity, CustomerExecutableCapacity, Shape, HardRequirements }
-import product.fabric.envelope { cpu_memory_envelope }
-import product.fabric.identity { FabricIdentity }
-import product.fabric.provider_route { ProviderRoute }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
-import product.fabric.node_qualification {
-  OfferClaimsRunnerDelivery, claimed_delivery_check,
-  ClaimedDeliveryHolds, ClaimedDeliveryUnqualified, ClaimedDeliveryOfferMismatch,
-  RunnerThroughputDidNotHold,
-}
-import gunbc.emitted_subject_build_gate { EmittedSubjectBuildRow, emitted_subject_build_rows, emitted_subject_build_label_text }
-import gunbc.runner.runner_slot_allocation { gunbc_runner_cores_per_slot }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired, CpuQuotaResolved, SlotCpuQuotaUnbounded }
-import gunbc.fabric.fabric_executor_class {
-  ExecutorSanction, ExecutorSanctioned, CapacityClassAdmitted, CapacityClassRefused, ExecutorNotClassified, admit_executor_capacity,
-}
-import gunbc.floor.floor_demand { floor_execution_requirements }
-import gunbc.fleet.fleet_host_budget {
-  FleetHostPlan, FleetHostPlanDerived, FleetHostPlanUnsound, HeadroomSet, fleet_host_plan_for, oomd_actuation_floor,
-  HostAllocationVerdict, HostAllocationConserves, HostAllocationOversubscribed,
-}
-import gunbc.fleet.fleet_container { gha_runner_container }
-import gunbc.ci.ci_floor_measurement { OomdEnforced }
-import gunbc.runner.runner_qualification_subject_readings {
-  SubjectStepReading, subject_readings_of, SubjectReadingsRead, SubjectReadingsRefused, SubjectReceiptMissing,
-}
-import test.fixture.recorded_v2_bootstrap_receipts {
-  recorded_v2_bootstrap_run, recorded_v2_bootstrap_head_sha, recorded_v2_bootstrap_slot_unit,
-  recorded_v2_bootstrap_receipt_log, recorded_v2_bootstrap_subject_steps, recorded_v2_bootstrap_limit_max,
-  recorded_v2_bootstrap_limit_high,
-}
-import gunbc.runner.runner_throughput_qualification {
-  FloorWorkloadPin, SelectedRunnerRuntime, PeerScratchExport, WorkspaceBytesLocus, OnSubjectChargedToSlot, OnSubjectUncharged, OffSubject,
-  workspace_bytes_locus, EffectiveSlotProperties,
-  ObservedRunnerQualificationRun, observed_run, FleetBaselineRun, observed_baseline,
-  SamplingPolicy, ExactlyOneReconciledRun, ConservativePerAxis, SelectedRunnerQualification,
-  HostAllocationAdmitted, HostAllocationRefused,
-  subject_join_axis_wire, SubjectJoined, SubjectJoinRefused,
-  PeakWithinSlotHigh, PeakExceedsSlotHigh, MemoryEnvelopeViolatedAt, MemoryReceiptDisagreesAt, MemoryUnread,
-  SubjectRosterComplete, SubjectMissing, SubjectDuplicated, SubjectUndeclared,
-  SubjectWallsWithinBaseline, SubjectWallExceedsBaseline, BaselineOnTheSubjectHost, BaselineAtAnotherRevision, BaselineRosterDidNotHold,
-  SlotWidthDerived, SlotWidthUnderivable,
-  ThroughputRefusal, SubjectJoinDidNotHold, SamplingDidNotHold,
-  RunnerThroughputAssessment, assess_runner_throughput, assess_runner_throughput_over, assessment_holds, assessment_wire,
-  qualification_run_producer_frontier, leg_is_wired, leg_authority, RouteLegStanding, LegAuthorityImplemented, LegAwaitingAuthority,
-  AssessedFact, SlotMemoryEnvelope, SubjectWallsAgainstFleetBaseline, ConcurrentCohortAtWidth,
-  RunnerCohortEvidence, NoCohortObserved, CohortObserved, run_key,
-}
-import std.nat { Nat, nat_range_inclusive, nat_to_decimal_string }
-import std.rational { NonzeroNatFraction }
-import std.observation { AttemptOccurrenceId }
-import product.capacity.cohort_observation {
-  CohortReading, CohortSeatReading, SeatSettlement, SeatSettledAs, SeatSucceeded, SeatFailed, seal_cohort,
-}
-import gunbc.runner.runner_throughput_selection {
-  RunnerQualificationInputs, select_runner_qualification, slot_quota_threads, selected_host_allocation,
-}
-import gunbc.runner.runner_throughput_qualification_route {
-  QualificationStage, BootHostUnderApprovalGate, RegisterEphemeralRunnerSlot, DispatchFloorToSlot,
-  CollectInstruments, DeregisterRunnerSlot,
-  BmcWrite, GitHubControlPlaneWrite, ObservationOnly, stage_effect, stage_egress,
-  mtcollins1_qualification_route, ephemeral_slot_command, ephemeral_slot_labels, ephemeral_slot_unit,
-  route_bmc_writes_are_gated, route_bmc_write_count, route_control_plane_write_count,
-  route_effectful_stage_count, route_is_executable,
-  route_registers_one_slot, route_deregisters_what_it_registered, route_dispatch_selector_names_the_attempt,
-  mtcollins1_qualification_workspace_backing, mtcollins1_route_legs,
-  SubjectMemoryReceipts, SubjectStepWalls, ConcurrentCohortSeatWindows, qualification_instrument_wire, qualification_instrument_producer,
-}
-import gunbc.runner.runner_microvm_network { HostChainDefaultDrop, TapScopedFinalDrop }
-import std.integer { int_to_decimal_string }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data pin_revision: String = recorded_v2_bootstrap_head_sha
-data attempt: NonEmptyStr = "mtcollins1-qual-1" as NonEmptyStr
-data run_a: GitHubWorkflowRunId = GitHubWorkflowRunId { value: 35447067113 }
-data run_b: GitHubWorkflowRunId = GitHubWorkflowRunId { value: 35447067114 }
+data pin_revision: String = test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_head_sha
+data attempt: std.types.NonEmptyStr = "mtcollins1-qual-1" as std.types.NonEmptyStr
+data run_a: extdeps.github.workflow_runs.GitHubWorkflowRunId = extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }
+data run_b: extdeps.github.workflow_runs.GitHubWorkflowRunId = extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }
 
-fn pin() -> FloorWorkloadPin {
-  FloorWorkloadPin {
-    program: "gunbc.witness.compiler_gate_workflow v2-bootstrap" as NonEmptyStr,
+fn pin() -> gunbc.runner.runner_throughput_qualification.FloorWorkloadPin {
+  gunbc.runner.runner_throughput_qualification.FloorWorkloadPin {
+    program: "gunbc.witness.compiler_gate_workflow v2-bootstrap" as std.types.NonEmptyStr,
     revision: pin_revision,
   }
 }
@@ -111,143 +23,143 @@ fn fixture_host_available_idle() -> Int {
   263066746880
 }
 
-fn sound_plan() -> FleetHostPlan {
-  let total = byte_size(count: fixture_host_total())
-  fleet_host_plan_for(
+fn sound_plan() -> gunbc.fleet.fleet_host_budget.FleetHostPlan {
+  let total = std.measure.byte_size(count: fixture_host_total())
+  gunbc.fleet.fleet_host_budget.fleet_host_plan_for(
     name: "mtcollins1",
     host: total,
-    overhead: byte_size(count: fixture_host_total() - fixture_host_available_idle()),
-    nproc: hardware_thread_count(count: 160),
-    runner: gha_runner_container,
-    session_slice: byte_size(count: 0),
-    policy: HeadroomSet { bytes: oomd_actuation_floor(host: total) },
-    oomd: OomdEnforced,
+    overhead: std.measure.byte_size(count: fixture_host_total() - fixture_host_available_idle()),
+    nproc: std.measure.hardware_thread_count(count: 160),
+    runner: gunbc.fleet.fleet_container.gha_runner_container,
+    session_slice: std.measure.byte_size(count: 0),
+    policy: gunbc.fleet.fleet_host_budget.HeadroomSet { bytes: gunbc.host.host_memory_observation.oomd_actuation_floor(host: total) },
+    oomd: gunbc.ci.ci_floor_measurement.OomdEnforced,
   )
 }
 
 fn expected_width() -> Int {
   match sound_plan() {
-    FleetHostPlanUnsound { reason: _ } => 0
-    FleetHostPlanDerived {
+    gunbc.fleet.fleet_host_budget.FleetHostPlanUnsound { reason: _ } => 0
+    gunbc.fleet.fleet_host_budget.FleetHostPlanDerived {
       name: _, tree: _, runner_slice_cap: slice,
       effective_runner_cpu_cap: cap,
     } => {
-      let by_memory = byte_size_count(b: slice) / byte_size_count(b: gunbc_runner_slot_desired().memory_max)
-      let by_cpu = hardware_thread_count_value(t: cap) / hardware_thread_count_value(t: gunbc_runner_cores_per_slot())
+      let by_memory = std.measure.byte_size_count(b: slice) / std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)
+      let by_cpu = std.measure.hardware_thread_count_value(t: cap) / std.measure.hardware_thread_count_value(t: gunbc.runner.runner_slot_allocation.gunbc_runner_cores_per_slot())
       if by_cpu < by_memory { by_cpu } else { by_memory }
     }
   }
 }
 
-fn owned_route() -> ProviderRoute {
-  ProviderRoute {
-    provider: decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_mtcollins1"),
-    service: decl_ref(module_path: "gunbc.floor.floor_demand", decl_name: "floor_execution_requirements"),
-    region: decl_ref(module_path: "gunbc.hostname_allocation", decl_name: "fleet_machine_registry"),
+fn owned_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute {
+    provider: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_identity", decl_name: "operator_host_4a10df"),
+    service: std.decl_ref.decl_ref(module_path: "gunbc.floor.floor_demand", decl_name: "floor_execution_requirements"),
+    region: std.decl_ref.decl_ref(module_path: "gunbc.hostname_allocation", decl_name: "fleet_machine_registry"),
   }
 }
 
-fn selected_offer(key: String) -> SupplierOffer<HostIdentity> {
-  selected_offer_stating(key: key, architecture: Present { value: Aarch64 })
+fn selected_offer(key: String) -> product.fabric.supply.SupplierOffer<product.host_identity.HostIdentity> {
+  selected_offer_stating(key: key, architecture: std.optional.Present { value: extdeps.toolchain.types.Aarch64 })
 }
 
-fn selected_offer_stating(key: String, architecture: Architecture?) -> SupplierOffer<HostIdentity> {
-  SupplierOffer {
-    id: FabricIdentity { principal: "mtcollins1", key: key },
+fn selected_offer_stating(key: String, architecture: extdeps.toolchain.types.Architecture?) -> product.fabric.supply.SupplierOffer<product.host_identity.HostIdentity> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: "mtcollins1", key: key },
     executor: "mtcollins1",
     route: owned_route(),
-    shape: Shape {
-      hard: HardRequirements { threads: hardware_thread_count(count: 160) },
-      envelope: cpu_memory_envelope(
-        min_threads: hardware_thread_count(count: 160),
+    shape: product.fabric.work.Shape {
+      hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 160) },
+      envelope: product.fabric.envelope.cpu_memory_envelope(
+        min_threads: std.measure.hardware_thread_count(count: 160),
         architecture: architecture,
-        min_bytes: gunbc_runner_slot_desired().memory_max,
+        min_bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max,
       ),
     },
     capabilities: "gunbc.capabilities.linux-rust-toolchain",
     trust_domain: "gunbc.trust.internal-fleet",
-    isolation: IsolationProfile { guarantees: [] },
+    isolation: product.fabric.isolation.IsolationProfile { guarantees: [] },
     quantity_bound: expected_width(),
     ready_at: "2026-09-19T12:00:00Z",
-    quote: QuotedPerSecond(MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd }),
-    billing_quantum: second(count: 0),
-    evidence: ObservedSupply { observed_at: "2026-09-19T12:00:00Z", receipt: "gunbc.runner.runner_throughput_qualification fixture" },
+    quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
+    billing_quantum: std.measure.second(count: 0),
+    evidence: product.fabric.supply.ObservedSupply { observed_at: "2026-09-19T12:00:00Z", receipt: "gunbc.runner.runner_throughput_qualification fixture" },
   }
 }
 
-fn slot_unit() -> NonEmptyStr {
-  ephemeral_slot_unit(host: "mtcollins1", attempt: attempt)
+fn slot_unit() -> std.types.NonEmptyStr {
+  gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_unit(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_mtcollins1), attempt: attempt)
 }
 
-fn control_plane_sanction() -> ExecutorSanction {
-  ExecutorSanctioned { executor: "mtcollins1" as NonEmptyStr, sanctioned: ControlPlaneCapacity }
+fn control_plane_sanction() -> gunbc.fabric.fabric_executor_class.ExecutorSanction {
+  gunbc.fabric.fabric_executor_class.ExecutorSanctioned { executor: "mtcollins1" as std.types.NonEmptyStr, sanctioned: product.fabric.work.ControlPlaneCapacity }
 }
 
 
-data fixture_runtime: SelectedRunnerRuntime = SelectedRunnerRuntime {
-  image_digest: "sha256:fixture-image" as NonEmptyStr,
-  runtime_closure: "gunbc.toolchain.rust-1.93.0+clippy+rustfmt" as NonEmptyStr,
+data fixture_runtime: gunbc.runner.runner_throughput_qualification.SelectedRunnerRuntime = gunbc.runner.runner_throughput_qualification.SelectedRunnerRuntime {
+  image_digest: "sha256:fixture-image" as std.types.NonEmptyStr,
+  runtime_closure: "gunbc.toolchain.rust-1.93.0+clippy+rustfmt" as std.types.NonEmptyStr,
 }
 
-data fixture_wall_allowance: NonzeroNatFraction = NonzeroNatFraction { num: 5, denom_predecessor: 3 }
+data fixture_wall_allowance: std.rational.NonzeroNatFraction = std.rational.NonzeroNatFraction { num: 5, denom_predecessor: 3 }
 
-fn inputs_with(sampling: SamplingPolicy, plan: FleetHostPlan, allocation: HostAllocationVerdict) -> RunnerQualificationInputs<HostIdentity> {
+fn inputs_with(sampling: gunbc.runner.runner_throughput_qualification.SamplingPolicy, plan: gunbc.fleet.fleet_host_budget.FleetHostPlan, allocation: gunbc.fleet.fleet_host_budget.HostAllocationVerdict) -> gunbc.runner.runner_throughput_selection.RunnerQualificationInputs<product.host_identity.HostIdentity> {
   inputs_offered(offer: selected_offer(key: "offer-mtcollins1-qual-1"), sampling: sampling, plan: plan, allocation: allocation)
 }
 
-fn inputs_offered(offer: SupplierOffer<HostIdentity>, sampling: SamplingPolicy, plan: FleetHostPlan, allocation: HostAllocationVerdict) -> RunnerQualificationInputs<HostIdentity> {
-  select_runner_qualification(
+fn inputs_offered(offer: product.fabric.supply.SupplierOffer<product.host_identity.HostIdentity>, sampling: gunbc.runner.runner_throughput_qualification.SamplingPolicy, plan: gunbc.fleet.fleet_host_budget.FleetHostPlan, allocation: gunbc.fleet.fleet_host_budget.HostAllocationVerdict) -> gunbc.runner.runner_throughput_selection.RunnerQualificationInputs<product.host_identity.HostIdentity> {
+  gunbc.runner.runner_throughput_selection.select_runner_qualification(
     offer: offer,
     host: "mtcollins1",
     executor_sanction: control_plane_sanction(),
-    requirements: floor_execution_requirements(),
+    requirements: gunbc.floor.floor_demand.floor_execution_requirements(),
     workload: pin(),
     runtime: fixture_runtime,
     plan: plan,
     allocation: allocation,
-    slot: gunbc_runner_slot_desired(),
+    slot: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired(),
     unit: slot_unit(),
-    workspace: mtcollins1_qualification_workspace_backing,
+    workspace: gunbc.runner.runner_throughput_qualification_route.mtcollins1_qualification_workspace_backing,
     sampling: sampling,
     wall_allowance: fixture_wall_allowance,
   )
 }
 
-fn selection_with(sampling: SamplingPolicy, plan: FleetHostPlan, allocation: HostAllocationVerdict) -> SelectedRunnerQualification<HostIdentity> {
+fn selection_with(sampling: gunbc.runner.runner_throughput_qualification.SamplingPolicy, plan: gunbc.fleet.fleet_host_budget.FleetHostPlan, allocation: gunbc.fleet.fleet_host_budget.HostAllocationVerdict) -> gunbc.runner.runner_throughput_qualification.SelectedRunnerQualification<product.host_identity.HostIdentity> {
   inputs_with(sampling: sampling, plan: plan, allocation: allocation).selection
 }
 
-fn selection() -> SelectedRunnerQualification<HostIdentity> {
-  selection_with(sampling: ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: HostAllocationConserves)
+fn selection() -> gunbc.runner.runner_throughput_qualification.SelectedRunnerQualification<product.host_identity.HostIdentity> {
+  selection_with(sampling: gunbc.runner.runner_throughput_qualification.ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: gunbc.fleet.fleet_host_budget.HostAllocationConserves)
 }
 
-fn recorded_job() -> WorkflowJobRun {
-  WorkflowJobRun {
-    id: 122206492701, run_id: 40509253563, run_attempt: 1, name: "v2-bootstrap", status: Completed,
-    conclusion: Present { value: Success }, labels: [], runner_id: none, runner_name: none,
-    created_at: none, started_at: none, completed_at: none, steps: Present { value: recorded_v2_bootstrap_subject_steps },
+fn recorded_job() -> extdeps.github.workflow_runs.WorkflowJobRun {
+  extdeps.github.workflow_runs.WorkflowJobRun {
+    id: 122206492701, run_id: 40509253563, run_attempt: 1, name: "v2-bootstrap", status: extdeps.github.workflow_runs.Completed,
+    conclusion: std.optional.Present { value: extdeps.github.workflow_runs.Success }, labels: [], runner_id: none, runner_name: none,
+    created_at: none, started_at: none, completed_at: none, steps: std.optional.Present { value: test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_subject_steps },
   }
 }
 
-fn readings_of(log: String, unit: NonEmptyStr) -> List<SubjectStepReading> {
-  match subject_readings_of(job: recorded_job(), log: log, slot_unit: unit, rows: emitted_subject_build_rows()) {
-    SubjectReadingsRead { readings: rs } => rs
-    SubjectReadingsRefused { refusal: _ } => []
+fn readings_of(log: String, unit: std.types.NonEmptyStr) -> std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading> {
+  match gunbc.runner.runner_qualification_subject_readings.subject_readings_of(job: recorded_job(), log: log, slot_unit: unit, rows: gunbc.emitted_subject_build_gate.emitted_subject_build_rows()) {
+    gunbc.runner.runner_qualification_subject_readings.SubjectReadingsRead { readings: rs } => rs
+    gunbc.runner.runner_qualification_subject_readings.SubjectReadingsRefused { refusal: _ } => []
   }
 }
 
 fn attempt_log() -> String {
-  let d = gunbc_runner_slot_desired()
-  let on_unit = replace(s: recorded_v2_bootstrap_receipt_log, from: concat("/", recorded_v2_bootstrap_slot_unit), to: concat("/", slot_unit() as String))
+  let d = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
+  let on_unit = replace(s: test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_receipt_log, from: concat("/", test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_slot_unit), to: concat("/", slot_unit() as String))
   let on_max = replace(
     s: on_unit,
-    from: concat("limit_max=", recorded_v2_bootstrap_limit_max),
-    to: concat("limit_max=", nat_to_decimal_string(value: byte_size_count(b: d.memory_max))),
+    from: concat("limit_max=", test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_limit_max),
+    to: concat("limit_max=", std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: d.memory_max))),
   )
   replace(
     s: on_max,
-    from: concat("limit_high=", recorded_v2_bootstrap_limit_high),
-    to: concat("limit_high=", nat_to_decimal_string(value: byte_size_count(b: d.memory_high))),
+    from: concat("limit_high=", test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_limit_high),
+    to: concat("limit_high=", std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: d.memory_high))),
   )
 }
 
@@ -255,62 +167,62 @@ fn attempt_log_with(from: String, to: String) -> String {
   replace(s: attempt_log(), from: from, to: to)
 }
 
-fn subject_readings() -> List<SubjectStepReading> {
+fn subject_readings() -> std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading> {
   readings_of(log: attempt_log(), unit: slot_unit())
 }
 
-fn with_wall(r: SubjectStepReading, seconds: Int) -> SubjectStepReading {
-  SubjectStepReading { row: r.row, wall: second(count: seconds), receipt: r.receipt }
+fn with_wall(r: gunbc.runner.runner_qualification_subject_readings.SubjectStepReading, seconds: Int) -> gunbc.runner.runner_qualification_subject_readings.SubjectStepReading {
+  gunbc.runner.runner_qualification_subject_readings.SubjectStepReading { row: r.row, wall: std.measure.second(count: seconds), receipt: r.receipt }
 }
 
-fn label_of(r: SubjectStepReading) -> String {
-  emitted_subject_build_label_text(row: r.row)
+fn label_of(r: gunbc.runner.runner_qualification_subject_readings.SubjectStepReading) -> String {
+  gunbc.emitted_subject_build_gate.emitted_subject_build_label_text(row: r.row)
 }
 
 fn first_label() -> String {
   match subject_readings().first() {
-    Present { value: r } => label_of(r: r)
-    Absent => ""
+    std.optional.Present { value: r } => label_of(r: r)
+    std.optional.Absent => ""
   }
 }
 
-fn baseline_at(host: HostIdentity, revision: String, subjects: List<SubjectStepReading>) -> FleetBaselineRun {
-  observed_baseline(
-    run: GitHubWorkflowRunId { value: 40509253563 }, host: host, revision: revision,
-    slot_unit: recorded_v2_bootstrap_slot_unit as NonEmptyStr, subjects: subjects,
+fn baseline_at(host: product.host_identity.HostIdentity, revision: String, subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>) -> gunbc.runner.runner_throughput_qualification.FleetBaselineRun {
+  gunbc.runner.runner_throughput_qualification.observed_baseline(
+    run: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 40509253563 }, host: host, revision: revision,
+    slot_unit: test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_slot_unit as std.types.NonEmptyStr, subjects: subjects,
   )
 }
 
-fn baseline_readings() -> List<SubjectStepReading> {
-  readings_of(log: recorded_v2_bootstrap_receipt_log, unit: recorded_v2_bootstrap_slot_unit as NonEmptyStr)
+fn baseline_readings() -> std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading> {
+  readings_of(log: test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_receipt_log, unit: test.fixture.recorded_v2_bootstrap_receipts.recorded_v2_bootstrap_slot_unit as std.types.NonEmptyStr)
 }
 
-fn baseline() -> FleetBaselineRun {
+fn baseline() -> gunbc.runner.runner_throughput_qualification.FleetBaselineRun {
   baseline_at(host: "srv3", revision: pin_revision, subjects: baseline_readings())
 }
 
-fn slot_high() -> ByteSize {
-  gunbc_runner_slot_desired().memory_high
+fn slot_high() -> std.measure.ByteSize {
+  gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_high
 }
 
-fn effective_as_selected() -> EffectiveSlotProperties {
-  let d = gunbc_runner_slot_desired()
-  EffectiveSlotProperties { memory_max: d.memory_max, memory_high: d.memory_high, tasks_max: d.tasks_max, cpu_quota_threads: slot_quota_threads(quota: d.cpu_quota) }
+fn effective_as_selected() -> gunbc.runner.runner_throughput_qualification.EffectiveSlotProperties {
+  let d = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
+  gunbc.runner.runner_throughput_qualification.EffectiveSlotProperties { memory_max: d.memory_max, memory_high: d.memory_high, tasks_max: d.tasks_max, cpu_quota_threads: gunbc.runner.runner_throughput_selection.slot_quota_threads(quota: d.cpu_quota) }
 }
 
-fn effective_with_high(high: ByteSize) -> EffectiveSlotProperties {
-  let d = gunbc_runner_slot_desired()
-  EffectiveSlotProperties { memory_max: d.memory_max, memory_high: high, tasks_max: d.tasks_max, cpu_quota_threads: slot_quota_threads(quota: d.cpu_quota) }
+fn effective_with_high(high: std.measure.ByteSize) -> gunbc.runner.runner_throughput_qualification.EffectiveSlotProperties {
+  let d = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()
+  gunbc.runner.runner_throughput_qualification.EffectiveSlotProperties { memory_max: d.memory_max, memory_high: high, tasks_max: d.tasks_max, cpu_quota_threads: gunbc.runner.runner_throughput_selection.slot_quota_threads(quota: d.cpu_quota) }
 }
 
 fn run_with(
-  id: GitHubWorkflowRunId,
-  host: HostIdentity,
-  effective: EffectiveSlotProperties,
-  workspace: WorkspaceBytesLocus,
-  subjects: List<SubjectStepReading>,
-) -> ObservedRunnerQualificationRun {
-  observed_run(
+  id: extdeps.github.workflow_runs.GitHubWorkflowRunId,
+  host: product.host_identity.HostIdentity,
+  effective: gunbc.runner.runner_throughput_qualification.EffectiveSlotProperties,
+  workspace: gunbc.runner.runner_throughput_qualification.WorkspaceBytesLocus,
+  subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>,
+) -> gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun {
+  gunbc.runner.runner_throughput_qualification.observed_run(
     run: id,
     attempt_label: attempt,
     observed_at: "2026-10-27T13:39:43Z",
@@ -320,31 +232,31 @@ fn run_with(
     image_digest: fixture_runtime.image_digest,
     runtime_closure: fixture_runtime.runtime_closure,
     slot_unit: slot_unit(),
-    incarnation: "1" as NonEmptyStr,
+    incarnation: "1" as std.types.NonEmptyStr,
     effective: effective,
-    host_threads: hardware_thread_count(count: 160),
-    host_architecture: Aarch64,
+    host_threads: std.measure.hardware_thread_count(count: 160),
+    host_architecture: extdeps.toolchain.types.Aarch64,
     workspace: workspace,
     subjects: subjects,
   )
 }
 
-fn good_run(id: GitHubWorkflowRunId) -> ObservedRunnerQualificationRun {
+fn good_run(id: extdeps.github.workflow_runs.GitHubWorkflowRunId) -> gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun {
   varied_run(id: id, subjects: subject_readings())
 }
 
-fn varied_run(id: GitHubWorkflowRunId, subjects: List<SubjectStepReading>) -> ObservedRunnerQualificationRun {
-  run_with(id: id, host: "mtcollins1", effective: effective_as_selected(), workspace: OnSubjectChargedToSlot, subjects: subjects)
+fn varied_run(id: extdeps.github.workflow_runs.GitHubWorkflowRunId, subjects: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>) -> gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun {
+  run_with(id: id, host: "mtcollins1", effective: effective_as_selected(), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectChargedToSlot, subjects: subjects)
 }
 
-fn first_join_axis(refusals: List<ThroughputRefusal>) -> String {
+fn first_join_axis(refusals: std.types.List<gunbc.runner.runner_throughput_qualification.ThroughputRefusal>) -> String {
   fold(refusals, init: "", f: (acc, r) =>
     if acc != "" { acc } else {
       match r {
-        SubjectJoinDidNotHold { join: j } =>
+        gunbc.runner.runner_throughput_qualification.SubjectJoinDidNotHold { join: j } =>
           match j {
-            SubjectJoinRefused { run: _, axis: a, selected: _, observed: _ } => subject_join_axis_wire(a: a)
-            SubjectJoined => ""
+            gunbc.runner.runner_throughput_qualification.SubjectJoinRefused { run: _, axis: a, selected: _, observed: _ } => gunbc.runner.runner_throughput_qualification.subject_join_axis_wire(a: a)
+            gunbc.runner.runner_throughput_qualification.SubjectJoined => ""
           }
         _ => ""
       }
@@ -352,109 +264,109 @@ fn first_join_axis(refusals: List<ThroughputRefusal>) -> String {
   )
 }
 
-fn fact_is(a: AssessedFact, b: AssessedFact) -> Bool {
+fn fact_is(a: gunbc.runner.runner_throughput_qualification.AssessedFact, b: gunbc.runner.runner_throughput_qualification.AssessedFact) -> Bool {
   match a {
-    SlotMemoryEnvelope => match b { SlotMemoryEnvelope => true _ => false }
-    SubjectWallsAgainstFleetBaseline => match b { SubjectWallsAgainstFleetBaseline => true _ => false }
-    ConcurrentCohortAtWidth => match b { ConcurrentCohortAtWidth => true _ => false }
+    gunbc.runner.runner_throughput_qualification.SlotMemoryEnvelope => match b { gunbc.runner.runner_throughput_qualification.SlotMemoryEnvelope => true _ => false }
+    gunbc.runner.runner_throughput_qualification.SubjectWallsAgainstFleetBaseline => match b { gunbc.runner.runner_throughput_qualification.SubjectWallsAgainstFleetBaseline => true _ => false }
+    gunbc.runner.runner_throughput_qualification.ConcurrentCohortAtWidth => match b { gunbc.runner.runner_throughput_qualification.ConcurrentCohortAtWidth => true _ => false }
   }
 }
 
-fn has_fact_once(facts: List<AssessedFact>, want: AssessedFact) -> Bool {
+fn has_fact_once(facts: std.types.List<gunbc.runner.runner_throughput_qualification.AssessedFact>, want: gunbc.runner.runner_throughput_qualification.AssessedFact) -> Bool {
   (facts |> filter(f => fact_is(a: f, b: want))).length() == 1
 }
 
-fn covers_memory_walls_and_cohort(facts: List<AssessedFact>) -> Bool {
-  facts.length() == 3 && has_fact_once(facts: facts, want: SlotMemoryEnvelope)
-    && has_fact_once(facts: facts, want: SubjectWallsAgainstFleetBaseline) && has_fact_once(facts: facts, want: ConcurrentCohortAtWidth)
+fn covers_memory_walls_and_cohort(facts: std.types.List<gunbc.runner.runner_throughput_qualification.AssessedFact>) -> Bool {
+  facts.length() == 3 && has_fact_once(facts: facts, want: gunbc.runner.runner_throughput_qualification.SlotMemoryEnvelope)
+    && has_fact_once(facts: facts, want: gunbc.runner.runner_throughput_qualification.SubjectWallsAgainstFleetBaseline) && has_fact_once(facts: facts, want: gunbc.runner.runner_throughput_qualification.ConcurrentCohortAtWidth)
 }
 
-fn t(n: Nat) -> ObservationInstant { ObservationInstant { domain: SharedMonotonic { origin: "mtcollins1-boot" as NonEmptyStr }, basis: WallClock, since_origin: nanosecond(count: n) } }
+fn t(n: std.nat.Nat) -> std.measure.ObservationInstant { std.measure.ObservationInstant { domain: std.measure.SharedMonotonic { origin: "mtcollins1-boot" as std.types.NonEmptyStr }, basis: std.measure.WallClock, since_origin: std.measure.nanosecond(count: n) } }
 
-fn seat_ids(n: Int) -> List<GitHubWorkflowRunId> {
-  map(nat_range_inclusive(lo: 1, hi: n), i => GitHubWorkflowRunId { value: 35447067200 + i })
+fn seat_ids(n: Int) -> std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> {
+  map(std.nat.nat_range_inclusive(lo: 1, hi: n), i => extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067200 + i })
 }
 
-fn seat_reading(id: GitHubWorkflowRunId, settlement: SeatSettlement) -> CohortSeatReading<GitHubWorkflowRunId> {
-  CohortSeatReading {
-    seat: id, source: AttemptOccurrenceId { attempt: "cohort-1" as NonEmptyStr, id: github_workflow_run_id_wire_text(id: id) as NonEmptyStr },
+fn seat_reading(id: extdeps.github.workflow_runs.GitHubWorkflowRunId, settlement: product.capacity.cohort_observation.SeatSettlement) -> product.capacity.cohort_observation.CohortSeatReading<extdeps.github.workflow_runs.GitHubWorkflowRunId> {
+  product.capacity.cohort_observation.CohortSeatReading {
+    seat: id, source: std.observation.AttemptOccurrenceId { attempt: "cohort-1" as std.types.NonEmptyStr, id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: id) as std.types.NonEmptyStr },
     ready_at: t(n: 5), started_at: t(n: 20), ended_at: t(n: 40), settlement: settlement,
   }
 }
 
-fn cohort_of(seats: List<CohortSeatReading<GitHubWorkflowRunId>>) -> RunnerCohortEvidence {
-  CohortObserved {
-    seal: seal_cohort(
-      reading: CohortReading {
+fn cohort_of(seats: std.types.List<product.capacity.cohort_observation.CohortSeatReading<extdeps.github.workflow_runs.GitHubWorkflowRunId>>) -> gunbc.runner.runner_throughput_qualification.RunnerCohortEvidence {
+  gunbc.runner.runner_throughput_qualification.CohortObserved {
+    seal: product.capacity.cohort_observation.seal_cohort(
+      reading: product.capacity.cohort_observation.CohortReading {
         roster: map(seats, s => s.seat), barrier_released_at: t(n: 10), host_window_from: t(n: 0), host_window_to: t(n: 100),
-        host_source: AttemptOccurrenceId { attempt: "cohort-1" as NonEmptyStr, id: "host" as NonEmptyStr }, seats: seats,
+        host_source: std.observation.AttemptOccurrenceId { attempt: "cohort-1" as std.types.NonEmptyStr, id: "host" as std.types.NonEmptyStr }, seats: seats,
       },
-      seat_key: run_key,
+      seat_key: gunbc.runner.runner_throughput_qualification.run_key,
     ),
   }
 }
 
-fn cohort_runs(ids: List<GitHubWorkflowRunId>) -> List<ObservedRunnerQualificationRun> {
+fn cohort_runs(ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId>) -> std.types.List<gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun> {
   map(ids, id => good_run(id: id))
 }
 
 
-fn assess_at_width(selection: SelectedRunnerQualification<HostIdentity>, runs: List<ObservedRunnerQualificationRun>) -> RunnerThroughputAssessment<HostIdentity> {
+fn assess_at_width(selection: gunbc.runner.runner_throughput_qualification.SelectedRunnerQualification<product.host_identity.HostIdentity>, runs: std.types.List<gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun>) -> gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity> {
   let ids = seat_ids(n: expected_width())
-  assess_runner_throughput(selection: selection, runs: concat(runs, cohort_runs(ids: ids)), baseline: baseline(), cohort: cohort_of(seats: map(ids, id => seat_reading(id: id, settlement: SeatSettledAs { settled: SeatSucceeded }))))
+  gunbc.runner.runner_throughput_qualification.assess_runner_throughput(selection: selection, runs: concat(runs, cohort_runs(ids: ids)), baseline: baseline(), cohort: cohort_of(seats: map(ids, id => seat_reading(id: id, settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded }))))
 }
 
-fn assess_unobserved(selection: SelectedRunnerQualification<HostIdentity>, runs: List<ObservedRunnerQualificationRun>) -> RunnerThroughputAssessment<HostIdentity> {
-  assess_runner_throughput(selection: selection, runs: runs, baseline: baseline(), cohort: NoCohortObserved)
+fn assess_unobserved(selection: gunbc.runner.runner_throughput_qualification.SelectedRunnerQualification<product.host_identity.HostIdentity>, runs: std.types.List<gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun>) -> gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity> {
+  gunbc.runner.runner_throughput_qualification.assess_runner_throughput(selection: selection, runs: runs, baseline: baseline(), cohort: gunbc.runner.runner_throughput_qualification.NoCohortObserved)
 }
 
-fn assess_against(baseline: FleetBaselineRun, runs: List<ObservedRunnerQualificationRun>) -> RunnerThroughputAssessment<HostIdentity> {
-  assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline, cohort: NoCohortObserved)
+fn assess_against(baseline: gunbc.runner.runner_throughput_qualification.FleetBaselineRun, runs: std.types.List<gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun>) -> gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity> {
+  gunbc.runner.runner_throughput_qualification.assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline, cohort: gunbc.runner.runner_throughput_qualification.NoCohortObserved)
 }
 
-fn concurrency_is(a: RunnerThroughputAssessment<HostIdentity>, want: String) -> Bool {
-  !assessment_holds(a: a) && string_contains(s: assessment_wire(a: a) as String, pattern: want)
+fn concurrency_is(a: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>, want: String) -> Bool {
+  !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a) && string_contains(s: gunbc.runner.runner_throughput_qualification.assessment_wire(a: a) as String, pattern: want)
 }
 
-fn sampling_refused(a: RunnerThroughputAssessment<HostIdentity>) -> Bool {
-  a.refusals |> any(r => match r { SamplingDidNotHold { policy: _, observed_runs: _ } => true _ => false })
+fn sampling_refused(a: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>) -> Bool {
+  a.refusals |> any(r => match r { gunbc.runner.runner_throughput_qualification.SamplingDidNotHold { policy: _, observed_runs: _ } => true _ => false })
 }
 
 test fn the_subject_and_baseline_readings_decode_from_the_recorded_run() -> Bool {
   let s = subject_readings()
   let b = baseline_readings()
-  count(s) == count(emitted_subject_build_rows()) && count(b) == count(s) && count(s) >= 1
-    && join(map(s, r => nat_to_decimal_string(value: second_count(r.wall))), ",") == join(map(b, r => nat_to_decimal_string(value: second_count(r.wall))), ",")
+  count(s) == count(gunbc.emitted_subject_build_gate.emitted_subject_build_rows()) && count(b) == count(s) && count(s) >= 1
+    && join(map(s, r => std.nat.nat_to_decimal_string(value: std.measure.second_count(r.wall))), ",") == join(map(b, r => std.nat.nat_to_decimal_string(value: std.measure.second_count(r.wall))), ",")
     && (s |> all(r => string_contains(s: r.receipt.cgroup as String, pattern: slot_unit() as String)))
 }
 
 test fn a_joining_run_meeting_every_axis_makes_the_offer_deliver() -> Bool {
   let a = assess_at_width(selection: selection(), runs: [good_run(id: run_a)])
-  assessment_holds(a: a)
+  gunbc.runner.runner_throughput_qualification.assessment_holds(a: a)
     && (match a.memory {
-      PeakWithinSlotHigh { peak: p, high: h } => byte_size_count(b: p) == 14481920000 && byte_size_count(b: h) == byte_size_count(b: slot_high())
+      gunbc.runner.runner_throughput_qualification.PeakWithinSlotHigh { peak: p, high: h } => std.measure.byte_size_count(b: p) == 14481920000 && std.measure.byte_size_count(b: h) == std.measure.byte_size_count(b: slot_high())
       _ => false
     })
-    && (match a.subject_walls { SubjectWallsWithinBaseline => true _ => false })
-    && (match a.subject_roster { SubjectRosterComplete => true _ => false })
+    && (match a.subject_walls { gunbc.runner.runner_throughput_qualification.SubjectWallsWithinBaseline => true _ => false })
+    && (match a.subject_roster { gunbc.runner.runner_throughput_qualification.SubjectRosterComplete => true _ => false })
     && (match a.slot_width {
-      SlotWidthDerived { by_memory: _, by_cpu: _, slots: n } => n == expected_width() && n >= 1
-      SlotWidthUnderivable { cause: _ } => false
+      gunbc.runner.runner_throughput_qualification.SlotWidthDerived { by_memory: _, by_cpu: _, slots: n } => n == expected_width() && n >= 1
+      gunbc.runner.runner_throughput_qualification.SlotWidthUnderivable { cause: _ } => false
     })
     && covers_memory_walls_and_cohort(facts: a.assessed_facts)
 }
 
 test fn a_run_from_another_host_is_refused_on_the_host_axis() -> Bool {
-  let r = run_with(id: run_a, host: "srv3", effective: effective_as_selected(), workspace: OnSubjectChargedToSlot, subjects: subject_readings())
+  let r = run_with(id: run_a, host: "srv3", effective: effective_as_selected(), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectChargedToSlot, subjects: subject_readings())
   let a = assess_unobserved(selection: selection(), runs: [r])
-  !assessment_holds(a: a) && first_join_axis(refusals: a.refusals) == "host"
-    && (match a.memory { MemoryUnread { reason: _ } => true _ => false })
+  !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a) && first_join_axis(refusals: a.refusals) == "host"
+    && (match a.memory { gunbc.runner.runner_throughput_qualification.MemoryUnread { reason: _ } => true _ => false })
     && a.assessed_facts.length() == 0
 }
 
-fn good_run_in(image_digest: NonEmptyStr, runtime_closure: NonEmptyStr, host_threads: HardwareThreadCount, host_architecture: Architecture) -> ObservedRunnerQualificationRun {
+fn good_run_in(image_digest: std.types.NonEmptyStr, runtime_closure: std.types.NonEmptyStr, host_threads: std.measure.HardwareThreadCount, host_architecture: extdeps.toolchain.types.Architecture) -> gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun {
   let g = good_run(id: run_a)
-  observed_run(
+  gunbc.runner.runner_throughput_qualification.observed_run(
     run: g.run, attempt_label: g.attempt_label, observed_at: g.observed_at, host: g.host,
     program: g.program, revision: g.revision,
     image_digest: image_digest, runtime_closure: runtime_closure,
@@ -464,39 +376,39 @@ fn good_run_in(image_digest: NonEmptyStr, runtime_closure: NonEmptyStr, host_thr
   )
 }
 
-fn refused_on(selection: SelectedRunnerQualification<HostIdentity>, run: ObservedRunnerQualificationRun, axis: String) -> Bool {
+fn refused_on(selection: gunbc.runner.runner_throughput_qualification.SelectedRunnerQualification<product.host_identity.HostIdentity>, run: gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun, axis: String) -> Bool {
   let a = assess_unobserved(selection: selection, runs: [run])
-  !assessment_holds(a: a) && first_join_axis(refusals: a.refusals) == axis && a.assessed_facts.length() == 0
+  !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a) && first_join_axis(refusals: a.refusals) == axis && a.assessed_facts.length() == 0
 }
 
 test fn a_run_in_another_image_or_toolchain_is_refused_on_its_runtime_axis() -> Bool {
-  let t = hardware_thread_count(count: 160)
-  assessment_holds(a: assess_at_width(selection: selection(), runs: [good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: fixture_runtime.runtime_closure, host_threads: t, host_architecture: Aarch64)]))
-    && refused_on(selection: selection(), run: good_run_in(image_digest: "sha256:another-image" as NonEmptyStr, runtime_closure: fixture_runtime.runtime_closure, host_threads: t, host_architecture: Aarch64), axis: "image digest")
-    && refused_on(selection: selection(), run: good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: "gunbc.toolchain.rust-1.92.0" as NonEmptyStr, host_threads: t, host_architecture: Aarch64), axis: "runtime closure")
+  let t = std.measure.hardware_thread_count(count: 160)
+  gunbc.runner.runner_throughput_qualification.assessment_holds(a: assess_at_width(selection: selection(), runs: [good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: fixture_runtime.runtime_closure, host_threads: t, host_architecture: extdeps.toolchain.types.Aarch64)]))
+    && refused_on(selection: selection(), run: good_run_in(image_digest: "sha256:another-image" as std.types.NonEmptyStr, runtime_closure: fixture_runtime.runtime_closure, host_threads: t, host_architecture: extdeps.toolchain.types.Aarch64), axis: "image digest")
+    && refused_on(selection: selection(), run: good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: "gunbc.toolchain.rust-1.92.0" as std.types.NonEmptyStr, host_threads: t, host_architecture: extdeps.toolchain.types.Aarch64), axis: "runtime closure")
 }
 
 test fn a_run_on_another_host_shape_is_refused_on_its_host_axis() -> Bool {
-  refused_on(selection: selection(), run: good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: fixture_runtime.runtime_closure, host_threads: hardware_thread_count(count: 80), host_architecture: Aarch64), axis: "host threads")
-    && refused_on(selection: selection(), run: good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: fixture_runtime.runtime_closure, host_threads: hardware_thread_count(count: 160), host_architecture: X86_64), axis: "host architecture")
+  refused_on(selection: selection(), run: good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: fixture_runtime.runtime_closure, host_threads: std.measure.hardware_thread_count(count: 80), host_architecture: extdeps.toolchain.types.Aarch64), axis: "host threads")
+    && refused_on(selection: selection(), run: good_run_in(image_digest: fixture_runtime.image_digest, runtime_closure: fixture_runtime.runtime_closure, host_threads: std.measure.hardware_thread_count(count: 160), host_architecture: extdeps.toolchain.types.X86_64), axis: "host architecture")
 }
 
 test fn an_offer_stating_no_architecture_refuses_the_architecture_join() -> Bool {
   let s = inputs_offered(
-    offer: selected_offer_stating(key: "offer-mtcollins1-qual-1", architecture: Absent),
-    sampling: ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: HostAllocationConserves,
+    offer: selected_offer_stating(key: "offer-mtcollins1-qual-1", architecture: std.optional.Absent),
+    sampling: gunbc.runner.runner_throughput_qualification.ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: gunbc.fleet.fleet_host_budget.HostAllocationConserves,
   ).selection
   refused_on(selection: s, run: good_run(id: run_a), axis: "host architecture")
 }
 
 test fn a_unit_whose_effective_high_is_not_the_selected_high_is_refused() -> Bool {
-  let other = byte_size(count: byte_size_count(b: slot_high()) + 1073741824)
-  let r = run_with(id: run_a, host: "mtcollins1", effective: effective_with_high(high: other), workspace: OnSubjectChargedToSlot, subjects: subject_readings())
+  let other = std.measure.byte_size(count: std.measure.byte_size_count(b: slot_high()) + 1073741824)
+  let r = run_with(id: run_a, host: "mtcollins1", effective: effective_with_high(high: other), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectChargedToSlot, subjects: subject_readings())
   refused_on(selection: selection(), run: r, axis: "effective MemoryHigh")
 }
 
 test fn a_receipt_under_another_high_or_no_receipt_is_refused_on_the_bound_axis() -> Bool {
-  let want = nat_to_decimal_string(value: byte_size_count(b: slot_high()))
+  let want = std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: slot_high()))
   let other = readings_of(log: attempt_log_with(from: concat("limit_high=", want), to: "limit_high=21474836480"), unit: slot_unit())
   let unlimited = readings_of(log: attempt_log_with(from: concat("limit_high=", want), to: "limit_high=max"), unit: slot_unit())
   count(other) == count(subject_readings()) && count(unlimited) == count(subject_readings())
@@ -506,14 +418,14 @@ test fn a_receipt_under_another_high_or_no_receipt_is_refused_on_the_bound_axis(
 }
 
 test fn a_workspace_read_off_the_subject_is_refused_on_the_workspace_axis() -> Bool {
-  let r = run_with(id: run_a, host: "mtcollins1", effective: effective_as_selected(), workspace: OnSubjectUncharged, subjects: subject_readings())
+  let r = run_with(id: run_a, host: "mtcollins1", effective: effective_as_selected(), workspace: gunbc.runner.runner_throughput_qualification.OnSubjectUncharged, subjects: subject_readings())
   refused_on(selection: selection(), run: r, axis: "workspace locus")
-    && (match workspace_bytes_locus(backing: PeerScratchExport { peer: "srv2" }) { OffSubject { peer: p } => (p as String) == "srv2" _ => false })
+    && (match gunbc.runner.runner_throughput_qualification.workspace_bytes_locus(backing: (gunbc.runner.runner_throughput_qualification.PeerScratchExport { peer: "srv2" })) { gunbc.runner.runner_throughput_qualification.OffSubject { peer: p } => (p as String) == "srv2" _ => false })
 }
 
 data violated_sentence: String = "gunbc test: MEMORY ENVELOPE VIOLATED cause=MemoryEnvelopeViolated -- see the receipt. gunbc test: MEMORY RECEIPT"
 
-fn assessed_with(log: String) -> RunnerThroughputAssessment<HostIdentity> {
+fn assessed_with(log: String) -> gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity> {
   assess_at_width(selection: selection(), runs: [varied_run(id: run_a, subjects: readings_of(log: log, unit: slot_unit()))])
 }
 
@@ -523,8 +435,8 @@ fn printed_violation(from: String, to: String) -> String {
 
 fn violated_by(from: String, to: String) -> Bool {
   let a = assessed_with(log: printed_violation(from: from, to: to))
-  !assessment_holds(a: a)
-    && (match a.memory { MemoryEnvelopeViolatedAt { subject: s, verdict: _ } => (s as String) == first_label() _ => false })
+  !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a)
+    && (match a.memory { gunbc.runner.runner_throughput_qualification.MemoryEnvelopeViolatedAt { subject: s, verdict: _ } => (s as String) == first_label() _ => false })
 }
 
 test fn an_oom_kill_or_resident_swap_refuses_the_qualification() -> Bool {
@@ -535,51 +447,51 @@ test fn an_oom_kill_or_resident_swap_refuses_the_qualification() -> Bool {
 test fn a_receipt_disagreeing_with_its_numbers_refuses_as_its_own_finding() -> Bool {
   let unprinted = assessed_with(log: attempt_log_with(from: "oom_kills_delta=0", to: "oom_kills_delta=1"))
   let unfounded = assessed_with(log: replace(s: attempt_log(), from: "gunbc test: MEMORY RECEIPT", to: violated_sentence))
-  !assessment_holds(a: unprinted) && !assessment_holds(a: unfounded)
-    && (match unprinted.memory { MemoryReceiptDisagreesAt { subject: s, printed_violated: p, verdict: _ } => (s as String) == first_label() && !p _ => false })
-    && (match unfounded.memory { MemoryReceiptDisagreesAt { subject: _, printed_violated: p, verdict: _ } => p _ => false })
+  !gunbc.runner.runner_throughput_qualification.assessment_holds(a: unprinted) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: unfounded)
+    && (match unprinted.memory { gunbc.runner.runner_throughput_qualification.MemoryReceiptDisagreesAt { subject: s, printed_violated: p, verdict: _ } => (s as String) == first_label() && !p _ => false })
+    && (match unfounded.memory { gunbc.runner.runner_throughput_qualification.MemoryReceiptDisagreesAt { subject: _, printed_violated: p, verdict: _ } => p _ => false })
 }
 
 test fn a_missing_receipt_refuses_the_qualification() -> Bool {
-  let first_line = match split(s: attempt_log(), delimiter: "\n").first() { Present { value: l } => l Absent => "" }
-  let decoded = subject_readings_of(job: recorded_job(), log: first_line, slot_unit: slot_unit(), rows: emitted_subject_build_rows())
+  let first_line = match split(s: attempt_log(), delimiter: "\n").first() { std.optional.Present { value: l } => l std.optional.Absent => "" }
+  let decoded = gunbc.runner.runner_qualification_subject_readings.subject_readings_of(job: recorded_job(), log: first_line, slot_unit: slot_unit(), rows: gunbc.emitted_subject_build_gate.emitted_subject_build_rows())
   let one = subject_readings() |> filter(r => label_of(r: r) == first_label())
   let a = assess_at_width(selection: selection(), runs: [varied_run(id: run_a, subjects: one)])
-  (match decoded { SubjectReadingsRefused { refusal: SubjectReceiptMissing { step: _ } } => true _ => false })
+  (match decoded { gunbc.runner.runner_qualification_subject_readings.SubjectReadingsRefused { refusal: gunbc.runner.runner_qualification_subject_readings.SubjectReceiptMissing { step: _ } } => true _ => false })
     && count(one) == 1 && count(subject_readings()) >= 2
-    && !assessment_holds(a: a)
-    && (match a.subject_roster { SubjectMissing { subject: _ } => true _ => false })
+    && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a)
+    && (match a.subject_roster { gunbc.runner.runner_throughput_qualification.SubjectMissing { subject: _ } => true _ => false })
 }
 
 test fn a_subject_read_twice_refuses_the_roster() -> Bool {
   let twice = concat(subject_readings(), subject_readings() |> filter(r => label_of(r: r) == first_label()))
   let a = assess_at_width(selection: selection(), runs: [varied_run(id: run_a, subjects: twice)])
-  !assessment_holds(a: a) && (match a.subject_roster { SubjectDuplicated { subject: s } => (s as String) == first_label() _ => false })
+  !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a) && (match a.subject_roster { gunbc.runner.runner_throughput_qualification.SubjectDuplicated { subject: s } => (s as String) == first_label() _ => false })
 }
 
 test fn a_run_that_pinned_the_high_line_is_not_hidden_by_a_clean_run() -> Bool {
-  let high = nat_to_decimal_string(value: byte_size_count(b: slot_high()))
+  let high = std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: slot_high()))
   let pinned = readings_of(log: attempt_log_with(from: "peak_bytes=14481920000", to: concat("peak_bytes=", high)), unit: slot_unit())
   let a = assess_unobserved(selection: selection(), runs: [good_run(id: run_a), varied_run(id: run_b, subjects: pinned)])
-  count(pinned) == count(subject_readings()) && !assessment_holds(a: a)
-    && (match a.memory { PeakExceedsSlotHigh { peak: p, high: h } => byte_size_count(b: p) == byte_size_count(b: h) _ => false })
+  count(pinned) == count(subject_readings()) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a)
+    && (match a.memory { gunbc.runner.runner_throughput_qualification.PeakExceedsSlotHigh { peak: p, high: h } => std.measure.byte_size_count(b: p) == std.measure.byte_size_count(b: h) _ => false })
 }
 
 test fn the_sampling_policy_refuses_a_sample_of_the_wrong_size() -> Bool {
-  let one = selection_with(sampling: ExactlyOneReconciledRun, plan: sound_plan(), allocation: HostAllocationConserves)
+  let one = selection_with(sampling: gunbc.runner.runner_throughput_qualification.ExactlyOneReconciledRun, plan: sound_plan(), allocation: gunbc.fleet.fleet_host_budget.HostAllocationConserves)
   let two = assess_unobserved(selection: one, runs: [good_run(id: run_a), good_run(id: run_b)])
   let zero = assess_unobserved(selection: selection(), runs: [])
-  sampling_refused(a: two) && sampling_refused(a: zero) && !assessment_holds(a: zero)
+  sampling_refused(a: two) && sampling_refused(a: zero) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: zero)
 }
 
-fn first_scaled(n: Int) -> List<SubjectStepReading> {
+fn first_scaled(n: Int) -> std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading> {
   subject_readings() |> map(r => if label_of(r: r) == first_label() { with_wall(r: r, seconds: n) } else { r })
 }
 
 fn first_baseline_wall() -> Int {
   match baseline_readings() |> filter(r => label_of(r: r) == first_label()) |> first() {
-    Present { value: r } => second_count(r.wall) as Int
-    Absent => 0
+    std.optional.Present { value: r } => std.measure.second_count(r.wall) as Int
+    std.optional.Absent => 0
   }
 }
 
@@ -588,11 +500,11 @@ test fn a_subject_wall_over_the_baseline_allowance_refuses_and_at_the_bound_hold
   let bound = b * 5 / 4
   let at = assess_at_width(selection: selection(), runs: [varied_run(id: run_a, subjects: first_scaled(n: bound))])
   let over = assess_at_width(selection: selection(), runs: [varied_run(id: run_a, subjects: first_scaled(n: bound + 1))])
-  b == 813 && assessment_holds(a: at)
-    && !assessment_holds(a: over)
+  b == 813 && gunbc.runner.runner_throughput_qualification.assessment_holds(a: at)
+    && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: over)
     && (match over.subject_walls {
-      SubjectWallExceedsBaseline { subject: s, wall: w, baseline: bw, allowance: _ } =>
-        (s as String) == first_label() && (second_count(w) as Int) == bound + 1 && (second_count(bw) as Int) == b
+      gunbc.runner.runner_throughput_qualification.SubjectWallExceedsBaseline { subject: s, wall: w, baseline: bw, allowance: _ } =>
+        (s as String) == first_label() && (std.measure.second_count(w) as Int) == bound + 1 && (std.measure.second_count(bw) as Int) == b
       _ => false
     })
 }
@@ -601,28 +513,28 @@ test fn a_baseline_on_the_subject_host_at_another_revision_or_missing_a_subject_
   let on_subject = assess_against(baseline: baseline_at(host: "mtcollins1", revision: pin_revision, subjects: baseline_readings()), runs: [good_run(id: run_a)])
   let other_rev = assess_against(baseline: baseline_at(host: "srv3", revision: "43643bad4f0000000000000000000000000000ab", subjects: baseline_readings()), runs: [good_run(id: run_a)])
   let partial = assess_against(baseline: baseline_at(host: "srv3", revision: pin_revision, subjects: baseline_readings() |> filter(r => label_of(r: r) != first_label())), runs: [good_run(id: run_a)])
-  (match on_subject.subject_walls { BaselineOnTheSubjectHost { host: h } => (h as String) == "mtcollins1" _ => false })
-    && (match other_rev.subject_walls { BaselineAtAnotherRevision { selected: _, baseline: _ } => true _ => false })
-    && (match partial.subject_walls { BaselineRosterDidNotHold { standing: SubjectMissing { subject: s } } => (s as String) == first_label() _ => false })
-    && !assessment_holds(a: on_subject) && !assessment_holds(a: other_rev) && !assessment_holds(a: partial)
+  (match on_subject.subject_walls { gunbc.runner.runner_throughput_qualification.BaselineOnTheSubjectHost { host: h } => (h as String) == "mtcollins1" _ => false })
+    && (match other_rev.subject_walls { gunbc.runner.runner_throughput_qualification.BaselineAtAnotherRevision { selected: _, baseline: _ } => true _ => false })
+    && (match partial.subject_walls { gunbc.runner.runner_throughput_qualification.BaselineRosterDidNotHold { standing: gunbc.runner.runner_throughput_qualification.SubjectMissing { subject: s } } => (s as String) == first_label() _ => false })
+    && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: on_subject) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: other_rev) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: partial)
 }
 
-fn first_only(rs: List<SubjectStepReading>) -> List<SubjectStepReading> {
+fn first_only(rs: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>) -> std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading> {
   rs |> filter(r => label_of(r: r) == first_label())
 }
 
-fn first_row_only() -> List<EmittedSubjectBuildRow> {
-  emitted_subject_build_rows() |> filter(row => emitted_subject_build_label_text(row: row) == first_label())
+fn first_row_only() -> std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow> {
+  gunbc.emitted_subject_build_gate.emitted_subject_build_rows() |> filter(row => gunbc.emitted_subject_build_gate.emitted_subject_build_label_text(row: row) == first_label())
 }
 
-fn assess_over(rows: List<EmittedSubjectBuildRow>, baseline: FleetBaselineRun, runs: List<ObservedRunnerQualificationRun>) -> RunnerThroughputAssessment<HostIdentity> {
-  assess_runner_throughput_over(selection: selection(), runs: runs, baseline: baseline, cohort: NoCohortObserved, rows: rows)
+fn assess_over(rows: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow>, baseline: gunbc.runner.runner_throughput_qualification.FleetBaselineRun, runs: std.types.List<gunbc.runner.runner_throughput_qualification.ObservedRunnerQualificationRun>) -> gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity> {
+  gunbc.runner.runner_throughput_qualification.assess_runner_throughput_over(selection: selection(), runs: runs, baseline: baseline, cohort: gunbc.runner.runner_throughput_qualification.NoCohortObserved, rows: rows)
 }
 
 fn second_label() -> String {
   match subject_readings() |> filter(r => label_of(r: r) != first_label()) |> first() {
-    Present { value: r } => label_of(r: r)
-    Absent => ""
+    std.optional.Present { value: r } => label_of(r: r)
+    std.optional.Absent => ""
   }
 }
 
@@ -631,15 +543,15 @@ test fn a_run_reading_a_subject_the_roster_does_not_declare_refuses() -> Bool {
   let extra = assess_over(rows: first_row_only(), baseline: narrowed_baseline, runs: [good_run(id: run_a)])
   let exact = assess_over(rows: first_row_only(), baseline: narrowed_baseline, runs: [varied_run(id: run_a, subjects: first_only(rs: subject_readings()))])
   count(first_row_only()) == 1 && second_label() != ""
-    && !assessment_holds(a: extra)
-    && (match extra.subject_roster { SubjectUndeclared { subject: s } => (s as String) == second_label() _ => false })
-    && (match exact.subject_roster { SubjectRosterComplete => true _ => false })
-    && (match exact.subject_walls { SubjectWallsWithinBaseline => true _ => false })
+    && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: extra)
+    && (match extra.subject_roster { gunbc.runner.runner_throughput_qualification.SubjectUndeclared { subject: s } => (s as String) == second_label() _ => false })
+    && (match exact.subject_roster { gunbc.runner.runner_throughput_qualification.SubjectRosterComplete => true _ => false })
+    && (match exact.subject_walls { gunbc.runner.runner_throughput_qualification.SubjectWallsWithinBaseline => true _ => false })
 }
 
-fn baseline_first_subject_duplicated(a: RunnerThroughputAssessment<HostIdentity>) -> Bool {
+fn baseline_first_subject_duplicated(a: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>) -> Bool {
   match a.subject_walls {
-    BaselineRosterDidNotHold { standing: SubjectDuplicated { subject: s } } => (s as String) == first_label()
+    gunbc.runner.runner_throughput_qualification.BaselineRosterDidNotHold { standing: gunbc.runner.runner_throughput_qualification.SubjectDuplicated { subject: s } } => (s as String) == first_label()
     _ => false
   }
 }
@@ -648,14 +560,14 @@ test fn a_baseline_reading_one_subject_twice_refuses_before_comparing() -> Bool 
   let short = first_only(rs: baseline_readings()) |> map(r => with_wall(r: r, seconds: 1))
   let leads = assess_against(baseline: baseline_at(host: "srv3", revision: pin_revision, subjects: concat(short, baseline_readings())), runs: [good_run(id: run_a)])
   let trails = assess_against(baseline: baseline_at(host: "srv3", revision: pin_revision, subjects: concat(baseline_readings(), short)), runs: [good_run(id: run_a)])
-  baseline_first_subject_duplicated(a: leads) && baseline_first_subject_duplicated(a: trails) && !assessment_holds(a: leads) && !assessment_holds(a: trails)
+  baseline_first_subject_duplicated(a: leads) && baseline_first_subject_duplicated(a: trails) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: leads) && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: trails)
 }
 
 test fn a_baseline_reading_a_subject_the_roster_does_not_declare_refuses() -> Bool {
   let a = assess_over(rows: first_row_only(), baseline: baseline(), runs: [varied_run(id: run_a, subjects: first_only(rs: subject_readings()))])
-  (match a.subject_roster { SubjectRosterComplete => true _ => false })
-    && (match a.subject_walls { BaselineRosterDidNotHold { standing: SubjectUndeclared { subject: s } } => (s as String) == second_label() _ => false })
-    && !assessment_holds(a: a)
+  (match a.subject_roster { gunbc.runner.runner_throughput_qualification.SubjectRosterComplete => true _ => false })
+    && (match a.subject_walls { gunbc.runner.runner_throughput_qualification.BaselineRosterDidNotHold { standing: gunbc.runner.runner_throughput_qualification.SubjectUndeclared { subject: s } } => (s as String) == second_label() _ => false })
+    && !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a)
 }
 
 test fn delivery_needs_a_sealed_concurrent_cohort_at_the_derived_width() -> Bool {
@@ -663,148 +575,148 @@ test fn delivery_needs_a_sealed_concurrent_cohort_at_the_derived_width() -> Bool
   let ids = seat_ids(n: w)
   let runs = cohort_runs(ids: ids)
   let short = seat_ids(n: w - 1)
-  let failed = map(ids, id => if id.value == 35447067201 { seat_reading(id: id, settlement: SeatSettledAs { settled: SeatFailed { cause: "floor phase refused" as NonEmptyStr } }) } else { seat_reading(id: id, settlement: SeatSettledAs { settled: SeatSucceeded }) })
-  let stranger = concat(map(short, id => seat_reading(id: id, settlement: SeatSettledAs { settled: SeatSucceeded })), [seat_reading(id: GitHubWorkflowRunId { value: 35447099999 }, settlement: SeatSettledAs { settled: SeatSucceeded })])
-  let apart = map(ids, id => if id.value == 35447067201 { CohortSeatReading { seat: id, source: AttemptOccurrenceId { attempt: "cohort-1" as NonEmptyStr, id: github_workflow_run_id_wire_text(id: id) as NonEmptyStr }, ready_at: t(n: 5), started_at: t(n: 50), ended_at: t(n: 60), settlement: SeatSettledAs { settled: SeatSucceeded } } } else { seat_reading(id: id, settlement: SeatSettledAs { settled: SeatSucceeded }) })
+  let failed = map(ids, id => if id.value == 35447067201 { seat_reading(id: id, settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatFailed { cause: "floor phase refused" as std.types.NonEmptyStr } }) } else { seat_reading(id: id, settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded }) })
+  let stranger = concat(map(short, id => seat_reading(id: id, settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded })), [seat_reading(id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447099999 }, settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded })])
+  let apart = map(ids, id => if id.value == 35447067201 { product.capacity.cohort_observation.CohortSeatReading { seat: id, source: std.observation.AttemptOccurrenceId { attempt: "cohort-1" as std.types.NonEmptyStr, id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: id) as std.types.NonEmptyStr }, ready_at: t(n: 5), started_at: t(n: 50), ended_at: t(n: 60), settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded } } } else { seat_reading(id: id, settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded }) })
   w >= 2
     && concurrency_is(a: assess_unobserved(selection: selection(), runs: runs), want: "no concurrent cohort was observed")
-    && concurrency_is(a: assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: map(short, id => seat_reading(id: id, settlement: SeatSettledAs { settled: SeatSucceeded })))), want: join(["the cohort ran ", int_to_decimal_string(value: w - 1), " seats but the derived width is ", int_to_decimal_string(value: w)], ""))
-    && concurrency_is(a: assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: failed)), want: "cohort seat 35447067201 failed: floor phase refused")
-    && concurrency_is(a: assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: stranger)), want: "a cohort seat is not one of the assessed runs: 35447099999")
-    && concurrency_is(a: assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: apart)), want: "the seats were never all active at once")
-    && assessment_holds(a: assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: map(ids, id => seat_reading(id: id, settlement: SeatSettledAs { settled: SeatSucceeded })))))
+    && concurrency_is(a: gunbc.runner.runner_throughput_qualification.assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: map(short, id => seat_reading(id: id, settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded })))), want: join(["the cohort ran ", std.integer.int_to_decimal_string(value: w - 1), " seats but the derived width is ", std.integer.int_to_decimal_string(value: w)], ""))
+    && concurrency_is(a: gunbc.runner.runner_throughput_qualification.assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: failed)), want: "cohort seat 35447067201 failed: floor phase refused")
+    && concurrency_is(a: gunbc.runner.runner_throughput_qualification.assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: stranger)), want: "a cohort seat is not one of the assessed runs: 35447099999")
+    && concurrency_is(a: gunbc.runner.runner_throughput_qualification.assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: apart)), want: "the seats were never all active at once")
+    && gunbc.runner.runner_throughput_qualification.assessment_holds(a: gunbc.runner.runner_throughput_qualification.assess_runner_throughput(selection: selection(), runs: runs, baseline: baseline(), cohort: cohort_of(seats: map(ids, id => seat_reading(id: id, settlement: product.capacity.cohort_observation.SeatSettledAs { settled: product.capacity.cohort_observation.SeatSucceeded })))))
 }
 
 test fn a_refused_or_oversubscribed_selected_allocation_derives_no_width() -> Bool {
-  let oversubscribed = selection_with(sampling: ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: HostAllocationOversubscribed)
-  let unsound = selection_with(sampling: ConservativePerAxis { minimum_runs: 1 }, plan: FleetHostPlanUnsound { reason: "oomd enforcement unverified" }, allocation: HostAllocationConserves)
+  let oversubscribed = selection_with(sampling: gunbc.runner.runner_throughput_qualification.ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: gunbc.fleet.fleet_host_budget.HostAllocationOversubscribed)
+  let unsound = selection_with(sampling: gunbc.runner.runner_throughput_qualification.ConservativePerAxis { minimum_runs: 1 }, plan: gunbc.fleet.fleet_host_budget.FleetHostPlanUnsound { reason: "oomd enforcement unverified" }, allocation: gunbc.fleet.fleet_host_budget.HostAllocationConserves)
   ([oversubscribed, unsound] |> all(sel => {
     let a = assess_unobserved(selection: sel, runs: [good_run(id: run_a)])
-    !assessment_holds(a: a) && (match a.slot_width { SlotWidthUnderivable { cause: _ } => true _ => false })
+    !gunbc.runner.runner_throughput_qualification.assessment_holds(a: a) && (match a.slot_width { gunbc.runner.runner_throughput_qualification.SlotWidthUnderivable { cause: _ } => true _ => false })
   }))
-    && (match selected_host_allocation(plan: sound_plan(), allocation: HostAllocationConserves) {
-      HostAllocationAdmitted { runner_slice_cap: _, effective_runner_cpu_cap: _ } => true
-      HostAllocationRefused { cause: _ } => false
+    && (match gunbc.runner.runner_throughput_selection.selected_host_allocation(plan: sound_plan(), allocation: gunbc.fleet.fleet_host_budget.HostAllocationConserves) {
+      gunbc.runner.runner_throughput_qualification.HostAllocationAdmitted { runner_slice_cap: _, effective_runner_cpu_cap: _ } => true
+      gunbc.runner.runner_throughput_qualification.HostAllocationRefused { cause: _ } => false
     })
 }
 
 test fn the_selected_sanction_not_the_assessment_decides_the_class() -> Bool {
-  let inputs = inputs_with(sampling: ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: HostAllocationConserves)
+  let inputs = inputs_with(sampling: gunbc.runner.runner_throughput_qualification.ConservativePerAxis { minimum_runs: 1 }, plan: sound_plan(), allocation: gunbc.fleet.fleet_host_budget.HostAllocationConserves)
   let s = inputs.selection
-  let control = admit_executor_capacity(requirements: s.requirements, roster: [inputs.executor_sanction], executor: "mtcollins1" as NonEmptyStr)
-  let customer = admit_executor_capacity(
+  let control = gunbc.fabric.fabric_executor_class.admit_executor_capacity(requirements: s.requirements, roster: [inputs.executor_sanction], executor: "mtcollins1" as std.types.NonEmptyStr)
+  let customer = gunbc.fabric.fabric_executor_class.admit_executor_capacity(
     requirements: s.requirements,
-    roster: [ExecutorSanctioned { executor: "mtcollins1" as NonEmptyStr, sanctioned: CustomerExecutableCapacity }],
-    executor: "mtcollins1" as NonEmptyStr,
+    roster: [gunbc.fabric.fabric_executor_class.ExecutorSanctioned { executor: "mtcollins1" as std.types.NonEmptyStr, sanctioned: product.fabric.work.CustomerExecutableCapacity }],
+    executor: "mtcollins1" as std.types.NonEmptyStr,
   )
-  let unclassified = admit_executor_capacity(requirements: s.requirements, roster: [], executor: "mtcollins1" as NonEmptyStr)
-  (match control { CapacityClassAdmitted { executor: _, class: _ } => true _ => false })
-    && (match customer { CapacityClassRefused { executor: _, required: _, sanctioned: _ } => true _ => false })
-    && (match unclassified { ExecutorNotClassified { executor: _ } => true _ => false })
+  let unclassified = gunbc.fabric.fabric_executor_class.admit_executor_capacity(requirements: s.requirements, roster: [], executor: "mtcollins1" as std.types.NonEmptyStr)
+  (match control { gunbc.fabric.fabric_executor_class.CapacityClassAdmitted { executor: _, class: _ } => true _ => false })
+    && (match customer { gunbc.fabric.fabric_executor_class.CapacityClassRefused { executor: _, required: _, sanctioned: _ } => true _ => false })
+    && (match unclassified { gunbc.fabric.fabric_executor_class.ExecutorNotClassified { executor: _ } => true _ => false })
 }
 
 test fn the_fabric_delivery_claim_holds_refuses_and_catches_another_offer() -> Bool {
   let s = selection()
   let good = assess_at_width(selection: s, runs: [good_run(id: run_a)])
   let slow = assess_unobserved(selection: s, runs: [varied_run(id: run_a, subjects: first_scaled(n: first_baseline_wall() * 2))])
-  let holds = match claimed_delivery_check(claim: OfferClaimsRunnerDelivery { offer: s.offer.id, assessment: good }) {
-    ClaimedDeliveryHolds => true
+  let holds = match product.fabric.node_qualification.claimed_delivery_check(claim: (product.fabric.node_qualification.OfferClaimsRunnerDelivery { offer: s.offer.id, assessment: good })) {
+    product.fabric.node_qualification.ClaimedDeliveryHolds => true
     _ => false
   }
-  let refused = match claimed_delivery_check(claim: OfferClaimsRunnerDelivery { offer: s.offer.id, assessment: slow }) {
-    ClaimedDeliveryUnqualified { refusals: rs } =>
-      rs |> any(r => match r { RunnerThroughputDidNotHold { refusals: inner } => inner.length() >= 1 _ => false })
+  let refused = match product.fabric.node_qualification.claimed_delivery_check(claim: (product.fabric.node_qualification.OfferClaimsRunnerDelivery { offer: s.offer.id, assessment: slow })) {
+    product.fabric.node_qualification.ClaimedDeliveryUnqualified { refusals: rs } =>
+      rs |> any(r => match r { product.fabric.node_qualification.RunnerThroughputDidNotHold { refusals: inner } => inner.length() >= 1 _ => false })
     _ => false
   }
-  let mismatch = match claimed_delivery_check(claim: OfferClaimsRunnerDelivery { offer: selected_offer(key: "offer-other").id, assessment: good }) {
-    ClaimedDeliveryOfferMismatch { claim_names: _, receipt_names: _ } => true
+  let mismatch = match product.fabric.node_qualification.claimed_delivery_check(claim: (product.fabric.node_qualification.OfferClaimsRunnerDelivery { offer: selected_offer(key: "offer-other").id, assessment: good })) {
+    product.fabric.node_qualification.ClaimedDeliveryOfferMismatch { claim_names: _, receipt_names: _ } => true
     _ => false
   }
   holds && refused && mismatch
 }
 
-fn route() -> List<QualificationStage> {
-  mtcollins1_qualification_route(attempt: attempt, workload: pin())
+fn route() -> std.types.List<gunbc.runner.runner_throughput_qualification_route.QualificationStage> {
+  gunbc.runner.runner_throughput_qualification_route.mtcollins1_qualification_route(attempt: attempt, workload: pin())
 }
 
 test fn the_route_classifies_every_mutation_at_its_grain() -> Bool {
-  route_effectful_stage_count(route: route()) == 4
-    && route_bmc_write_count(route: route()) == 1
-    && route_control_plane_write_count(route: route()) == 3
-    && route_bmc_writes_are_gated(route: route())
+  gunbc.runner.runner_throughput_qualification_route.route_effectful_stage_count(route: route()) == 4
+    && gunbc.runner.runner_throughput_qualification_route.route_bmc_write_count(route: route()) == 1
+    && gunbc.runner.runner_throughput_qualification_route.route_control_plane_write_count(route: route()) == 3
+    && gunbc.runner.runner_throughput_qualification_route.route_bmc_writes_are_gated(route: route())
     && (route() |> all(s =>
       match s {
-        RegisterEphemeralRunnerSlot { unit: _, labels: _, workspace: _, registration: _ } =>
-          match stage_effect(stage: s) { GitHubControlPlaneWrite { authority: _ } => true _ => false }
-        DispatchFloorToSlot { workload: _, selector: _, dispatch: _ } =>
-          match stage_effect(stage: s) { GitHubControlPlaneWrite { authority: _ } => true _ => false }
-        DeregisterRunnerSlot { unit: _, deregistration: _ } =>
-          match stage_effect(stage: s) { GitHubControlPlaneWrite { authority: _ } => true _ => false }
-        CollectInstruments { instruments: _, collection: _ } =>
-          match stage_effect(stage: s) { ObservationOnly { collection: _ } => true _ => false }
-        BootHostUnderApprovalGate { host: _, boot: _, image: _ } =>
-          match stage_effect(stage: s) { BmcWrite { gate: _, boot: _, image: _ } => true _ => false }
+        gunbc.runner.runner_throughput_qualification_route.RegisterEphemeralRunnerSlot { unit: _, labels: _, workspace: _, registration: _ } =>
+          match gunbc.runner.runner_throughput_qualification_route.stage_effect(stage: s) { gunbc.runner.runner_throughput_qualification_route.GitHubControlPlaneWrite { authority: _ } => true _ => false }
+        gunbc.runner.runner_throughput_qualification_route.DispatchFloorToSlot { workload: _, selector: _, dispatch: _ } =>
+          match gunbc.runner.runner_throughput_qualification_route.stage_effect(stage: s) { gunbc.runner.runner_throughput_qualification_route.GitHubControlPlaneWrite { authority: _ } => true _ => false }
+        gunbc.runner.runner_throughput_qualification_route.DeregisterRunnerSlot { unit: _, deregistration: _ } =>
+          match gunbc.runner.runner_throughput_qualification_route.stage_effect(stage: s) { gunbc.runner.runner_throughput_qualification_route.GitHubControlPlaneWrite { authority: _ } => true _ => false }
+        gunbc.runner.runner_throughput_qualification_route.CollectInstruments { instruments: _, collection: _ } =>
+          match gunbc.runner.runner_throughput_qualification_route.stage_effect(stage: s) { gunbc.runner.runner_throughput_qualification_route.ObservationOnly { collection: _ } => true _ => false }
+        gunbc.runner.runner_throughput_qualification_route.BootHostUnderApprovalGate { host: _, boot: _, image: _ } =>
+          match gunbc.runner.runner_throughput_qualification_route.stage_effect(stage: s) { gunbc.runner.runner_throughput_qualification_route.BmcWrite { gate: _, boot: _, image: _ } => true _ => false }
       }
     ))
 }
 
 test fn the_route_is_not_executable_while_any_effectful_leg_is_unbound() -> Bool {
-  !route_is_executable(route: route()) && !leg_is_wired(leg: qualification_run_producer_frontier)
+  !gunbc.runner.runner_throughput_qualification_route.route_is_executable(route: route()) && !gunbc.runner.runner_throughput_qualification.leg_is_wired(leg: gunbc.runner.runner_throughput_qualification.qualification_run_producer_frontier)
 }
 
-fn leg_wired_to(leg: RouteLegStanding, module_path: String, decl_name: String) -> Bool {
-  leg_is_wired(leg: leg)
-    && (match leg_authority(leg: leg) {
-      Present { value: a } => (a.module_path as String) == module_path && (a.decl_name as String) == decl_name
-      Absent => false
+fn leg_wired_to(leg: gunbc.runner.runner_throughput_qualification.RouteLegStanding, module_path: String, decl_name: String) -> Bool {
+  gunbc.runner.runner_throughput_qualification.leg_is_wired(leg: leg)
+    && (match gunbc.runner.runner_throughput_qualification.leg_authority(leg: leg) {
+      std.optional.Present { value: a } => (a.module_path as String) == module_path && (a.decl_name as String) == decl_name
+      std.optional.Absent => false
     })
 }
 
 test fn the_image_leg_and_the_boot_leg_are_wired_to_their_production_callers() -> Bool {
-  leg_wired_to(leg: mtcollins1_route_legs.image, module_path: "gunbc.runner.runner_host_medium_publish", decl_name: "mtcollins1_runner_image_publish_wet")
-    && leg_wired_to(leg: mtcollins1_route_legs.boot, module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_medium")
+  leg_wired_to(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.image, module_path: "gunbc.runner.runner_host_medium_publish", decl_name: "mtcollins1_runner_image_publish_wet")
+    && leg_wired_to(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.boot, module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_medium")
 }
 
-fn leg_names(leg: RouteLegStanding, module_path: String, decl_name: String) -> Bool {
+fn leg_names(leg: gunbc.runner.runner_throughput_qualification.RouteLegStanding, module_path: String, decl_name: String) -> Bool {
   match leg {
-    LegAuthorityImplemented { authority: a, wiring_owed: _ } => (a.module_path as String) == module_path && (a.decl_name as String) == decl_name
+    gunbc.runner.runner_throughput_qualification.LegAuthorityImplemented { authority: a, wiring_owed: _ } => (a.module_path as String) == module_path && (a.decl_name as String) == decl_name
     _ => false
   }
 }
 
 test fn the_registration_dispatch_and_deregistration_legs_are_implemented_not_wired_and_the_route_is_not_executable() -> Bool {
-  leg_names(leg: mtcollins1_route_legs.registration, module_path: "gunbc.runner.runner_jit_perform", decl_name: "dispatch_jit_mint")
-    && leg_names(leg: mtcollins1_route_legs.dispatch, module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "dispatch_qualification_floor")
-    && leg_names(leg: mtcollins1_route_legs.deregistration, module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered")
-    && !leg_is_wired(leg: mtcollins1_route_legs.registration)
-    && !leg_is_wired(leg: mtcollins1_route_legs.deregistration)
-    && !leg_is_wired(leg: mtcollins1_route_legs.dispatch)
-    && leg_names(leg: mtcollins1_route_legs.collect, module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments")
-    && !leg_is_wired(leg: mtcollins1_route_legs.collect)
-    && !route_is_executable(route: route())
+  leg_names(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.registration, module_path: "gunbc.runner.runner_jit_perform", decl_name: "dispatch_jit_mint")
+    && leg_names(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.dispatch, module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "dispatch_qualification_floor")
+    && leg_names(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.deregistration, module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered")
+    && !gunbc.runner.runner_throughput_qualification.leg_is_wired(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.registration)
+    && !gunbc.runner.runner_throughput_qualification.leg_is_wired(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.deregistration)
+    && !gunbc.runner.runner_throughput_qualification.leg_is_wired(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.dispatch)
+    && leg_names(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.collect, module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments")
+    && !gunbc.runner.runner_throughput_qualification.leg_is_wired(leg: gunbc.runner.runner_throughput_qualification_route.mtcollins1_route_legs.collect)
+    && !gunbc.runner.runner_throughput_qualification_route.route_is_executable(route: route())
 }
 
 test fn the_route_registers_one_slot_deregisters_it_and_dispatches_to_the_attempt() -> Bool {
-  route_registers_one_slot(route: route())
-    && route_deregisters_what_it_registered(route: route())
-    && route_dispatch_selector_names_the_attempt(route: route(), attempt: attempt)
+  gunbc.runner.runner_throughput_qualification_route.route_registers_one_slot(route: route())
+    && gunbc.runner.runner_throughput_qualification_route.route_deregisters_what_it_registered(route: route())
+    && gunbc.runner.runner_throughput_qualification_route.route_dispatch_selector_names_the_attempt(route: route(), attempt: attempt)
 }
 
 test fn only_the_runner_stages_open_the_network_and_only_default_drop() -> Bool {
   route() |> all(s =>
-    match stage_egress(stage: s) {
-      Absent =>
+    match gunbc.runner.runner_throughput_qualification_route.stage_egress(stage: s) {
+      std.optional.Absent =>
         match s {
-          BootHostUnderApprovalGate { host: _, boot: _, image: _ } => true
-          CollectInstruments { instruments: _, collection: _ } => true
+          gunbc.runner.runner_throughput_qualification_route.BootHostUnderApprovalGate { host: _, boot: _, image: _ } => true
+          gunbc.runner.runner_throughput_qualification_route.CollectInstruments { instruments: _, collection: _ } => true
           _ => false
         }
-      Present { value: policy } =>
-        (match policy.host.forward { HostChainDefaultDrop => true TapScopedFinalDrop { chain_policy_reason: _ } => false })
+      std.optional.Present { value: policy } =>
+        (match policy.host.forward { gunbc.runner.runner_microvm_network.HostChainDefaultDrop => true gunbc.runner.runner_microvm_network.TapScopedFinalDrop { chain_policy_reason: _ } => false })
           && (match s {
-            RegisterEphemeralRunnerSlot { unit: _, labels: _, workspace: _, registration: _ } => true
-            DispatchFloorToSlot { workload: _, selector: _, dispatch: _ } => true
-            DeregisterRunnerSlot { unit: _, deregistration: _ } => true
+            gunbc.runner.runner_throughput_qualification_route.RegisterEphemeralRunnerSlot { unit: _, labels: _, workspace: _, registration: _ } => true
+            gunbc.runner.runner_throughput_qualification_route.DispatchFloorToSlot { workload: _, selector: _, dispatch: _ } => true
+            gunbc.runner.runner_throughput_qualification_route.DeregisterRunnerSlot { unit: _, deregistration: _ } => true
             _ => false
           })
     }
@@ -812,14 +724,14 @@ test fn only_the_runner_stages_open_the_network_and_only_default_drop() -> Bool 
 }
 
 test fn the_collect_stage_owes_a_sealed_concurrent_cohort() -> Bool {
-  !leg_is_wired(leg: qualification_run_producer_frontier)
+  !gunbc.runner.runner_throughput_qualification.leg_is_wired(leg: gunbc.runner.runner_throughput_qualification.qualification_run_producer_frontier)
     && (route() |> any(s =>
       match s {
-        CollectInstruments { instruments: ins, collection: _ } =>
+        gunbc.runner.runner_throughput_qualification_route.CollectInstruments { instruments: ins, collection: _ } =>
           ins |> any(i =>
             match i {
-              ConcurrentCohortSeatWindows => {
-                let p = qualification_instrument_producer(i: i)
+              gunbc.runner.runner_throughput_qualification_route.ConcurrentCohortSeatWindows => {
+                let p = gunbc.runner.runner_throughput_qualification_route.qualification_instrument_producer(i: i)
                 (p.module_path as String) == "product.capacity.cohort_observation" && (p.decl_name as String) == "seal_cohort"
               }
               _ => false
@@ -833,11 +745,11 @@ test fn the_collect_stage_owes_a_sealed_concurrent_cohort() -> Bool {
 test fn the_collect_stage_owes_the_subject_receipts_and_walls() -> Bool {
   route() |> any(s =>
     match s {
-      CollectInstruments { instruments: ins, collection: _ } =>
+      gunbc.runner.runner_throughput_qualification_route.CollectInstruments { instruments: ins, collection: _ } =>
         (ins |> any(i =>
           match i {
-            SubjectMemoryReceipts => {
-              let p = qualification_instrument_producer(i: i)
+            gunbc.runner.runner_throughput_qualification_route.SubjectMemoryReceipts => {
+              let p = gunbc.runner.runner_throughput_qualification_route.qualification_instrument_producer(i: i)
               (p.module_path as String) == "gunbc.host.memory_envelope_receipt_reading" && (p.decl_name as String) == "memory_receipt_line"
             }
             _ => false
@@ -845,16 +757,16 @@ test fn the_collect_stage_owes_the_subject_receipts_and_walls() -> Bool {
         ))
           && (ins |> any(i =>
             match i {
-              SubjectStepWalls => {
-                let p = qualification_instrument_producer(i: i)
+              gunbc.runner.runner_throughput_qualification_route.SubjectStepWalls => {
+                let p = gunbc.runner.runner_throughput_qualification_route.qualification_instrument_producer(i: i)
                 (p.module_path as String) == "extdeps.github.workflow_runs" && (p.decl_name as String) == "WorkflowJobStep"
               }
               _ => false
             }
           ))
           && (ins |> all(i => {
-            let p = qualification_instrument_producer(i: i)
-            string_contains(s: qualification_instrument_wire(i: i) as String, pattern: p.decl_name as String)
+            let p = gunbc.runner.runner_throughput_qualification_route.qualification_instrument_producer(i: i)
+            string_contains(s: gunbc.runner.runner_throughput_qualification_route.qualification_instrument_wire(i: i) as String, pattern: p.decl_name as String)
           }))
       _ => false
     }
@@ -862,36 +774,36 @@ test fn the_collect_stage_owes_the_subject_receipts_and_walls() -> Bool {
 }
 
 test fn the_ephemeral_slot_argv_carries_the_fleet_memory_max() -> Bool {
-  let reading = ephemeral_slot_command(unit: slot_unit(), desired: gunbc_runner_slot_desired(), command_argv: ["/mnt/runner/run.sh"])
+  let reading = gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_command(unit: slot_unit(), desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired(), command_argv: ["/mnt/runner/run.sh"])
   ephemeral_slot_words_carry_fleet_shape(reading: reading)
 }
 
-fn ephemeral_slot_words_carry_fleet_shape(reading: SystemdRunCommandReading) -> Bool {
+fn ephemeral_slot_words_carry_fleet_shape(reading: extdeps.systemd.systemd_run.SystemdRunCommandReading) -> Bool {
   match reading {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => {
-      let argv = argv_words(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => {
+      let argv = extdeps.exec.command.argv_words(command: command)
       let has_quota_word = argv |> any(w => string_contains(s: w, pattern: "--property=CPUQuota="))
-      (argv |> any(w => w == concat("--property=MemoryMax=", nat_to_decimal_string(value: byte_size_count(b: gunbc_runner_slot_desired().memory_max)))))
-        && (match gunbc_runner_slot_desired().cpu_quota {
-          SlotCpuQuotaUnbounded => !has_quota_word
-          CpuQuotaResolved { threads: t } =>
-            argv |> any(w => w == concat("--property=CPUQuota=", concat(nat_to_decimal_string(value: hardware_thread_count_value(t: t) * 100), "%")))
+      (argv |> any(w => w == concat("--property=MemoryMax=", std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)))))
+        && (match gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().cpu_quota {
+          gunbc.runner.runner_slot_desired.SlotCpuQuotaUnbounded => !has_quota_word
+          gunbc.runner.runner_slot_desired.CpuQuotaResolved { threads: t } =>
+            argv |> any(w => w == concat("--property=CPUQuota=", concat(std.nat.nat_to_decimal_string(value: std.measure.hardware_thread_count_value(t: t) * 100), "%")))
         })
     }
   }
 }
 
 test fn the_ephemeral_slot_labels_carry_class_host_and_attempt() -> Bool {
-  let labels = ephemeral_slot_labels(host: "mtcollins1", attempt: attempt)
-  let class_labels = gunbc_runner_slot_desired().labels.github_labels
+  let labels = gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_labels(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_mtcollins1), attempt: attempt)
+  let class_labels = gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().labels.github_labels
   class_labels.length() >= 1
     && (class_labels |> all(c => labels |> any(l => l == c)))
     && (labels |> any(l => l == "mtcollins1")) && (labels |> any(l => l == (attempt as String)))
 }
 
 test fn the_fixture_selection_is_derived_by_the_fleet_folds() -> Bool {
-  (match sound_plan() { FleetHostPlanDerived { name: _, tree: _, runner_slice_cap: _, effective_runner_cpu_cap: _ } => true FleetHostPlanUnsound { reason: _ } => false })
-    && hardware_thread_count_value(t: gunbc_runner_cores_per_slot()) >= 1
+  (match sound_plan() { gunbc.fleet.fleet_host_budget.FleetHostPlanDerived { name: _, tree: _, runner_slice_cap: _, effective_runner_cpu_cap: _ } => true gunbc.fleet.fleet_host_budget.FleetHostPlanUnsound { reason: _ } => false })
+    && std.measure.hardware_thread_count_value(t: gunbc.runner.runner_slot_allocation.gunbc_runner_cores_per_slot()) >= 1
     && expected_width() >= 1
 }

@@ -1,164 +1,107 @@
 module test.claim.dgx_spark_witness
 
-import std.types { NonEmptyStr, Bool, List, String, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import extdeps.systems.types {
-  IntegratedComputeSystemCatalogRow,
-  integrated_compute_system_cpu_core_count,
-}
-import extdeps.systems.nvidia {
-  nvidia_dgx_spark_1tb_catalog,
-  nvidia_dgx_spark_4tb_catalog,
-  nvidia_gb10_gpu_catalog,
-}
-import extdeps.systems.nvidia_fleet_lifecycle {
-  FleetLifecycleOperation,
-  DeviceIdentity,
-  UpdateControl,
-  FleetLifecycleOperationClass,
-  Collector,
-  Controller,
-  fleet_lifecycle_operation_class,
-  fleet_lifecycle_operation_tool_name,
-  fleet_lifecycle_requires_change_window,
-  FleetLifecycleEnvelope,
-  FleetLifecycleStatus,
-  StatusOk,
-  StatusError,
-}
-import product.host_identity { HostIdentity }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_of_value }
-import extdeps.uuid { Uuid }
-import gunbc.fleet.fleet_lifecycle_observation {
-  FleetLifecycleObservation,
-  ProcessReceipt,
-  process_receipt,
-  EndpointBindingIdentity,
-  DeviceHardwareIdentity,
-  DeviceSerial,
-  DeviceProductUuid,
-  DeviceSerialNumber,
-  HardwareIdentitiesDistinct,
-  HardwareIdentitiesSame,
-  HardwareIdentitiesIncomparable,
-  compare_hardware_identity,
-  ObservationSelection,
-  ObservationMissing,
-  ObservationUnique,
-  ObservationAmbiguous,
-  select_observation_for_subject,
-  select_observation_by_attempt,
-  EnvelopeHostPresentationEvidence,
-  EnvelopeHostAgreesWithSubject,
-  EnvelopeHostDisagreesWithSubject,
-  envelope_host_presentation_evidence,
-}
-import extdeps.dhcp.v4 { StaticDhcpReservation, Active }
-import extdeps.network.mac { mac_address }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address }
-import extdeps.router.verizon_cr1000a { Cr1000aDhcpLeaseRow }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12 }
-import gunbc.spark.dgx_procurement {
-  dgx_spark_procurement_intent, DgxSparkDisposedUnit, DgxSparkAssetSold, dgx_spark_disposed_units, dgx_spark_router_bindings, dgx_spark_reserved_identities, observed_dgx_spark_router_reservations, DgxSparkRouterBinding, SlotAssigned, SlotUnassigned, router_binding_identity, OperatorAllocation, dgx_spark_arrival_standing, AllOrderedUnitsAccounted, OrderedUnitsOutstanding, admit_dgx_spark_deployment, DgxSparkAdmissionOutcome, DgxSparkDeploymentAdmitted, DgxSparkDeploymentRefused, DgxSparkAdmissionRefusalReason, DeploymentAdmissionNoEvidence, DeploymentAdmissionAmbiguousEvidence, DeploymentAdmissionSubjectMismatch, DeploymentAdmissionEndpointBindingMismatch, DeploymentAdmissionExecutionEvidenceDisagrees, admit_dgx_spark_pair, admit_dgx_spark_pair_deployments, DgxSparkPairAdmitted, DgxSparkPairRefused, PairUnitNotAdmitted, PairUnitCountWrong, PairRosterEmpty, PairSubjectsNotDistinct, PairHardwareIdentityUnobserved, PairHardwareIdentityNotDistinct, PairHardwareIdentityIncomparable, DeploymentAdmissionWrongTool, DeploymentAdmissionObservationNotOk, DeploymentAdmissionIdentityNotReserved, DeploymentAdmissionRouterBindingMismatch, DeploymentAdmissionRouterBindingPending, converge_dgx_spark_procurement, dgx_spark_procurement_convergence, DgxSparkProcurementConverged, DgxSparkProcurementPending, DgxSparkProcurementRosterEmpty, DgxSparkUnitDeployed, DgxSparkUnitPending,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data spark_fixture_a: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA)
+data spark_fixture_b: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostB)
+data spark_non_member: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticNotAFleetHost)
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_catalog_row_nests_gpu_from_grounded_authority() -> Bool {
-  nvidia_dgx_spark_1tb_catalog.gpu.model == nvidia_gb10_gpu_catalog.model
-    && nvidia_dgx_spark_1tb_catalog.gpu.model == "GB10 Blackwell GPU"
+  extdeps.systems.nvidia.nvidia_dgx_spark_1tb_catalog.gpu.model == extdeps.systems.nvidia.nvidia_gb10_gpu_catalog.model
+    && extdeps.systems.nvidia.nvidia_dgx_spark_1tb_catalog.gpu.model == "GB10 Blackwell GPU"
 }
 
 test fn w_two_skus_differ_only_in_storage_capacity() -> Bool {
-  nvidia_dgx_spark_1tb_catalog.model == nvidia_dgx_spark_4tb_catalog.model
-    && nvidia_dgx_spark_1tb_catalog.soc_model == nvidia_dgx_spark_4tb_catalog.soc_model
-    && nvidia_dgx_spark_1tb_catalog.storage_capacity != nvidia_dgx_spark_4tb_catalog.storage_capacity
+  extdeps.systems.nvidia.nvidia_dgx_spark_1tb_catalog.model == extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog.model
+    && extdeps.systems.nvidia.nvidia_dgx_spark_1tb_catalog.soc_model == extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog.soc_model
+    && extdeps.systems.nvidia.nvidia_dgx_spark_1tb_catalog.storage_capacity != extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog.storage_capacity
 }
 
 test fn w_heterogeneous_cpu_core_count_derives_to_twenty() -> Bool {
-  integrated_compute_system_cpu_core_count(row: nvidia_dgx_spark_4tb_catalog) == 20
+  extdeps.systems.types.integrated_compute_system_cpu_core_count(row: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog) == 20
 }
 
 test fn w_fleet_lifecycle_operation_class_distinguishes_collector_and_controller() -> Bool {
-  match fleet_lifecycle_operation_class(op: DeviceIdentity) {
-    Collector => true
-    Controller => false
+  match extdeps.systems.nvidia_fleet_lifecycle.fleet_lifecycle_operation_class(op: extdeps.systems.nvidia_fleet_lifecycle.DeviceIdentity) {
+    extdeps.systems.nvidia_fleet_lifecycle.Collector => true
+    extdeps.systems.nvidia_fleet_lifecycle.Controller => false
   }
-    && match fleet_lifecycle_operation_class(op: UpdateControl) {
-      Collector => false
-      Controller => true
+    && match extdeps.systems.nvidia_fleet_lifecycle.fleet_lifecycle_operation_class(op: extdeps.systems.nvidia_fleet_lifecycle.UpdateControl) {
+      extdeps.systems.nvidia_fleet_lifecycle.Collector => false
+      extdeps.systems.nvidia_fleet_lifecycle.Controller => true
     }
 }
 
 test fn w_only_the_controller_requires_a_change_window() -> Bool {
-  !fleet_lifecycle_requires_change_window(op: DeviceIdentity)
-    && fleet_lifecycle_requires_change_window(op: UpdateControl)
+  !extdeps.systems.nvidia_fleet_lifecycle.fleet_lifecycle_requires_change_window(op: extdeps.systems.nvidia_fleet_lifecycle.DeviceIdentity)
+    && extdeps.systems.nvidia_fleet_lifecycle.fleet_lifecycle_requires_change_window(op: extdeps.systems.nvidia_fleet_lifecycle.UpdateControl)
 }
 
 test fn w_tool_names_match_the_cited_page() -> Bool {
-  fleet_lifecycle_operation_tool_name(op: DeviceIdentity) == "device_identity.py"
-    && fleet_lifecycle_operation_tool_name(op: UpdateControl) == "spark_updatectl.py"
+  extdeps.systems.nvidia_fleet_lifecycle.fleet_lifecycle_operation_tool_name(op: extdeps.systems.nvidia_fleet_lifecycle.DeviceIdentity) == "device_identity.py"
+    && extdeps.systems.nvidia_fleet_lifecycle.fleet_lifecycle_operation_tool_name(op: extdeps.systems.nvidia_fleet_lifecycle.UpdateControl) == "spark_updatectl.py"
 }
 
 
-data all_spark_identities: List<HostIdentity> = []
+data all_spark_identities: std.types.List<product.host_identity.HostIdentity> = []
 
-data fixture_reserved_spark_identities: List<HostIdentity> = [operator_host_srv9, operator_host_srv10]
+data fixture_reserved_spark_identities: std.types.List<product.host_identity.HostIdentity> = [spark_fixture_a, spark_fixture_b]
 
 test fn w_procurement_intent_reserves_the_bound_identities() -> Bool {
-  dgx_spark_procurement_intent.unit_count == 8
-    && dgx_spark_procurement_intent.reserved_identities == all_spark_identities
-    && dgx_spark_reserved_identities() == all_spark_identities
+  gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.unit_count == 8
+    && gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.reserved_identities == all_spark_identities
+    && gunbc.spark.dgx_procurement.dgx_spark_reserved_identities() == all_spark_identities
 }
 
 test fn w_reserved_identities_derive_from_the_router_binding_roster() -> Bool {
-  count(dgx_spark_router_bindings) == 0
-    && dgx_spark_reserved_identities() == map(dgx_spark_router_bindings, b => router_binding_identity(binding: b))
+  count(gunbc.spark.dgx_procurement.dgx_spark_router_bindings) == 0
+    && gunbc.spark.dgx_procurement.dgx_spark_reserved_identities() == map(gunbc.spark.dgx_procurement.dgx_spark_router_bindings, b => gunbc.spark.dgx_procurement.router_binding_identity(binding: b))
 }
 
 test fn w_slots_are_assigned_by_an_attributable_operator_allocation() -> Bool {
-  count(observed_dgx_spark_router_reservations) == 0
+  count(gunbc.spark.dgx_procurement.observed_dgx_spark_router_reservations) == 0
     && fold(
-      dgx_spark_router_bindings,
+      gunbc.spark.dgx_procurement.dgx_spark_router_bindings,
       init: true,
       f: (acc, b) =>
         acc && match b {
-          SlotAssigned { identity: _, reservation: _, allocation: a } => a.decided_by != ""
-          SlotUnassigned { identity: _ } => false
+          gunbc.spark.dgx_procurement.SlotAssigned { identity: _, reservation: _, allocation: a } => a.decided_by != ""
+          gunbc.spark.dgx_procurement.SlotUnassigned { identity: _ } => false
         }
     )
 }
 
 test fn w_arrival_standing_derives_from_the_observed_reservation_rows() -> Bool {
-  count(observed_dgx_spark_router_reservations) == 0
-    && match dgx_spark_arrival_standing() {
-      AllOrderedUnitsAccounted { on_lan: l, disposed: d } => l == 0 && d == 8 && l + d == dgx_spark_procurement_intent.unit_count
-      OrderedUnitsOutstanding { ordered_count: _, observed_count: _ } => false
+  count(gunbc.spark.dgx_procurement.observed_dgx_spark_router_reservations) == 0
+    && match gunbc.spark.dgx_procurement.dgx_spark_arrival_standing() {
+      gunbc.spark.dgx_procurement.AllOrderedUnitsAccounted { on_lan: l, disposed: d } => l == 0 && d == 8 && l + d == gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.unit_count
+      gunbc.spark.dgx_procurement.OrderedUnitsOutstanding { ordered_count: _, observed_count: _ } => false
     }
 }
 
-fn w_sold_on(u: DgxSparkDisposedUnit, date: String) -> Bool {
-  match u.disposition { DgxSparkAssetSold { decision: d } => (d.decided_on as String) == date }
+fn w_sold_on(u: gunbc.spark.dgx_procurement.DgxSparkDisposedUnit, date: String) -> Bool {
+  match u.disposition { gunbc.spark.dgx_procurement.DgxSparkAssetSold { decision: d } => (d.decided_on as String) == date }
 }
 
 test fn w_eight_procured_eight_sold_and_none_is_rostered() -> Bool {
-  dgx_spark_procurement_intent.unit_count == 8
-    && count(dgx_spark_disposed_units) == 8
-    && count(filter(dgx_spark_disposed_units, u => w_sold_on(u: u, date: "2026-10-07"))) == 4
-    && count(filter(dgx_spark_disposed_units, u => w_sold_on(u: u, date: "2026-10-10"))) == 4
-    && count(dgx_spark_reserved_identities()) == 0
-    && count(dgx_spark_reserved_identities()) + count(dgx_spark_disposed_units) == dgx_spark_procurement_intent.unit_count
-    && !any(dgx_spark_disposed_units, u => any(dgx_spark_reserved_identities(), h => (h as String) == (u.former_slot as String)))
-    && map(dgx_spark_disposed_units, u => u.router_label as String) == ["spark-a3ee", "spark-3bd5", "spark-c2b1", "spark-ac79", "spark-0c75", "spark-3336", "spark-b66c", "spark-2196"]
+  gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.unit_count == 8
+    && count(gunbc.spark.dgx_procurement.dgx_spark_disposed_units) == 8
+    && count(filter(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, u => w_sold_on(u: u, date: "2026-10-07"))) == 4
+    && count(filter(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, u => w_sold_on(u: u, date: "2026-10-10"))) == 4
+    && count(gunbc.spark.dgx_procurement.dgx_spark_reserved_identities()) == 0
+    && count(gunbc.spark.dgx_procurement.dgx_spark_reserved_identities()) + count(gunbc.spark.dgx_procurement.dgx_spark_disposed_units) == gunbc.spark.dgx_procurement.dgx_spark_procurement_intent.unit_count
+    && !any(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, u => any(gunbc.spark.dgx_procurement.dgx_spark_reserved_identities(), h => (h as String) == (u.former_slot as String)))
+    && map(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, u => u.router_label as String) == ["spark-a3ee", "spark-3bd5", "spark-c2b1", "spark-ac79", "spark-0c75", "spark-3336", "spark-b66c", "spark-2196"]
 }
 
-fn synthetic_envelope_for(host: NonEmptyStr) -> FleetLifecycleEnvelope {
-  FleetLifecycleEnvelope {
+fn synthetic_envelope_for(host: std.types.NonEmptyStr) -> extdeps.systems.nvidia_fleet_lifecycle.FleetLifecycleEnvelope {
+  extdeps.systems.nvidia_fleet_lifecycle.FleetLifecycleEnvelope {
     tool: "device_identity.py",
     ts: "2026-08-07T00:00:00Z",
     host: host,
-    status: StatusOk,
+    status: extdeps.systems.nvidia_fleet_lifecycle.StatusOk,
     rc: 0,
     duration_ms: 42,
     summary: "synthetic positive control, not a real device observation",
@@ -167,18 +110,18 @@ fn synthetic_envelope_for(host: NonEmptyStr) -> FleetLifecycleEnvelope {
   }
 }
 
-fn synthetic_bound_binding_for(identity_host: NonEmptyStr, last_octet: Int) -> DgxSparkRouterBinding {
-  SlotAssigned {
-    identity: identity_host as HostIdentity,
-    reservation: Cr1000aDhcpLeaseRow {
-      mac_address: mac_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0),
-      ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: last_octet),
-      lease: StaticDhcpReservation {
-        reservation_label: "synthetic-dgx-spark-fixture" as NonEmptyStr,
-        status: Active,
+fn synthetic_bound_binding_for(identity_host: product.host_identity.HostIdentity, last_octet: Int) -> gunbc.spark.dgx_procurement.DgxSparkRouterBinding {
+  gunbc.spark.dgx_procurement.SlotAssigned {
+    identity: identity_host,
+    reservation: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseRow {
+      mac_address: extdeps.network.mac.mac_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0),
+      ipv4_address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: last_octet),
+      lease: extdeps.dhcp.v4.StaticDhcpReservation {
+        reservation_label: "synthetic-dgx-spark-fixture" as std.types.NonEmptyStr,
+        status: extdeps.dhcp.v4.Active,
       },
     },
-    allocation: OperatorAllocation {
+    allocation: gunbc.spark.dgx_procurement.OperatorAllocation {
       decided_by: "synthetic fixture",
       decided_on: "2026-08-07",
       basis: "fixture allocation, not a real slot decision",
@@ -187,70 +130,70 @@ fn synthetic_bound_binding_for(identity_host: NonEmptyStr, last_octet: Int) -> D
 }
 
 fn synthetic_observation(
-  subject_host: NonEmptyStr,
-  envelope_host: NonEmptyStr,
+  subject_host: product.host_identity.HostIdentity,
+  envelope_host: std.types.NonEmptyStr,
   last_octet: Int,
-  attempt_label: NonEmptyStr,
-) -> FleetLifecycleObservation {
-  FleetLifecycleObservation {
-    subject: subject_host as HostIdentity,
-    endpoint_binding: EndpointBindingIdentity {
-      address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: last_octet),
+  attempt_label: std.types.NonEmptyStr,
+) -> gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+  gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+    subject: subject_host,
+    endpoint_binding: gunbc.fleet.fleet_lifecycle_observation.EndpointBindingIdentity {
+      address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: last_octet),
     },
-    execution_receipt: process_receipt(label: attempt_label, exit_status: 0),
-    raw_evidence_identity: content_hash_of_value(value: attempt_label),
+    execution_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: attempt_label, exit_status: 0),
+    raw_evidence_identity: std.content_hash.content_hash_of_value(value: attempt_label),
     device_hardware_identity: none,
     envelope: synthetic_envelope_for(host: envelope_host),
   }
 }
 
-fn srv9_good_observation() -> FleetLifecycleObservation {
-  synthetic_observation(subject_host: "srv9", envelope_host: "srv9", last_octet: 222, attempt_label: "attempt-1")
+fn fixture_good_observation() -> gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+  synthetic_observation(subject_host: spark_fixture_a, envelope_host: spark_fixture_a as std.types.NonEmptyStr, last_octet: 222, attempt_label: "attempt-1")
 }
 
 test fn w_admission_with_real_evidence_succeeds() -> Bool {
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv9,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: srv9_good_observation() },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_a,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: fixture_good_observation() }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentAdmitted { deployment: d } =>
-      d.identity == operator_host_srv9 && d.observation.subject == operator_host_srv9
-    DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: d } =>
+      d.identity == spark_fixture_a && d.observation.subject == spark_fixture_a
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
   }
 }
 
 test fn w_red_admission_without_evidence_refuses() -> Bool {
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv9,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationMissing { subject: operator_host_srv9 },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_a,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationMissing { subject: spark_fixture_a }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused { reason: DeploymentAdmissionNoEvidence { requested_identity: i } } =>
-      i == operator_host_srv9
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: gunbc.spark.dgx_procurement.DeploymentAdmissionNoEvidence { requested_identity: i } } =>
+      i == spark_fixture_a
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 test fn w_red_admission_with_wrong_tool_evidence_refuses() -> Bool {
-  let o = FleetLifecycleObservation {
-    subject: operator_host_srv9,
-    endpoint_binding: EndpointBindingIdentity {
-      address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222),
+  let o = gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+    subject: spark_fixture_a,
+    endpoint_binding: gunbc.fleet.fleet_lifecycle_observation.EndpointBindingIdentity {
+      address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222),
     },
-    execution_receipt: process_receipt(label: "attempt-wrong-tool", exit_status: 0),
-    raw_evidence_identity: content_hash_of_value(value: "attempt-wrong-tool"),
+    execution_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: "attempt-wrong-tool", exit_status: 0),
+    raw_evidence_identity: std.content_hash.content_hash_of_value(value: "attempt-wrong-tool"),
     device_hardware_identity: none,
-    envelope: FleetLifecycleEnvelope {
+    envelope: extdeps.systems.nvidia_fleet_lifecycle.FleetLifecycleEnvelope {
       tool: "spark_updatectl.py",
       ts: "2026-08-07T00:00:00Z",
-      host: "srv9",
-      status: StatusOk,
+      host: spark_fixture_a as std.types.NonEmptyStr,
+      status: extdeps.systems.nvidia_fleet_lifecycle.StatusOk,
       rc: 0,
       duration_ms: 42,
       summary: "synthetic wrong-tool envelope: an UpdateControl observation, not a DeviceIdentity one",
@@ -258,177 +201,177 @@ test fn w_red_admission_with_wrong_tool_evidence_refuses() -> Bool {
       artifacts: [],
     },
   }
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv9,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: o },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_a,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused { reason: DeploymentAdmissionWrongTool { observed_tool: t } } => t == "spark_updatectl.py"
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: gunbc.spark.dgx_procurement.DeploymentAdmissionWrongTool { observed_tool: t } } => t == "spark_updatectl.py"
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 test fn w_red_admission_with_mismatched_dispatch_subject_refuses() -> Bool {
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv10,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: srv9_good_observation() },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv10", last_octet: 223),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_b,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: fixture_good_observation() }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_b, last_octet: 223),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused {
-      reason: DeploymentAdmissionSubjectMismatch { dispatched_subject: s, requested_identity: i }
-    } => s == operator_host_srv9 && i == operator_host_srv10
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused {
+      reason: gunbc.spark.dgx_procurement.DeploymentAdmissionSubjectMismatch { dispatched_subject: s, requested_identity: i }
+    } => s == spark_fixture_a && i == spark_fixture_b
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 test fn w_admission_when_envelope_host_disagrees_records_diagnostic_evidence() -> Bool {
-  let o = synthetic_observation(subject_host: "srv10", envelope_host: "srv9", last_octet: 223, attempt_label: "attempt-disagreeing-host")
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv10,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: o },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv10", last_octet: 223),
+  let o = synthetic_observation(subject_host: spark_fixture_b, envelope_host: spark_fixture_a as std.types.NonEmptyStr, last_octet: 223, attempt_label: "attempt-disagreeing-host")
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_b,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_b, last_octet: 223),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentAdmitted { deployment: d } =>
-      d.identity == operator_host_srv10
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: d } =>
+      d.identity == spark_fixture_b
         && match d.envelope_host_presentation {
-          EnvelopeHostDisagreesWithSubject {
+          gunbc.fleet.fleet_lifecycle_observation.EnvelopeHostDisagreesWithSubject {
             subject: s,
             observed_host: h,
             expected_presentation: _,
-          } => s == operator_host_srv10 && h == "srv9"
-          EnvelopeHostAgreesWithSubject => false
+          } => s == spark_fixture_b && h == spark_fixture_a as std.types.NonEmptyStr
+          gunbc.fleet.fleet_lifecycle_observation.EnvelopeHostAgreesWithSubject => false
         }
-    DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
   }
 }
 
 test fn w_red_admission_with_failed_observation_refuses() -> Bool {
-  let o = FleetLifecycleObservation {
-    subject: operator_host_srv9,
-    endpoint_binding: EndpointBindingIdentity {
-      address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222),
+  let o = gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+    subject: spark_fixture_a,
+    endpoint_binding: gunbc.fleet.fleet_lifecycle_observation.EndpointBindingIdentity {
+      address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222),
     },
-    execution_receipt: process_receipt(label: "attempt-failed", exit_status: 1),
-    raw_evidence_identity: content_hash_of_value(value: "attempt-failed"),
+    execution_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: "attempt-failed", exit_status: 1),
+    raw_evidence_identity: std.content_hash.content_hash_of_value(value: "attempt-failed"),
     device_hardware_identity: none,
-    envelope: FleetLifecycleEnvelope {
+    envelope: extdeps.systems.nvidia_fleet_lifecycle.FleetLifecycleEnvelope {
       tool: "device_identity.py",
       ts: "2026-08-07T00:00:00Z",
-      host: "srv9",
-      status: StatusError,
+      host: spark_fixture_a as std.types.NonEmptyStr,
+      status: extdeps.systems.nvidia_fleet_lifecycle.StatusError,
       rc: 1,
       duration_ms: 42,
-      summary: "synthetic FAILED device_identity.py run: the tool was invoked against srv9 and did not succeed",
+      summary: "synthetic FAILED device_identity.py run: the tool was invoked against a fixture and did not succeed",
       warnings: [],
       artifacts: [],
     },
   }
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv9,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: o },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_a,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused {
-      reason: DeploymentAdmissionObservationNotOk { observed_status: StatusError, observed_rc: rc }
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused {
+      reason: gunbc.spark.dgx_procurement.DeploymentAdmissionObservationNotOk { observed_status: extdeps.systems.nvidia_fleet_lifecycle.StatusError, observed_rc: rc }
     } => rc == 1
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 test fn w_red_admission_of_unreserved_identity_refuses() -> Bool {
-  let o = synthetic_observation(subject_host: "srv3", envelope_host: "srv3", last_octet: 221, attempt_label: "attempt-srv3")
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv3,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: o },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv3", last_octet: 221),
+  let o = synthetic_observation(subject_host: spark_non_member, envelope_host: spark_non_member as std.types.NonEmptyStr, last_octet: 221, attempt_label: "attempt-other")
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_non_member,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_non_member, last_octet: 221),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused {
-      reason: DeploymentAdmissionIdentityNotReserved { requested_identity: i }
-    } => i == operator_host_srv3
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused {
+      reason: gunbc.spark.dgx_procurement.DeploymentAdmissionIdentityNotReserved { requested_identity: i }
+    } => i == spark_non_member
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 test fn w_red_admission_with_pending_router_binding_refuses() -> Bool {
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv9,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: srv9_good_observation() },
-    router_binding: SlotUnassigned { identity: operator_host_srv9 },
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_a,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: fixture_good_observation() }),
+    router_binding: (gunbc.spark.dgx_procurement.SlotUnassigned { identity: spark_fixture_a }),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused {
-      reason: DeploymentAdmissionRouterBindingPending { requested_identity: i }
-    } => i == operator_host_srv9
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused {
+      reason: gunbc.spark.dgx_procurement.DeploymentAdmissionRouterBindingPending { requested_identity: i }
+    } => i == spark_fixture_a
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 test fn w_red_admission_with_mismatched_router_binding_refuses() -> Bool {
-  let o = synthetic_observation(subject_host: "srv10", envelope_host: "srv10", last_octet: 223, attempt_label: "attempt-srv10")
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv10,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: o },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
+  let o = synthetic_observation(subject_host: spark_fixture_b, envelope_host: spark_fixture_b as std.types.NonEmptyStr, last_octet: 223, attempt_label: "attempt-second")
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_b,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused {
-      reason: DeploymentAdmissionRouterBindingMismatch { binding_identity: b, requested_identity: i }
-    } => b == operator_host_srv9 && i == operator_host_srv10
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused {
+      reason: gunbc.spark.dgx_procurement.DeploymentAdmissionRouterBindingMismatch { binding_identity: b, requested_identity: i }
+    } => b == spark_fixture_a && i == spark_fixture_b
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 test fn w_red_admission_from_unreserved_endpoint_refuses() -> Bool {
-  let o = synthetic_observation(subject_host: "srv9", envelope_host: "srv9", last_octet: 231, attempt_label: "attempt-wrong-endpoint")
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv9,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: o },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
+  let o = synthetic_observation(subject_host: spark_fixture_a, envelope_host: spark_fixture_a as std.types.NonEmptyStr, last_octet: 231, attempt_label: "attempt-wrong-endpoint")
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_a,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused {
-      reason: DeploymentAdmissionEndpointBindingMismatch { requested_identity: i }
-    } => i == operator_host_srv9
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused {
+      reason: gunbc.spark.dgx_procurement.DeploymentAdmissionEndpointBindingMismatch { requested_identity: i }
+    } => i == spark_fixture_a
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
-fn two_conflicting_srv9_observations() -> List<FleetLifecycleObservation> {
+fn two_conflicting_fixture_observations() -> std.types.List<gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation> {
   [
-    srv9_good_observation(),
-    FleetLifecycleObservation {
-      subject: operator_host_srv9,
-      endpoint_binding: EndpointBindingIdentity {
-        address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222),
+    fixture_good_observation(),
+    gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+      subject: spark_fixture_a,
+      endpoint_binding: gunbc.fleet.fleet_lifecycle_observation.EndpointBindingIdentity {
+        address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222),
       },
-      execution_receipt: process_receipt(label: "attempt-2", exit_status: 1),
-      raw_evidence_identity: content_hash_of_value(value: "attempt-2"),
+      execution_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: "attempt-2", exit_status: 1),
+      raw_evidence_identity: std.content_hash.content_hash_of_value(value: "attempt-2"),
       device_hardware_identity: none,
-      envelope: FleetLifecycleEnvelope {
+      envelope: extdeps.systems.nvidia_fleet_lifecycle.FleetLifecycleEnvelope {
         tool: "device_identity.py",
         ts: "2026-08-07T00:05:00Z",
-        host: "srv9",
-        status: StatusError,
+        host: spark_fixture_a as std.types.NonEmptyStr,
+        status: extdeps.systems.nvidia_fleet_lifecycle.StatusError,
         rc: 1,
         duration_ms: 42,
         summary: "synthetic second attempt against the same subject, disagreeing with the first",
@@ -440,184 +383,184 @@ fn two_conflicting_srv9_observations() -> List<FleetLifecycleObservation> {
 }
 
 test fn w_red_two_attempts_for_one_subject_select_ambiguous() -> Bool {
-  match select_observation_for_subject(
-    subject: operator_host_srv9,
-    observations: two_conflicting_srv9_observations(),
+  match gunbc.fleet.fleet_lifecycle_observation.select_observation_for_subject(
+    subject: spark_fixture_a,
+    observations: two_conflicting_fixture_observations(),
   ) {
-    ObservationAmbiguous { subject: s, candidate_count: n } => s == operator_host_srv9 && n == 2
-    ObservationUnique { observation: _ } => false
-    ObservationMissing { subject: _ } => false
+    gunbc.fleet.fleet_lifecycle_observation.ObservationAmbiguous { subject: s, candidate_count: n } => s == spark_fixture_a && n == 2
+    gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: _ } => false
+    gunbc.fleet.fleet_lifecycle_observation.ObservationMissing { subject: _ } => false
   }
 }
 
 test fn w_red_admission_on_ambiguous_evidence_refuses() -> Bool {
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv9,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: select_observation_for_subject(
-      subject: operator_host_srv9,
-      observations: two_conflicting_srv9_observations(),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_a,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: gunbc.fleet.fleet_lifecycle_observation.select_observation_for_subject(
+      subject: spark_fixture_a,
+      observations: two_conflicting_fixture_observations(),
     ),
-    router_binding: synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused {
-      reason: DeploymentAdmissionAmbiguousEvidence { requested_identity: i, candidate_count: n }
-    } => i == operator_host_srv9 && n == 2
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused {
+      reason: gunbc.spark.dgx_procurement.DeploymentAdmissionAmbiguousEvidence { requested_identity: i, candidate_count: n }
+    } => i == spark_fixture_a && n == 2
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 test fn w_selection_is_zero_one_many_and_attempt_disambiguates() -> Bool {
-  match select_observation_for_subject(subject: operator_host_srv9, observations: []) {
-    ObservationMissing { subject: s } => s == operator_host_srv9
-    ObservationUnique { observation: _ } => false
-    ObservationAmbiguous { subject: _, candidate_count: _ } => false
+  match gunbc.fleet.fleet_lifecycle_observation.select_observation_for_subject(subject: spark_fixture_a, observations: []) {
+    gunbc.fleet.fleet_lifecycle_observation.ObservationMissing { subject: s } => s == spark_fixture_a
+    gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: _ } => false
+    gunbc.fleet.fleet_lifecycle_observation.ObservationAmbiguous { subject: _, candidate_count: _ } => false
   }
-    && match select_observation_for_subject(
-      subject: operator_host_srv9,
-      observations: [srv9_good_observation()],
+    && match gunbc.fleet.fleet_lifecycle_observation.select_observation_for_subject(
+      subject: spark_fixture_a,
+      observations: [fixture_good_observation()],
     ) {
-      ObservationUnique { observation: o } => o.subject == operator_host_srv9
-      ObservationMissing { subject: _ } => false
-      ObservationAmbiguous { subject: _, candidate_count: _ } => false
+      gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o } => o.subject == spark_fixture_a
+      gunbc.fleet.fleet_lifecycle_observation.ObservationMissing { subject: _ } => false
+      gunbc.fleet.fleet_lifecycle_observation.ObservationAmbiguous { subject: _, candidate_count: _ } => false
     }
-    && match select_observation_by_attempt(
-      subject: operator_host_srv9,
-      attempt: process_receipt(label: "attempt-2", exit_status: 1),
-      observations: two_conflicting_srv9_observations(),
+    && match gunbc.fleet.fleet_lifecycle_observation.select_observation_by_attempt(
+      subject: spark_fixture_a,
+      attempt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: "attempt-2", exit_status: 1),
+      observations: two_conflicting_fixture_observations(),
     ) {
-      ObservationUnique { observation: o } => o.envelope.rc == 1
-      ObservationMissing { subject: _ } => false
-      ObservationAmbiguous { subject: _, candidate_count: _ } => false
+      gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o } => o.envelope.rc == 1
+      gunbc.fleet.fleet_lifecycle_observation.ObservationMissing { subject: _ } => false
+      gunbc.fleet.fleet_lifecycle_observation.ObservationAmbiguous { subject: _, candidate_count: _ } => false
     }
 }
 
 test fn w_red_selection_ignores_envelope_host() -> Bool {
-  let o = synthetic_observation(subject_host: "srv10", envelope_host: "srv9", last_octet: 223, attempt_label: "attempt-mislabeled")
-  match select_observation_for_subject(subject: operator_host_srv9, observations: [o]) {
-    ObservationMissing { subject: s } => s == operator_host_srv9
-    ObservationUnique { observation: _ } => false
-    ObservationAmbiguous { subject: _, candidate_count: _ } => false
+  let o = synthetic_observation(subject_host: spark_fixture_b, envelope_host: spark_fixture_a as std.types.NonEmptyStr, last_octet: 223, attempt_label: "attempt-mislabeled")
+  match gunbc.fleet.fleet_lifecycle_observation.select_observation_for_subject(subject: spark_fixture_a, observations: [o]) {
+    gunbc.fleet.fleet_lifecycle_observation.ObservationMissing { subject: s } => s == spark_fixture_a
+    gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: _ } => false
+    gunbc.fleet.fleet_lifecycle_observation.ObservationAmbiguous { subject: _, candidate_count: _ } => false
   }
 }
 
 test fn w_live_procurement_roster_is_empty_because_every_unit_was_sold() -> Bool {
-  match dgx_spark_procurement_convergence() {
-    DgxSparkProcurementRosterEmpty { disposed: d } =>
-      count(d) == 8 && count(dgx_spark_router_bindings) == 0 && d == dgx_spark_disposed_units
-    DgxSparkProcurementPending { pending: _ } => false
-    DgxSparkProcurementConverged { first: _, more: _ } => false
+  match gunbc.spark.dgx_procurement.dgx_spark_procurement_convergence() {
+    gunbc.spark.dgx_procurement.DgxSparkProcurementRosterEmpty { disposed: d } =>
+      count(d) == 8 && count(gunbc.spark.dgx_procurement.dgx_spark_router_bindings) == 0 && d == gunbc.spark.dgx_procurement.dgx_spark_disposed_units
+    gunbc.spark.dgx_procurement.DgxSparkProcurementPending { pending: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkProcurementConverged { first: _, more: _ } => false
   }
 }
 
 test fn w_procurement_converges_when_both_units_are_bound_and_observed() -> Bool {
-  match converge_dgx_spark_procurement(
+  match gunbc.spark.dgx_procurement.converge_dgx_spark_procurement(
     bindings: [
-      synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
-      synthetic_bound_binding_for(identity_host: "srv10", last_octet: 223),
+      synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
+      synthetic_bound_binding_for(identity_host: spark_fixture_b, last_octet: 223),
     ],
     observations: [
-      srv9_good_observation(),
-      synthetic_observation(subject_host: "srv10", envelope_host: "srv10", last_octet: 223, attempt_label: "attempt-srv10"),
+      fixture_good_observation(),
+      synthetic_observation(subject_host: spark_fixture_b, envelope_host: spark_fixture_b as std.types.NonEmptyStr, last_octet: 223, attempt_label: "attempt-second"),
     ],
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkProcurementConverged { first: a, more: rest } =>
-      a.identity == operator_host_srv9
-        && map(rest, d => d.identity) == [operator_host_srv10]
-    DgxSparkProcurementPending { pending: _ } => false
-    DgxSparkProcurementRosterEmpty { disposed: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkProcurementConverged { first: a, more: rest } =>
+      a.identity == spark_fixture_a
+        && map(rest, d => d.identity) == [spark_fixture_b]
+    gunbc.spark.dgx_procurement.DgxSparkProcurementPending { pending: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkProcurementRosterEmpty { disposed: _ } => false
   }
 }
 
 test fn w_red_partial_arrival_does_not_converge() -> Bool {
-  match converge_dgx_spark_procurement(
+  match gunbc.spark.dgx_procurement.converge_dgx_spark_procurement(
     bindings: [
-      synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
-      SlotUnassigned { identity: operator_host_srv10 },
+      synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
+      (gunbc.spark.dgx_procurement.SlotUnassigned { identity: spark_fixture_b }),
     ],
     observations: [
-      srv9_good_observation(),
-      synthetic_observation(subject_host: "srv10", envelope_host: "srv10", last_octet: 223, attempt_label: "attempt-srv10"),
+      fixture_good_observation(),
+      synthetic_observation(subject_host: spark_fixture_b, envelope_host: spark_fixture_b as std.types.NonEmptyStr, last_octet: 223, attempt_label: "attempt-second"),
     ],
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkProcurementPending { pending: p } =>
+    gunbc.spark.dgx_procurement.DgxSparkProcurementPending { pending: p } =>
       count(p) == 1
         && fold(
           p,
           init: false,
           f: (acc, d) =>
             acc || match d {
-              DgxSparkUnitPending {
+              gunbc.spark.dgx_procurement.DgxSparkUnitPending {
                 identity: i,
-                reason: DeploymentAdmissionRouterBindingPending { requested_identity: _ },
-              } => i == operator_host_srv10
-              DgxSparkUnitPending { identity: _, reason: _ } => false
-              DgxSparkUnitDeployed { deployment: _ } => false
+                reason: gunbc.spark.dgx_procurement.DeploymentAdmissionRouterBindingPending { requested_identity: _ },
+              } => i == spark_fixture_b
+              gunbc.spark.dgx_procurement.DgxSparkUnitPending { identity: _, reason: _ } => false
+              gunbc.spark.dgx_procurement.DgxSparkUnitDeployed { deployment: _ } => false
             }
         )
-    DgxSparkProcurementConverged { first: _, more: _ } => false
-    DgxSparkProcurementRosterEmpty { disposed: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkProcurementConverged { first: _, more: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkProcurementRosterEmpty { disposed: _ } => false
   }
 }
 
 test fn w_red_admission_when_execution_receipt_disagrees_with_reported_rc_refuses() -> Bool {
-  let o = FleetLifecycleObservation {
-    subject: operator_host_srv9,
-    endpoint_binding: EndpointBindingIdentity {
-      address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222),
+  let o = gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+    subject: spark_fixture_a,
+    endpoint_binding: gunbc.fleet.fleet_lifecycle_observation.EndpointBindingIdentity {
+      address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 222),
     },
-    execution_receipt: process_receipt(label: "attempt-disagreeing-exit", exit_status: 1),
-    envelope: synthetic_envelope_for(host: "srv9"),
-    raw_evidence_identity: content_hash_of_value(value: "attempt-disagreeing-exit"),
+    execution_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: "attempt-disagreeing-exit", exit_status: 1),
+    envelope: synthetic_envelope_for(host: spark_fixture_a as std.types.NonEmptyStr),
+    raw_evidence_identity: std.content_hash.content_hash_of_value(value: "attempt-disagreeing-exit"),
     device_hardware_identity: none,
   }
-  match admit_dgx_spark_deployment(
-    identity: operator_host_srv9,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique { observation: o },
-    router_binding: synthetic_bound_binding_for(identity_host: "srv9", last_octet: 222),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: spark_fixture_a,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: (gunbc.fleet.fleet_lifecycle_observation.ObservationUnique { observation: o }),
+    router_binding: synthetic_bound_binding_for(identity_host: spark_fixture_a, last_octet: 222),
     reserved_identities: fixture_reserved_spark_identities,
   ) {
-    DgxSparkDeploymentRefused {
-      reason: DeploymentAdmissionExecutionEvidenceDisagrees { receipt: rec, reported_rc: r }
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused {
+      reason: gunbc.spark.dgx_procurement.DeploymentAdmissionExecutionEvidenceDisagrees { receipt: rec, reported_rc: r }
     } => rec.exit_status == 1 && r == 0
-    DgxSparkDeploymentRefused { reason: _ } => false
-    DgxSparkDeploymentAdmitted { deployment: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: _ } => false
   }
 }
 
 fn observation_with_hardware(
-  subject_host: NonEmptyStr,
+  subject_host: product.host_identity.HostIdentity,
   last_octet: Int,
-  attempt_label: NonEmptyStr,
-  hardware: DeviceHardwareIdentity,
-) -> FleetLifecycleObservation {
-  FleetLifecycleObservation {
-    subject: subject_host as HostIdentity,
-    endpoint_binding: EndpointBindingIdentity {
-      address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: last_octet),
+  attempt_label: std.types.NonEmptyStr,
+  hardware: gunbc.fleet.fleet_lifecycle_observation.DeviceHardwareIdentity,
+) -> gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+  gunbc.fleet.fleet_lifecycle_observation.FleetLifecycleObservation {
+    subject: subject_host,
+    endpoint_binding: gunbc.fleet.fleet_lifecycle_observation.EndpointBindingIdentity {
+      address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: last_octet),
     },
-    execution_receipt: process_receipt(label: attempt_label, exit_status: 0),
-    envelope: synthetic_envelope_for(host: subject_host),
-    raw_evidence_identity: content_hash_of_value(value: attempt_label),
+    execution_receipt: gunbc.fleet.fleet_lifecycle_observation.process_receipt(label: attempt_label, exit_status: 0),
+    envelope: synthetic_envelope_for(host: subject_host as std.types.NonEmptyStr),
+    raw_evidence_identity: std.content_hash.content_hash_of_value(value: attempt_label),
     device_hardware_identity: Present { value: hardware },
   }
 }
 
 fn deployment_with_hardware(
-  subject_host: NonEmptyStr,
+  subject_host: product.host_identity.HostIdentity,
   last_octet: Int,
-  attempt_label: NonEmptyStr,
-  hardware: DeviceHardwareIdentity,
-) -> DgxSparkAdmissionOutcome {
-  admit_dgx_spark_deployment(
-    identity: subject_host as HostIdentity,
-    catalog: nvidia_dgx_spark_4tb_catalog,
-    selection: ObservationUnique {
+  attempt_label: std.types.NonEmptyStr,
+  hardware: gunbc.fleet.fleet_lifecycle_observation.DeviceHardwareIdentity,
+) -> gunbc.spark.dgx_procurement.DgxSparkAdmissionOutcome {
+  gunbc.spark.dgx_procurement.admit_dgx_spark_deployment(
+    identity: subject_host,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
+    selection: gunbc.fleet.fleet_lifecycle_observation.ObservationUnique {
       observation: observation_with_hardware(
         subject_host: subject_host,
         last_octet: last_octet,
@@ -631,140 +574,140 @@ fn deployment_with_hardware(
 }
 
 fn pair_outcome_for(
-  first_hw: DeviceHardwareIdentity,
-  second_hw: DeviceHardwareIdentity,
+  first_hw: gunbc.fleet.fleet_lifecycle_observation.DeviceHardwareIdentity,
+  second_hw: gunbc.fleet.fleet_lifecycle_observation.DeviceHardwareIdentity,
 ) -> DgxSparkPairAdmissionOutcome {
-  match deployment_with_hardware(subject_host: "srv9", last_octet: 222, attempt_label: "pair-a", hardware: first_hw) {
-    DgxSparkDeploymentAdmitted { deployment: a } =>
-      match deployment_with_hardware(subject_host: "srv10", last_octet: 223, attempt_label: "pair-b", hardware: second_hw) {
-        DgxSparkDeploymentAdmitted { deployment: b } =>
-          admit_dgx_spark_pair_deployments(first: a, second: b)
-        DgxSparkDeploymentRefused { reason: r } =>
-          DgxSparkPairRefused { reason: PairUnitNotAdmitted { identity: operator_host_srv10, reason: r } }
+  match deployment_with_hardware(subject_host: spark_fixture_a, last_octet: 222, attempt_label: "pair-a", hardware: first_hw) {
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: a } =>
+      match deployment_with_hardware(subject_host: spark_fixture_b, last_octet: 223, attempt_label: "pair-b", hardware: second_hw) {
+        gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: b } =>
+          gunbc.spark.dgx_procurement.admit_dgx_spark_pair_deployments(first: a, second: b)
+        gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: r } =>
+          gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: gunbc.spark.dgx_procurement.PairUnitNotAdmitted { identity: spark_fixture_b, reason: r } }
       }
-    DgxSparkDeploymentRefused { reason: r } =>
-      DgxSparkPairRefused { reason: PairUnitNotAdmitted { identity: operator_host_srv9, reason: r } }
+    gunbc.spark.dgx_procurement.DgxSparkDeploymentRefused { reason: r } =>
+      gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: gunbc.spark.dgx_procurement.PairUnitNotAdmitted { identity: spark_fixture_a, reason: r } }
   }
 }
 
-data serial_a: DeviceSerialNumber = "FIXTURE-SERIAL-A"
-data serial_b: DeviceSerialNumber = "FIXTURE-SERIAL-B"
-data product_uuid_a: Uuid = "00000000-0000-4000-8000-00000000000a"
+data serial_a: gunbc.fleet.fleet_lifecycle_observation.DeviceSerialNumber = "FIXTURE-SERIAL-A"
+data serial_b: gunbc.fleet.fleet_lifecycle_observation.DeviceSerialNumber = "FIXTURE-SERIAL-B"
+data product_uuid_a: extdeps.uuid.Uuid = "00000000-0000-4000-8000-00000000000a"
 
 test fn w_pair_admits_when_hardware_identities_are_distinct() -> Bool {
   match pair_outcome_for(
-    first_hw: DeviceSerial { serial: serial_a },
-    second_hw: DeviceSerial { serial: serial_b },
+    first_hw: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_a }),
+    second_hw: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_b }),
   ) {
-    DgxSparkPairAdmitted { first: a, second: b } =>
-      a.identity == operator_host_srv9 && b.identity == operator_host_srv10
-    DgxSparkPairRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairAdmitted { first: a, second: b } =>
+      a.identity == spark_fixture_a && b.identity == spark_fixture_b
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: _ } => false
   }
 }
 
 test fn w_red_pair_refuses_when_both_observations_share_one_machine() -> Bool {
   match pair_outcome_for(
-    first_hw: DeviceSerial { serial: serial_a },
-    second_hw: DeviceSerial { serial: serial_a },
+    first_hw: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_a }),
+    second_hw: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_a }),
   ) {
-    DgxSparkPairRefused {
-      reason: PairHardwareIdentityNotDistinct { first: f, second: s }
-    } => f == operator_host_srv9 && s == operator_host_srv10
-    DgxSparkPairRefused { reason: _ } => false
-    DgxSparkPairAdmitted { first: _, second: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused {
+      reason: gunbc.spark.dgx_procurement.PairHardwareIdentityNotDistinct { first: f, second: s }
+    } => f == spark_fixture_a && s == spark_fixture_b
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairAdmitted { first: _, second: _ } => false
   }
 }
 
 test fn w_red_pair_refuses_on_incomparable_identity_kinds() -> Bool {
   match pair_outcome_for(
-    first_hw: DeviceSerial { serial: serial_a },
-    second_hw: DeviceProductUuid { product_uuid: product_uuid_a },
+    first_hw: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_a }),
+    second_hw: (gunbc.fleet.fleet_lifecycle_observation.DeviceProductUuid { product_uuid: product_uuid_a }),
   ) {
-    DgxSparkPairRefused {
-      reason: PairHardwareIdentityIncomparable { first: f, second: s }
-    } => f == operator_host_srv9 && s == operator_host_srv10
-    DgxSparkPairRefused { reason: _ } => false
-    DgxSparkPairAdmitted { first: _, second: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused {
+      reason: gunbc.spark.dgx_procurement.PairHardwareIdentityIncomparable { first: f, second: s }
+    } => f == spark_fixture_a && s == spark_fixture_b
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairAdmitted { first: _, second: _ } => false
   }
 }
 
 test fn w_red_pair_refuses_when_hardware_identity_is_unobserved() -> Bool {
-  match admit_dgx_spark_pair_deployments(
-    first: unobserved_hw_deployment(subject_host: "srv9", last_octet: 222),
-    second: unobserved_hw_deployment(subject_host: "srv10", last_octet: 223),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_pair_deployments(
+    first: unobserved_hw_deployment(subject_host: spark_fixture_a, last_octet: 222),
+    second: unobserved_hw_deployment(subject_host: spark_fixture_b, last_octet: 223),
   ) {
-    DgxSparkPairRefused { reason: PairHardwareIdentityUnobserved { identity: i } } =>
-      i == operator_host_srv9
-    DgxSparkPairRefused { reason: _ } => false
-    DgxSparkPairAdmitted { first: _, second: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: gunbc.spark.dgx_procurement.PairHardwareIdentityUnobserved { identity: i } } =>
+      i == spark_fixture_a
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairAdmitted { first: _, second: _ } => false
   }
 }
 
-fn unobserved_hw_deployment(subject_host: NonEmptyStr, last_octet: Int) -> DgxSparkDeployment {
+fn unobserved_hw_deployment(subject_host: product.host_identity.HostIdentity, last_octet: Int) -> DgxSparkDeployment {
   let observation = synthetic_observation(
     subject_host: subject_host,
-    envelope_host: subject_host,
+    envelope_host: subject_host as std.types.NonEmptyStr,
     last_octet: last_octet,
     attempt_label: "unobserved-hw",
   )
   DgxSparkDeployment {
-    identity: subject_host as HostIdentity,
-    catalog: nvidia_dgx_spark_4tb_catalog,
+    identity: subject_host,
+    catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
     observation: observation,
-    router_reservation: Cr1000aDhcpLeaseRow {
-      mac_address: mac_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0),
-      ipv4_address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: last_octet),
-      lease: StaticDhcpReservation {
-        reservation_label: "synthetic-dgx-spark-fixture" as NonEmptyStr,
-        status: Active,
+    router_reservation: extdeps.router.verizon_cr1000a.Cr1000aDhcpLeaseRow {
+      mac_address: extdeps.network.mac.mac_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0),
+      ipv4_address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: last_octet),
+      lease: extdeps.dhcp.v4.StaticDhcpReservation {
+        reservation_label: "synthetic-dgx-spark-fixture" as std.types.NonEmptyStr,
+        status: extdeps.dhcp.v4.Active,
       },
     },
-    envelope_host_presentation: envelope_host_presentation_evidence(observation: observation),
+    envelope_host_presentation: gunbc.fleet.fleet_lifecycle_observation.envelope_host_presentation_evidence(observation: observation),
   }
 }
 
 test fn w_red_pair_refuses_when_subjects_are_not_distinct() -> Bool {
-  match admit_dgx_spark_pair_deployments(
-    first: unobserved_hw_deployment(subject_host: "srv9", last_octet: 222),
-    second: unobserved_hw_deployment(subject_host: "srv9", last_octet: 222),
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_pair_deployments(
+    first: unobserved_hw_deployment(subject_host: spark_fixture_a, last_octet: 222),
+    second: unobserved_hw_deployment(subject_host: spark_fixture_a, last_octet: 222),
   ) {
-    DgxSparkPairRefused { reason: PairSubjectsNotDistinct { identity: i } } => i == operator_host_srv9
-    DgxSparkPairRefused { reason: _ } => false
-    DgxSparkPairAdmitted { first: _, second: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: gunbc.spark.dgx_procurement.PairSubjectsNotDistinct { identity: i } } => i == spark_fixture_a
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairAdmitted { first: _, second: _ } => false
   }
 }
 
 test fn w_hardware_identity_comparison_is_three_valued() -> Bool {
-  match compare_hardware_identity(
-    left: DeviceSerial { serial: serial_a },
-    right: DeviceSerial { serial: serial_b },
+  match gunbc.fleet.fleet_lifecycle_observation.compare_hardware_identity(
+    left: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_a }),
+    right: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_b }),
   ) {
-    HardwareIdentitiesDistinct => true
-    HardwareIdentitiesSame => false
-    HardwareIdentitiesIncomparable => false
+    gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesDistinct => true
+    gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesSame => false
+    gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesIncomparable => false
   }
-    && match compare_hardware_identity(
-      left: DeviceSerial { serial: serial_a },
-      right: DeviceSerial { serial: serial_a },
+    && match gunbc.fleet.fleet_lifecycle_observation.compare_hardware_identity(
+      left: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_a }),
+      right: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_a }),
     ) {
-      HardwareIdentitiesSame => true
-      HardwareIdentitiesDistinct => false
-      HardwareIdentitiesIncomparable => false
+      gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesSame => true
+      gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesDistinct => false
+      gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesIncomparable => false
     }
-    && match compare_hardware_identity(
-      left: DeviceProductUuid { product_uuid: product_uuid_a },
-      right: DeviceSerial { serial: serial_a },
+    && match gunbc.fleet.fleet_lifecycle_observation.compare_hardware_identity(
+      left: (gunbc.fleet.fleet_lifecycle_observation.DeviceProductUuid { product_uuid: product_uuid_a }),
+      right: (gunbc.fleet.fleet_lifecycle_observation.DeviceSerial { serial: serial_a }),
     ) {
-      HardwareIdentitiesIncomparable => true
-      HardwareIdentitiesDistinct => false
-      HardwareIdentitiesSame => false
+      gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesIncomparable => true
+      gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesDistinct => false
+      gunbc.fleet.fleet_lifecycle_observation.HardwareIdentitiesSame => false
     }
 }
 
 test fn w_live_pair_admission_refuses_because_the_roster_is_empty() -> Bool {
-  match admit_dgx_spark_pair(convergence: dgx_spark_procurement_convergence()) {
-    DgxSparkPairRefused { reason: PairRosterEmpty { disposed_count: n } } => n == 8
-    DgxSparkPairRefused { reason: _ } => false
-    DgxSparkPairAdmitted { first: _, second: _ } => false
+  match gunbc.spark.dgx_procurement.admit_dgx_spark_pair(convergence: gunbc.spark.dgx_procurement.dgx_spark_procurement_convergence()) {
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: gunbc.spark.dgx_procurement.PairRosterEmpty { disposed_count: n } } => n == 8
+    gunbc.spark.dgx_procurement.DgxSparkPairRefused { reason: _ } => false
+    gunbc.spark.dgx_procurement.DgxSparkPairAdmitted { first: _, second: _ } => false
   }
 }

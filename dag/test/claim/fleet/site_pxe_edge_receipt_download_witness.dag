@@ -1,37 +1,25 @@
 module test.claim.fleet.site_pxe_edge_receipt_download_witness
 
-import std.types { Bool, String, Int, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.algebra { string_contains }
-import std.content_hash { sha256_hex_of_text }
-import extdeps.network.mac { MacParsed, MacParseFailed, parse_mac_address }
-import gunbc.fleet.site_pxe_edge_live_evidence { site_pxe_edge_live_hash_of_hex }
-import gunbc.fleet.fleet_converge_plan_revision { RunPointerAdmitted, RunPointerArtifactAbsent }
-import gunbc.fleet.site_pxe_edge_live_receipt { SitePxeEdgeLiveReading, site_pxe_edge_live_receipt_encode, site_pxe_edge_live_receipt_artifact_name }
-import gunbc.fleet.site_pxe_edge_receipt_download {
-  EdgeArtifactDownloadReport, DownloadedArtifactMinted, DownloadedArtifactNotMinted, mint_downloaded_artifact_identity,
-  EdgeReceiptCited, EdgeReceiptNotCited, cite_downloaded_edge_receipt, edge_receipt_citation_text,
+
+fn report(run_id: String, artifact_id: String, path: String) -> gunbc.fleet.site_pxe_edge_receipt_download.EdgeArtifactDownloadReport {
+  gunbc.fleet.site_pxe_edge_receipt_download.EdgeArtifactDownloadReport { run_id: run_id, artifact_id: artifact_id, download_path: path }
 }
 
-fn report(run_id: String, artifact_id: String, path: String) -> EdgeArtifactDownloadReport {
-  EdgeArtifactDownloadReport { run_id: run_id, artifact_id: artifact_id, download_path: path }
+fn admitted() -> gunbc.fleet.fleet_converge_plan_revision.RunPointerAdmitted {
+  gunbc.fleet.fleet_converge_plan_revision.RunPointerAdmitted { run_id: "424242", head_sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", artifact_name: gunbc.fleet.site_pxe_edge_live_receipt.site_pxe_edge_live_receipt_artifact_name, artifact_id: 77 }
 }
 
-fn admitted() -> RunPointerAdmitted {
-  RunPointerAdmitted { run_id: "424242", head_sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", artifact_name: site_pxe_edge_live_receipt_artifact_name, artifact_id: 77 }
-}
-
-fn minted_as(r: EdgeArtifactDownloadReport, run_id: String, artifact_id: Int) -> Bool {
-  match mint_downloaded_artifact_identity(report: r) {
-    DownloadedArtifactMinted { identity: i, path: _ } => i.run_id == run_id && i.artifact_id == artifact_id
-    DownloadedArtifactNotMinted { reason: _ } => false
+fn minted_as(r: gunbc.fleet.site_pxe_edge_receipt_download.EdgeArtifactDownloadReport, run_id: String, artifact_id: Int) -> Bool {
+  match gunbc.fleet.site_pxe_edge_receipt_download.mint_downloaded_artifact_identity(report: r) {
+    gunbc.fleet.site_pxe_edge_receipt_download.DownloadedArtifactMinted { identity: i, path: _ } => i.run_id == run_id && i.artifact_id == artifact_id
+    gunbc.fleet.site_pxe_edge_receipt_download.DownloadedArtifactNotMinted { reason: _ } => false
   }
 }
 
-fn not_minted_saying(r: EdgeArtifactDownloadReport, pattern: String) -> Bool {
-  match mint_downloaded_artifact_identity(report: r) {
-    DownloadedArtifactMinted { identity: _, path: _ } => false
-    DownloadedArtifactNotMinted { reason: why } => string_contains(s: why, pattern: pattern)
+fn not_minted_saying(r: gunbc.fleet.site_pxe_edge_receipt_download.EdgeArtifactDownloadReport, pattern: String) -> Bool {
+  match gunbc.fleet.site_pxe_edge_receipt_download.mint_downloaded_artifact_identity(report: r) {
+    gunbc.fleet.site_pxe_edge_receipt_download.DownloadedArtifactMinted { identity: _, path: _ } => false
+    gunbc.fleet.site_pxe_edge_receipt_download.DownloadedArtifactNotMinted { reason: why } => std.algebra.string_contains(s: why, pattern: pattern)
   }
 }
 
@@ -44,46 +32,46 @@ test fn the_identity_is_minted_only_from_a_completed_download_of_a_decimal_id() 
 }
 
 fn a_record() -> String? {
-  match parse_mac_address(text: "52:54:00:12:34:56") {
-    MacParseFailed { error: _ } => none
-    MacParsed { address: mac } =>
-      match site_pxe_edge_live_hash_of_hex(hex: "1111111111111111111111111111111111111111111111111111111111111111" as NonEmptyStr) {
-        Absent => none
-        Present { value: h } => Present { value: site_pxe_edge_live_receipt_encode(readings: [SitePxeEdgeLiveReading { mac: mac, iso: h, kernel: h, initrd: h }]) }
+  match extdeps.network.mac.parse_mac_address(text: "52:54:00:12:34:56") {
+    extdeps.network.mac.MacParseFailed { error: _ } => none
+    extdeps.network.mac.MacParsed { address: mac } =>
+      match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_hash_of_hex(hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.types.NonEmptyStr) {
+        std.optional.Absent => none
+        std.optional.Present { value: h } => std.optional.Present { value: gunbc.fleet.site_pxe_edge_live_receipt.site_pxe_edge_live_receipt_encode(readings: [gunbc.fleet.site_pxe_edge_live_receipt.SitePxeEdgeLiveReading { mac: mac, iso: h, kernel: h, initrd: h }]) }
       }
   }
 }
 
-fn cited_with(r: EdgeArtifactDownloadReport, bytes: String?) -> Bool {
-  match cite_downloaded_edge_receipt(admission: admitted(), report: r, bytes: bytes) {
-    EdgeReceiptCited { identity: i, cited: c } =>
+fn cited_with(r: gunbc.fleet.site_pxe_edge_receipt_download.EdgeArtifactDownloadReport, bytes: String?) -> Bool {
+  match gunbc.fleet.site_pxe_edge_receipt_download.cite_downloaded_edge_receipt(admission: admitted(), report: r, bytes: bytes) {
+    gunbc.fleet.site_pxe_edge_receipt_download.EdgeReceiptCited { identity: i, cited: c } =>
       i.run_id == "424242" && i.artifact_id == 77 && c.run_id == "424242"
-        && (match bytes { Present { value: t } => c.record_digest == sha256_hex_of_text(text: t)  Absent => false })
-    EdgeReceiptNotCited { reason: _ } => false
+        && (match bytes { std.optional.Present { value: t } => c.record_digest == std.content_hash.sha256_hex_of_text(text: t)  std.optional.Absent => false })
+    gunbc.fleet.site_pxe_edge_receipt_download.EdgeReceiptNotCited { reason: _ } => false
   }
 }
 
-fn refused_with(r: EdgeArtifactDownloadReport, bytes: String?, pattern: String) -> Bool {
-  match cite_downloaded_edge_receipt(admission: admitted(), report: r, bytes: bytes) {
-    EdgeReceiptCited { identity: _, cited: _ } => false
-    EdgeReceiptNotCited { reason: why } => string_contains(s: why, pattern: pattern)
+fn refused_with(r: gunbc.fleet.site_pxe_edge_receipt_download.EdgeArtifactDownloadReport, bytes: String?, pattern: String) -> Bool {
+  match gunbc.fleet.site_pxe_edge_receipt_download.cite_downloaded_edge_receipt(admission: admitted(), report: r, bytes: bytes) {
+    gunbc.fleet.site_pxe_edge_receipt_download.EdgeReceiptCited { identity: _, cited: _ } => false
+    gunbc.fleet.site_pxe_edge_receipt_download.EdgeReceiptNotCited { reason: why } => std.algebra.string_contains(s: why, pattern: pattern)
   }
 }
 
 test fn only_the_admitted_artifact_fetched_by_id_is_cited() -> Bool {
   match a_record() {
-    Absent => false
-    Present { value: text } => {
-      let bytes: String? = Present { value: text }
+    std.optional.Absent => false
+    std.optional.Present { value: text } => {
+      let bytes: String? = std.optional.Present { value: text }
       let unread: String? = none
       cited_with(r: report(run_id: "424242", artifact_id: "77", path: "/w/target/dl"), bytes: bytes)
         && refused_with(r: report(run_id: "424242", artifact_id: "78", path: "/w/target/dl"), bytes: bytes, pattern: "not the admitted run 424242 artifact 77")
         && refused_with(r: report(run_id: "424243", artifact_id: "77", path: "/w/target/dl"), bytes: bytes, pattern: "not the admitted run 424242 artifact 77")
         && refused_with(r: report(run_id: "424242", artifact_id: "77", path: ""), bytes: bytes, pattern: "did not complete")
         && refused_with(r: report(run_id: "424242", artifact_id: "77", path: "/w/target/dl"), bytes: unread, pattern: "could not be read")
-        && (match cite_downloaded_edge_receipt(admission: RunPointerArtifactAbsent { run_id: "424242", artifact: site_pxe_edge_live_receipt_artifact_name }, report: report(run_id: "424242", artifact_id: "77", path: "/w/target/dl"), bytes: bytes) {
-          EdgeReceiptCited { identity: _, cited: _ } => false
-          EdgeReceiptNotCited { reason: _ } => true
+        && (match gunbc.fleet.site_pxe_edge_receipt_download.cite_downloaded_edge_receipt(admission: (gunbc.fleet.fleet_converge_plan_revision.RunPointerArtifactAbsent { run_id: "424242", artifact: gunbc.fleet.site_pxe_edge_live_receipt.site_pxe_edge_live_receipt_artifact_name }), report: report(run_id: "424242", artifact_id: "77", path: "/w/target/dl"), bytes: bytes) {
+          gunbc.fleet.site_pxe_edge_receipt_download.EdgeReceiptCited { identity: _, cited: _ } => false
+          gunbc.fleet.site_pxe_edge_receipt_download.EdgeReceiptNotCited { reason: _ } => true
         })
     }
   }
@@ -91,14 +79,14 @@ test fn only_the_admitted_artifact_fetched_by_id_is_cited() -> Bool {
 
 test fn the_cite_receipt_names_the_run_the_artifact_id_and_the_record_digest() -> Bool {
   match a_record() {
-    Absent => false
-    Present { value: text } => {
-      let bytes: String? = Present { value: text }
-      let cited = edge_receipt_citation_text(c: cite_downloaded_edge_receipt(admission: admitted(), report: report(run_id: "424242", artifact_id: "77", path: "/w/target/dl"), bytes: bytes))
-      let refused = edge_receipt_citation_text(c: cite_downloaded_edge_receipt(admission: admitted(), report: report(run_id: "424242", artifact_id: "78", path: "/w/target/dl"), bytes: bytes))
-      string_contains(s: cited, pattern: "cited: run 424242 artifact 77 at bbbb")
-        && string_contains(s: cited, pattern: concat("record sha256:", sha256_hex_of_text(text: text)))
-        && string_contains(s: refused, pattern: "not cited:")
+    std.optional.Absent => false
+    std.optional.Present { value: text } => {
+      let bytes: String? = std.optional.Present { value: text }
+      let cited = gunbc.fleet.site_pxe_edge_receipt_download.edge_receipt_citation_text(c: gunbc.fleet.site_pxe_edge_receipt_download.cite_downloaded_edge_receipt(admission: admitted(), report: report(run_id: "424242", artifact_id: "77", path: "/w/target/dl"), bytes: bytes))
+      let refused = gunbc.fleet.site_pxe_edge_receipt_download.edge_receipt_citation_text(c: gunbc.fleet.site_pxe_edge_receipt_download.cite_downloaded_edge_receipt(admission: admitted(), report: report(run_id: "424242", artifact_id: "78", path: "/w/target/dl"), bytes: bytes))
+      std.algebra.string_contains(s: cited, pattern: "cited: run 424242 artifact 77 at bbbb")
+        && std.algebra.string_contains(s: cited, pattern: concat("record sha256:", std.content_hash.sha256_hex_of_text(text: text)))
+        && std.algebra.string_contains(s: refused, pattern: "not cited:")
     }
   }
 }

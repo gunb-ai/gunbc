@@ -1,68 +1,62 @@
 module test.manual.command_runner_local_argv_receipt
 
-import std.types { Bool, String }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.gnu_coreutils { printf_command, true_command }
-import extdeps.posix.sh_invocation { posix_sh_program_command }
-import gunbc.command_runner { run_shell_command_capture, process_outcome_receipt_text }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 
 test fn spaced_operand_survives_as_one_argument() -> Bool {
-  process_outcome_receipt_text(
-    outcome: run_shell_command_capture(
-      command: printf_command(format: "%s|", values: ["a b"]),
-      transport: LocalExec,
+  gunbc.command_runner.process_outcome_receipt_text(
+    outcome: gunbc.command_runner.run_shell_command_capture(
+      command: extdeps.tools.gnu_coreutils.printf_command(format: "%s|", values: ["a b"]),
+      transport: extdeps.exec.command.LocalExec,
     )
   ) == "a b|"
 }
 
 test fn shell_split_rendering_is_not_what_comes_back() -> Bool {
-  process_outcome_receipt_text(
-    outcome: run_shell_command_capture(
-      command: printf_command(format: "%s|", values: ["a b"]),
-      transport: LocalExec,
+  gunbc.command_runner.process_outcome_receipt_text(
+    outcome: gunbc.command_runner.run_shell_command_capture(
+      command: extdeps.tools.gnu_coreutils.printf_command(format: "%s|", values: ["a b"]),
+      transport: extdeps.exec.command.LocalExec,
     )
   ) != "a|b|"
 }
 
 test fn plain_operand_round_trips() -> Bool {
-  process_outcome_receipt_text(
-    outcome: run_shell_command_capture(
-      command: printf_command(format: "%s|", values: ["plain"]),
-      transport: LocalExec,
+  gunbc.command_runner.process_outcome_receipt_text(
+    outcome: gunbc.command_runner.run_shell_command_capture(
+      command: extdeps.tools.gnu_coreutils.printf_command(format: "%s|", values: ["plain"]),
+      transport: extdeps.exec.command.LocalExec,
     )
   ) == "plain|"
 }
 
 test fn nonzero_exit_printing_nothing_is_refused_not_absent() -> Bool {
-  match run_shell_command_capture(
-    command: posix_sh_program_command(script: "exit 3"),
-    transport: LocalExec,
+  match gunbc.command_runner.run_shell_command_capture(
+    command: extdeps.posix.sh_invocation.posix_sh_program_command(script: "exit 3"),
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ProcessRefused { exit_code: _, stderr: _ } => true
-    ProcessOutputAbsent => false
-    ProcessOutputPresent { text: _ } => false
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => true
+    extdeps.shell.exec.ProcessOutputAbsent => false
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => false
   }
 }
 
 test fn zero_exit_printing_nothing_is_absent_not_refused() -> Bool {
-  match run_shell_command_capture(
-    command: true_command(),
-    transport: LocalExec,
+  match gunbc.command_runner.run_shell_command_capture(
+    command: extdeps.tools.gnu_coreutils.true_command(),
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ProcessOutputAbsent => true
-    ProcessRefused { exit_code: _, stderr: _ } => false
-    ProcessOutputPresent { text: _ } => false
+    extdeps.shell.exec.ProcessOutputAbsent => true
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => false
   }
 }
 
 test fn zero_exit_with_output_is_present() -> Bool {
-  match run_shell_command_capture(
-    command: printf_command(format: "%s", values: ["value"]),
-    transport: LocalExec,
+  match gunbc.command_runner.run_shell_command_capture(
+    command: extdeps.tools.gnu_coreutils.printf_command(format: "%s", values: ["value"]),
+    transport: extdeps.exec.command.LocalExec,
   ) {
-    ProcessOutputPresent { text: t } => t == "value"
-    ProcessOutputAbsent => false
-    ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => t == "value"
+    extdeps.shell.exec.ProcessOutputAbsent => false
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
   }
 }

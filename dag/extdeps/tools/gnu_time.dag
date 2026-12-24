@@ -1,25 +1,20 @@
 module extdeps.tools.gnu_time
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { NonEmptyStr, String, List, Int }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.gnu.org/software/time/",
   }
 }
 
-fn gnu_time_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/time")
+fn gnu_time_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "/usr/bin/time")
 
 data gnu_time_max_rss_format: String = "%M"
 
-fn gnu_time_max_rss_command(output_path: String, command: ArgvCommand) -> ArgvCommand {
-  argv_command(
+fn gnu_time_max_rss_command(output_path: String, command: extdeps.exec.command.ArgvCommand) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: gnu_time_program(),
     arguments: concat(
       [
@@ -30,4 +25,127 @@ fn gnu_time_max_rss_command(output_path: String, command: ArgvCommand) -> ArgvCo
       command.arguments,
     ),
   )
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.tools.gnu_time",
+      decl_name: "GnuTimeVerboseReport",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: gnu_time_verbose_report_authority,
+  further_citations: [gnu_time_verbose_flag_authority, gnu_time_serving_host_package_authority, extdeps_external_authority_anchor]
+}
+
+data gnu_time_verbose_report_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "ftp.gnu.org/gnu/time/time-1.9.tar.gz#time-1.9/src/time.c:summarize"
+  }
+}
+
+data gnu_time_verbose_flag_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "ftp.gnu.org/gnu/time/time-1.9.tar.gz#time-1.9/doc/time.texi:Setting-Format"
+  }
+}
+
+data gnu_time_serving_host_package_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "launchpad.net/ubuntu/+source/time/1.9-0.2build1"
+  }
+}
+
+data gnu_time_verbose_flag: String = "-v"
+
+fn gnu_time_verbose_arguments(command: std.types.List<String>) -> std.types.List<String> {
+  concat([gnu_time_verbose_flag], command)
+}
+
+data gnu_time_command_being_timed_prefix: String = "\tCommand being timed: \""
+data gnu_time_command_being_timed_suffix: String = "\""
+data gnu_time_maximum_resident_set_prefix: String = "\tMaximum resident set size (kbytes): "
+data gnu_time_exit_status_prefix: String = "\tExit status: "
+data gnu_time_terminated_by_signal_prefix: String = "Command terminated by signal "
+
+fn gnu_time_command_being_timed_line(command: std.types.List<String>) -> String {
+  join([gnu_time_command_being_timed_prefix, join(command, " "), gnu_time_command_being_timed_suffix], "")
+}
+
+type GnuTimeVerboseReport {
+  command_line: String
+  terminating_signal: Int?
+  exit_status: Int
+  max_rss_kib: Int?
+}
+
+type GnuTimeOpenReport {
+  command_line: String
+  terminating_signal: Int?
+  max_rss_kib: Int?
+}
+
+type GnuTimeVerboseScan {
+  pending_signal: Int?
+  open: GnuTimeOpenReport?
+  reports: std.types.List<GnuTimeVerboseReport>
+}
+
+fn gnu_time_line_value(line: String, prefix: String) -> Int? {
+  if starts_with(s: line, prefix: prefix) {
+    parse_int(s: substring(s: line, start: string_length(s: prefix), end: string_length(s: line)))
+  } else {
+    none
+  }
+}
+
+fn gnu_time_verbose_scan_line(acc: GnuTimeVerboseScan, line: String) -> GnuTimeVerboseScan {
+  match gnu_time_line_value(line: line, prefix: gnu_time_terminated_by_signal_prefix) {
+    std.optional.Present { value: signal } => GnuTimeVerboseScan { pending_signal: std.optional.Present { value: signal }, open: none, reports: acc.reports }
+    std.optional.Absent =>
+      if starts_with(s: line, prefix: gnu_time_command_being_timed_prefix) && ends_with(s: line, suffix: gnu_time_command_being_timed_suffix) && string_length(s: line) > string_length(s: gnu_time_command_being_timed_prefix) {
+        GnuTimeVerboseScan {
+          pending_signal: none,
+          open: std.optional.Present { value: GnuTimeOpenReport {
+            command_line: substring(s: line, start: string_length(s: gnu_time_command_being_timed_prefix), end: string_length(s: line) - string_length(s: gnu_time_command_being_timed_suffix)),
+            terminating_signal: acc.pending_signal,
+            max_rss_kib: none,
+          } },
+          reports: acc.reports,
+        }
+      } else {
+        match acc.open {
+          std.optional.Absent => acc
+          std.optional.Present { value: o } =>
+            match gnu_time_line_value(line: line, prefix: gnu_time_maximum_resident_set_prefix) {
+              std.optional.Present { value: kib } => GnuTimeVerboseScan { pending_signal: acc.pending_signal, open: std.optional.Present { value: GnuTimeOpenReport { command_line: o.command_line, terminating_signal: o.terminating_signal, max_rss_kib: std.optional.Present { value: kib } } }, reports: acc.reports }
+              std.optional.Absent =>
+                match gnu_time_line_value(line: line, prefix: gnu_time_exit_status_prefix) {
+                  std.optional.Present { value: status } => GnuTimeVerboseScan {
+                    pending_signal: none,
+                    open: none,
+                    reports: append(acc.reports, items: [GnuTimeVerboseReport { command_line: o.command_line, terminating_signal: o.terminating_signal, exit_status: status, max_rss_kib: o.max_rss_kib }]),
+                  }
+                  std.optional.Absent => acc
+                }
+            }
+        }
+      }
+  }
+}
+
+fn gnu_time_verbose_reports(text: String) -> std.types.List<GnuTimeVerboseReport> {
+  let none_yet: std.types.List<GnuTimeVerboseReport> = []
+  fold(split(s: text, delimiter: "\n"), init: GnuTimeVerboseScan { pending_signal: none, open: none, reports: none_yet }, f: (acc, l) => gnu_time_verbose_scan_line(acc: acc, line: l)).reports
+}
+
+fn gnu_time_report_ended_unsuccessfully(r: GnuTimeVerboseReport) -> Bool {
+  match r.terminating_signal {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => r.exit_status != 0
+  }
 }

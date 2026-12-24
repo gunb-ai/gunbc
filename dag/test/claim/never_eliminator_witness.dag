@@ -1,137 +1,162 @@
 module test.claim.never_eliminator_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_count_at_key,
-  census_total_count,
-}
-import std.types { Bool, Int, String, List }
-import std.algebra { string_contains }
-import std.decl_ref { DeclarationRef }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.languages.rust.capabilities { phantom_opaque_carrier_derive_traits }
-import extdeps.languages.rust.emit { rust_trait_derive_attr_from_traits }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn never_eliminator_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")))
-        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeMismatch")))
-        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "NonExhaustiveMatch")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-fn never_eliminator_no_arms_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "NonExhaustiveMatch")))
-        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeMismatch")))
-        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "InternalError")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data absurd_int_source: String = "module neverprobe.red_int\n\nimport std.types { Int }\nimport std.error_primitives { absurd }\n\nfn f() -> Int {\n  absurd(0)\n}\n"
 
-test fn absurd_applied_to_int_must_refuse() -> Bool {
-  never_eliminator_blocking_count(source: absurd_int_source) >= 1
-}
+test data absurd_applied_to_int_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: absurd_int_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+        classes: ["DeclaredTypeNotInhabited", "TypeMismatch", "NonExhaustiveMatch"],
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
 data absurd_never_param_source: String = "module neverprobe.pos\n\nimport std.types { Int }\nimport std.error_primitives { Never, absurd }\n\nfn f(n: Never) -> Int {\n  absurd(n)\n}\n"
 
-test fn absurd_on_never_is_admitted() -> Bool {
-  never_eliminator_blocking_count(source: absurd_never_param_source) == 0
-}
+test data absurd_on_never_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: absurd_never_param_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+        classes: ["DeclaredTypeNotInhabited", "TypeMismatch", "NonExhaustiveMatch"],
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
 data empty_match_inhabited_source: String = "module neverprobe.inh\n\ntype T = A | B\n\nfn f(t: T) -> Int {\n  match (t) {\n  }\n}\n"
 
-test fn empty_match_on_inhabited_coproduct_must_refuse() -> Bool {
-  never_eliminator_no_arms_blocking_count(source: empty_match_inhabited_source) >= 1
-}
+test data empty_match_on_inhabited_coproduct_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: empty_match_inhabited_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+        classes: ["NonExhaustiveMatch", "TypeMismatch", "InternalError"],
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
 data empty_match_never_source: String = "module neverprobe.nv\n\nimport std.types { Int }\nimport std.error_primitives { Never }\n\nfn f(n: Never) -> Int {\n  match (n) {\n  }\n}\n"
 
-test fn empty_match_on_never_is_admitted() -> Bool {
-  never_eliminator_no_arms_blocking_count(source: empty_match_never_source) == 0
-}
+test data empty_match_on_never_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: empty_match_never_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+        classes: ["NonExhaustiveMatch", "TypeMismatch", "InternalError"],
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
-test data empty_uninhabited_match_emits_match_on_empty_enum: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(empty_match_never_source)), "src/neverprobe_nv.rs", ["match n.clone() {\n\n}"], ["unreachable!(", "todo!(", "panic!("])
+test data empty_uninhabited_match_emits_match_on_empty_enum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(empty_match_never_source)), "src/neverprobe_nv.rs", ["match n.clone() {\n\n}"], ["unreachable!(", "todo!(", "panic!("])
 
 data empty_match_opaque_host_source: String = "module neverprobe.opaque\n\ntype Handle\n\nfn f(h: Handle) -> Int {\n  match (h) {\n  }\n}\n"
 
-test fn empty_match_on_opaque_host_type_must_refuse() -> Bool {
-  never_eliminator_no_arms_blocking_count(source: empty_match_opaque_host_source) >= 1
-}
+test data empty_match_on_opaque_host_type_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: empty_match_opaque_host_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+        classes: ["NonExhaustiveMatch", "TypeMismatch", "InternalError"],
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
 data empty_match_local_never_name_source: String = "module neverprobe.local_never\n\ntype Never\n\nfn f(n: Never) -> Int {\n  match (n) {\n  }\n}\n"
 
-test fn empty_match_on_local_never_name_must_refuse() -> Bool {
-  never_eliminator_no_arms_blocking_count(source: empty_match_local_never_name_source) >= 1
-}
+test data empty_match_on_local_never_name_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: empty_match_local_never_name_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+        classes: ["NonExhaustiveMatch", "TypeMismatch", "InternalError"],
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
 data empty_match_local_never_with_index_source: String = "module neverprobe.loc_idx\n\nimport std.types { Int }\nimport std.error_primitives { absurd }\n\ntype Never\n\nfn f(n: Never) -> Int {\n  match (n) {\n  }\n}\n"
 
-test fn empty_match_on_local_never_name_with_index_present_must_refuse() -> Bool {
-  match compile_dag_diagnostic_census(empty_match_local_never_with_index_source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: "InternalError", subject_name: "match expression has no arms", blocking: true) == 1
-        && census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "NonExhaustiveMatch"))) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
+test data empty_match_on_local_never_name_with_index_present_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: empty_match_local_never_with_index_source)),
+      diagnostic_class: "InternalError",
+      subject_name: "match expression has no arms",
+      k: 1,
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: empty_match_local_never_with_index_source)),
+      classes: ["NonExhaustiveMatch"],
+      k: 0,
+    ),
+  ])
 
 data empty_match_never_without_index_source: String = "module neverprobe.no_index\n\nfn f(n: Never) -> Int {\n  match (n) {\n  }\n}\n"
 
-test fn empty_match_without_never_in_index_must_refuse() -> Bool {
-  never_eliminator_no_arms_blocking_count(source: empty_match_never_without_index_source) >= 1
-}
+test data empty_match_without_never_in_index_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: empty_match_never_without_index_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
+        classes: ["NonExhaustiveMatch", "TypeMismatch", "InternalError"],
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      ),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
 data deleted_never_producer_unbound_source: String = "module neverprobe.unb\n\nimport std.error_primitives { never }\n\nfn f() -> Int {\n  never()\n}\n"
 
-fn never_eliminator_any_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-test fn deleted_never_producer_is_unbound() -> Bool {
-  never_eliminator_any_blocking_count(source: deleted_never_producer_unbound_source) >= 1
-}
+test data deleted_never_producer_is_unbound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: deleted_never_producer_unbound_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+      k: 1,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
 data never_emit_source: String = "module neverprobe.emit_never\n\nimport std.error_primitives { Never }\n\nfn f(n: Never) -> Never {\n  n\n}\n"
 
-test data emitted_never_is_empty_enum: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(never_emit_source)), "src/std_error_primitives.rs", ["enum Never {}"], ["pub struct Never(", "type Never = !"])
+test data emitted_never_is_empty_enum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(never_emit_source)), "src/std_error_primitives.rs", ["enum Never {}"], ["pub struct Never(", "type Never = !"])
 
-test data emitted_never_empty_enum_derive_roster_needs_no_variant: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(never_emit_source)),
+test data emitted_never_empty_enum_derive_roster_needs_no_variant: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(never_emit_source)),
     "src/std_error_primitives.rs",
-    ["enum Never {}", rust_trait_derive_attr_from_traits(traits: phantom_opaque_carrier_derive_traits())],
+    ["enum Never {}", extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(traits: extdeps.languages.rust.capabilities.phantom_opaque_carrier_derive_traits())],
     ["Default"]
   )
 
 data empty_uninhabited_match_two_returns_source: String = "module neverprobe.two_ret\n\nimport std.types { Int, String }\nimport std.error_primitives { Never }\n\nfn f(n: Never) -> Int { match (n) { } }\n\nfn g(n: Never) -> String { match (n) { } }\n"
 
-test fn empty_uninhabited_match_two_declared_returns_admit() -> Bool {
-  never_eliminator_any_blocking_count(source: empty_uninhabited_match_two_returns_source) == 0
-}
+test data empty_uninhabited_match_two_declared_returns_admit: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: empty_uninhabited_match_two_returns_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    )
 
 data handle_emit_source: String = "module neverprobe.emit_handle\n\ntype Handle\n\nfn id(h: Handle) -> Handle {\n  h\n}\n"
 
-test data emitted_opaque_handle_is_not_an_empty_enum: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(handle_emit_source)), "src/neverprobe_emit_handle.rs", ["struct Handle"], ["enum Handle {}"])
+test data emitted_opaque_handle_is_not_an_empty_enum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(handle_emit_source)), "src/neverprobe_emit_handle.rs", ["struct Handle"], ["enum Handle {}"])

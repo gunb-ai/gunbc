@@ -1,23 +1,42 @@
 module test.claim.unapplied_generic_accumulator_witness
 
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { any_class_census, census_verdict, census_verdict_all }
-import std.process { ProcessExit }
 
 data unannotated_accumulator_source: String = "module test.claim.unapplied_accumulator_probe\nimport std.types { List, Int }\nimport std.algebra { FreeMonoid, Empty, list_snoc_item }\ntype UgaItem { v: Int }\nfn probe(xs: List<UgaItem>) -> Int {\n  let carried = fold(xs, init: Empty, f: fn(acc, e) { list_snoc_item(xs: acc, item: e) })\n  fold(carried, init: 0, f: fn(acc, t) { acc + t.v })\n}\n"
 
 data annotated_accumulator_source: String = "module test.claim.annotated_accumulator_probe\nimport std.types { List, Int }\nimport std.algebra { FreeMonoid, Empty, list_snoc_item }\ntype UgaItem { v: Int }\nfn probe(xs: List<UgaItem>) -> Int {\n  let carried: List<UgaItem> = fold(xs, init: Empty, f: fn(acc, e) { list_snoc_item(xs: acc, item: e) })\n  fold(carried, init: 0, f: fn(acc, t) { acc + t.v })\n}\n"
 
-test fn unannotated_empty_accumulator_is_refined_from_the_step_return() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: any_class_census(source: unannotated_accumulator_source, wanted_class: "AlgebraApplicationEvidenceUnavailable"), holds: fn(n) { n == 0 }),
-    census_verdict(census: any_class_census(source: unannotated_accumulator_source, wanted_class: "InternalError"), holds: fn(n) { n == 0 }),
+test data unannotated_empty_accumulator_is_refined_from_the_step_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unannotated_accumulator_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unannotated_accumulator_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    ),
   ])
-}
 
-test fn annotated_accumulator_twin_stays_clean() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: any_class_census(source: annotated_accumulator_source, wanted_class: "AlgebraApplicationEvidenceUnavailable"), holds: fn(n) { n == 0 }),
-    census_verdict(census: any_class_census(source: annotated_accumulator_source, wanted_class: "InternalError"), holds: fn(n) { n == 0 }),
+test data annotated_accumulator_twin_stays_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: annotated_accumulator_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: annotated_accumulator_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    ),
   ])
-}

@@ -1,56 +1,32 @@
 module gunbc.roadmap.roadmap_silent_claim
 
-import std.types { String, Int, Bool, List }
-import std.list { first_where }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEventEnvelope, RoadmapEventId, RoadmapEventKind,
-  Claimed, Released, Progress, Blocked, HandedBack, Retired, AcceptanceRecordedEvent, AcceptanceRevokedEvent,
-  ReceiptReferenced, RedTreeRecorded, PullRequestMergedEvent, CommentCreated, CommentEdited, CommentDeleted,
-  ResultReturned,
-  claim_is_open, claim_settlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
-  ClaimClosedByAcceptance, ClaimNotSettled, ClaimHistoryUnestablished, ClaimHistoryUnestablishedReason,
-  ClaimHistoryForked, ClaimHistoryMissingAncestors, ClaimHistoryNoSuchEntry, ClaimHistoryEntryNotClaimed,
-  ClaimHistoryUnorderable,
-  ClaimStanding, ClaimSilentPastDeadline, ClaimOpenWithinDeadline, ClaimNotOpen, ClaimDeadlineUndeclared,
-  ClaimStandingUnestablished, ClaimClockUnreadable, ClaimDayAfterRead,
-  ClaimDeadlineUndeclaredCause, UndeclaredNoItemPlan, UndeclaredClaimedLeafPricesNoDays,
-  UndeclaredItemPricesNoDays,
-  ReplanEscalation, FromClaimStanding,
-}
-import gunbc.roadmap.roadmap_decomposition {
-  WorkDecomposition, decompositions_in, roadmap_decompositions, piece_member_days, stages_leaf_days, Priced, DayEstimateAbsent, Unpriced,
-}
-import gunbc.roadmap.roadmap_schedule_calendar { working_days_between, days_between }
-import gunbc.roadmap.roadmap_leaf_realized_duration { claim_day, prior_exhausted }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 
 type DeclaredClaimDeadline
   = DeadlineDeclared { working_days: Int }
-  | DeadlineUndeclared { cause: ClaimDeadlineUndeclaredCause }
+  | DeadlineUndeclared { cause: gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclaredCause }
 
-fn declared_claim_deadline(pieces: List<WorkDecomposition>, item: RoadmapNodeId, grain: ClaimGrain) -> DeclaredClaimDeadline {
-  let rows = decompositions_in(pieces: pieces, node: item)
+fn declared_claim_deadline(pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>, identity: gunbc.planning.piece.MintedIdentity, grain: gunbc.roadmap.roadmap_model.ClaimGrain) -> DeclaredClaimDeadline {
+  let rows = filter(pieces, d => d.identity == identity)
   match rows.first() {
-    Absent => DeadlineUndeclared { cause: UndeclaredNoItemPlan { item: item, rows: count(rows) } }
+    Absent => DeadlineUndeclared { cause: gunbc.roadmap.roadmap_event_log.UndeclaredNoItemPlan { identity: identity, rows: count(rows) } }
     Present { value: declared } =>
       if count(rows) != 1 {
-        DeadlineUndeclared { cause: UndeclaredNoItemPlan { item: item, rows: count(rows) } }
+        DeadlineUndeclared { cause: gunbc.roadmap.roadmap_event_log.UndeclaredNoItemPlan { identity: identity, rows: count(rows) } }
       } else {
         match grain {
-          AtPath { path } =>
-            if (path.item as String) != (item as String) {
-              DeadlineUndeclared { cause: UndeclaredClaimedLeafPricesNoDays { leaf: path } }
+          gunbc.roadmap.roadmap_model.AtPath { path } =>
+            if path.identity != identity {
+              DeadlineUndeclared { cause: gunbc.roadmap.roadmap_event_log.UndeclaredClaimedLeafPricesNoDays { leaf: path } }
             } else {
-              match piece_member_days(d: declared, path: path) {
+              match gunbc.roadmap.roadmap_decomposition.piece_member_days(d: declared, path: path) {
                 Present { value: days } => DeadlineDeclared { working_days: days }
-                Absent => DeadlineUndeclared { cause: UndeclaredClaimedLeafPricesNoDays { leaf: path } }
+                Absent => DeadlineUndeclared { cause: gunbc.roadmap.roadmap_event_log.UndeclaredClaimedLeafPricesNoDays { leaf: path } }
               }
             }
-          Pathless => match stages_leaf_days(stages: declared.stages) {
-            Priced { days: days } => DeadlineDeclared { working_days: days }
-            DayEstimateAbsent => DeadlineUndeclared { cause: UndeclaredItemPricesNoDays { item: item } }
-            Unpriced { families: _ } => DeadlineUndeclared { cause: UndeclaredItemPricesNoDays { item: item } }
+          gunbc.roadmap.roadmap_model.Pathless => match gunbc.roadmap.roadmap_decomposition.stages_leaf_days(stages: declared.stages) {
+            gunbc.roadmap.roadmap_decomposition.Priced { days: days } => DeadlineDeclared { working_days: days }
+            gunbc.roadmap.roadmap_decomposition.DayEstimateAbsent => DeadlineUndeclared { cause: gunbc.roadmap.roadmap_event_log.UndeclaredItemPricesNoDays { identity: identity } }
+            gunbc.roadmap.roadmap_decomposition.Unpriced { families: _ } => DeadlineUndeclared { cause: gunbc.roadmap.roadmap_event_log.UndeclaredItemPricesNoDays { identity: identity } }
           }
         }
       }
@@ -58,36 +34,37 @@ fn declared_claim_deadline(pieces: List<WorkDecomposition>, item: RoadmapNodeId,
 }
 
 type ClaimedEntryRead
-  = ClaimedEntryOf { grain: ClaimGrain, envelope: RoadmapEventEnvelope }
-  | ClaimedEntryAbsent { entry: RoadmapEventId }
-  | ClaimedEntryNotClaimed { entry: RoadmapEventId }
+  = ClaimedEntryOf { grain: gunbc.roadmap.roadmap_model.ClaimGrain, envelope: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope }
+  | ClaimedEntryAbsent { entry: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
+  | ClaimedEntryNotClaimed { entry: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
 
-fn claimed_entry_read(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimedEntryRead {
-  match first_where(envs, e => (e.id as String) == (claim as String)) {
+fn claimed_entry_read(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> ClaimedEntryRead {
+  match std.list.first_where(envs, e => (e.id as String) == (claim as String)) {
     Absent => ClaimedEntryAbsent { entry: claim }
     Present { value: env } => match env.event.kind {
-      Claimed { assignee: _, return_to: _, grain: grain } => ClaimedEntryOf { grain: grain, envelope: env }
-      Released => ClaimedEntryNotClaimed { entry: claim }
-      Progress { note: _ } => ClaimedEntryNotClaimed { entry: claim }
-      Blocked { reason: _ } => ClaimedEntryNotClaimed { entry: claim }
-      HandedBack { reason: _ } => ClaimedEntryNotClaimed { entry: claim }
-      Retired { reason: _ } => ClaimedEntryNotClaimed { entry: claim }
-      AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimedEntryNotClaimed { entry: claim }
-      AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } =>
+      gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: grain } => ClaimedEntryOf { grain: grain, envelope: env }
+      gunbc.roadmap.roadmap_event_log.Released => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.Progress { note: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.Blocked { reason: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.HandedBack { reason: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.Retired { reason: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } =>
         ClaimedEntryNotClaimed { entry: claim }
-      ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimedEntryNotClaimed { entry: claim }
-      RedTreeRecorded { observation: _ } => ClaimedEntryNotClaimed { entry: claim }
-      PullRequestMergedEvent { merge: _ } => ClaimedEntryNotClaimed { entry: claim }
-      CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } =>
+      gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.ReceiptReferenced { obligation: _, address: _, verdict: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.RedTreeRecorded { observation: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } =>
         ClaimedEntryNotClaimed { entry: claim }
-      CommentEdited { comment: _, body: _ } => ClaimedEntryNotClaimed { entry: claim }
-      CommentDeleted { comment: _ } => ClaimedEntryNotClaimed { entry: claim }
-      ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.CommentEdited { comment: _, body: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.CommentDeleted { comment: _ } => ClaimedEntryNotClaimed { entry: claim }
+      gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: _, claim: _, outcome: _ } => ClaimedEntryNotClaimed { entry: claim }
     }
   }
 }
 
-fn claimed_entry_is_a_claim(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> Bool {
+fn claimed_entry_is_a_claim(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> Bool {
   match claimed_entry_read(envs: envs, claim: claim) {
     ClaimedEntryOf { grain: _, envelope: _ } => true
     ClaimedEntryAbsent { entry: _ } => false
@@ -95,77 +72,76 @@ fn claimed_entry_is_a_claim(envs: List<RoadmapEventEnvelope>, claim: RoadmapEven
   }
 }
 
-fn ledger_refusal_reason(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> ClaimHistoryUnestablishedReason {
-  match claim_settlement(envs: envs, claim: claim) {
-    ClaimHistoryUnestablished { reason } => reason
-    ClaimNotSettled => ClaimHistoryUnorderable {}
-    ClaimSettledByResult { by: _ } => ClaimHistoryUnorderable {}
-    ClaimClosedByRelease { by: _ } => ClaimHistoryUnorderable {}
-    ClaimClosedByRetirement { by: _ } => ClaimHistoryUnorderable {}
-    ClaimClosedByAcceptance { by: _ } => ClaimHistoryUnorderable {}
+fn ledger_refusal_reason(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablishedReason {
+  match gunbc.roadmap.roadmap_event_log.claim_settlement(envs: envs, claim: claim) {
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason } => reason
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {}
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {}
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {}
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {}
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {}
   }
 }
 
 fn silent_claim_standing(
-  envs: List<RoadmapEventEnvelope>,
-  claim: RoadmapEventId,
-  read_on: Iso8601CivilDate,
-) -> ClaimStanding {
-  silent_claim_standing_in(pieces: roadmap_decompositions, envs: envs, claim: claim, read_on: read_on)
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+) -> gunbc.roadmap.roadmap_event_log.ClaimStanding {
+  silent_claim_standing_in(pieces: gunbc.roadmap.roadmap_decomposition.roadmap_decompositions, envs: envs, claim: claim, read_on: read_on)
 }
 
 fn silent_claim_standing_in(
-  pieces: List<WorkDecomposition>,
-  envs: List<RoadmapEventEnvelope>,
-  claim: RoadmapEventId,
-  read_on: Iso8601CivilDate,
-) -> ClaimStanding {
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+) -> gunbc.roadmap.roadmap_event_log.ClaimStanding {
   let item_envs = claim_item_envs(envs: envs, claim: claim)
-  match claim_is_open(envs: item_envs, claim: claim) {
-    Absent => ClaimStandingUnestablished { claim: claim, reason: ledger_refusal_reason(envs: item_envs, claim: claim) }
-    Present { value: false } => ClaimNotOpen { claim: claim, settlement: claim_settlement(envs: item_envs, claim: claim) }
+  match gunbc.roadmap.roadmap_event_log.claim_is_open(envs: item_envs, claim: claim) {
+    Absent => gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: claim, reason: ledger_refusal_reason(envs: item_envs, claim: claim) }
+    Present { value: false } => gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: claim, settlement: gunbc.roadmap.roadmap_event_log.claim_settlement(envs: item_envs, claim: claim) }
     Present { value: true } => silent_open_claim_standing_in(pieces: pieces, envs: item_envs, claim: claim, read_on: read_on)
   }
 }
 
-fn claim_item_envs(envs: List<RoadmapEventEnvelope>, claim: RoadmapEventId) -> List<RoadmapEventEnvelope> {
+fn claim_item_envs(envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
   match (filter(envs, e => (e.id as String) == (claim as String))).first() {
     Absent => envs
     Present { value: entry } =>
-      let item_text = entry.event.node as String
-      filter(envs, e => (e.event.node as String) == item_text)
+      filter(envs, e => e.event.identity == entry.event.identity)
   }
 }
 
 fn silent_open_claim_standing_in(
-  pieces: List<WorkDecomposition>,
-  envs: List<RoadmapEventEnvelope>,
-  claim: RoadmapEventId,
-  read_on: Iso8601CivilDate,
-) -> ClaimStanding {
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+) -> gunbc.roadmap.roadmap_event_log.ClaimStanding {
   match claimed_entry_read(envs: envs, claim: claim) {
-    ClaimedEntryAbsent { entry: _ } => ClaimStandingUnestablished {
-      claim: claim, reason: ClaimHistoryNoSuchEntry { entry: claim } }
-    ClaimedEntryNotClaimed { entry: _ } => ClaimStandingUnestablished {
-      claim: claim, reason: ClaimHistoryEntryNotClaimed { entry: claim } }
+    ClaimedEntryAbsent { entry: _ } => gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished {
+      claim: claim, reason: gunbc.roadmap.roadmap_event_log.ClaimHistoryNoSuchEntry { entry: claim } }
+    ClaimedEntryNotClaimed { entry: _ } => gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished {
+      claim: claim, reason: gunbc.roadmap.roadmap_event_log.ClaimHistoryEntryNotClaimed { entry: claim } }
     ClaimedEntryOf { grain: grain, envelope: envelope } =>
-      match claim_day(env: envelope) {
-        Absent => ClaimClockUnreadable { claim: claim, recorded_at: envelope.event.recorded_at }
+      match gunbc.roadmap.roadmap_leaf_realized_duration.claim_day(env: envelope) {
+        Absent => gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: claim, recorded_at: envelope.event.recorded_at }
         Present { value: claimed_on } =>
-          if days_between(from: claimed_on, to: read_on) < 0 {
-            ClaimDayAfterRead { claim: claim, claimed_on: claimed_on, read_on: read_on }
+          if gunbc.roadmap.roadmap_schedule_calendar.days_between(from: claimed_on, to: read_on) < 0 {
+            gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: claim, claimed_on: claimed_on, read_on: read_on }
           } else {
-            match declared_claim_deadline(pieces: pieces, item: envelope.event.node, grain: grain) {
-              DeadlineUndeclared { cause } => ClaimDeadlineUndeclared { claim: claim, cause: cause }
+            match declared_claim_deadline(pieces: pieces, identity: envelope.event.identity, grain: grain) {
+              DeadlineUndeclared { cause } => gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: claim, cause: cause }
               DeadlineDeclared { working_days: declared } => {
-                let elapsed = working_days_between(start: claimed_on, finish: read_on)
-                if prior_exhausted(prior: declared, elapsed: elapsed) {
-                  ClaimSilentPastDeadline {
+                let elapsed = gunbc.roadmap.roadmap_schedule_calendar.working_days_between(start: claimed_on, finish: read_on)
+                if gunbc.roadmap.roadmap_leaf_realized_duration.prior_exhausted(prior: declared, elapsed: elapsed) {
+                  gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline {
                     claim: claim, claimed_on: claimed_on, read_on: read_on,
                     declared_working_days: declared, elapsed_working_days: elapsed,
                   }
                 } else {
-                  ClaimOpenWithinDeadline {
+                  gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline {
                     claim: claim, claimed_on: claimed_on, read_on: read_on,
                     declared_working_days: declared, elapsed_working_days: elapsed,
                     remaining_working_days: declared - elapsed,
@@ -179,70 +155,69 @@ fn silent_open_claim_standing_in(
 }
 
 fn silent_claim_escalation(
-  envs: List<RoadmapEventEnvelope>,
-  claim: RoadmapEventId,
-  read_on: Iso8601CivilDate,
-) -> ReplanEscalation {
-  silent_claim_escalation_in(pieces: roadmap_decompositions, envs: envs, claim: claim, read_on: read_on)
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+) -> gunbc.roadmap.roadmap_event_log.ReplanEscalation {
+  silent_claim_escalation_in(pieces: gunbc.roadmap.roadmap_decomposition.roadmap_decompositions, envs: envs, claim: claim, read_on: read_on)
 }
 
 fn silent_claim_escalation_in(
-  pieces: List<WorkDecomposition>,
-  envs: List<RoadmapEventEnvelope>,
-  claim: RoadmapEventId,
-  read_on: Iso8601CivilDate,
-) -> ReplanEscalation {
-  FromClaimStanding { standing: silent_claim_standing_in(pieces: pieces, envs: envs, claim: claim, read_on: read_on) }
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  claim: gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+) -> gunbc.roadmap.roadmap_event_log.ReplanEscalation {
+  gunbc.roadmap.roadmap_event_log.FromClaimStanding { standing: silent_claim_standing_in(pieces: pieces, envs: envs, claim: claim, read_on: read_on) }
 }
 
-fn silent_claim_escalation_of_standing(standing: ClaimStanding) -> ReplanEscalation {
-  FromClaimStanding { standing: standing }
+fn silent_claim_escalation_of_standing(standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> gunbc.roadmap.roadmap_event_log.ReplanEscalation {
+  gunbc.roadmap.roadmap_event_log.FromClaimStanding { standing: standing }
 }
 
 fn silent_claim_standings_of_item(
-  envs: List<RoadmapEventEnvelope>,
-  item: RoadmapNodeId,
-  read_on: Iso8601CivilDate,
-) -> List<ClaimStanding> {
-  silent_claim_standings_of_item_in(pieces: roadmap_decompositions, envs: envs, item: item, read_on: read_on)
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  identity: gunbc.planning.piece.MintedIdentity,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+) -> std.types.List<gunbc.roadmap.roadmap_event_log.ClaimStanding> {
+  silent_claim_standings_of_item_in(pieces: gunbc.roadmap.roadmap_decomposition.roadmap_decompositions, envs: envs, identity: identity, read_on: read_on)
 }
 
 fn silent_claim_standings_of_item_in(
-  pieces: List<WorkDecomposition>,
-  envs: List<RoadmapEventEnvelope>,
-  item: RoadmapNodeId,
-  read_on: Iso8601CivilDate,
-) -> List<ClaimStanding> {
-  let item_text = item as String
-  let item_envs = filter(envs, e => (e.event.node as String) == item_text)
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>,
+  envs: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  identity: gunbc.planning.piece.MintedIdentity,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate,
+) -> std.types.List<gunbc.roadmap.roadmap_event_log.ClaimStanding> {
+  let item_envs = filter(envs, e => e.event.identity == identity)
   let claimed = filter(item_envs, e => claimed_entry_is_a_claim(envs: item_envs, claim: e.id))
   map(claimed, e => silent_claim_standing_in(pieces: pieces, envs: item_envs, claim: e.id, read_on: read_on))
 }
 
-fn claim_declared_working_days(standing: ClaimStanding) -> Int? {
+fn claim_declared_working_days(standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> Int? {
   match standing {
-    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: declared, elapsed_working_days: _ } =>
+    gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: declared, elapsed_working_days: _ } =>
       Present { value: declared }
-    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: declared, elapsed_working_days: _, remaining_working_days: _ } =>
+    gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: declared, elapsed_working_days: _, remaining_working_days: _ } =>
       Present { value: declared }
-    ClaimNotOpen { claim: _, settlement: _ } => none
-    ClaimDeadlineUndeclared { claim: _, cause: _ } => none
-    ClaimStandingUnestablished { claim: _, reason: _ } => none
-    ClaimClockUnreadable { claim: _, recorded_at: _ } => none
-    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: _, cause: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: _, reason: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: _, recorded_at: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => none
   }
 }
 
-fn claim_elapsed_working_days(standing: ClaimStanding) -> Int? {
+fn claim_elapsed_working_days(standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> Int? {
   match standing {
-    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: elapsed } =>
+    gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: elapsed } =>
       Present { value: elapsed }
-    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: elapsed, remaining_working_days: _ } =>
+    gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: elapsed, remaining_working_days: _ } =>
       Present { value: elapsed }
-    ClaimNotOpen { claim: _, settlement: _ } => none
-    ClaimDeadlineUndeclared { claim: _, cause: _ } => none
-    ClaimStandingUnestablished { claim: _, reason: _ } => none
-    ClaimClockUnreadable { claim: _, recorded_at: _ } => none
-    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: _, cause: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: _, reason: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: _, recorded_at: _ } => none
+    gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => none
   }
 }

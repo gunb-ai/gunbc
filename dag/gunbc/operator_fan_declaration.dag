@@ -1,19 +1,16 @@
 module gunbc.operator_fan_declaration
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.host_identity { HostIdentity }
 
 type OperatorStatement {
-  declarant: NonEmptyStr
-  declared_at: EpochMs
-  prompt: NonEmptyStr
-  quotation: NonEmptyStr
+  declarant: std.types.NonEmptyStr
+  declared_at: std.types.EpochMs
+  prompt: std.types.NonEmptyStr
+  quotation: std.types.NonEmptyStr
 }
 
 type DeclarationScopeRow {
-  host: HostIdentity
-  headers: List<NonEmptyStr>
+  host: product.host_identity.HostIdentity
+  headers: std.types.List<std.types.NonEmptyStr>
 }
 
 type DeclaredFanTopology
@@ -23,20 +20,20 @@ type DeclaredFanTopology
 
 type OperatorFanModelDeclaration {
   statement: OperatorStatement
-  model: DeclarationRef
-  excluded_variant_models: List<NonEmptyStr>
-  scope: List<DeclarationScopeRow>
+  model: std.decl_ref.DeclarationRef
+  excluded_variant_models: std.types.List<std.types.NonEmptyStr>
+  scope: std.types.List<DeclarationScopeRow>
   topology: DeclaredFanTopology
 }
 
 type DeclarationReach
   = DeclarationCoversHeader
-  | DeclarationSilentOnHost { host: HostIdentity }
-  | DeclarationSilentOnHeader { host: HostIdentity, header: NonEmptyStr }
+  | DeclarationSilentOnHost { host: product.host_identity.HostIdentity }
+  | DeclarationSilentOnHeader { host: product.host_identity.HostIdentity, header: std.types.NonEmptyStr }
 
 fn scope_row_for_host(
-  rows: List<DeclarationScopeRow>,
-  host: HostIdentity,
+  rows: std.types.List<DeclarationScopeRow>,
+  host: product.host_identity.HostIdentity,
 ) -> DeclarationScopeRow? {
   fold(
     rows,
@@ -49,14 +46,14 @@ fn scope_row_for_host(
   )
 }
 
-fn headers_contain(headers: List<NonEmptyStr>, header: NonEmptyStr) -> Bool {
+fn headers_contain(headers: std.types.List<std.types.NonEmptyStr>, header: std.types.NonEmptyStr) -> Bool {
   fold(headers, init: false, f: (acc, candidate) => acc || candidate == header)
 }
 
 fn declaration_reach(
   declaration: OperatorFanModelDeclaration,
-  host: HostIdentity,
-  header: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  header: std.types.NonEmptyStr,
 ) -> DeclarationReach {
   match scope_row_for_host(rows: declaration.scope, host: host) {
     none => DeclarationSilentOnHost { host: host }
@@ -87,10 +84,10 @@ fn declaration_establishes_one_fan_per_header(
   }
 }
 
-data arctic_p8_pwm_pst_ref: DeclarationRef = DeclarationRef {
+data arctic_p8_pwm_pst_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.fans.arctic",
   decl_name: "arctic_p8_pwm_pst_catalog",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
 data arctic_p8_2u_chassis_declaration: OperatorFanModelDeclaration = OperatorFanModelDeclaration {
@@ -103,8 +100,8 @@ data arctic_p8_2u_chassis_declaration: OperatorFanModelDeclaration = OperatorFan
   model: arctic_p8_pwm_pst_ref,
   excluded_variant_models: ["P8 PWM PST CO"],
   scope: [
-    DeclarationScopeRow { host: "srv3", headers: ["FAN3", "FAN4", "FAN5"] },
-    DeclarationScopeRow { host: "srv4", headers: ["FAN2", "FAN3", "FAN4"] },
+    DeclarationScopeRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, headers: ["FAN3", "FAN4", "FAN5"] },
+    DeclarationScopeRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, headers: ["FAN2", "FAN3", "FAN4"] },
   ],
   topology: NotDaisyChained,
 }

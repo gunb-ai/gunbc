@@ -1,247 +1,168 @@
 module test.claim.compiler_frontend_program_status_witness
 
-import std.types { NonEmptyStr }
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.witness_admission { DiscoverySelection, NoConsumer }
-import gunbc.compiler_frontend_program_interlock {
-  ProgramMilestone,
-  milestone_prerequisites,
-  SelfHostWholeCorpusPopulationDerived,
-  SelfHostRatchetObservationEnrolled,
-  SelfHostEmitterProducesEveryRetainedArtifact,
-  SelfHostRatchetGateEnrolled,
-  SelfHostCorpusEmitsCleanly,
-  SelfHostCargoPhaseEnrolled,
-  SelfHostNativeRouteRequiredLane,
-  SelfHostSeedRetirement,
-  milestone_label,
-}
-import gunbc.rung_drop { RungDrop, Standing, Retired, TypedDeclaration, RetiredTypedDeclaration, Enumerated, DeletedWithoutReplacement }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_drop.v2_native_route_off_the_merge_path { v2_native_route_off_the_merge_path }
-import v2.compiler.self_host.stage0_crate_layout { emitter_produced_divergent_registrations }
-import gunbc.compiler_frontend_program_status {
-  milestone_missing_instruments,
-  SeedDeletionObservation,
-  ScopedClosureEmitReceipt,
-  standing_rung_drop_outstanding,
-  MilestoneStanding,
-  Clear,
-  Outstanding,
-  NotDerivable,
-  MissingInstrument,
-  PhaseCargoExecutionFact,
-  LiveTreeCompilePhaseMeasurement,
-  RosterCandidateSetWithoutCorpusScan,
-  missing_instrument_label,
-  needs,
-  all_missing_instruments,
-  conditionally_awaited_instruments,
-  InstrumentObstacle,
-  NotBuilt,
-  RefusedByAuthority,
-  NotBuiltRefusalFalsified,
-  missing_instrument_obstacle,
-  instrument_obstacle_label,
-  StandingCensus,
-  standing_census,
-  milestone_row,
-  program_standing_census,
-  milestones_awaiting,
-  missing_instrument_label,
-  Startability,
-  StartablePrerequisitesClear,
-  BlockedOnPrerequisites,
-  StartabilityNotDerivable,
-  observe_outstanding,
-  standing_from_evidence,
-  MilestoneStandingClass,
-  ClassClear,
-  ClassOutstanding,
-  ClassNotDerivable,
-  StandingRow,
-  DerivableOnlyViaPrerequisites,
-  StartabilityClass,
-  ClassStartable,
-  ClassBlockedKnownOnly,
-  ClassNotDerivableOnly,
-  ClassBlockedAndNotFullyDerivable,
-  startability_class,
-  standing_census_from_rows,
-  standing_class,
-  standing_class_label,
-  milestone_status,
-  milestone_startability,
-  startability_from_populations,
-  startability_class_label,
-  program_milestones,
-  report,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn standing_is(s: gunbc.compiler_frontend_program_status.MilestoneStanding, want: gunbc.compiler_frontend_program_status.MilestoneStandingClass) -> Bool {
+  gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.standing_class(s: s)) == gunbc.compiler_frontend_program_status.standing_class_label(c: want)
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn standing_is(s: MilestoneStanding, want: MilestoneStandingClass) -> Bool {
-  standing_class_label(c: standing_class(s: s)) == standing_class_label(c: want)
-}
-
-fn standing_outstanding_members(s: MilestoneStanding) -> List<String> {
+fn standing_outstanding_members(s: gunbc.compiler_frontend_program_status.MilestoneStanding) -> List<String> {
   match s {
-    Clear { evidence: _ } => []
-    Outstanding { evidence } => evidence.outstanding
-    NotDerivable { why: _, cause: _ } => []
+    gunbc.compiler_frontend_program_status.Clear { evidence: _ } => []
+    gunbc.compiler_frontend_program_status.Outstanding { evidence } => evidence.outstanding
+    gunbc.compiler_frontend_program_status.NotDerivable { why: _, cause: _ } => []
   }
 }
 
 test fn an_empty_observed_population_is_clear() -> Bool {
-  standing_is(want: ClassClear, s: standing_from_evidence(
-      e: observe_outstanding(subject: "fixture" as NonEmptyStr, outstanding: [])
+  standing_is(want: gunbc.compiler_frontend_program_status.ClassClear, s: gunbc.compiler_frontend_program_status.standing_from_evidence(
+      e: gunbc.compiler_frontend_program_status.observe_outstanding(subject: "fixture" as std.types.NonEmptyStr, outstanding: [])
     )
   )
 }
 
 test fn a_populated_observation_is_outstanding_not_clear() -> Bool {
-  let s = standing_from_evidence(
-    e: observe_outstanding(subject: "fixture" as NonEmptyStr, outstanding: ["planted-member"])
+  let s = gunbc.compiler_frontend_program_status.standing_from_evidence(
+    e: gunbc.compiler_frontend_program_status.observe_outstanding(subject: "fixture" as std.types.NonEmptyStr, outstanding: ["planted-member"])
   )
-  standing_is(want: ClassOutstanding, s: s)
+  standing_is(want: gunbc.compiler_frontend_program_status.ClassOutstanding, s: s)
     && count(standing_outstanding_members(s: s)) == 1
 }
 
 test fn the_emitter_population_unions_both_of_its_rosters() -> Bool {
   standing_agrees_with_population(
-    s: milestone_status(m: SelfHostEmitterProducesEveryRetainedArtifact),
+    s: gunbc.compiler_frontend_program_status.milestone_status(m: gunbc.compiler_frontend_program_interlock.SelfHostEmitterProducesEveryRetainedArtifact),
     expected: emitter_expected_members())
 }
 
-fn standing_agrees_with_population(s: MilestoneStanding, expected: List<String>) -> Bool {
+fn standing_agrees_with_population(s: gunbc.compiler_frontend_program_status.MilestoneStanding, expected: List<String>) -> Bool {
   match s {
-    Clear { evidence } => count(expected) == 0 && count(evidence.outstanding) == 0
-    Outstanding { evidence } =>
+    gunbc.compiler_frontend_program_status.Clear { evidence } => count(expected) == 0 && count(evidence.outstanding) == 0
+    gunbc.compiler_frontend_program_status.Outstanding { evidence } =>
       count(expected) > 0
         && count(evidence.outstanding) == count(expected)
         && all(expected, e => any(evidence.outstanding, m => m == e))
-    NotDerivable { why: _, cause: _ } => false
+    gunbc.compiler_frontend_program_status.NotDerivable { why: _, cause: _ } => false
   }
 }
 
 fn emitter_expected_members() -> List<String> {
-  emitter_produced_divergent_registrations
+  v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_registrations
     |> map(row => concat("stage0-divergent:", row.basename))
 }
 
 test fn a_standing_agrees_only_when_its_class_matches_its_population() -> Bool {
-  let empty_evidence = observe_outstanding(subject: "fixture" as NonEmptyStr, outstanding: [])
-  let one_member = observe_outstanding(subject: "fixture" as NonEmptyStr, outstanding: ["m"])
-  standing_agrees_with_population(s: Clear { evidence: empty_evidence }, expected: [])
-    && standing_agrees_with_population(s: Outstanding { evidence: one_member }, expected: ["m"])
-    && !standing_agrees_with_population(s: Clear { evidence: one_member }, expected: [])
-    && !standing_agrees_with_population(s: Outstanding { evidence: empty_evidence }, expected: [])
+  let empty_evidence = gunbc.compiler_frontend_program_status.observe_outstanding(subject: "fixture" as std.types.NonEmptyStr, outstanding: [])
+  let one_member = gunbc.compiler_frontend_program_status.observe_outstanding(subject: "fixture" as std.types.NonEmptyStr, outstanding: ["m"])
+  standing_agrees_with_population(s: gunbc.compiler_frontend_program_status.Clear { evidence: empty_evidence }, expected: [])
+    && standing_agrees_with_population(s: gunbc.compiler_frontend_program_status.Outstanding { evidence: one_member }, expected: ["m"])
+    && !standing_agrees_with_population(s: gunbc.compiler_frontend_program_status.Clear { evidence: one_member }, expected: [])
+    && !standing_agrees_with_population(s: gunbc.compiler_frontend_program_status.Outstanding { evidence: empty_evidence }, expected: [])
 }
 
 test fn a_not_derivable_standing_never_agrees() -> Bool {
   !standing_agrees_with_population(
-    s: NotDerivable { why: "fixture" as NonEmptyStr, cause: DerivableOnlyViaPrerequisites },
+    s: gunbc.compiler_frontend_program_status.NotDerivable { why: "fixture" as std.types.NonEmptyStr, cause: gunbc.compiler_frontend_program_status.DerivableOnlyViaPrerequisites },
     expected: [])
     && !standing_agrees_with_population(
-         s: NotDerivable { why: "fixture" as NonEmptyStr, cause: DerivableOnlyViaPrerequisites },
+         s: gunbc.compiler_frontend_program_status.NotDerivable { why: "fixture" as std.types.NonEmptyStr, cause: gunbc.compiler_frontend_program_status.DerivableOnlyViaPrerequisites },
          expected: ["m"])
 }
 
 test fn the_ratchet_observation_milestone_records_its_deletion() -> Bool {
   standing_is(
-    s: milestone_status(m: SelfHostRatchetObservationEnrolled),
-    want: ClassNotDerivable
+    s: gunbc.compiler_frontend_program_status.milestone_status(m: gunbc.compiler_frontend_program_interlock.SelfHostRatchetObservationEnrolled),
+    want: gunbc.compiler_frontend_program_status.ClassNotDerivable
   )
     && any(
-      milestone_missing_instruments(m: SelfHostRatchetObservationEnrolled),
-      i => missing_instrument_label(i: i)
-        == missing_instrument_label(i: RosterCandidateSetWithoutCorpusScan)
+      gunbc.compiler_frontend_program_status.milestone_missing_instruments(m: gunbc.compiler_frontend_program_interlock.SelfHostRatchetObservationEnrolled),
+      i => gunbc.compiler_frontend_program_status.missing_instrument_label(i: i)
+        == gunbc.compiler_frontend_program_status.missing_instrument_label(i: gunbc.compiler_frontend_program_status.RosterCandidateSetWithoutCorpusScan)
     )
 }
 
 test fn the_native_route_milestone_is_wired_to_its_drop_row() -> Bool {
   standing_agrees_with_population(
-    s: milestone_status(m: SelfHostNativeRouteRequiredLane),
-    expected: standing_rung_drop_outstanding(drop: v2_native_route_off_the_merge_path))
+    s: gunbc.compiler_frontend_program_status.milestone_status(m: gunbc.compiler_frontend_program_interlock.SelfHostNativeRouteRequiredLane),
+    expected: gunbc.compiler_frontend_program_status.standing_rung_drop_outstanding(drop: gunbc.rung_drop.v2_native_route_off_the_merge_path.v2_native_route_off_the_merge_path))
 }
 
 test fn the_native_route_fold_answers_both_ways() -> Bool {
-  let retired = RungDrop {
-    identity: "fixture_native_route_drop" as NonEmptyStr,
+  let retired = gunbc.rung_drop.RungDrop {
+    identity: "fixture_native_route_drop" as std.types.NonEmptyStr,
     subject: "fixture",
     declared: "2026-09-12",
-    standing: Retired {
-      trigger_fired: "fixture" as NonEmptyStr,
-      declaration: RetiredTypedDeclaration {
-        previous: MechanicallyPreventable,
-        temporary: Mitigatable,
-        reason: DeletedWithoutReplacement,
-        population_at_retirement: Enumerated { members: FreeSemigroup { head: "fixture", tail: [] } },
+    standing: gunbc.rung_drop.Retired {
+      trigger_fired: "fixture" as std.types.NonEmptyStr,
+      declaration: gunbc.rung_drop.RetiredTypedDeclaration {
+        previous: gunbc.guarantee_rung.MechanicallyPreventable,
+        temporary: gunbc.guarantee_rung.Mitigatable,
+        reason: gunbc.rung_drop.DeletedWithoutReplacement,
+        population_at_retirement: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "fixture", tail: [] } },
         restoration_trigger: "fixture",
       },
     },
   }
-  let standing = RungDrop {
+  let standing = gunbc.rung_drop.RungDrop {
     identity: retired.identity,
     subject: retired.subject,
     declared: retired.declared,
-    standing: Standing {
-      declaration: TypedDeclaration {
-        previous: MechanicallyPreventable,
-        temporary: Mitigatable,
-        reason: DeletedWithoutReplacement,
-        population: Enumerated { members: FreeSemigroup { head: "fixture", tail: [] } },
+    standing: gunbc.rung_drop.Standing {
+      declaration: gunbc.rung_drop.TypedDeclaration {
+        previous: gunbc.guarantee_rung.MechanicallyPreventable,
+        temporary: gunbc.guarantee_rung.Mitigatable,
+        reason: gunbc.rung_drop.DeletedWithoutReplacement,
+        population: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "fixture", tail: [] } },
         restoration_trigger: "fixture",
       },
     },
   }
-  let open = standing_rung_drop_outstanding(drop: standing)
-  count(standing_rung_drop_outstanding(drop: retired)) == 0
+  let open = gunbc.compiler_frontend_program_status.standing_rung_drop_outstanding(drop: standing)
+  count(gunbc.compiler_frontend_program_status.standing_rung_drop_outstanding(drop: retired)) == 0
     && count(open) == 1
     && any(open, o => o == "fixture_native_route_drop")
 }
 
 test fn seed_retirement_awaits_an_instrument_rather_than_only_its_prerequisites() -> Bool {
-  any(milestone_missing_instruments(m: SelfHostSeedRetirement),
-      i => missing_instrument_label(i: i) == missing_instrument_label(i: SeedDeletionObservation))
+  any(gunbc.compiler_frontend_program_status.milestone_missing_instruments(m: gunbc.compiler_frontend_program_interlock.SelfHostSeedRetirement),
+      i => gunbc.compiler_frontend_program_status.missing_instrument_label(i: i) == gunbc.compiler_frontend_program_status.missing_instrument_label(i: gunbc.compiler_frontend_program_status.SeedDeletionObservation))
 }
 
-fn milestone_in(ms: List<ProgramMilestone>, want: ProgramMilestone) -> Bool {
-  any(ms, m => (milestone_label(m: m) as String) == (milestone_label(m: want) as String))
+fn milestone_in(ms: List<gunbc.compiler_frontend_program_interlock.ProgramMilestone>, want: gunbc.compiler_frontend_program_interlock.ProgramMilestone) -> Bool {
+  any(ms, m => (gunbc.compiler_frontend_program_interlock.milestone_label(m: m) as String) == (gunbc.compiler_frontend_program_interlock.milestone_label(m: want) as String))
 }
 
-fn expected_startability(m: ProgramMilestone) -> Startability {
-  let prereqs = milestone_prerequisites(m: m)
-  startability_from_populations(
+fn expected_startability(m: gunbc.compiler_frontend_program_interlock.ProgramMilestone) -> gunbc.compiler_frontend_program_status.Startability {
+  let prereqs = gunbc.compiler_frontend_program_interlock.milestone_prerequisites(m: m)
+  gunbc.compiler_frontend_program_status.startability_from_populations(
     unanswerable: prereqs
-      |> filter(p => standing_class_label(c: standing_class(s: milestone_status(m: p))) == standing_class_label(c: ClassNotDerivable))
-      |> map(p => milestone_label(m: p)),
+      |> filter(p => gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.standing_class(s: gunbc.compiler_frontend_program_status.milestone_status(m: p))) == gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.ClassNotDerivable))
+      |> map(p => gunbc.compiler_frontend_program_interlock.milestone_label(m: p)),
     blocking: prereqs
-      |> filter(p => standing_class_label(c: standing_class(s: milestone_status(m: p))) == standing_class_label(c: ClassOutstanding))
-      |> map(p => milestone_label(m: p)))
+      |> filter(p => gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.standing_class(s: gunbc.compiler_frontend_program_status.milestone_status(m: p))) == gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.ClassOutstanding))
+      |> map(p => gunbc.compiler_frontend_program_interlock.milestone_label(m: p)))
 }
 
-fn startability_unanswerable_members(s: Startability) -> List<String> {
+fn startability_unanswerable_members(s: gunbc.compiler_frontend_program_status.Startability) -> List<String> {
   match s {
-    StartablePrerequisitesClear => []
-    BlockedOnPrerequisites { blocking: _ } => []
-    StartabilityNotDerivable { unanswerable, blocking: _ } => unanswerable
+    gunbc.compiler_frontend_program_status.StartablePrerequisitesClear => []
+    gunbc.compiler_frontend_program_status.BlockedOnPrerequisites { blocking: _ } => []
+    gunbc.compiler_frontend_program_status.StartabilityNotDerivable { unanswerable, blocking: _ } => unanswerable
   }
 }
 
-fn startability_blocking_members(s: Startability) -> List<String> {
+fn startability_blocking_members(s: gunbc.compiler_frontend_program_status.Startability) -> List<String> {
   match s {
-    StartablePrerequisitesClear => []
-    BlockedOnPrerequisites { blocking } => blocking
-    StartabilityNotDerivable { unanswerable: _, blocking } => blocking
+    gunbc.compiler_frontend_program_status.StartablePrerequisitesClear => []
+    gunbc.compiler_frontend_program_status.BlockedOnPrerequisites { blocking } => blocking
+    gunbc.compiler_frontend_program_status.StartabilityNotDerivable { unanswerable: _, blocking } => blocking
   }
 }
 
-fn startability_matches(a: Startability, b: Startability) -> Bool {
-  startability_class_label(c: startability_class(s: a))
-      == startability_class_label(c: startability_class(s: b))
+fn startability_matches(a: gunbc.compiler_frontend_program_status.Startability, b: gunbc.compiler_frontend_program_status.Startability) -> Bool {
+  gunbc.compiler_frontend_program_status.startability_class_label(c: gunbc.compiler_frontend_program_status.startability_class(s: a))
+      == gunbc.compiler_frontend_program_status.startability_class_label(c: gunbc.compiler_frontend_program_status.startability_class(s: b))
     && count(startability_unanswerable_members(s: a)) == count(startability_unanswerable_members(s: b))
     && all(startability_unanswerable_members(s: b),
          x => any(startability_unanswerable_members(s: a), y => y == x))
@@ -251,58 +172,58 @@ fn startability_matches(a: Startability, b: Startability) -> Bool {
 }
 
 test fn every_milestone_startability_agrees_with_its_prerequisite_standings() -> Bool {
-  all(program_milestones,
-    m => startability_matches(a: milestone_startability(m: m), b: expected_startability(m: m)))
+  all(gunbc.compiler_frontend_program_status.program_milestones,
+    m => startability_matches(a: gunbc.compiler_frontend_program_status.milestone_startability(m: m), b: expected_startability(m: m)))
 }
 
 test fn a_milestone_with_no_prerequisites_is_startable() -> Bool {
-  match milestone_startability(m: SelfHostWholeCorpusPopulationDerived) {
-    StartablePrerequisitesClear => true
-    BlockedOnPrerequisites { blocking: _ } => false
-    StartabilityNotDerivable { unanswerable: _, blocking: _ } => false
+  match gunbc.compiler_frontend_program_status.milestone_startability(m: gunbc.compiler_frontend_program_interlock.SelfHostWholeCorpusPopulationDerived) {
+    gunbc.compiler_frontend_program_status.StartablePrerequisitesClear => true
+    gunbc.compiler_frontend_program_status.BlockedOnPrerequisites { blocking: _ } => false
+    gunbc.compiler_frontend_program_status.StartabilityNotDerivable { unanswerable: _, blocking: _ } => false
   }
 }
 
 test fn the_milestone_roster_entries_are_distinct() -> Bool {
-  let labels = program_milestones |> map(m => milestone_label(m: m))
+  let labels = gunbc.compiler_frontend_program_status.program_milestones |> map(m => gunbc.compiler_frontend_program_interlock.milestone_label(m: m))
   all(labels, l => count(labels |> filter(other => other == l)) == 1)
 }
 
 test fn the_report_renders() -> Bool {
-  report() != ""
+  gunbc.compiler_frontend_program_status.report() != ""
 }
 
 test fn every_declared_instrument_is_distinct_and_awaited() -> Bool {
-  let labels = all_missing_instruments |> map(i => missing_instrument_label(i: i))
+  let labels = gunbc.compiler_frontend_program_status.all_missing_instruments |> map(i => gunbc.compiler_frontend_program_status.missing_instrument_label(i: i))
   all(labels, l => count(labels |> filter(other => other == l)) == 1)
-    && all(all_missing_instruments,
-         i => count(milestones_awaiting(i: i)) > 0
-           || any(conditionally_awaited_instruments, c => missing_instrument_label(i: c) == missing_instrument_label(i: i)))
+    && all(gunbc.compiler_frontend_program_status.all_missing_instruments,
+         i => count(gunbc.compiler_frontend_program_status.milestones_awaiting(i: i)) > 0
+           || any(gunbc.compiler_frontend_program_status.conditionally_awaited_instruments, c => gunbc.compiler_frontend_program_status.missing_instrument_label(i: c) == gunbc.compiler_frontend_program_status.missing_instrument_label(i: i)))
 }
 
 test fn the_obstacle_axis_renders_its_three_arms_distinguishably() -> Bool {
-  let unbuilt = NotBuilt
-  let refused = RefusedByAuthority {
-    authority: decl_ref(module_path: "gunbc.compiler_frontend_program_status", decl_name: "instrument_obstacle_label"),
-    why: "fixture" as NonEmptyStr,
+  let unbuilt = gunbc.compiler_frontend_program_status.NotBuilt
+  let refused = gunbc.compiler_frontend_program_status.RefusedByAuthority {
+    authority: std.decl_ref.decl_ref(module_path: "gunbc.compiler_frontend_program_status", decl_name: "instrument_obstacle_label"),
+    why: "fixture" as std.types.NonEmptyStr,
   }
-  let falsified = NotBuiltRefusalFalsified {
-    authority: decl_ref(module_path: "gunbc.compiler_frontend_program_status", decl_name: "instrument_obstacle_label"),
-    falsified_by: "fixture" as NonEmptyStr,
+  let falsified = gunbc.compiler_frontend_program_status.NotBuiltRefusalFalsified {
+    authority: std.decl_ref.decl_ref(module_path: "gunbc.compiler_frontend_program_status", decl_name: "instrument_obstacle_label"),
+    falsified_by: "fixture" as std.types.NonEmptyStr,
   }
-  instrument_obstacle_label(o: unbuilt) != instrument_obstacle_label(o: refused)
-    && instrument_obstacle_label(o: unbuilt) != instrument_obstacle_label(o: falsified)
-    && instrument_obstacle_label(o: refused) != instrument_obstacle_label(o: falsified)
-    && instrument_obstacle_label(o: unbuilt) != ""
-    && instrument_obstacle_label(o: refused) != ""
-    && instrument_obstacle_label(o: falsified) != ""
+  gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: unbuilt) != gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: refused)
+    && gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: unbuilt) != gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: falsified)
+    && gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: refused) != gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: falsified)
+    && gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: unbuilt) != ""
+    && gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: refused) != ""
+    && gunbc.compiler_frontend_program_status.instrument_obstacle_label(o: falsified) != ""
 }
 
 test fn the_census_counts_authored_rows_exactly() -> Bool {
-  let c = standing_census_from_rows(rows: [
-    StandingRow { standing: ClassOutstanding, startability: ClassStartable },
-    StandingRow { standing: ClassNotDerivable, startability: ClassStartable },
-    StandingRow { standing: ClassClear, startability: ClassBlockedKnownOnly },
+  let c = gunbc.compiler_frontend_program_status.standing_census_from_rows(rows: [
+    gunbc.compiler_frontend_program_status.StandingRow { standing: gunbc.compiler_frontend_program_status.ClassOutstanding, startability: gunbc.compiler_frontend_program_status.ClassStartable },
+    gunbc.compiler_frontend_program_status.StandingRow { standing: gunbc.compiler_frontend_program_status.ClassNotDerivable, startability: gunbc.compiler_frontend_program_status.ClassStartable },
+    gunbc.compiler_frontend_program_status.StandingRow { standing: gunbc.compiler_frontend_program_status.ClassClear, startability: gunbc.compiler_frontend_program_status.ClassBlockedKnownOnly },
   ])
   c.milestones == 3
     && c.clear == 1
@@ -315,10 +236,10 @@ test fn the_census_counts_authored_rows_exactly() -> Bool {
 }
 
 test fn the_census_separates_the_two_not_derivable_startability_classes() -> Bool {
-  let c = standing_census_from_rows(rows: [
-    StandingRow { standing: ClassNotDerivable, startability: ClassNotDerivableOnly },
-    StandingRow { standing: ClassNotDerivable, startability: ClassBlockedAndNotFullyDerivable },
-    StandingRow { standing: ClassNotDerivable, startability: ClassBlockedAndNotFullyDerivable },
+  let c = gunbc.compiler_frontend_program_status.standing_census_from_rows(rows: [
+    gunbc.compiler_frontend_program_status.StandingRow { standing: gunbc.compiler_frontend_program_status.ClassNotDerivable, startability: gunbc.compiler_frontend_program_status.ClassNotDerivableOnly },
+    gunbc.compiler_frontend_program_status.StandingRow { standing: gunbc.compiler_frontend_program_status.ClassNotDerivable, startability: gunbc.compiler_frontend_program_status.ClassBlockedAndNotFullyDerivable },
+    gunbc.compiler_frontend_program_status.StandingRow { standing: gunbc.compiler_frontend_program_status.ClassNotDerivable, startability: gunbc.compiler_frontend_program_status.ClassBlockedAndNotFullyDerivable },
   ])
   c.milestones == 3
     && c.not_derivable == 3
@@ -329,46 +250,46 @@ test fn the_census_separates_the_two_not_derivable_startability_classes() -> Boo
 }
 
 test fn a_live_milestone_row_agrees_with_its_own_folds() -> Bool {
-  all(program_milestones, m =>
-    standing_class_label(c: milestone_row(m: m).standing)
-      == standing_class_label(c: standing_class(s: milestone_status(m: m)))
-    && startability_class_label(c: milestone_row(m: m).startability)
-      == startability_class_label(c: startability_class(s: milestone_startability(m: m))))
+  all(gunbc.compiler_frontend_program_status.program_milestones, m =>
+    gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.milestone_row(m: m).standing)
+      == gunbc.compiler_frontend_program_status.standing_class_label(c: gunbc.compiler_frontend_program_status.standing_class(s: gunbc.compiler_frontend_program_status.milestone_status(m: m)))
+    && gunbc.compiler_frontend_program_status.startability_class_label(c: gunbc.compiler_frontend_program_status.milestone_row(m: m).startability)
+      == gunbc.compiler_frontend_program_status.startability_class_label(c: gunbc.compiler_frontend_program_status.startability_class(s: gunbc.compiler_frontend_program_status.milestone_startability(m: m))))
 }
 
 test fn the_live_census_partitions_on_both_axes() -> Bool {
-  let c = program_standing_census()
-  c.milestones == count(program_milestones)
+  let c = gunbc.compiler_frontend_program_status.program_standing_census()
+  c.milestones == count(gunbc.compiler_frontend_program_status.program_milestones)
     && c.clear + c.outstanding + c.not_derivable == c.milestones
     && c.startable + c.blocked_known_only + c.not_derivable_only
          + c.blocked_and_not_fully_derivable == c.milestones
 }
 
 test fn the_four_direct_prerequisite_states_are_each_exhibited() -> Bool {
-  startability_class_label(c: startability_class(s: startability_from_populations(unanswerable: [], blocking: [])))
+  gunbc.compiler_frontend_program_status.startability_class_label(c: gunbc.compiler_frontend_program_status.startability_class(s: gunbc.compiler_frontend_program_status.startability_from_populations(unanswerable: [], blocking: [])))
       == "STARTABLE"
-    && startability_class_label(c: startability_class(s: startability_from_populations(unanswerable: [], blocking: ["p"])))
+    && gunbc.compiler_frontend_program_status.startability_class_label(c: gunbc.compiler_frontend_program_status.startability_class(s: gunbc.compiler_frontend_program_status.startability_from_populations(unanswerable: [], blocking: ["p"])))
       == "BLOCKED-KNOWN-ONLY"
-    && startability_class_label(c: startability_class(s: startability_from_populations(unanswerable: ["u"], blocking: [])))
+    && gunbc.compiler_frontend_program_status.startability_class_label(c: gunbc.compiler_frontend_program_status.startability_class(s: gunbc.compiler_frontend_program_status.startability_from_populations(unanswerable: ["u"], blocking: [])))
       == "NOT-DERIVABLE-ONLY"
-    && startability_class_label(c: startability_class(s: startability_from_populations(unanswerable: ["u"], blocking: ["p"])))
+    && gunbc.compiler_frontend_program_status.startability_class_label(c: gunbc.compiler_frontend_program_status.startability_class(s: gunbc.compiler_frontend_program_status.startability_from_populations(unanswerable: ["u"], blocking: ["p"])))
       == "BLOCKED-AND-NOT-FULLY-DERIVABLE"
 }
 
 test fn an_outstanding_only_prerequisite_names_its_blocker() -> Bool {
-  match startability_from_populations(unanswerable: [], blocking: ["the emitter milestone"]) {
-    StartablePrerequisitesClear => false
-    BlockedOnPrerequisites { blocking } =>
+  match gunbc.compiler_frontend_program_status.startability_from_populations(unanswerable: [], blocking: ["the emitter milestone"]) {
+    gunbc.compiler_frontend_program_status.StartablePrerequisitesClear => false
+    gunbc.compiler_frontend_program_status.BlockedOnPrerequisites { blocking } =>
       count(blocking) == 1 && any(blocking, b => b == "the emitter milestone")
-    StartabilityNotDerivable { unanswerable: _, blocking: _ } => false
+    gunbc.compiler_frontend_program_status.StartabilityNotDerivable { unanswerable: _, blocking: _ } => false
   }
 }
 
 test fn a_mixed_prerequisite_set_preserves_both_identities() -> Bool {
-  match startability_from_populations(unanswerable: ["unmeasured corpus"], blocking: ["the emitter milestone"]) {
-    StartablePrerequisitesClear => false
-    BlockedOnPrerequisites { blocking: _ } => false
-    StartabilityNotDerivable { unanswerable, blocking } =>
+  match gunbc.compiler_frontend_program_status.startability_from_populations(unanswerable: ["unmeasured corpus"], blocking: ["the emitter milestone"]) {
+    gunbc.compiler_frontend_program_status.StartablePrerequisitesClear => false
+    gunbc.compiler_frontend_program_status.BlockedOnPrerequisites { blocking: _ } => false
+    gunbc.compiler_frontend_program_status.StartabilityNotDerivable { unanswerable, blocking } =>
       count(unanswerable) == 1
         && any(unanswerable, u => u == "unmeasured corpus")
         && count(blocking) == 1
@@ -377,48 +298,48 @@ test fn a_mixed_prerequisite_set_preserves_both_identities() -> Bool {
 }
 
 test fn a_retired_census_milestone_never_reads_clear_off_its_historical_series() -> Bool {
-  match milestone_status(m: SelfHostWholeCorpusPopulationDerived) {
-    Clear { evidence: _ } => false
-    Outstanding { evidence: _ } => false
-    NotDerivable { why: _, cause: _ } => true
+  match gunbc.compiler_frontend_program_status.milestone_status(m: gunbc.compiler_frontend_program_interlock.SelfHostWholeCorpusPopulationDerived) {
+    gunbc.compiler_frontend_program_status.Clear { evidence: _ } => false
+    gunbc.compiler_frontend_program_status.Outstanding { evidence: _ } => false
+    gunbc.compiler_frontend_program_status.NotDerivable { why: _, cause: _ } => true
   }
 }
 
 test fn the_scoped_self_host_milestone_awaits_its_own_receipt() -> Bool {
-  match milestone_status(m: SelfHostCorpusEmitsCleanly) {
-    Clear { evidence: _ } => false
-    Outstanding { evidence: _ } => false
-    NotDerivable { why: _, cause: _ } =>
-      any(milestone_missing_instruments(m: SelfHostCorpusEmitsCleanly),
-        i => missing_instrument_label(i: i) == missing_instrument_label(i: ScopedClosureEmitReceipt))
+  match gunbc.compiler_frontend_program_status.milestone_status(m: gunbc.compiler_frontend_program_interlock.SelfHostCorpusEmitsCleanly) {
+    gunbc.compiler_frontend_program_status.Clear { evidence: _ } => false
+    gunbc.compiler_frontend_program_status.Outstanding { evidence: _ } => false
+    gunbc.compiler_frontend_program_status.NotDerivable { why: _, cause: _ } =>
+      any(gunbc.compiler_frontend_program_status.milestone_missing_instruments(m: gunbc.compiler_frontend_program_interlock.SelfHostCorpusEmitsCleanly),
+        i => gunbc.compiler_frontend_program_status.missing_instrument_label(i: i) == gunbc.compiler_frontend_program_status.missing_instrument_label(i: gunbc.compiler_frontend_program_status.ScopedClosureEmitReceipt))
   }
 }
 
-fn obstacle_cites_the_census_retirement(o: InstrumentObstacle) -> Bool {
+fn obstacle_cites_the_census_retirement(o: gunbc.compiler_frontend_program_status.InstrumentObstacle) -> Bool {
   match o {
-    RefusedByAuthority { authority, why: _ } =>
+    gunbc.compiler_frontend_program_status.RefusedByAuthority { authority, why: _ } =>
       authority.module_path as String == "gunbc.design_ruling"
         && authority.decl_name as String == "bad_process_is_worse_than_no_process"
-    NotBuilt => false
-    NotBuiltRefusalFalsified { authority: _, falsified_by: _ } => false
+    gunbc.compiler_frontend_program_status.NotBuilt => false
+    gunbc.compiler_frontend_program_status.NotBuiltRefusalFalsified { authority: _, falsified_by: _ } => false
   }
 }
 
 test fn the_retired_census_instruments_are_refused_by_the_ruling_not_unbuilt() -> Bool {
-  obstacle_cites_the_census_retirement(o: missing_instrument_obstacle(i: LiveTreeCompilePhaseMeasurement))
+  obstacle_cites_the_census_retirement(o: gunbc.compiler_frontend_program_status.missing_instrument_obstacle(i: gunbc.compiler_frontend_program_status.LiveTreeCompilePhaseMeasurement))
 }
 
 test fn an_unretired_instrument_keeps_its_own_obstacle() -> Bool {
-  !obstacle_cites_the_census_retirement(o: missing_instrument_obstacle(i: PhaseCargoExecutionFact))
+  !obstacle_cites_the_census_retirement(o: gunbc.compiler_frontend_program_status.missing_instrument_obstacle(i: gunbc.compiler_frontend_program_status.PhaseCargoExecutionFact))
 }
 
 test fn the_census_edge_is_gone_and_its_sibling_stays() -> Bool {
-  !milestone_in(ms: milestone_prerequisites(m: SelfHostRatchetGateEnrolled), want: SelfHostWholeCorpusPopulationDerived)
-    && milestone_in(ms: milestone_prerequisites(m: SelfHostRatchetGateEnrolled), want: SelfHostCargoPhaseEnrolled)
+  !milestone_in(ms: gunbc.compiler_frontend_program_interlock.milestone_prerequisites(m: gunbc.compiler_frontend_program_interlock.SelfHostRatchetGateEnrolled), want: gunbc.compiler_frontend_program_interlock.SelfHostWholeCorpusPopulationDerived)
+    && milestone_in(ms: gunbc.compiler_frontend_program_interlock.milestone_prerequisites(m: gunbc.compiler_frontend_program_interlock.SelfHostRatchetGateEnrolled), want: gunbc.compiler_frontend_program_interlock.SelfHostCargoPhaseEnrolled)
 }
 
 test fn the_native_gate_milestone_is_pending_not_refused_by_the_census_retirement() -> Bool {
-  standing_is(want: ClassOutstanding, s: milestone_status(m: SelfHostRatchetGateEnrolled))
-    && !any(milestone_missing_instruments(m: SelfHostRatchetGateEnrolled),
-            i => missing_instrument_label(i: i) == missing_instrument_label(i: LiveTreeCompilePhaseMeasurement))
+  standing_is(want: gunbc.compiler_frontend_program_status.ClassOutstanding, s: gunbc.compiler_frontend_program_status.milestone_status(m: gunbc.compiler_frontend_program_interlock.SelfHostRatchetGateEnrolled))
+    && !any(gunbc.compiler_frontend_program_status.milestone_missing_instruments(m: gunbc.compiler_frontend_program_interlock.SelfHostRatchetGateEnrolled),
+            i => gunbc.compiler_frontend_program_status.missing_instrument_label(i: i) == gunbc.compiler_frontend_program_status.missing_instrument_label(i: gunbc.compiler_frontend_program_status.LiveTreeCompilePhaseMeasurement))
 }

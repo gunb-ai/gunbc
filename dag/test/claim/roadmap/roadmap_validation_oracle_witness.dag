@@ -1,149 +1,32 @@
 module test.claim.roadmap.roadmap_validation_oracle_witness
 
-import gunbc.harness.harness_session_recovery { SessionRecoveryNone }
-import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
-import gunbc.roadmap.roadmap_submission { CaptureAbsent }
-import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
-import extdeps.filesystem.filesystem_io { FilesystemReadSucceeded, FilesystemReadRefused }
 
-import gunbc.roadmap.roadmap_review_function { review_report_absent }
-import gunbc.worker_lifecycle { WorkerProcessAbsent }
-import std.types { Bool, String, NonEmptyStr, List, FilePath }
-import std.content_hash {
-  serialize_content_hash,
-  ContentHash,
-  Sha256Digest,
-  Sha256DigestHex,
-  content_hash_atom,
-  as_content_hash_structural,
-  content_hash_of_value,
-  as_content_hash_cryptographic,
-}
-import extdeps.pin { CrossFamilyIdentityIncomparable }
-import gunbc.git_diff_change_window { git_diff_window_absent_identity }
-import gunbc.roadmap.roadmap_workflow_command { WorkflowModeledStateObserved }
-import gunbc.roadmap.roadmap_workflow_progress {
-  AttemptWorktreePresent,
-  WorkflowAttemptEvidence,
-  workflow_attempt_progress,
-}
-import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessExited }
-import gunbc.roadmap.roadmap_publish {
-  PublicationReceiptSource,
-  ReceiptSourceAbsent, ReceiptSourcePresent, ReceiptSourceUnreadable,
-  RoadmapPublicationSubject,
-  PublicationSubjectObserved,
-}
-import extdeps.github.github { Repository }
-import std.types { CommitSha }
-import gunbc.roadmap.roadmap_workflow_stage {
-  workflow_segment_kind_key,
-  workflow_segment_state_key,
-}
-import gunbc.roadmap.roadmap_verification_receipt {
-  VerificationSubject,
-  VerificationSubjectObserved,
-  VerificationReceipt,
-  ValidationExecution,
-  ExecutedRan,
-  VerificationReceiptAbsent,
-  VerificationReceiptPresent,
-  verification_receipt_json,
-  verification_receipt_decode,
-  VerificationReceiptDecoded,
-  VerificationReceiptUndecodable,
-  SelectionObserved,
-}
-import gunbc.git_diff_change_window { git_diff_window_absent_identity }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
-import extdeps.version { VersionIdentity }
-import gunbc.roadmap.roadmap_execution_contract {
-  WorkItemExecutionContract,
-  ExecutionContract,
-  ExecutionContractUnspecified,
-  PathsUnrestricted,
-  PublicWorktreeLayout,
-  GunbcClaimValidation,
-  CargoTestValidation,
-  ModeledValidationCommand,
-}
-import gunbc.roadmap.roadmap_validation_oracle {
-  ValidationOracleRef,
-  OracleObservation,
-  OracleFound,
-  OracleMissing,
-  OracleAmbiguous,
-  ValidationOracleGate,
-  ValidationOracleAdmitted,
-  ValidationOracleGateRefused,
-  ValidationRefusalCause,
-  ValidationContractUnspecified,
-  ValidationContractClosesNothing,
-  ValidationOracleUnpinnable,
-  ValidationOracleMissing,
-  ValidationOracleAmbiguous,
-  ValidationOracleMoved,
-  ValidationOracleCrossFamilyIdentityIncomparable,
-  ValidationOracleUnpinnedDependency,
-  OracleDependsOnUnpinnedOracle,
-  ValidationPinReceiptUnreadable,
-  ValidationVerdict,
-  ValidationPassed,
-  ValidationFailed,
-  ValidationRefused,
-  ValidationComputeInfrastructureRefused,
-  ValidationNotRun,
-  validation_oracle_source_identity,
-  validation_oracle_declaration_count,
-  validations_for_observed_modules,
-  validation_oracle_observe_from_source, validation_oracle_observe_in_tree,
-  validation_oracle_set_observe,
-  OracleSetObservation,
-  OracleSetObserved,
-  OracleSetIncomplete,
-  validation_oracle_gate,
-  validation_verdict_key,
-  validation_verdict_detail,
-  validation_refusal_cause_key,
-  validation_oracle_pin_refusal_cause,
-  validation_receipt_json,
-  validation_receipt_decode,
-  ValidationReceiptDecoded,
-  ValidationReceiptUndecodable,
-  LegacyAttemptReceiptRecord,
-  LegacyAttemptRefused,
-  legacy_attempt_record_key,
-  legacy_attempt_record_detail,
-  legacy_attempt_refusal_cause,
-  validation_refusal_cause_fields,
-  validation_refusal_cause_decode,
-  ValidationRefusalCause,
-}
 
-data oracle_entry_path: FilePath = "src/v2/compiler/self_host/frontier_witness_test.dag" as FilePath
 
-data oracle_function_name: NonEmptyStr = "frontier_generator_attribution_holds" as NonEmptyStr
+data oracle_entry_path: std.types.FilePath = "src/v2/compiler/self_host/frontier_witness_test.dag" as std.types.FilePath
 
-data oracle_dispatch_revision: VersionIdentity = "a07d1b73f8" as VersionIdentity
+data oracle_function_name: std.types.NonEmptyStr = "frontier_generator_attribution_holds" as std.types.NonEmptyStr
 
-fn oracle_ref() -> ValidationOracleRef {
-  ValidationOracleRef {
+data oracle_dispatch_revision: extdeps.version.VersionIdentity = "a07d1b73f8" as extdeps.version.VersionIdentity
+
+fn oracle_ref() -> gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef {
+  gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef {
     entry: oracle_entry_path,
     function: oracle_function_name,
   }
 }
 
-fn oracle_contract() -> WorkItemExecutionContract {
-  ExecutionContract {
+fn oracle_contract() -> gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract {
+  gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
     validations: [
-      GunbcClaimValidation {
+      gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
         entry: oracle_entry_path,
         function: oracle_function_name,
       },
     ],
     extra_capabilities: [],
-    path_scope: PathsUnrestricted,
-    source_roots: PublicWorktreeLayout,
+    path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted,
+    source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
   }
 }
 
@@ -177,37 +60,37 @@ fn witness_source_with_duplicate_declaration() -> String {
   ], "")
 }
 
-fn observe_witness(source_readable: Bool, source: String) -> List<OracleObservation> {
+fn observe_witness(source_readable: Bool, source: String) -> std.types.List<gunbc.roadmap.roadmap_validation_oracle.OracleObservation> {
   [
-    validation_oracle_observe_from_source(
+    gunbc.roadmap.roadmap_validation_oracle.validation_oracle_observe_from_source(
       oracle: oracle_ref(),
       source_read: if source_readable {
-        FilesystemReadSucceeded { content: source }
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: source }
       } else {
-        FilesystemReadRefused { error: "No such file or directory" }
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory" }
       },
     ),
   ]
 }
 
-fn identity_of_source(source: String) -> ContentHash {
-  match validation_oracle_set_observe(
+fn identity_of_source(source: String) -> std.content_hash.ContentHash {
+  match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_set_observe(
     observations: observe_witness(source_readable: true, source: source),
   ) {
-    OracleSetObserved { identity, observations: _ } => identity
-    OracleSetIncomplete { blocking: _, observations: _ } =>
-      as_content_hash_structural(
-        structural: content_hash_atom(value: "fixture-oracle-was-not-observable" as NonEmptyStr),
+    gunbc.roadmap.roadmap_validation_oracle.OracleSetObserved { identity, observations: _ } => identity
+    gunbc.roadmap.roadmap_validation_oracle.OracleSetIncomplete { blocking: _, observations: _ } =>
+      std.content_hash.as_content_hash_structural(
+        structural: std.content_hash.content_hash_atom(value: "fixture-oracle-was-not-observable" as std.types.NonEmptyStr),
       )
   }
 }
 
-fn pinned_identity() -> ContentHash {
+fn pinned_identity() -> std.content_hash.ContentHash {
   identity_of_source(source: witness_source_at_dispatch())
 }
 
-fn gate_for(source_readable: Bool, source: String) -> ValidationOracleGate {
-  validation_oracle_gate(
+fn gate_for(source_readable: Bool, source: String) -> gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGate {
+  gunbc.roadmap.roadmap_validation_oracle.validation_oracle_gate(
     contract: oracle_contract(),
     observations: observe_witness(
       source_readable: source_readable,
@@ -220,32 +103,32 @@ fn gate_for(source_readable: Bool, source: String) -> ValidationOracleGate {
   )
 }
 
-fn gate_refusal_key(gate: ValidationOracleGate) -> String {
+fn gate_refusal_key(gate: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGate) -> String {
   match gate {
-    ValidationOracleAdmitted { identity: _ } => "admitted"
-    ValidationOracleGateRefused { cause } =>
-      validation_refusal_cause_key(cause: cause)
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => "admitted"
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
+      gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause)
   }
 }
 
-fn observe_owed_module(source: String) -> OracleObservation {
-  validation_oracle_observe_from_source(
-    oracle: ValidationOracleRef { entry: "dag/test/claim/example.dag" as FilePath, function: "all" as NonEmptyStr },
-    source_read: FilesystemReadSucceeded { content: source },
+fn observe_owed_module(source: String) -> gunbc.roadmap.roadmap_validation_oracle.OracleObservation {
+  gunbc.roadmap.roadmap_validation_oracle.validation_oracle_observe_from_source(
+    oracle: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef { entry: "dag/test/claim/example.dag" as std.types.FilePath, function: "all" as std.types.NonEmptyStr },
+    source_read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: source },
   )
 }
 
 test fn a_named_test_data_check_pins_only_the_declared_name() -> Bool {
-  let claim = ValidationOracleRef { entry: "dag/test/claim/example.dag" as FilePath, function: "one" as NonEmptyStr }
+  let claim = gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef { entry: "dag/test/claim/example.dag" as std.types.FilePath, function: "one" as std.types.NonEmptyStr }
   let source = "module test.claim.example\ntest data one: Bool = true\n"
-  match validation_oracle_observe_from_source(oracle: claim, source_read: FilesystemReadSucceeded { content: source }) {
-    OracleFound { oracle, identity: _, members } => oracle.function == claim.function && count(members) == 0
+  match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_observe_from_source(oracle: claim, source_read: (extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: source })) {
+    gunbc.roadmap.roadmap_validation_oracle.OracleFound { oracle, identity: _, members } => oracle.function == claim.function && count(members) == 0
     _ => false
   }
-  && match validation_oracle_observe_from_source(
-    oracle: claim, source_read: FilesystemReadSucceeded { content: "module test.claim.example\ntest data one_other: Bool = true\n" },
+  && match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_observe_from_source(
+    oracle: claim, source_read: (extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "module test.claim.example\ntest data one_other: Bool = true\n" }),
   ) {
-    OracleMissing { oracle: _, detail: _ } => true
+    gunbc.roadmap.roadmap_validation_oracle.OracleMissing { oracle: _, detail: _ } => true
     _ => false
   }
 }
@@ -253,9 +136,9 @@ test fn a_named_test_data_check_pins_only_the_declared_name() -> Bool {
 test fn all_pins_the_module_including_each_test_body() -> Bool {
   let source = "module test.claim.example\ntest fn one() -> Bool { true }\ntest data two: Bool = true\n"
   match observe_owed_module(source: source) {
-    OracleFound { identity, oracle: _, members: _ } =>
+    gunbc.roadmap.roadmap_validation_oracle.OracleFound { identity, oracle: _, members: _ } =>
       match observe_owed_module(source: concat(source, "test fn three() -> Bool { false }\n")) {
-        OracleFound { identity: changed, oracle: _, members: _ } => identity.digest != changed.digest
+        gunbc.roadmap.roadmap_validation_oracle.OracleFound { identity: changed, oracle: _, members: _ } => identity.digest != changed.digest
         _ => false
       }
     _ => false
@@ -265,20 +148,20 @@ test fn all_pins_the_module_including_each_test_body() -> Bool {
 test fn a_module_claim_requires_one_pinned_roster_and_executes_its_members() -> Bool {
   let source = "module test.claim.example\ntest fn one() -> Bool { true }\nfn helper() -> Bool { false }\ntest data two: Bool = true\n"
   let row = observe_owed_module(source: source)
-  let entry = "dag/test/claim/example.dag" as FilePath
-  let whole = GunbcClaimValidation { entry: entry, function: "all" as NonEmptyStr }
-  let named = GunbcClaimValidation { entry: entry, function: "one" as NonEmptyStr }
-  match validations_for_observed_modules(validations: [whole], observations: [row]) {
+  let entry = "dag/test/claim/example.dag" as std.types.FilePath
+  let whole = gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry: entry, function: "all" as std.types.NonEmptyStr }
+  let named = gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry: entry, function: "one" as std.types.NonEmptyStr }
+  match gunbc.roadmap.roadmap_validation_oracle.validations_for_observed_modules(validations: [whole], observations: [row]) {
     Present { value: ops } =>
       join(map(ops, op => match op {
-        GunbcClaimValidation { entry: path, function } => if path == entry { function as String } else { "" }
+        gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry: path, function } => if path == entry { function as String } else { "" }
         _ => ""
       }), ",") == "one,two"
     Absent => false
   }
-    && match validations_for_observed_modules(validations: [whole, named], observations: []) { Absent => true  _ => false }
-    && match validations_for_observed_modules(validations: [whole], observations: [row, row]) { Absent => true  _ => false }
-    && match validations_for_observed_modules(validations: [named], observations: [row]) {
+    && match gunbc.roadmap.roadmap_validation_oracle.validations_for_observed_modules(validations: [whole, named], observations: []) { Absent => true  _ => false }
+    && match gunbc.roadmap.roadmap_validation_oracle.validations_for_observed_modules(validations: [whole], observations: [row, row]) { Absent => true  _ => false }
+    && match gunbc.roadmap.roadmap_validation_oracle.validations_for_observed_modules(validations: [named], observations: [row]) {
       Present { value: ops } => count(ops) == 1
       Absent => false
     }
@@ -288,19 +171,19 @@ test fn all_requires_marked_tests_and_unambiguous_names() -> Bool {
   let start = "module test.claim.example\n"
   let marked = "test fn one() -> Bool { true }\n"
   match observe_owed_module(source: concat(start, "fn all() -> Bool { true }\n")) {
-    OracleMissing { oracle: _, detail: _ } => true
+    gunbc.roadmap.roadmap_validation_oracle.OracleMissing { oracle: _, detail: _ } => true
     _ => false
   }
   && match observe_owed_module(source: join([start, marked, marked], "")) {
-    OracleAmbiguous { declaration_count, oracle: _ } => declaration_count == 2
+    gunbc.roadmap.roadmap_validation_oracle.OracleAmbiguous { declaration_count, oracle: _ } => declaration_count == 2
     _ => false
   }
   && match observe_owed_module(source: concat(start, "test fn all() -> Bool { true }\n")) {
-    OracleAmbiguous { declaration_count: _, oracle: _ } => true
+    gunbc.roadmap.roadmap_validation_oracle.OracleAmbiguous { declaration_count: _, oracle: _ } => true
     _ => false
   }
   && match observe_owed_module(source: join([start, "import test.other { support }\n", marked], "")) {
-    OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => true
+    gunbc.roadmap.roadmap_validation_oracle.OracleDependsOnUnpinnedOracle { oracle: _, imports: _ } => true
     _ => false
   }
 }
@@ -310,8 +193,8 @@ test fn diff_touching_only_the_subject_verifies_clean() -> Bool {
     source_readable: true,
     source: witness_source_at_dispatch(),
   ) {
-    ValidationOracleAdmitted { identity } => identity == pinned_identity()
-    ValidationOracleGateRefused { cause: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity } => identity == pinned_identity()
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause: _ } => false
   }
 }
 
@@ -320,10 +203,10 @@ test fn diff_editing_its_own_witness_refuses_with_oracle_moved() -> Bool {
     source_readable: true,
     source: witness_source_weakened_by_the_agent(),
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
-    ValidationOracleGateRefused { cause } =>
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
       match cause {
-        ValidationOracleMoved { expected, observed } =>
+        gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMoved { expected, observed } =>
           expected == pinned_identity()
             && observed == identity_of_source(
               source: witness_source_weakened_by_the_agent(),
@@ -335,10 +218,10 @@ test fn diff_editing_its_own_witness_refuses_with_oracle_moved() -> Bool {
 }
 
 test fn oracle_identity_separates_the_two_witness_sources() -> Bool {
-  let pinned = validation_oracle_source_identity(
+  let pinned = gunbc.roadmap.roadmap_validation_oracle.validation_oracle_source_identity(
     source: witness_source_at_dispatch(),
   )
-  let weakened = validation_oracle_source_identity(
+  let weakened = gunbc.roadmap.roadmap_validation_oracle.validation_oracle_source_identity(
     source: witness_source_weakened_by_the_agent(),
   )
   pinned != weakened
@@ -347,10 +230,10 @@ test fn oracle_identity_separates_the_two_witness_sources() -> Bool {
 test fn deleted_witness_answers_oracle_missing_not_red() -> Bool {
   let gate = gate_for(source_readable: false, source: "")
   let refused_as_missing = match gate {
-    ValidationOracleAdmitted { identity: _ } => false
-    ValidationOracleGateRefused { cause } =>
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
       match cause {
-        ValidationOracleMissing { entry, function, detail: _ } =>
+        gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMissing { entry, function, detail: _ } =>
           entry == (oracle_entry_path as String)
             && function == (oracle_function_name as String)
         _ => false
@@ -370,15 +253,15 @@ test fn readable_source_without_the_declaration_is_also_missing() -> Bool {
 
 test fn duplicated_declaration_answers_oracle_ambiguous() -> Bool {
   let source = witness_source_with_duplicate_declaration()
-  validation_oracle_declaration_count(
+  gunbc.roadmap.roadmap_validation_oracle.validation_oracle_declaration_count(
     source: source,
     function: oracle_function_name,
   ) == 2
     && match gate_for(source_readable: true, source: source) {
-      ValidationOracleAdmitted { identity: _ } => false
-      ValidationOracleGateRefused { cause } =>
+      gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => false
+      gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
         match cause {
-          ValidationOracleAmbiguous {
+          gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAmbiguous {
             entry: _,
             function: _,
             declaration_count,
@@ -394,7 +277,7 @@ test fn declaration_scan_ignores_the_name_inside_a_note() -> Bool {
     "\n",
     "data a_note: String = \"see fn frontier_generator_attribution_holds( for the bar\"\n",
   ], "")
-  validation_oracle_declaration_count(
+  gunbc.roadmap.roadmap_validation_oracle.validation_oracle_declaration_count(
     source: source,
     function: oracle_function_name,
   ) == 1
@@ -426,18 +309,18 @@ fn witness_source_importing_only_subject_modules() -> String {
   ], "")
 }
 
-fn observe_helper_tree(leaf: String) -> OracleObservation {
-  validation_oracle_observe_in_tree(
-    oracle: ValidationOracleRef { entry: "src/v2/test/claim/subject.dag" as FilePath, function: "all" as NonEmptyStr },
+fn observe_helper_tree(leaf: String) -> gunbc.roadmap.roadmap_validation_oracle.OracleObservation {
+  gunbc.roadmap.roadmap_validation_oracle.validation_oracle_observe_in_tree(
+    oracle: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef { entry: "src/v2/test/claim/subject.dag" as std.types.FilePath, function: "all" as std.types.NonEmptyStr },
     read: fn(path) {
       if path == "src/v2/test/claim/subject.dag" {
-        FilesystemReadSucceeded { content: "module v2.test.claim.subject\nimport v2.test.fixture.bridge { holds }\ntest fn one() -> Bool { holds() }\n" }
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "module v2.test.claim.subject\nimport v2.test.fixture.bridge { holds }\ntest fn one() -> Bool { holds() }\n" }
       } else if path == "src/v2/test/fixture/bridge.dag" {
-        FilesystemReadSucceeded { content: "module v2.test.fixture.bridge\nimport test.fixture.leaf { answer }\nfn holds() -> Bool { answer() }\n" }
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "module v2.test.fixture.bridge\nimport test.fixture.leaf { answer }\nfn holds() -> Bool { answer() }\n" }
       } else if path == "dag/test/fixture/leaf.dag" && leaf != "" {
-        FilesystemReadSucceeded { content: leaf }
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: leaf }
       } else {
-        FilesystemReadRefused { error: path }
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: path }
       }
     },
   )
@@ -447,8 +330,8 @@ test fn an_imported_helpers_own_import_moves_the_pin_without_adding_a_selected_t
   let first = observe_helper_tree(leaf: "module test.fixture.leaf\nfn answer() -> Bool { true }\ntest fn other() -> Bool { false }\n")
   let second = observe_helper_tree(leaf: "module test.fixture.leaf\nfn answer() -> Bool { false }\ntest fn other() -> Bool { false }\n")
   match first {
-    OracleFound { identity: earlier, oracle: _, members } => match second {
-      OracleFound { identity: later, oracle: _, members: _ } =>
+    gunbc.roadmap.roadmap_validation_oracle.OracleFound { identity: earlier, oracle: _, members } => match second {
+      gunbc.roadmap.roadmap_validation_oracle.OracleFound { identity: later, oracle: _, members: _ } =>
         earlier.digest != later.digest && join(map(members, m => m as String), ",") == "one"
       _ => false
     }
@@ -459,13 +342,13 @@ test fn an_imported_helpers_own_import_moves_the_pin_without_adding_a_selected_t
 test fn a_missing_or_misplaced_transitive_helper_stops_validation() -> Bool {
   all(["", "module test.fixture.other\nfn answer() -> Bool { true }\n"], source =>
     match observe_helper_tree(leaf: source) {
-      OracleDependsOnUnpinnedOracle { imports, oracle: _ } => join(imports, ",") == "test.fixture.leaf"
+      gunbc.roadmap.roadmap_validation_oracle.OracleDependsOnUnpinnedOracle { imports, oracle: _ } => join(imports, ",") == "test.fixture.leaf"
       _ => false
     })
 }
 
 test fn oracle_importing_test_helpers_refuses_as_unpinned_dependency() -> Bool {
-  let gate = validation_oracle_gate(
+  let gate = gunbc.roadmap.roadmap_validation_oracle.validation_oracle_gate(
     contract: oracle_contract(),
     observations: observe_witness(
       source_readable: true,
@@ -479,10 +362,10 @@ test fn oracle_importing_test_helpers_refuses_as_unpinned_dependency() -> Bool {
     pin_read_detail: "",
   )
   match gate {
-    ValidationOracleAdmitted { identity: _ } => false
-    ValidationOracleGateRefused { cause } =>
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
       match cause {
-        ValidationOracleUnpinnedDependency { entry: _, imports } =>
+        gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnedDependency { entry: _, imports } =>
           count(imports) == 2
             && any(imports, m => m == "test.claim.scm.scm_compatibility_git_witness")
         _ => false
@@ -492,7 +375,7 @@ test fn oracle_importing_test_helpers_refuses_as_unpinned_dependency() -> Bool {
 
 test fn oracle_importing_only_subject_modules_still_verifies() -> Bool {
   let source = witness_source_importing_only_subject_modules()
-  match validation_oracle_gate(
+  match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_gate(
     contract: oracle_contract(),
     observations: observe_witness(source_readable: true, source: source),
     pin_recorded: true,
@@ -500,14 +383,14 @@ test fn oracle_importing_only_subject_modules_still_verifies() -> Bool {
     revision: oracle_dispatch_revision,
     pin_read_detail: "",
   ) {
-    ValidationOracleAdmitted { identity: _ } => true
-    ValidationOracleGateRefused { cause: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => true
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause: _ } => false
   }
 }
 
 test fn unpinned_dependency_detail_names_the_uncovered_modules() -> Bool {
-  let detail = validation_verdict_detail(verdict: ValidationRefused {
-    cause: ValidationOracleUnpinnedDependency {
+  let detail = gunbc.roadmap.roadmap_validation_oracle.validation_verdict_detail(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+    cause: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnedDependency {
       entry: oracle_entry_path as String,
       imports: ["test.claim.scm.scm_compatibility_git_witness"],
     },
@@ -517,23 +400,23 @@ test fn unpinned_dependency_detail_names_the_uncovered_modules() -> Bool {
 }
 
 test fn cargo_test_validation_refuses_as_unpinnable() -> Bool {
-  match validation_oracle_gate(
-    contract: ExecutionContract {
-      validations: [CargoTestValidation { filter: "roadmap_" as NonEmptyStr }],
+  match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_gate(
+    contract: (gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
+      validations: [(gunbc.roadmap.roadmap_execution_contract.CargoTestValidation { filter: "roadmap_" as std.types.NonEmptyStr })],
       extra_capabilities: [],
-      path_scope: PathsUnrestricted,
-      source_roots: PublicWorktreeLayout,
-    },
+      path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted,
+      source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
+    }),
     observations: [],
     pin_recorded: true,
     expected_identity: pinned_identity(),
     revision: oracle_dispatch_revision,
     pin_read_detail: "",
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
-    ValidationOracleGateRefused { cause } =>
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
       match cause {
-        ValidationOracleUnpinnable { validation_label, reason: _ } =>
+        gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnable { validation_label, reason: _ } =>
           string_contains(s: validation_label, pattern: "cargo-test")
         _ => false
       }
@@ -541,48 +424,48 @@ test fn cargo_test_validation_refuses_as_unpinnable() -> Bool {
 }
 
 test fn unspecified_contract_refuses_rather_than_verifying() -> Bool {
-  match validation_oracle_gate(
-    contract: ExecutionContractUnspecified,
+  match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_gate(
+    contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     observations: [],
     pin_recorded: true,
     expected_identity: pinned_identity(),
     revision: oracle_dispatch_revision,
     pin_read_detail: "",
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
-    ValidationOracleGateRefused { cause } =>
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
       match cause {
-        ValidationContractUnspecified => true
+        gunbc.roadmap.roadmap_validation_oracle.ValidationContractUnspecified => true
         _ => false
       }
   }
 }
 
 test fn empty_validation_contract_refuses_as_closes_nothing_not_admitted() -> Bool {
-  match validation_oracle_gate(
-    contract: ExecutionContract {
+  match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_gate(
+    contract: (gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
       validations: [],
       extra_capabilities: [],
-      path_scope: PathsUnrestricted,
-      source_roots: PublicWorktreeLayout,
-    },
+      path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted,
+      source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
+    }),
     observations: [],
     pin_recorded: true,
     expected_identity: pinned_identity(),
     revision: oracle_dispatch_revision,
     pin_read_detail: "",
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
-    ValidationOracleGateRefused { cause } =>
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
       match cause {
-        ValidationContractClosesNothing => true
+        gunbc.roadmap.roadmap_validation_oracle.ValidationContractClosesNothing => true
         _ => false
       }
   }
 }
 
 test fn attempt_without_a_recorded_pin_refuses() -> Bool {
-  match validation_oracle_gate(
+  match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_gate(
     contract: oracle_contract(),
     observations: observe_witness(
       source_readable: true,
@@ -593,10 +476,10 @@ test fn attempt_without_a_recorded_pin_refuses() -> Bool {
     revision: oracle_dispatch_revision,
     pin_read_detail: "no oracle identity was recorded for this attempt at dispatch",
   ) {
-    ValidationOracleAdmitted { identity: _ } => false
-    ValidationOracleGateRefused { cause } =>
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAdmitted { identity: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleGateRefused { cause } =>
       match cause {
-        ValidationPinReceiptUnreadable { detail } =>
+        gunbc.roadmap.roadmap_validation_oracle.ValidationPinReceiptUnreadable { detail } =>
           string_contains(s: detail, pattern: "no oracle identity was recorded")
         _ => false
       }
@@ -604,29 +487,29 @@ test fn attempt_without_a_recorded_pin_refuses() -> Bool {
 }
 
 test fn refused_and_failed_verdicts_are_distinct_on_the_wire() -> Bool {
-  let refused = ValidationRefused {
-    cause: ValidationOracleMissing {
+  let refused = gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+    cause: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMissing {
       entry: oracle_entry_path as String,
       function: oracle_function_name as String,
       detail: "deleted",
     },
   }
-  let failed = ValidationFailed {
+  let failed = gunbc.roadmap.roadmap_validation_oracle.ValidationFailed {
     command: "gunbc test",
     exit_code: 1,
     detail: "",
   }
-  let refused_key = validation_verdict_key(verdict: refused)
-  let failed_key = validation_verdict_key(verdict: failed)
+  let refused_key = gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(verdict: refused)
+  let failed_key = gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(verdict: failed)
   refused_key == "refused"
     && failed_key == "failed"
     && refused_key != failed_key
 }
 
 test fn refusal_quoting_passed_does_not_decode_as_passed() -> Bool {
-  let forgery = validation_receipt_json(
-    verdict: ValidationRefused {
-      cause: ValidationOracleMissing {
+  let forgery = gunbc.roadmap.roadmap_validation_oracle.validation_receipt_json(
+    verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+      cause: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMissing {
         entry: oracle_entry_path as String,
         function: oracle_function_name as String,
         detail: "the previous receipt said \"verdict\": \"passed\" before the oracle was deleted",
@@ -634,8 +517,8 @@ test fn refusal_quoting_passed_does_not_decode_as_passed() -> Bool {
     },
     observations: observe_witness(source_readable: false, source: ""),
   )
-  let genuine = validation_receipt_json(
-    verdict: ValidationPassed {
+  let genuine = gunbc.roadmap.roadmap_validation_oracle.validation_receipt_json(
+    verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
       command: "gunbc test",
       oracle_identity: pinned_identity(),
     },
@@ -645,18 +528,18 @@ test fn refusal_quoting_passed_does_not_decode_as_passed() -> Bool {
     ),
   )
   string_contains(s: forgery, pattern: "passed")
-    && match validation_receipt_decode(receipt: forgery) {
-      ValidationReceiptDecoded { record } => legacy_attempt_record_key(record: record) == "refused"
-      ValidationReceiptUndecodable { reason: _ } => false
+    && match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(receipt: forgery) {
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record } => gunbc.roadmap.roadmap_validation_oracle.legacy_attempt_record_key(record: record) == "refused"
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason: _ } => false
     }
-    && match validation_receipt_decode(receipt: genuine) {
-      ValidationReceiptDecoded { record } => legacy_attempt_record_key(record: record) == "passed"
-      ValidationReceiptUndecodable { reason: _ } => false
+    && match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(receipt: genuine) {
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record } => gunbc.roadmap.roadmap_validation_oracle.legacy_attempt_record_key(record: record) == "passed"
+      gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason: _ } => false
     }
 }
 
 test fn truncated_receipt_with_passed_prefix_is_not_passed() -> Bool {
-  let genuine = receipt_for(verdict: ValidationPassed {
+  let genuine = receipt_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
     command: "gunbc test",
     oracle_identity: pinned_identity(),
   })
@@ -671,16 +554,16 @@ test fn truncated_receipt_with_passed_prefix_is_not_passed() -> Bool {
 }
 
 fn decodes_as(receipt: String, expected: String) -> Bool {
-  match validation_receipt_decode(receipt: receipt) {
-    ValidationReceiptDecoded { record } => legacy_attempt_record_key(record: record) == expected
-    ValidationReceiptUndecodable { reason: _ } => false
+  match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(receipt: receipt) {
+    gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record } => gunbc.roadmap.roadmap_validation_oracle.legacy_attempt_record_key(record: record) == expected
+    gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason: _ } => false
   }
 }
 
 fn is_undecodable(receipt: String) -> Bool {
-  match validation_receipt_decode(receipt: receipt) {
-    ValidationReceiptDecoded { record: _ } => false
-    ValidationReceiptUndecodable { reason: _ } => true
+  match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(receipt: receipt) {
+    gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason: _ } => true
   }
 }
 
@@ -700,9 +583,9 @@ test fn a_second_verdict_member_refuses_rather_than_picking_one() -> Bool {
     receipt: "\{\"schema\": \"roadmap-validation-receipt/v1\", \"verdict\": \"refused\"}",
   )
     && decodes_as(
-      receipt: validation_receipt_json(
-        verdict: ValidationRefused {
-          cause: ValidationComputeInfrastructureRefused {
+      receipt: gunbc.roadmap.roadmap_validation_oracle.validation_receipt_json(
+        verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+          cause: gunbc.roadmap.roadmap_validation_oracle.ValidationComputeInfrastructureRefused {
             reason: "the claim run ended refused_by_infrastructure: dependency <build:release:gunbc,claim_batch> ended failed",
           },
         },
@@ -772,44 +655,44 @@ test fn a_verdict_forged_with_an_unknown_escape_is_undecodable() -> Bool {
     )
 }
 
-fn verdict_round_trips(verdict: ValidationVerdict) -> Bool {
+fn verdict_round_trips(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> Bool {
   decodes_as(
-    receipt: validation_receipt_json(verdict: verdict, observations: []),
-    expected: validation_verdict_key(verdict: verdict),
+    receipt: gunbc.roadmap.roadmap_validation_oracle.validation_receipt_json(verdict: verdict, observations: []),
+    expected: gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(verdict: verdict),
   )
 }
 
 test fn every_verdict_the_emitter_writes_is_one_the_reader_accepts() -> Bool {
-  verdict_round_trips(verdict: ValidationNotRun)
-    && verdict_round_trips(verdict: ValidationPassed {
+  verdict_round_trips(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun)
+    && verdict_round_trips(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
       command: "gunbc test",
       oracle_identity: pinned_identity(),
     })
-    && verdict_round_trips(verdict: ValidationFailed {
+    && verdict_round_trips(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed {
       command: "gunbc test",
       exit_code: 1,
       detail: "a witness went red",
     })
-    && verdict_round_trips(verdict: ValidationRefused {
-      cause: ValidationContractUnspecified,
+    && verdict_round_trips(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+      cause: gunbc.roadmap.roadmap_validation_oracle.ValidationContractUnspecified,
     })
-    && verdict_round_trips(verdict: ValidationRefused {
-      cause: ValidationContractClosesNothing,
+    && verdict_round_trips(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+      cause: gunbc.roadmap.roadmap_validation_oracle.ValidationContractClosesNothing,
     })
 }
 
 test fn foreign_receipt_document_is_undecodable() -> Bool {
-  match validation_receipt_decode(
+  match gunbc.roadmap.roadmap_validation_oracle.validation_receipt_decode(
     receipt: "{\"schema\": \"something-else/v1\", \"verdict\": \"passed\"}",
   ) {
-    ValidationReceiptDecoded { record: _ } => false
-    ValidationReceiptUndecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptDecoded { record: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationReceiptUndecodable { reason: _ } => true
   }
 }
 
 test fn moved_oracle_detail_locates_both_identities() -> Bool {
-  let detail = validation_verdict_detail(verdict: ValidationRefused {
-    cause: ValidationOracleMoved {
+  let detail = gunbc.roadmap.roadmap_validation_oracle.validation_verdict_detail(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+    cause: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMoved {
       expected: pinned_identity(),
       observed: identity_of_source(
         source: witness_source_weakened_by_the_agent(),
@@ -817,57 +700,57 @@ test fn moved_oracle_detail_locates_both_identities() -> Bool {
     },
   })
   string_contains(s: detail, pattern: "changed after dispatch")
-    && string_contains(s: detail, pattern: serialize_content_hash(hash: pinned_identity()) as String)
+    && string_contains(s: detail, pattern: std.content_hash.serialize_content_hash(hash: pinned_identity()) as String)
     && string_contains(s: detail, pattern: "proves nothing")
 }
 
 test fn cross_family_pin_refusal_is_distinct_from_oracle_moved() -> Bool {
-  let expected = content_hash_of_value(value: "pinned-structural-oracle")
-  let observed = as_content_hash_cryptographic(
-    digest: Sha256Digest {
-      hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as Sha256DigestHex,
+  let expected = std.content_hash.content_hash_of_value(value: "pinned-structural-oracle")
+  let observed = std.content_hash.as_content_hash_cryptographic(
+    digest: std.content_hash.Sha256Digest {
+      hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as std.content_hash.Sha256DigestHex,
     },
   )
-  let cause = validation_oracle_pin_refusal_cause(
-    cause: CrossFamilyIdentityIncomparable {
+  let cause = gunbc.roadmap.roadmap_validation_oracle.validation_oracle_pin_refusal_cause(
+    cause: extdeps.pin.CrossFamilyIdentityIncomparable {
       expected: expected,
       observed: observed,
     },
   )
   match cause {
-    ValidationOracleCrossFamilyIdentityIncomparable { expected: e, observed: o } =>
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleCrossFamilyIdentityIncomparable { expected: e, observed: o } =>
       (e == expected)
         && (o == observed)
-        && (validation_refusal_cause_key(cause: cause) == "oracle-cross-family-incomparable")
+        && (gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_key(cause: cause) == "oracle-cross-family-incomparable")
         && string_contains(
-          s: validation_verdict_detail(verdict: ValidationRefused { cause: cause }),
+          s: gunbc.roadmap.roadmap_validation_oracle.validation_verdict_detail(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: cause }),
           pattern: "different hash families",
         )
-    ValidationOracleMoved { expected: _, observed: _ } => false
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMoved { expected: _, observed: _ } => false
     _ => false
   }
 }
 
-data verify_fixture_head: CommitSha = "cafecafecafecafecafecafecafecafecafecafe" as CommitSha
+data verify_fixture_head: std.types.CommitSha = "cafecafecafecafecafecafecafecafecafecafe" as std.types.CommitSha
 
-fn verify_fixture_subject() -> VerificationSubject {
-  VerificationSubject {
-    node_identity: "rnfx-verify-lamp" as NonEmptyStr as RoadmapNodeIdentity,
-    criteria_digest: content_hash_atom(value: "verify-lamp-criteria"),
+fn verify_fixture_subject() -> gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+    node_identity: "rnfx-verify-lamp" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    criteria_digest: std.content_hash.content_hash_atom(value: "verify-lamp-criteria"),
     attempt_key: "feedfacefeedface",
-    branch: "dispatch/v1-emitter-fixed-point-afeedfacefeedface" as NonEmptyStr,
+    branch: "dispatch/v1-emitter-fixed-point-afeedfacefeedface" as std.types.NonEmptyStr,
     head_sha: verify_fixture_head,
-    change_window_identity: git_diff_window_absent_identity(),
+    change_window_identity: gunbc.git_diff_change_window.git_diff_window_absent_identity(),
   }
 }
 
-fn verify_lamp_evidence(receipt: String) -> WorkflowAttemptEvidence {
-  WorkflowAttemptEvidence {
+fn verify_lamp_evidence(receipt: String) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: "v1-emitter-fixed-point",
     attempt_key: "feedfacefeedface",
     branch: "dispatch/v1-emitter-fixed-point-afeedfacefeedface",
-    modeled_state: WorkflowModeledStateObserved,
-    worktree: AttemptWorktreePresent { path: "/wt/fixture" },
+    modeled_state: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateObserved,
+    worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreePresent { path: "/wt/fixture" },
     admission_receipt_readable: true,
     admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
     spawn_failure_present: false,
@@ -875,73 +758,73 @@ fn verify_lamp_evidence(receipt: String) -> WorkflowAttemptEvidence {
     provider_events_readable: true,
     provider_events: "{\"type\":\"turn.completed\",\"usage\":\{\}\}\n",
     provider_events_error: "",
-    session_recovery: SessionRecoveryNone,
-    process: WorkerProcessExited { exit_code: 0, last_command: "codex" },
+    session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
     validation_summary: "gunbc test",
-    verification_subject: VerificationSubjectObserved {
+    verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObserved {
       subject: verify_fixture_subject(),
     },
-    verification_selection: SelectionObserved {
+    verification_selection: gunbc.roadmap.roadmap_verification_receipt.SelectionObserved {
       head: verify_fixture_head,
-      window_identity: git_diff_window_absent_identity(),
+      window_identity: gunbc.git_diff_change_window.git_diff_window_absent_identity(),
     },
     verification_source: if receipt == "" {
-      VerificationReceiptAbsent
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent
     } else {
-      VerificationReceiptPresent { text: receipt }
+      gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptPresent { text: receipt }
     },
-    publication_subject: PublicationSubjectObserved {
-      subject: RoadmapPublicationSubject {
+    publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved {
+      subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
         node_id: "pub-fixture-node",
         attempt_key: "feedfacefeedface",
-        repository: Repository {
+        repository: extdeps.github.github.Repository {
           owner: "gunb-ai",
           name: "gunbc",
           full_name: "gunb-ai/gunbc",
           private: false,
           default_branch: "main",
         },
-        branch: "dispatch/pub-fixture-node-afeedfacefeedface" as NonEmptyStr,
-        expected_base: "main" as NonEmptyStr,
-        expected_head: "cafecafecafecafecafecafecafecafecafecafe" as CommitSha,
+        branch: "dispatch/pub-fixture-node-afeedfacefeedface" as std.types.NonEmptyStr,
+        expected_base: "main" as std.types.NonEmptyStr,
+        expected_head: "cafecafecafecafecafecafecafecafecafecafe" as std.types.CommitSha,
       },
     },
-    publication_source: ReceiptSourceAbsent,
-    review: review_report_absent(reason: "fixture"),
-    submission_capture: CaptureAbsent,
-    integration: IntegrationReceiptAbsent,
+    publication_source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent,
+    review: gunbc.roadmap.roadmap_review_function.review_report_absent(reason: "fixture"),
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
-    session_placement: SessionPlacementAbsent { unit: "" },
+    session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
   }
 }
 
 fn verify_lamp_state(receipt: String) -> String {
-  let progress = workflow_attempt_progress(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(
     evidence: verify_lamp_evidence(receipt: receipt),
   )
   fold(progress.segments, init: "", f: fn(acc, segment) {
-    if acc == "" && workflow_segment_kind_key(kind: segment.kind) == "verify" {
-      workflow_segment_state_key(state: segment.state)
+    if acc == "" && gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: segment.kind) == "verify" {
+      gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: segment.state)
     } else {
       acc
     }
   })
 }
 
-fn receipt_for(verdict: ValidationVerdict) -> String {
-  verification_receipt_json(
-    receipt: VerificationReceipt {
+fn receipt_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationVerdict) -> String {
+  gunbc.roadmap.roadmap_verification_receipt.verification_receipt_json(
+    receipt: gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
       subject: verify_fixture_subject(),
       oracle_identity: pinned_identity(),
-      executed: ExecutedRan { ran: [
-        ValidationExecution {
-          validation: GunbcClaimValidation {
-            entry: "dag/test/claim/roadmap/roadmap_validation_oracle_witness.dag" as FilePath,
-            function: "verify_lamp_stays_pending_without_a_receipt" as NonEmptyStr,
+      executed: gunbc.roadmap.roadmap_verification_receipt.ExecutedRan { ran: [
+        gunbc.roadmap.roadmap_verification_receipt.ValidationExecution {
+          validation: gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+            entry: "dag/test/claim/roadmap/roadmap_validation_oracle_witness.dag" as std.types.FilePath,
+            function: "verify_lamp_stays_pending_without_a_receipt" as std.types.NonEmptyStr,
           },
-          command: ModeledValidationCommand {
-            label: "gunbc-claim" as NonEmptyStr,
-            program: "/opt/gunbc/bin/gunbc" as FilePath,
+          command: gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand {
+            label: "gunbc-claim" as std.types.NonEmptyStr,
+            program: "/opt/gunbc/bin/gunbc" as std.types.FilePath,
             args: [
               "test",
               "--source-root", "dag",
@@ -949,9 +832,9 @@ fn receipt_for(verdict: ValidationVerdict) -> String {
               "//test/claim/roadmap/roadmap_validation_oracle_witness:verify_lamp_stays_pending_without_a_receipt",
             ],
           },
-          exit_code: if validation_verdict_key(verdict: verdict) == "failed" { 1 } else { 0 },
-          stdout: if validation_verdict_key(verdict: verdict) == "passed" { "true\n" } else { "" },
-          stderr: if validation_verdict_key(verdict: verdict) == "failed" {
+          exit_code: if gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(verdict: verdict) == "failed" { 1 } else { 0 },
+          stdout: if gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(verdict: verdict) == "passed" { "true\n" } else { "" },
+          stderr: if gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(verdict: verdict) == "failed" {
             "claim returned false"
           } else {
             ""
@@ -965,17 +848,17 @@ fn receipt_for(verdict: ValidationVerdict) -> String {
 }
 
 fn exact_head_receipt_verdict_key(receipt: String) -> String {
-  match verification_receipt_decode(receipt: receipt) {
-    VerificationReceiptDecoded { receipt: r } =>
-      validation_verdict_key(verdict: r.verdict)
-    VerificationReceiptUndecodable { reason: _ } => "undecodable"
+  match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: receipt) {
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: r } =>
+      gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(verdict: r.verdict)
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => "undecodable"
   }
 }
 
 fn exact_head_receipt_is_undecodable(receipt: String) -> Bool {
-  match verification_receipt_decode(receipt: receipt) {
-    VerificationReceiptDecoded { receipt: _ } => false
-    VerificationReceiptUndecodable { reason: _ } => true
+  match gunbc.roadmap.roadmap_verification_receipt.verification_receipt_decode(receipt: receipt) {
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptDecoded { receipt: _ } => false
+    gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptUndecodable { reason: _ } => true
   }
 }
 
@@ -984,7 +867,7 @@ test fn verify_lamp_stays_pending_without_a_receipt() -> Bool {
 }
 
 test fn verify_lamp_completes_only_on_a_passed_receipt() -> Bool {
-  verify_lamp_state(receipt: receipt_for(verdict: ValidationPassed {
+  verify_lamp_state(receipt: receipt_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
     command: "gunbc test",
     oracle_identity: pinned_identity(),
   })) == "complete"
@@ -992,8 +875,8 @@ test fn verify_lamp_completes_only_on_a_passed_receipt() -> Bool {
 
 test fn verify_lamp_shows_a_refusal_as_refused_not_failed() -> Bool {
   let refused = verify_lamp_state(receipt: receipt_for(
-    verdict: ValidationRefused {
-      cause: ValidationOracleMoved {
+    verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+      cause: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMoved {
         expected: pinned_identity(),
         observed: identity_of_source(
           source: witness_source_weakened_by_the_agent(),
@@ -1002,7 +885,7 @@ test fn verify_lamp_shows_a_refusal_as_refused_not_failed() -> Bool {
     },
   ))
   let failed = verify_lamp_state(receipt: receipt_for(
-    verdict: ValidationFailed {
+    verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed {
       command: "gunbc test",
       exit_code: 1,
       detail: "claim returned false",
@@ -1012,15 +895,15 @@ test fn verify_lamp_shows_a_refusal_as_refused_not_failed() -> Bool {
 }
 
 test fn verify_lamp_shows_cross_family_refusal_as_refused_not_moved() -> Bool {
-  let expected = content_hash_of_value(value: "pinned-structural-oracle")
-  let observed = as_content_hash_cryptographic(
-    digest: Sha256Digest {
-      hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as Sha256DigestHex,
+  let expected = std.content_hash.content_hash_of_value(value: "pinned-structural-oracle")
+  let observed = std.content_hash.as_content_hash_cryptographic(
+    digest: std.content_hash.Sha256Digest {
+      hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" as std.content_hash.Sha256DigestHex,
     },
   )
   verify_lamp_state(receipt: receipt_for(
-    verdict: ValidationRefused {
-      cause: ValidationOracleCrossFamilyIdentityIncomparable {
+    verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused {
+      cause: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleCrossFamilyIdentityIncomparable {
         expected: expected,
         observed: observed,
       },
@@ -1029,19 +912,19 @@ test fn verify_lamp_shows_cross_family_refusal_as_refused_not_moved() -> Bool {
 }
 
 test fn not_run_receipt_is_distinct_from_every_recorded_verdict() -> Bool {
-  let not_run = receipt_for(verdict: ValidationNotRun)
-  let passed = receipt_for(verdict: ValidationPassed {
+  let not_run = receipt_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun)
+  let passed = receipt_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed {
     command: "gunbc test",
     oracle_identity: pinned_identity(),
   })
   let decoded_key = exact_head_receipt_verdict_key(receipt: not_run)
   decoded_key == "not_run"
-    && validation_verdict_key(verdict: ValidationNotRun) == "not_run"
+    && gunbc.roadmap.roadmap_validation_oracle.validation_verdict_key(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun) == "not_run"
     && not_run != passed
 }
 
 test fn not_run_receipt_reads_as_pending_not_as_a_verdict() -> Bool {
-  verify_lamp_state(receipt: receipt_for(verdict: ValidationNotRun)) == "pending"
+  verify_lamp_state(receipt: receipt_for(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun)) == "pending"
 }
 
 test fn verify_lamp_refuses_a_foreign_receipt_document() -> Bool {

@@ -1,33 +1,28 @@
 module gunbc.roadmap.roadmap_fleet_components
 
-import std.types { String, List, Int }
-import product.host_identity { HostIdentity }
-import extdeps.google.issue_tracker { Component }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv9, operator_host_srv10, operator_host_srv11, operator_host_srv12 }
-import gunbc.spark.fabric_switch_observed { fabric_group_of_host, fabric_group_wire }
 
-type FleetComponentBinding { id: Int, host: HostIdentity }
-data fleet_component_bindings: List<FleetComponentBinding> = [
-  FleetComponentBinding { id: 1, host: operator_host_srv1 },
-  FleetComponentBinding { id: 2, host: operator_host_srv2 },
-  FleetComponentBinding { id: 3, host: operator_host_srv3 },
-  FleetComponentBinding { id: 4, host: operator_host_srv4 },
-  FleetComponentBinding { id: 9, host: operator_host_srv9 },
-  FleetComponentBinding { id: 10, host: operator_host_srv10 },
-  FleetComponentBinding { id: 11, host: operator_host_srv11 },
-  FleetComponentBinding { id: 12, host: operator_host_srv12 },
+type FleetComponentBinding { id: Int, host: product.host_identity.HostIdentity }
+data fleet_component_bindings: std.types.List<FleetComponentBinding> = [
+  FleetComponentBinding { id: 1, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 },
+  FleetComponentBinding { id: 2, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 },
+  FleetComponentBinding { id: 3, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a },
+  FleetComponentBinding { id: 4, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 },
+  FleetComponentBinding { id: 9, host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9 },
+  FleetComponentBinding { id: 10, host: gunbc.fleet.fleet_host_identity.operator_host_6967b0 },
+  FleetComponentBinding { id: 11, host: gunbc.fleet.fleet_host_identity.operator_host_f1a125 },
+  FleetComponentBinding { id: 12, host: gunbc.fleet.fleet_host_identity.operator_host_8d4987 },
 ]
 
-data fleet_component_hosts: List<Component> = map(fleet_component_bindings, b => Component { id: b.id, path: [b.host as String] })
+data fleet_component_hosts: std.types.List<extdeps.google.issue_tracker.Component> = map(fleet_component_bindings, b => extdeps.google.issue_tracker.Component { id: b.id, path: [b.host as String] })
 
-fn fleet_component_serving_arms() -> List<Component> {
-  flat_map(fleet_component_bindings, b => match fabric_group_of_host(host: b.host) {
+fn fleet_component_serving_arms() -> std.types.List<extdeps.google.issue_tracker.Component> {
+  flat_map(fleet_component_bindings, b => match gunbc.spark.fabric_switch_observed.fabric_group_of_host(host: b.host) {
     Absent => []
-    Present { value: group } => [Component { id: 100 + b.id, path: [b.host as String, "serving", fabric_group_wire(g: group) as String] }]
+    Present { value: group } => [extdeps.google.issue_tracker.Component { id: 100 + b.id, path: [b.host as String, "serving", gunbc.spark.fabric_switch_observed.fabric_group_wire(g: group) as String] }]
   })
 }
 
-fn fleet_components() -> List<Component> { concat(fleet_component_hosts, fleet_component_serving_arms()) }
-fn spark_host_component_paths() -> List<String> {
-  flat_map(fleet_component_bindings, b => match fabric_group_of_host(host: b.host) { Absent => [] Present { value: _ } => [b.host as String] })
+fn fleet_components() -> std.types.List<extdeps.google.issue_tracker.Component> { concat(fleet_component_hosts, fleet_component_serving_arms()) }
+fn spark_host_component_paths() -> std.types.List<String> {
+  flat_map(fleet_component_bindings, b => match gunbc.spark.fabric_switch_observed.fabric_group_of_host(host: b.host) { Absent => [] Present { value: _ } => [b.host as String] })
 }

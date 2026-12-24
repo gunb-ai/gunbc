@@ -1,60 +1,24 @@
 module v2.test.claim.namespace_xl0.body_shape_contract
 
-import std.types { List }
-import v2.compiler.body_lowering_fold { body_lower_binary_operators, body_lower_prefix_operators }
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import std.algebra { list_append, list_at_optional }
 
-import v2.std.compilers.body_lowering {
-  AtomHead,
-  ArrowHead,
-  BindView,
-  BranchView,
-  Call,
-  CallRefused,
-  CallView,
-  MatchArmView,
-  MatchView,
-  NotCall,
-  NotOperator,
-  Operator,
-  OperatorRefused,
-  OperatorView,
-  bind_view,
-  branch_view,
-  call_read,
-  match_view,
-  operator_read
-}
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.integer { Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Node, Symbol, TypeNode }
-import v2.std.node_query { find_arrow_body_child, find_named_child }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
-import std.occurrence_identity { OccurrenceSynthetic }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data body_shape_source: String = "module mq.shape\n\nimport std.types { Bool }\n\nfn leaf(v: Bool) -> Bool = v\n\nfn mq_call(v: Bool) -> Bool {\n  leaf(v)\n}\n\nfn mq_match(v: Bool) -> Bool {\n  match leaf(v) {\n    true => false\n    false => v\n  }\n}\n\nfn mq_infix(a: Bool, b: Bool, c: Bool) -> Bool {\n  a && b || c\n}\n\nfn mq_prefix(a: Bool) -> Bool {\n  !a\n}\n\nfn mq_bind(a: Bool) -> Bool {\n  let x = leaf(a)\n  x\n}\n\nfn named(e: Bool) -> Bool = e\n\nfn mq_bind_named(a: Bool) -> Bool {\n  let x = named(e: a)\n  x\n}\n\nfn mq_branch(a: Bool, b: Bool) -> Bool {\n  if a { b } else { leaf(b) }\n}\n"
 
-fn body_shape_normalized_root() -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: body_shape_source, file: ^body_shape_contract_file, prepared: dag_prepared_lex()),
+fn body_shape_normalized_root() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: body_shape_source, file: ^body_shape_contract_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(tokens: token_stream, prepared: prepared) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: _ } =>
-              match normalize(parse_tree: artifact.tree) {
-                Rejected { diagnostics: r } => Rejected { diagnostics: r }
-                Accepted { value: tree, diagnostics: d } => Accepted { value: tree.root, diagnostics: d }
+          match v2.compiler.parse.parse_module_prepared(tokens: token_stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+                v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+                v2.std.diagnostic.Accepted { value: tree, diagnostics: d } => v2.std.diagnostic.Accepted { value: tree.root, diagnostics: d }
               }
           }
         }
@@ -62,25 +26,25 @@ fn body_shape_normalized_root() -> Outcome<Node> {
   }
 }
 
-fn body_of(name: Symbol) -> Optional<Node> {
+fn body_of(name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match body_shape_normalized_root() {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: root, diagnostics: _ } =>
-      match find_named_child(root: root, name: ^grammar_production_captured_node_projection) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: captured, diagnostics: _ } =>
-          match find_named_child(root: captured, name: ^mq) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: mq, diagnostics: _ } =>
-              match find_named_child(root: mq, name: ^shape) {
-                Rejected { diagnostics: _ } => Absent
-                Accepted { value: members, diagnostics: _ } =>
-                  match find_named_child(root: members, name: name) {
-                    Rejected { diagnostics: _ } => Absent
-                    Accepted { value: member, diagnostics: _ } =>
-                      match find_arrow_body_child(root: member) {
-                        Rejected { diagnostics: _ } => Absent
-                        Accepted { value: body, diagnostics: _ } => Present { value: body }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.std.node_query.find_named_child(root: root, name: ^grammar_production_captured_node_projection) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: captured, diagnostics: _ } =>
+          match v2.std.node_query.find_named_child(root: captured, name: ^mq) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: mq, diagnostics: _ } =>
+              match v2.std.node_query.find_named_child(root: mq, name: ^shape) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                v2.std.diagnostic.Accepted { value: members, diagnostics: _ } =>
+                  match v2.std.node_query.find_named_child(root: members, name: name) {
+                    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                    v2.std.diagnostic.Accepted { value: member, diagnostics: _ } =>
+                      match v2.std.node_query.find_arrow_body_child(root: member) {
+                        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                        v2.std.diagnostic.Accepted { value: body, diagnostics: _ } => std.optional.Present { value: body }
                       }
                   }
               }
@@ -89,92 +53,92 @@ fn body_of(name: Symbol) -> Optional<Node> {
   }
 }
 
-fn is_authored_atom(n: Node, id: Symbol) -> Bool {
+fn is_authored_atom(n: v2.std.node.Node, id: v2.std.node.Symbol) -> Bool {
   let spelled = match n.kind {
-    TypeNode { connective: Atom { identity: s } } => (s == id) && (count(n.children) == 0)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => (s == id) && (count(n.children) == 0)
     _ => false
   }
   let authored = match n.occurrence_id {
-    OccurrenceSynthetic => false
+    std.occurrence_identity.OccurrenceSynthetic => false
     _ => true
   }
   spelled && authored
 }
 
-fn node_at(xs: List<Node>, index: Int) -> Optional<Node> {
-  list_at_optional(xs: xs, index: index)
+fn node_at(xs: std.types.List<v2.std.node.Node>, index: Int) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.list_at_optional(xs: xs, index: index)
 }
 
-fn operand_is(xs: List<Node>, index: Int, id: Symbol) -> Bool {
+fn operand_is(xs: std.types.List<v2.std.node.Node>, index: Int, id: v2.std.node.Symbol) -> Bool {
   match node_at(xs: xs, index: index) {
-    Present { value: n } => is_authored_atom(n: n, id: id)
-    Absent => false
+    std.optional.Present { value: n } => is_authored_atom(n: n, id: id)
+    std.optional.Absent => false
   }
 }
 
-fn as_call(n: Node) -> Optional<CallView> {
-  match call_read(site: n, operators: list_append(left: body_lower_binary_operators, right: body_lower_prefix_operators)) {
-    Call { view: v } => Present { value: v }
-    NotCall => Absent
-    CallRefused { diagnostics: _ } => Absent
+fn as_call(n: v2.std.node.Node) -> std.optional.Optional<v2.std.compilers.body_lowering.CallView> {
+  match v2.std.compilers.body_lowering.call_read(site: n, operators: std.algebra.list_append(left: v2.compiler.body_lowering_fold.body_lower_binary_operators, right: v2.compiler.body_lowering_fold.body_lower_prefix_operators)) {
+    v2.std.compilers.body_lowering.Call { view: v } => std.optional.Present { value: v }
+    v2.std.compilers.body_lowering.NotCall => std.optional.Absent
+    v2.std.compilers.body_lowering.CallRefused { diagnostics: _ } => std.optional.Absent
   }
 }
 
-fn as_operator(n: Node) -> Optional<OperatorView> {
-  match operator_read(site: n, binary_operators: body_lower_binary_operators, prefix_operators: body_lower_prefix_operators) {
-    Operator { view: v } => Present { value: v }
-    NotOperator => Absent
-    OperatorRefused { diagnostics: _ } => Absent
+fn as_operator(n: v2.std.node.Node) -> std.optional.Optional<v2.std.compilers.body_lowering.OperatorView> {
+  match v2.std.compilers.body_lowering.operator_read(site: n, binary_operators: v2.compiler.body_lowering_fold.body_lower_binary_operators, prefix_operators: v2.compiler.body_lowering_fold.body_lower_prefix_operators) {
+    v2.std.compilers.body_lowering.Operator { view: v } => std.optional.Present { value: v }
+    v2.std.compilers.body_lowering.NotOperator => std.optional.Absent
+    v2.std.compilers.body_lowering.OperatorRefused { diagnostics: _ } => std.optional.Absent
   }
 }
 
-fn callee_is(c: CallView, id: Symbol) -> Bool {
+fn callee_is(c: v2.std.compilers.body_lowering.CallView, id: v2.std.node.Symbol) -> Bool {
   match c.callee_identity {
-    AtomHead { identity: s } => s == id
-    ArrowHead => false
+    v2.std.compilers.body_lowering.AtomHead { identity: s } => s == id
+    v2.std.compilers.body_lowering.ArrowHead => false
   }
 }
 
-fn is_leaf_of(n: Node, arg: Symbol) -> Bool {
+fn is_leaf_of(n: v2.std.node.Node, arg: v2.std.node.Symbol) -> Bool {
   match as_call(n: n) {
-    Absent => false
-    Present { value: c } =>
+    std.optional.Absent => false
+    std.optional.Present { value: c } =>
       callee_is(c: c, id: ^leaf) && (count(c.arguments) == 1) && operand_is(xs: c.arguments, index: 0, id: arg)
   }
 }
 
 test fn body_shape_call_control_holds() -> Bool {
   match body_of(name: ^mq_call) {
-    Absent => false
-    Present { value: body } => is_leaf_of(n: body, arg: ^v)
+    std.optional.Absent => false
+    std.optional.Present { value: body } => is_leaf_of(n: body, arg: ^v)
   }
 }
 
 test fn body_shape_match_scrutinee_is_the_whole_call_holds() -> Bool {
   match body_of(name: ^mq_match) {
-    Absent => false
-    Present { value: body } =>
-      match match_view(site: body) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: m, diagnostics: _ } => is_leaf_of(n: m.scrutinee, arg: ^v)
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      match v2.std.compilers.body_lowering.match_view(site: body) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: m, diagnostics: _ } => is_leaf_of(n: m.scrutinee, arg: ^v)
       }
   }
 }
 
-fn arm_is(arms: List<MatchArmView>, index: Int, pattern: Symbol, body: Symbol) -> Bool {
-  match list_at_optional(xs: arms, index: index) {
-    Absent => false
-    Present { value: a } => is_authored_atom(n: a.pattern, id: pattern) && is_authored_atom(n: a.body, id: body)
+fn arm_is(arms: std.types.List<v2.std.compilers.body_lowering.MatchArmView>, index: Int, pattern: v2.std.node.Symbol, body: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_at_optional(xs: arms, index: index) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => is_authored_atom(n: a.pattern, id: pattern) && is_authored_atom(n: a.body, id: body)
   }
 }
 
 test fn body_shape_match_arms_are_all_present_and_paired_holds() -> Bool {
   match body_of(name: ^mq_match) {
-    Absent => false
-    Present { value: body } =>
-      match match_view(site: body) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: m, diagnostics: _ } =>
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      match v2.std.compilers.body_lowering.match_view(site: body) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: m, diagnostics: _ } =>
           (count(m.arms) == 2)
             && arm_is(arms: m.arms, index: 0, pattern: ^dag_token_kw_true, body: ^dag_token_kw_false)
             && arm_is(arms: m.arms, index: 1, pattern: ^dag_token_kw_false, body: ^v)
@@ -184,19 +148,19 @@ test fn body_shape_match_arms_are_all_present_and_paired_holds() -> Bool {
 
 test fn body_shape_infix_operands_are_whole_and_ordered_holds() -> Bool {
   match body_of(name: ^mq_infix) {
-    Absent => false
-    Present { value: body } =>
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
       match as_operator(n: body) {
-        Absent => false
-        Present { value: outer } =>
+        std.optional.Absent => false
+        std.optional.Present { value: outer } =>
           (count(outer.operands) == 2)
             && operand_is(xs: outer.operands, index: 1, id: ^c)
             && match node_at(xs: outer.operands, index: 0) {
-                 Absent => false
-                 Present { value: left } =>
+                 std.optional.Absent => false
+                 std.optional.Present { value: left } =>
                    match as_operator(n: left) {
-                     Absent => false
-                     Present { value: inner } =>
+                     std.optional.Absent => false
+                     std.optional.Present { value: inner } =>
                        (inner.operator != outer.operator)
                          && operand_is(xs: inner.operands, index: 0, id: ^a)
                          && operand_is(xs: inner.operands, index: 1, id: ^b)
@@ -208,22 +172,22 @@ test fn body_shape_infix_operands_are_whole_and_ordered_holds() -> Bool {
 
 test fn body_shape_prefix_operand_is_whole_holds() -> Bool {
   match body_of(name: ^mq_prefix) {
-    Absent => false
-    Present { value: body } =>
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
       match as_operator(n: body) {
-        Absent => false
-        Present { value: op } => (count(op.operands) == 1) && operand_is(xs: op.operands, index: 0, id: ^a)
+        std.optional.Absent => false
+        std.optional.Present { value: op } => (count(op.operands) == 1) && operand_is(xs: op.operands, index: 0, id: ^a)
       }
   }
 }
 
 test fn body_shape_bind_is_key_value_body_holds() -> Bool {
   match body_of(name: ^mq_bind) {
-    Absent => false
-    Present { value: body } =>
-      match bind_view(site: body) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: b, diagnostics: _ } =>
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      match v2.std.compilers.body_lowering.bind_view(site: body) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
           (b.key_identity == ^x) && is_leaf_of(n: b.value, arg: ^a) && is_authored_atom(n: b.body, id: ^x)
       }
   }
@@ -231,15 +195,15 @@ test fn body_shape_bind_is_key_value_body_holds() -> Bool {
 
 test fn body_shape_bind_value_is_the_whole_named_argument_call_holds() -> Bool {
   match body_of(name: ^mq_bind_named) {
-    Absent => false
-    Present { value: body } =>
-      match bind_view(site: body) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: b, diagnostics: _ } =>
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      match v2.std.compilers.body_lowering.bind_view(site: body) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: b, diagnostics: _ } =>
           (b.key_identity == ^x)
             && match as_call(n: b.value) {
-                 Absent => false
-                 Present { value: c } =>
+                 std.optional.Absent => false
+                 std.optional.Present { value: c } =>
                    callee_is(c: c, id: ^named) && (count(c.arguments) == 1) && operand_is(xs: c.arguments, index: 0, id: ^a)
                }
             && is_authored_atom(n: b.body, id: ^x)
@@ -249,11 +213,11 @@ test fn body_shape_bind_value_is_the_whole_named_argument_call_holds() -> Bool {
 
 test fn body_shape_branch_is_condition_then_else_holds() -> Bool {
   match body_of(name: ^mq_branch) {
-    Absent => false
-    Present { value: body } =>
-      match branch_view(site: body) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: br, diagnostics: _ } =>
+    std.optional.Absent => false
+    std.optional.Present { value: body } =>
+      match v2.std.compilers.body_lowering.branch_view(site: body) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: br, diagnostics: _ } =>
           is_authored_atom(n: br.condition, id: ^a)
             && is_authored_atom(n: br.then_arm, id: ^b)
             && is_leaf_of(n: br.else_arm, arg: ^b)
@@ -263,16 +227,16 @@ test fn body_shape_branch_is_condition_then_else_holds() -> Bool {
 
 test fn body_shape_views_refuse_the_wrong_shape_holds() -> Bool {
   match body_of(name: ^mq_match) {
-    Absent => false
-    Present { value: m } =>
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
       match body_of(name: ^mq_infix) {
-        Absent => false
-        Present { value: op } =>
-          let call_is_not_operator = match call_read(site: op, operators: list_append(left: body_lower_binary_operators, right: body_lower_prefix_operators)) { NotCall => true  Call { view: _ } => false  CallRefused { diagnostics: _ } => false }
-          let operator_is_not_match = match operator_read(site: m, binary_operators: body_lower_binary_operators, prefix_operators: body_lower_prefix_operators) { NotOperator => true  Operator { view: _ } => false  OperatorRefused { diagnostics: _ } => false }
-          let match_refuses_operator = match match_view(site: op) { Rejected { diagnostics: _ } => true  Accepted { value: _, diagnostics: _ } => false }
-          let bind_refuses_match = match bind_view(site: m) { Rejected { diagnostics: _ } => true  Accepted { value: _, diagnostics: _ } => false }
-          let branch_refuses_match = match branch_view(site: m) { Rejected { diagnostics: _ } => true  Accepted { value: _, diagnostics: _ } => false }
+        std.optional.Absent => false
+        std.optional.Present { value: op } =>
+          let call_is_not_operator = match v2.std.compilers.body_lowering.call_read(site: op, operators: std.algebra.list_append(left: v2.compiler.body_lowering_fold.body_lower_binary_operators, right: v2.compiler.body_lowering_fold.body_lower_prefix_operators)) { v2.std.compilers.body_lowering.NotCall => true  v2.std.compilers.body_lowering.Call { view: _ } => false  v2.std.compilers.body_lowering.CallRefused { diagnostics: _ } => false }
+          let operator_is_not_match = match v2.std.compilers.body_lowering.operator_read(site: m, binary_operators: v2.compiler.body_lowering_fold.body_lower_binary_operators, prefix_operators: v2.compiler.body_lowering_fold.body_lower_prefix_operators) { v2.std.compilers.body_lowering.NotOperator => true  v2.std.compilers.body_lowering.Operator { view: _ } => false  v2.std.compilers.body_lowering.OperatorRefused { diagnostics: _ } => false }
+          let match_refuses_operator = match v2.std.compilers.body_lowering.match_view(site: op) { v2.std.diagnostic.Rejected { diagnostics: _ } => true  v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false }
+          let bind_refuses_match = match v2.std.compilers.body_lowering.bind_view(site: m) { v2.std.diagnostic.Rejected { diagnostics: _ } => true  v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false }
+          let branch_refuses_match = match v2.std.compilers.body_lowering.branch_view(site: m) { v2.std.diagnostic.Rejected { diagnostics: _ } => true  v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false }
           call_is_not_operator && operator_is_not_match && match_refuses_operator && bind_refuses_match && branch_refuses_match
       }
   }

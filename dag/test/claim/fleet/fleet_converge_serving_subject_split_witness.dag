@@ -1,207 +1,150 @@
 module test.claim.fleet.fleet_converge_serving_subject_split_witness
 
-import std.types { Bool, String, List }
-import std.algebra { string_contains }
-import std.optional { Optional, Present, Absent }
-import std.list { first_where }
-import extdeps.github.expressions { serialize_expression }
-import gunbc.actions_run_binding { fleet_converge_expected_host_env_name, fleet_converge_subject_host_env_name, fleet_converge_mode_env_name, fleet_converge_subject_rule_env_name }
-import extdeps.languages.yaml.types { YamlKeyValue, YamlValue, YamlString }
-import v2.workflow.bash_emit { Accepted, Rejected }
-import v2.std.diagnostic { outcome_accepted_value }
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.fleet.fleet_converge_executor_subject_split {
-  fleet_converge_split_precheck,
-  fleet_converge_install_subject_decision,
-  fleet_converge_split_rule_wire,
-  fleet_converge_split_rule_of_wire,
-  SubjectRuleNotApplicable,
-  split_rule_wire_not_applicable,
-  split_rule_wire_required_and_distinct,
-  split_rule_wire_may_be_executors_own,
-  fleet_converge_split_gate_script,
-  fleet_converge_split_missing_subject_marker,
-  fleet_converge_split_missing_executor_marker,
-  fleet_converge_split_refusal_marker,
-  InstallModeDeclaresNoSubject,
-  InstallDrainRuleDecidedInPrecheck,
-  InstallSubjectAbsent,
-  InstallExecutorIdentityAbsent,
-  fleet_converge_install_refusal_line,
-  SplitSubjectRule,
-  SubjectRequiredAndDistinct,
-  SubjectMayBeTheExecutorsOwnMachine,
-  InstallSubjectOnNamedSubject,
-  InstallSubjectOnExecutorsOwnMachine,
-  InstallSubjectRefused,
-  SplitOk,
-  SplitRefused,
-}
-import gunbc.fleet.fleet_converge_workflow {
-  fleet_converge_workflow_modes,
-  fleet_converge_workflow_mode_wire,
-  fleet_converge_executor_subject_split_gate_step,
-  fleet_converge_mode_mutation_domain,
-  fleet_converge_modes_naming_a_subject,
-  fleet_converge_host_memory_observe_step,
-  fleet_converge_runner_host_file_observe_step,
-  fleet_converge_subject_host_input_name,
-  fleet_converge_job_work_steps,
-  fleet_converge_arm_domain_clause,
-  hostname_converge_target_input_name,
-  step_condition_text,
-  FleetConvergeWorkflowMode,
-  HostMemoryObserve,
-  ExecutorDomain,
-  fleet_converge_mode_facts, fleet_converge_subject_rule_expression, fleet_converge_workflow_mode_wire, fleet_converge_workflow_modes }
-import gunbc.fleet.fleet_known_hosts_anchor { anchored_ssh_target, ssh_target_refusal_text, ssh_target_wire, SshTargetResolved, SshTargetRefused }
-import product.host_identity { HostIdentity }
-import extdeps.github.actions { Step, RunStep, UsesStep }
 
 test fn the_split_gate_covers_exactly_the_subject_roster() -> Bool {
-  let cond = step_condition_text(step: fleet_converge_executor_subject_split_gate_step())
-  let roster = map(fleet_converge_modes_naming_a_subject(), m => fleet_converge_workflow_mode_wire(mode: m))
-  let outside = filter(map(fleet_converge_workflow_modes, m => fleet_converge_workflow_mode_wire(mode: m)), w => !any(roster, r => r == w))
-  all(roster, w => string_contains(s: cond, pattern: concat("'", w, "'")))
-    && !any(outside, w => string_contains(s: cond, pattern: concat("'", w, "'")))
+  let cond = gunbc.fleet.fleet_converge_workflow.step_condition_text(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_executor_subject_split_gate_step())
+  let roster = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
+  let outside = filter(map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m)), w => !any(roster, r => r == w))
+  all(roster, w => std.algebra.string_contains(s: cond, pattern: concat("'", w, "'")))
+    && !any(outside, w => std.algebra.string_contains(s: cond, pattern: concat("'", w, "'")))
     && any(roster, w => w == "host_memory_observe")
 }
 
 test fn a_mode_that_names_no_subject_gets_neither_the_gate_nor_the_env() -> Bool {
-  let cond = step_condition_text(step: fleet_converge_executor_subject_split_gate_step())
-  !string_contains(s: cond, pattern: "'runner_host_file_observe'")
-    && env_keys_of(step: fleet_converge_runner_host_file_observe_step()) == [fleet_converge_expected_host_env_name]
+  let cond = gunbc.fleet.fleet_converge_workflow.step_condition_text(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_executor_subject_split_gate_step())
+  !std.algebra.string_contains(s: cond, pattern: "'runner_host_file_observe'")
+    && env_keys_of(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_runner_host_file_observe_step()) == [gunbc.actions_run_binding.fleet_converge_expected_host_env_name]
 }
 
 test fn the_gate_step_binds_the_rule_and_the_script_tests_the_rule_not_the_mode() -> Bool {
-  let gate = fleet_converge_executor_subject_split_gate_step()
-  let script = fleet_converge_split_gate_script(
-    executor_env_name: fleet_converge_expected_host_env_name,
-    subject_env_name: fleet_converge_subject_host_env_name,
-    rule_env_name: fleet_converge_subject_rule_env_name
+  let gate = gunbc.fleet.fleet_converge_workflow.fleet_converge_executor_subject_split_gate_step()
+  let script = gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_gate_script(
+    executor_env_name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name,
+    subject_env_name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name,
+    rule_env_name: gunbc.actions_run_binding.fleet_converge_subject_rule_env_name
   )
-  env_keys(step: gate) == [fleet_converge_expected_host_env_name, fleet_converge_subject_host_env_name, fleet_converge_subject_rule_env_name]
-    && env_text(step: gate, key: fleet_converge_subject_rule_env_name) == "${{ " + serialize_expression(expression: fleet_converge_subject_rule_expression()) + " }}"
+  env_keys(step: gate) == [gunbc.actions_run_binding.fleet_converge_expected_host_env_name, gunbc.actions_run_binding.fleet_converge_subject_host_env_name, gunbc.actions_run_binding.fleet_converge_subject_rule_env_name]
+    && env_text(step: gate, key: gunbc.actions_run_binding.fleet_converge_subject_rule_env_name) == "${{ " + extdeps.github.expressions.serialize_expression(expression: gunbc.fleet.fleet_converge_workflow.fleet_converge_subject_rule_expression()) + " }}"
     && match script {
-      Accepted { value: s, diagnostics: _ } =>
-        string_contains(s: s, pattern: concat("$", fleet_converge_subject_rule_env_name))
-          && all([split_rule_wire_required_and_distinct, split_rule_wire_not_applicable], w => string_contains(s: s, pattern: concat("'", w, "'")))
-          && string_contains(s: s, pattern: "!=")
-          && !string_contains(s: s, pattern: "host_memory_observe")
-          && string_contains(s: s, pattern: fleet_converge_split_missing_subject_marker)
-          && string_contains(s: s, pattern: fleet_converge_split_missing_executor_marker)
-          && string_contains(s: s, pattern: fleet_converge_split_refusal_marker)
-          && !string_contains(s: s, pattern: "--entry")
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: s, diagnostics: _ } =>
+        std.algebra.string_contains(s: s, pattern: concat("$", gunbc.actions_run_binding.fleet_converge_subject_rule_env_name))
+          && all([gunbc.fleet.fleet_converge_executor_subject_split.split_rule_wire_required_and_distinct, gunbc.fleet.fleet_converge_executor_subject_split.split_rule_wire_not_applicable], w => std.algebra.string_contains(s: s, pattern: concat("'", w, "'")))
+          && std.algebra.string_contains(s: s, pattern: "!=")
+          && !std.algebra.string_contains(s: s, pattern: "host_memory_observe")
+          && std.algebra.string_contains(s: s, pattern: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_missing_subject_marker)
+          && std.algebra.string_contains(s: s, pattern: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_missing_executor_marker)
+          && std.algebra.string_contains(s: s, pattern: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_marker)
+          && !std.algebra.string_contains(s: s, pattern: "--entry")
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
 }
 
 test fn the_serving_steps_carry_the_subject_and_keep_the_executor_separate() -> Bool {
-  let observe = fleet_converge_host_memory_observe_step()
+  let observe = gunbc.fleet.fleet_converge_workflow.fleet_converge_host_memory_observe_step()
   all([observe], s =>
-    env_keys_of(step: s) == [fleet_converge_expected_host_env_name, fleet_converge_subject_host_env_name, fleet_converge_subject_rule_env_name]
-      && env_text_of(step: s, key: fleet_converge_subject_host_env_name) == concat("${{ github.event.inputs.", fleet_converge_subject_host_input_name, " }}")
-      && env_text_of(step: s, key: fleet_converge_expected_host_env_name) == "${{ github.event.inputs.host }}"
+    env_keys_of(step: s) == [gunbc.actions_run_binding.fleet_converge_expected_host_env_name, gunbc.actions_run_binding.fleet_converge_subject_host_env_name, gunbc.actions_run_binding.fleet_converge_subject_rule_env_name]
+      && env_text_of(step: s, key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) == concat("${{ github.event.inputs.", gunbc.fleet.fleet_converge_workflow.fleet_converge_subject_host_input_name, " }}")
+      && env_text_of(step: s, key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) == "${{ github.event.inputs.host }}"
   )
-    && env_text_of(step: observe, key: fleet_converge_subject_host_env_name) != env_text_of(step: observe, key: fleet_converge_expected_host_env_name)
+    && env_text_of(step: observe, key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name) != env_text_of(step: observe, key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name)
 }
 
 test fn the_serving_pair_is_grouped_on_the_machine_it_mutates() -> Bool {
-  let observe = fleet_converge_arm_domain_clause(mode: mode_named(name: "host_memory_observe"))
+  let observe = gunbc.fleet.fleet_converge_workflow.fleet_converge_arm_domain_clause(mode: mode_named(name: "host_memory_observe"))
   all([observe], clause =>
-    string_contains(s: clause, pattern: "github.event.inputs.subject_host")
-      && string_contains(s: clause, pattern: "gunbc-host-mutation-")
+    std.algebra.string_contains(s: clause, pattern: "github.event.inputs.subject_host")
+      && std.algebra.string_contains(s: clause, pattern: "gunbc-host-mutation-")
   )
-    && fleet_converge_subject_host_input_name == hostname_converge_target_input_name
-    && match fleet_converge_mode_mutation_domain(mode: mode_named(name: "runner_host_file_observe")) {
-      ExecutorDomain => fleet_converge_arm_domain_clause(mode: mode_named(name: "runner_host_file_observe")) == ""
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_subject_host_input_name == gunbc.host.host_hostname_converge.hostname_converge_target_input_name
+    && match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_mutation_domain(mode: mode_named(name: "runner_host_file_observe")) {
+      gunbc.fleet.fleet_converge_workflow.ExecutorDomain => gunbc.fleet.fleet_converge_workflow.fleet_converge_arm_domain_clause(mode: mode_named(name: "runner_host_file_observe")) == ""
       _ => false
     }
-    && fleet_converge_arm_domain_clause(mode: mode_named(name: "hostname_converge")) != ""
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_arm_domain_clause(mode: mode_named(name: "hostname_converge")) != ""
 }
 
 test fn srv1_executing_for_a_butch_subject_is_admitted() -> Bool {
-  match fleet_converge_split_precheck(executor_runner_name: Present { value: "srv1-03-1764067000-4213" }, subject_host: Present { value: "srv14" }) {
-    SplitOk { executor_runner_name: _, subject_host: subject } => subject == "srv14"
+  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_precheck(executor_runner_name: (std.optional.Present { value: "srv1-03-1764067000-4213" }), subject_host: (std.optional.Present { value: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String) })) {
+    gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: _, subject_host: subject } => subject == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
     _ => false
   }
 }
 
 test fn the_drain_rule_still_refuses_a_host_acting_on_itself() -> Bool {
-  match fleet_converge_mode_facts(mode: mode_named(name: "runner_host_withdraw")).subject_rule {
-    SubjectRequiredAndDistinct => true
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: mode_named(name: "runner_host_withdraw")).subject_rule {
+    gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct => true
     _ => false
   }
-    && match fleet_converge_split_precheck(executor_runner_name: Present { value: "srv14" }, subject_host: Present { value: "srv14" }) {
-      SplitRefused { reason: _ } => true
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_precheck(executor_runner_name: (std.optional.Present { value: "srv14" }), subject_host: (std.optional.Present { value: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String) })) {
+      gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: _ } => true
       _ => false
     }
-    && match fleet_converge_split_precheck(executor_runner_name: Present { value: "actions-runner@srv14-01" }, subject_host: Present { value: "srv14" }) {
-      SplitRefused { reason: _ } => true
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_precheck(executor_runner_name: (std.optional.Present { value: "actions-runner@srv14-01" }), subject_host: (std.optional.Present { value: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String) })) {
+      gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: _ } => true
       _ => false
     }
-    && match fleet_converge_install_subject_decision(rule: fleet_converge_mode_facts(mode: mode_named(name: "qualification_attempt")).subject_rule, executor_runner_name: "srv1-03-1764067000-4213", named_subject: "srv14", own_host: "srv1") {
-      InstallSubjectRefused { reason: why } => match why { InstallModeDeclaresNoSubject => true  _ => false }
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: mode_named(name: "qualification_attempt")).subject_rule, executor_runner_name: "srv1-03-1764067000-4213", named_subject: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), own_host: "srv1") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectRefused { reason: why } => match why { gunbc.fleet.fleet_converge_executor_subject_split.InstallModeDeclaresNoSubject => true  _ => false }
       _ => false
     }
-    && match fleet_converge_install_subject_decision(rule: SubjectRequiredAndDistinct, executor_runner_name: "actions-runner@srv3-13", named_subject: "srv3", own_host: "srv3") {
-      InstallSubjectRefused { reason: why } =>
-        match why { InstallDrainRuleDecidedInPrecheck => string_contains(s: fleet_converge_install_refusal_line(reason: why), pattern: "fleet_converge_split_precheck")  _ => false }
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, executor_runner_name: "actions-runner@srv3-13", named_subject: "srv3", own_host: "srv3") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectRefused { reason: why } =>
+        match why { gunbc.fleet.fleet_converge_executor_subject_split.InstallDrainRuleDecidedInPrecheck => std.algebra.string_contains(s: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_refusal_line(reason: why), pattern: "fleet_converge_split_precheck")  _ => false }
       _ => false
     }
 }
 
 test fn the_install_rule_admits_the_pair_the_drain_rule_refuses() -> Bool {
-  match fleet_converge_mode_facts(mode: mode_named(name: "host_memory_observe")).subject_rule {
-    SubjectMayBeTheExecutorsOwnMachine => true
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: mode_named(name: "host_memory_observe")).subject_rule {
+    gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine => true
     _ => false
   }
-    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "actions-runner@srv14-01", named_subject: "srv14", own_host: "srv1") {
-      InstallSubjectOnNamedSubject { executor_runner_name: e, subject_host: s } => e == "actions-runner@srv14-01" && s == "srv14"
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "actions-runner@srv14-01", named_subject: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), own_host: "srv1") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectOnNamedSubject { executor_runner_name: e, subject_host: s } => e == "actions-runner@srv14-01" && s == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
       _ => false
     }
-    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "srv3-01-1764067000-1", named_subject: "srv3", own_host: "srv3") {
-      InstallSubjectOnNamedSubject { executor_runner_name: _, subject_host: s } => s == "srv3"
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "srv3-01-1764067000-1", named_subject: "srv3", own_host: "srv3") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectOnNamedSubject { executor_runner_name: _, subject_host: s } => s == "srv3"
       _ => false
     }
 }
 
 test fn a_serving_dispatch_that_names_no_machine_refuses() -> Bool {
-  match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "srv1-03-1764067000-4213", named_subject: "", own_host: "") {
-    InstallSubjectRefused { reason: why } => match why { InstallSubjectAbsent => true  _ => false }
+  match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "srv1-03-1764067000-4213", named_subject: "", own_host: "") {
+    gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectRefused { reason: why } => match why { gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectAbsent => true  _ => false }
     _ => false
   }
-    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "", named_subject: "srv14", own_host: "srv1") {
-      InstallSubjectRefused { reason: why } => match why { InstallExecutorIdentityAbsent => true  _ => false }
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "", named_subject: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), own_host: "srv1") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectRefused { reason: why } => match why { gunbc.fleet.fleet_converge_executor_subject_split.InstallExecutorIdentityAbsent => true  _ => false }
       _ => false
     }
-    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "srv3-01-1764067000-1", named_subject: "", own_host: "srv3") {
-      InstallSubjectOnExecutorsOwnMachine { executor_runner_name: _, host: h } => h == "srv3"
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "srv3-01-1764067000-1", named_subject: "", own_host: "srv3") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectOnExecutorsOwnMachine { executor_runner_name: _, host: h } => h == "srv3"
       _ => false
     }
-    && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "", named_subject: "", own_host: "") {
-      InstallSubjectRefused { reason: why } => match why { InstallExecutorIdentityAbsent => true  _ => false }
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "", named_subject: "", own_host: "") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectRefused { reason: why } => match why { gunbc.fleet.fleet_converge_executor_subject_split.InstallExecutorIdentityAbsent => true  _ => false }
       _ => false
     }
 }
 
 test fn a_serving_subject_that_resolves_to_no_endpoint_refuses() -> Bool {
-  match anchored_ssh_target(host: "srv-not-in-the-registry" as HostIdentity, principal: executor_bootstrap_principal.login) {
-    SshTargetRefused { endpoint: _, refusal: why } => string_contains(s: ssh_target_refusal_text(endpoint: "srv-not-in-the-registry", refusal: why), pattern: "anchor row")
+  match gunbc.fleet.fleet_known_hosts_anchor.anchored_ssh_target(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvNotInTheRegistry), principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: why } => std.algebra.string_contains(s: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: "srv-not-in-the-registry", refusal: why), pattern: "anchor row")
     _ => false
   }
-    && match anchored_ssh_target(host: "srv14" as HostIdentity, principal: executor_bootstrap_principal.login) {
-      SshTargetResolved { target: t } => ssh_target_wire(target: t) as String != ""
+    && match gunbc.fleet.fleet_known_hosts_anchor.anchored_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String != ""
       _ => false
     }
-    && match anchored_ssh_target(host: "srv1" as HostIdentity, principal: executor_bootstrap_principal.login) {
-      SshTargetResolved { target: t } => ssh_target_wire(target: t) as String != ""
+    && match gunbc.fleet.fleet_known_hosts_anchor.anchored_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String != ""
       _ => false
     }
 }
 
 test fn the_roster_splits_into_the_two_rule_halves() -> Bool {
-  let roster = map(fleet_converge_modes_naming_a_subject(), m => fleet_converge_workflow_mode_wire(mode: m))
+  let roster = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
   let drain_half = filter(roster, w => drain_rule_admits_its_own_mode(mode: w))
   let install_half = filter(roster, w => install_rule_admits_its_own_mode(mode: w))
   length(roster) == 5
@@ -218,33 +161,33 @@ test fn the_roster_splits_into_the_two_rule_halves() -> Bool {
 
 test fn every_mode_step_whose_entry_reads_the_rule_carries_the_rule_its_facts_row_declares() -> Bool {
   let install_modes = filter(
-    fleet_converge_modes_naming_a_subject(),
-    m => match fleet_converge_mode_facts(mode: m).subject_rule {
-      SubjectMayBeTheExecutorsOwnMachine => true
+    gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(),
+    m => match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: m).subject_rule {
+      gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine => true
       _ => false
     }
   )
-  let steps = fleet_converge_job_work_steps()
+  let steps = gunbc.fleet.fleet_converge_workflow.fleet_converge_job_work_steps()
   length(install_modes) > 0
     && all(install_modes, m =>
-      match first_where(xs: steps, keep: s => step_id_of(step: s) == fleet_converge_workflow_mode_wire(mode: m)) {
-        Present { value: s } =>
-          env_text_of(step: s, key: fleet_converge_subject_rule_env_name)
-            == fleet_converge_split_rule_wire(rule: fleet_converge_mode_facts(mode: m).subject_rule)
-        Absent => false
+      match std.list.first_where(xs: steps, keep: s => step_id_of(step: s) == gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m)) {
+        std.optional.Present { value: s } =>
+          env_text_of(step: s, key: gunbc.actions_run_binding.fleet_converge_subject_rule_env_name)
+            == gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_rule_wire(rule: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: m).subject_rule)
+        std.optional.Absent => false
       }
     )
-    && env_text_of(step: fleet_converge_runner_host_file_observe_step(), key: fleet_converge_subject_rule_env_name) == ""
-    && match fleet_converge_install_subject_decision(rule: fleet_converge_split_rule_of_wire(wire: ""), executor_runner_name: "srv1-03-1764067000-4213", named_subject: "srv14", own_host: "srv1") {
-      InstallSubjectRefused { reason: why } => match why { InstallModeDeclaresNoSubject => true  _ => false }
+    && env_text_of(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_runner_host_file_observe_step(), key: gunbc.actions_run_binding.fleet_converge_subject_rule_env_name) == ""
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_rule_of_wire(wire: ""), executor_runner_name: "srv1-03-1764067000-4213", named_subject: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), own_host: "srv1") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectRefused { reason: why } => match why { gunbc.fleet.fleet_converge_executor_subject_split.InstallModeDeclaresNoSubject => true  _ => false }
       _ => false
     }
 }
 
 test fn the_split_gate_step_runs_before_every_step_that_names_a_subject() -> Bool {
-  let names = map(fleet_converge_job_work_steps(), s => step_id_of(step: s))
-  let gate = step_id_text(step: fleet_converge_executor_subject_split_gate_step())
-  let gated = map(fleet_converge_modes_naming_a_subject(), m => fleet_converge_workflow_mode_wire(mode: m))
+  let names = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_work_steps(), s => step_id_of(step: s))
+  let gate = step_id_text(step: gunbc.fleet.fleet_converge_workflow.fleet_converge_executor_subject_split_gate_step())
+  let gated = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
   gate != ""
     && length(gated) == 5
     && length(filter(names, n => n == gate)) == 1
@@ -252,110 +195,123 @@ test fn the_split_gate_step_runs_before_every_step_that_names_a_subject() -> Boo
     && all(gated, w => appears_before(names: names, before: gate, after: w))
 }
 
-fn mode_named(name: String) -> FleetConvergeWorkflowMode {
-  match first_where(xs: fleet_converge_workflow_modes, keep: m => fleet_converge_workflow_mode_wire(mode: m) == name) {
-    Present { value: m } => m
-    Absent => HostMemoryObserve
+fn mode_named(name: String) -> gunbc.fleet.fleet_converge_workflow.FleetConvergeWorkflowMode {
+  match std.list.first_where(xs: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, keep: m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m) == name) {
+    std.optional.Present { value: m } => m
+    std.optional.Absent => gunbc.fleet.fleet_converge_workflow.HostMemoryObserve
   }
 }
 
 test fn the_emitted_rule_pairs_each_gated_mode_with_its_own_rule() -> Bool {
-  let rendered = serialize_expression(expression: fleet_converge_subject_rule_expression())
-  all(fleet_converge_modes_naming_a_subject(), m =>
-    string_contains(s: rendered, pattern: concat("'", fleet_converge_workflow_mode_wire(mode: m), "'"))
-      && string_contains(s: rendered, pattern: concat("'", fleet_converge_split_rule_wire(rule: fleet_converge_mode_facts(mode: m).subject_rule), "'"))
+  let rendered = extdeps.github.expressions.serialize_expression(expression: gunbc.fleet.fleet_converge_workflow.fleet_converge_subject_rule_expression())
+  all(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m =>
+    std.algebra.string_contains(s: rendered, pattern: concat("'", gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m), "'"))
+      && std.algebra.string_contains(s: rendered, pattern: concat("'", gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_rule_wire(rule: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: m).subject_rule), "'"))
   )
-    && string_contains(s: rendered, pattern: concat("'", split_rule_wire_not_applicable, "'"))
-    && fleet_converge_split_rule_wire(rule: SubjectRequiredAndDistinct) == split_rule_wire_required_and_distinct
-    && fleet_converge_split_rule_of_wire(wire: split_rule_wire_may_be_executors_own) == SubjectMayBeTheExecutorsOwnMachine
-    && match fleet_converge_install_subject_decision(rule: fleet_converge_split_rule_of_wire(wire: "required_and_distinct_"), executor_runner_name: "srv1-03-1764067000-4213", named_subject: "srv14", own_host: "srv1") {
-      InstallSubjectRefused { reason: why } => match why { InstallModeDeclaresNoSubject => true  _ => false }
+    && std.algebra.string_contains(s: rendered, pattern: concat("'", gunbc.fleet.fleet_converge_executor_subject_split.split_rule_wire_not_applicable, "'"))
+    && gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_rule_wire(rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct) == gunbc.fleet.fleet_converge_executor_subject_split.split_rule_wire_required_and_distinct
+    && gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_rule_of_wire(wire: gunbc.fleet.fleet_converge_executor_subject_split.split_rule_wire_may_be_executors_own) == gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine
+    && match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_install_subject_decision(rule: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_rule_of_wire(wire: "required_and_distinct_"), executor_runner_name: "srv1-03-1764067000-4213", named_subject: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), own_host: "srv1") {
+      gunbc.fleet.fleet_converge_executor_subject_split.InstallSubjectRefused { reason: why } => match why { gunbc.fleet.fleet_converge_executor_subject_split.InstallModeDeclaresNoSubject => true  _ => false }
       _ => false
     }
 }
 
 fn install_rule_admits_its_own_mode(mode: String) -> Bool {
-  match fleet_converge_mode_facts(mode: mode_named(name: mode)).subject_rule {
-    SubjectMayBeTheExecutorsOwnMachine => true
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: mode_named(name: mode)).subject_rule {
+    gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine => true
     _ => false
   }
 }
 
 fn drain_rule_admits_its_own_mode(mode: String) -> Bool {
-  match fleet_converge_mode_facts(mode: mode_named(name: mode)).subject_rule {
-    SubjectRequiredAndDistinct => true
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: mode_named(name: mode)).subject_rule {
+    gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct => true
     _ => false
   }
 }
 
-fn env_pairs(step: Step) -> List<YamlKeyValue> {
+fn env_pairs(step: extdeps.github.actions.Step) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
   match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match e {
-      Present { value: kvs } => kvs
-      Absent => []
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match e {
+      std.optional.Present { value: kvs } => kvs
+      std.optional.Absent => []
     }
-    UsesStep { name: _, id: _, uses: _, with: _, env: e, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match e {
-      Present { value: kvs } => kvs
-      Absent => []
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: e, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match e {
+      std.optional.Present { value: kvs } => kvs
+      std.optional.Absent => []
     }
   }
 }
 
-fn env_keys(step: Step) -> List<String> {
+fn env_keys(step: extdeps.github.actions.Step) -> std.types.List<String> {
   map(env_pairs(step: step), e => e.key)
 }
 
-fn env_text(step: Step, key: String) -> String {
-  match first_where(xs: env_pairs(step: step), keep: e => e.key == key) {
-    Present { value: e } => value_text(v: e.value)
-    Absent => ""
+fn env_text(step: extdeps.github.actions.Step, key: String) -> String {
+  match std.list.first_where(xs: env_pairs(step: step), keep: e => e.key == key) {
+    std.optional.Present { value: e } => value_text(v: e.value)
+    std.optional.Absent => ""
   }
 }
 
-fn value_text(v: YamlValue) -> String {
+fn value_text(v: extdeps.languages.yaml.types.YamlValue) -> String {
   match v {
-    YamlString { value: s } => s as String
+    extdeps.languages.yaml.types.YamlString { value: s } => s as String
     _ => ""
   }
 }
 
-fn step_id_text(step: Step) -> String {
+fn step_id_text(step: extdeps.github.actions.Step) -> String {
   match step {
-    RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i {
-      Present { value: s } => s as String
-      Absent => ""
+    extdeps.github.actions.RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i {
+      std.optional.Present { value: s } => s as String
+      std.optional.Absent => ""
     }
-    UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i {
-      Present { value: s } => s as String
-      Absent => ""
+    extdeps.github.actions.UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i {
+      std.optional.Present { value: s } => s as String
+      std.optional.Absent => ""
     }
   }
 }
 
-fn env_keys_of(step: Outcome<Step>) -> List<String> {
-  match outcome_accepted_value(step) {
-    Present { value: s } => env_keys(step: s)
-    Absent => []
+fn env_keys_of(step: Outcome<extdeps.github.actions.Step>) -> std.types.List<String> {
+  match v2.std.diagnostic.outcome_accepted_value(step) {
+    std.optional.Present { value: s } => env_keys(step: s)
+    std.optional.Absent => []
   }
 }
 
-fn env_text_of(step: Outcome<Step>, key: String) -> String {
-  match outcome_accepted_value(step) {
-    Present { value: s } => env_text(step: s, key: key)
-    Absent => "__GUNBC_STEP_EMISSION_REFUSED__"
+fn env_text_of(step: Outcome<extdeps.github.actions.Step>, key: String) -> String {
+  match v2.std.diagnostic.outcome_accepted_value(step) {
+    std.optional.Present { value: s } => env_text(step: s, key: key)
+    std.optional.Absent => "__GUNBC_STEP_EMISSION_REFUSED__"
   }
 }
 
-fn step_id_of(step: Outcome<Step>) -> String {
-  match outcome_accepted_value(step) {
-    Present { value: s } => step_id_text(step: s)
-    Absent => "__GUNBC_STEP_EMISSION_REFUSED__"
+fn step_id_of(step: Outcome<extdeps.github.actions.Step>) -> String {
+  match v2.std.diagnostic.outcome_accepted_value(step) {
+    std.optional.Present { value: s } => step_id_text(step: s)
+    std.optional.Absent => "__GUNBC_STEP_EMISSION_REFUSED__"
   }
 }
 
-fn appears_before(names: List<String>, before: String, after: String) -> Bool {
-  match first_where(xs: names, keep: n => n == before || n == after) {
-    Present { value: n } => n == before
-    Absent => false
+fn appears_before(names: std.types.List<String>, before: String, after: String) -> Bool {
+  match std.list.first_where(xs: names, keep: n => n == before || n == after) {
+    std.optional.Present { value: n } => n == before
+    std.optional.Absent => false
   }
+}
+
+test fn self_drain_refuses_runner_names_under_both_allocated_and_legacy_spellings() -> Bool {
+  count(gunbc.hostname_allocation.fleet_machine_registry) > 0 && all(gunbc.hostname_allocation.fleet_machine_registry, machine =>
+    all([machine.fleet_slot as String, gunbc.hostname_allocation.allocated_canonical_hostname(allocation: machine) as String], name =>
+      all([concat("actions-runner@", name, "-01"), concat(name, "-01-1764067000-4213")], runner =>
+        match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_precheck(
+          executor_runner_name: (std.optional.Present { value: runner }),
+          subject_host: (std.optional.Present { value: machine.fleet_slot as String }),
+        ) {
+          gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: _ } => true
+          _ => false
+        })))
 }

@@ -1,0 +1,349 @@
+module v2.test.claim.data_initializer_projection_witness
+
+
+
+data krp_subject: String = "v2.std.network"
+
+data krp_subject_repository_path: String = "src/v2/std/network.dag"
+
+data krp_record_parent: String = "v2.std.network.Rfc3986AbnfProduction"
+
+data krp_data_member_paths: std.types.List<String> = [
+  "v2.std.network.rfc3986_scheme_abnf",
+  "v2.std.network.rfc3986_userinfo_abnf",
+  "v2.std.network.rfc3986_host_abnf",
+  "v2.std.network.rfc3986_port_abnf",
+  "v2.std.network.rfc3986_path_abnf",
+  "v2.std.network.rfc3986_query_abnf",
+  "v2.std.network.rfc3986_fragment_abnf"
+]
+
+data krp_non_data_member_paths: std.types.List<String> = [
+  "v2.std.network.Rfc3986AbnfProduction",
+  "v2.std.network.UriScheme",
+  "v2.std.network.UriUserInfo",
+  "v2.std.network.UriHost",
+  "v2.std.network.UriPort",
+  "v2.std.network.UriAuthority",
+  "v2.std.network.UriPath",
+  "v2.std.network.UriHierPart",
+  "v2.std.network.UriQuery",
+  "v2.std.network.UriFragment",
+  "v2.std.network.Url",
+  "v2.std.network.UriRelativePart",
+  "v2.std.network.UriRelativeReference",
+  "v2.std.network.UriReference",
+  "v2.std.network.NetworkAddress"
+]
+
+type KrpExpectation {
+  member: String,
+  field_a: String,
+  field_b: String
+}
+
+data krp_expectations: std.types.List<KrpExpectation> = [
+  KrpExpectation {
+    member: "v2.std.network.rfc3986_scheme_abnf",
+    field_a: "name",
+    field_b: "expression"
+  },
+  KrpExpectation {
+    member: "v2.std.network.rfc3986_userinfo_abnf",
+    field_a: "name",
+    field_b: "expression"
+  },
+  KrpExpectation {
+    member: "v2.std.network.rfc3986_host_abnf",
+    field_a: "name",
+    field_b: "expression"
+  },
+  KrpExpectation {
+    member: "v2.std.network.rfc3986_port_abnf",
+    field_a: "name",
+    field_b: "expression"
+  },
+  KrpExpectation {
+    member: "v2.std.network.rfc3986_path_abnf",
+    field_a: "name",
+    field_b: "expression"
+  },
+  KrpExpectation {
+    member: "v2.std.network.rfc3986_query_abnf",
+    field_a: "name",
+    field_b: "expression"
+  },
+  KrpExpectation {
+    member: "v2.std.network.rfc3986_fragment_abnf",
+    field_a: "name",
+    field_b: "expression"
+  }
+]
+
+
+fn krp_is(o: std.optional.Optional<String>, want: String) -> Bool {
+  match o {
+    std.optional.Absent => false
+    std.optional.Present { value: value } => value == want
+  }
+}
+
+fn krp_is_path(o: std.optional.Optional<v2.std.qualified_name.QualifiedName>, want: String) -> Bool {
+  match o {
+    std.optional.Absent => false
+    std.optional.Present { value: path } => path == v2.std.qualified_name.qualified_name_from_dotted_string(dotted: want)
+  }
+}
+
+fn krp_string_is_among(all: std.types.List<String>, wanted: String) -> Bool {
+  std.algebra.fold_list(
+    xs: all,
+    empty: false,
+    cons: fn(acc, item) {
+      if acc {
+        true
+      } else {
+        item == wanted
+      }
+    }
+  )
+}
+
+fn krp_row_count_for(rows: std.types.List<v2.std.decl_index.DeclFact>, wanted: String) -> Int {
+  std.algebra.fold_list(
+    xs: rows,
+    empty: 0,
+    cons: fn(acc, row) {
+      if row.qualified_name == wanted {
+        acc + 1
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn krp_row_matches(expectation: KrpExpectation, rows: std.types.List<v2.std.decl_index.DeclFact>) -> Bool {
+  match v2.std.data_initializer_identity.data_initializer_projection_row_for_qualified_path(
+    facts: rows,
+    path: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: expectation.member)
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      row.qualified_name == expectation.member
+        && v2.std.data_initializer_identity.decl_fact_is_data_item(fact: row)
+        && row.rel_path == krp_subject_repository_path
+        && v2.std.data_initializer_identity.data_initializer_is_plain_record_projection(node: row.node)
+        && krp_is_path(
+          o: v2.std.data_initializer_identity.unique_plain_record_parent_qualified_name_optional(record: row.node),
+          want: krp_record_parent
+        )
+        && v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: row.node, label: "parent_type")
+        && v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: row.node, label: expectation.field_a)
+        && v2.std.data_initializer_identity.projection_named_child_is_unique_at(node: row.node, label: expectation.field_b)
+        && krp_is(
+          o: v2.std.data_initializer_identity.projection_unique_child_atom_lexeme(node: row.node, label: expectation.field_a),
+          want: "NotVariantValueProjection"
+        )
+        && krp_is(
+          o: v2.std.data_initializer_identity.projection_unique_child_atom_lexeme(node: row.node, label: expectation.field_b),
+          want: "NotVariantValueProjection"
+        )
+  }
+}
+
+
+type KrpProgram {
+  resolved: v2.compiler.resolve.ResolvedTree,
+  checked: v2.compiler.inferred_tree.InferredTree
+}
+
+type KrpRoute {
+  keyed_read_at: std.optional.Optional<String>,
+  acquired_path: std.optional.Optional<String>,
+  program: std.optional.Optional<KrpProgram>
+}
+
+fn krp_acquired_path(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, name: String) -> std.optional.Optional<String> {
+  match modules {
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: m, tail: rest } =>
+      if m.name == name {
+        std.optional.optional_present(value: v2.cli.repository_layout.repository_path_of_module_file(file: m.file))
+      } else {
+        krp_acquired_path(modules: rest, name: name)
+      }
+  }
+}
+
+fn krp_route_of() -> KrpRoute {
+  match v2.cli.source_root_bindings.source_root_bindings(["dag", "src/v2"]) {
+    v2.cli.source_root_bindings.SourceRootsBound { bindings: bindings } =>
+      match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: krp_subject) {
+        v2.compiler.source_authority.ModuleFileDerived { file: file } =>
+          match v2.compiler.module_acquisition.acquire_verified(
+            layout: v2.cli.repository_layout.repository_storage_layout(),
+            bindings: bindings,
+            entries: [krp_subject]
+          ) {
+            v2.compiler.module_acquisition.AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
+              match v2.compiler.self_host.frontier_probe.frontier_probe_admission_from_ingest(
+                ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+                module_path: v2.cli.repository_layout.repository_path_of_module_file(file: file)
+              ) {
+                v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+                  match v2.compiler.program_assembly.assemble_program_from_ingest(
+                    ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+                    admission: admission,
+                    lm: v2.extdeps.languages.dag.dag_language_model()
+                  ) {
+                    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+                      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+                        v2.std.diagnostic.Accepted { value: checked, diagnostics: _ } =>
+                          KrpRoute {
+                            keyed_read_at: std.optional.optional_present(
+                              value: v2.cli.repository_layout.repository_path_of_module_file(file: file)
+                            ),
+                            acquired_path: krp_acquired_path(modules: modules, name: krp_subject),
+                            program: std.optional.optional_present(
+                              value: KrpProgram { resolved: resolved, checked: checked }
+                            )
+                          }
+                        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                          KrpRoute {
+                            keyed_read_at: std.optional.optional_present(
+                              value: v2.cli.repository_layout.repository_path_of_module_file(file: file)
+                            ),
+                            acquired_path: krp_acquired_path(modules: modules, name: krp_subject),
+                            program: std.optional.optional_absent()
+                          }
+                      }
+                    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                      KrpRoute {
+                        keyed_read_at: std.optional.optional_present(
+                          value: v2.cli.repository_layout.repository_path_of_module_file(file: file)
+                        ),
+                        acquired_path: krp_acquired_path(modules: modules, name: krp_subject),
+                        program: std.optional.optional_absent()
+                      }
+                  }
+                v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                  KrpRoute {
+                    keyed_read_at: std.optional.optional_present(value: v2.cli.repository_layout.repository_path_of_module_file(file: file)),
+                    acquired_path: krp_acquired_path(modules: modules, name: krp_subject),
+                    program: std.optional.optional_absent()
+                  }
+              }
+            v2.compiler.module_acquisition.AcquisitionNotVerified { reason: _, cause: _, carried: _ } =>
+              KrpRoute {
+                keyed_read_at: std.optional.optional_present(value: v2.cli.repository_layout.repository_path_of_module_file(file: file)),
+                acquired_path: std.optional.optional_absent(),
+                program: std.optional.optional_absent()
+              }
+          }
+        v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } =>
+          KrpRoute {
+            keyed_read_at: std.optional.optional_absent(),
+            acquired_path: std.optional.optional_absent(),
+            program: std.optional.optional_absent()
+          }
+      }
+    v2.cli.source_root_bindings.SourceRootsUnrecognized { argument: _ } =>
+      KrpRoute { keyed_read_at: std.optional.optional_absent(), acquired_path: std.optional.optional_absent(), program: std.optional.optional_absent() }
+    v2.cli.source_root_bindings.SourceRootsDuplicated { argument: _ } =>
+      KrpRoute { keyed_read_at: std.optional.optional_absent(), acquired_path: std.optional.optional_absent(), program: std.optional.optional_absent() }
+  }
+}
+
+fn krp_outcome_of(route: KrpRoute) -> std.optional.Optional<v2.compiler.data_initializer_projection.ResolvedInitializerProjectionOutcome> {
+  match route.program {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: program } =>
+      std.optional.optional_present(
+        value: v2.compiler.data_initializer_projection.resolved_initializer_projections_of(
+          resolved: program.resolved,
+          checked: program.checked,
+          subject: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: krp_subject)
+        )
+      )
+  }
+}
+
+fn krp_route_is_the_keyed_read(route: KrpRoute) -> Bool {
+  krp_is(o: route.keyed_read_at, want: krp_subject_repository_path)
+    && krp_is(o: route.acquired_path, want: krp_subject_repository_path)
+}
+
+fn krp_carrier_is_attributed(carrier: v2.compiler.data_initializer_projection.ResolvedInitializerProjections) -> Bool {
+  v2.compiler.data_initializer_projection.resolved_initializer_projection_module(projections: carrier) == krp_subject
+    && v2.compiler.data_initializer_projection.resolved_initializer_projection_read_at(projections: carrier) == krp_subject_repository_path
+}
+
+fn krp_rows_are_exactly_the_data_members(rows: std.types.List<v2.std.decl_index.DeclFact>) -> Bool {
+  std.algebra.length(xs: rows) == 7
+    && std.algebra.fold_list(
+         xs: krp_data_member_paths,
+         empty: true,
+         cons: fn(acc, member) {
+           if acc {
+             krp_row_count_for(rows: rows, wanted: member) == 1
+           } else {
+             false
+           }
+         }
+       )
+    && std.algebra.fold_list(
+         xs: rows,
+         empty: true,
+         cons: fn(acc, row) {
+           if acc {
+             krp_string_is_among(all: krp_data_member_paths, wanted: row.qualified_name)
+               && v2.std.data_initializer_identity.decl_fact_is_data_item(fact: row)
+           } else {
+             false
+           }
+         }
+       )
+    && std.algebra.fold_list(
+         xs: krp_non_data_member_paths,
+         empty: true,
+         cons: fn(acc, member) {
+           if acc {
+             krp_row_count_for(rows: rows, wanted: member) == 0
+           } else {
+             false
+           }
+         }
+       )
+}
+
+fn krp_rows_carry_their_content(rows: std.types.List<v2.std.decl_index.DeclFact>) -> Bool {
+  std.algebra.fold_list(
+    xs: krp_expectations,
+    empty: true,
+    cons: fn(acc, expectation) {
+      if acc {
+        krp_row_matches(expectation: expectation, rows: rows)
+      } else {
+        false
+      }
+    }
+  )
+}
+
+test fn w_keyed_read_hands_the_resolved_initializer_projection_as_compiler_output() -> Bool {
+  let route = krp_route_of()
+  match krp_outcome_of(route: route) {
+    std.optional.Absent => false
+    std.optional.Present { value: outcome } =>
+      match outcome {
+        v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsRefused { refusal: _ } => false
+        v2.compiler.data_initializer_projection.ResolvedInitializerProjectionsProduced { projections: carrier } =>
+          let rows = v2.compiler.data_initializer_projection.resolved_initializer_projection_rows(projections: carrier)
+          krp_route_is_the_keyed_read(route: route)
+            && krp_carrier_is_attributed(carrier: carrier)
+            && krp_rows_are_exactly_the_data_members(rows: rows)
+            && krp_rows_carry_their_content(rows: rows)
+      }
+  }
+}

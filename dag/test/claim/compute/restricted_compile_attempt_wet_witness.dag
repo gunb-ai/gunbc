@@ -1,57 +1,210 @@
 module test.claim.compute.restricted_compile_attempt_wet_witness
 
-import extdeps.shell
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.measure { kibibyte }
-import gunbc.compute.host_capacity { ComputeReservation, ComputeReserved, compute_release }
-import gunbc.compute.restricted_compile_serve {
-  restricted_compile_attempt, RestrictedCompileAttempt, RestrictedCompileAttemptOpened, RestrictedCompileAttemptUnopened,
-  restricted_compile_reservation_reference,
-}
-import test.claim.compute.host_capacity_wet_witness {
-  fresh_root, subject_at, reserve_with_room, reserved_amount, is_ledger_refusal, released, one_gibibyte_in_kibibytes,
+
+fn w_open(records: String, subject: gunbc.compute.host_capacity.ComputeCapacitySubject, app: std.measure.Kibibyte, req: std.measure.Kibibyte, key: std.types.NonEmptyStr) -> gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptOpening {
+  gunbc.compute.restricted_request_attempt.restricted_request_attempt_open_with(
+    records_root: records as std.types.NonEmptyStr,
+    key: key,
+    read_ledger: _ => gunbc.compute.restricted_request_attempt.restricted_request_ledger_of(subject: subject),
+    reserve: r => test.claim.compute.host_capacity_wet_witness.reserve_with_room(subject: subject, appropriation: app, request: req, reference: r),
+  )
 }
 
-fn attempt_ordinal(a: RestrictedCompileAttempt) -> Int {
-  match a {
-    RestrictedCompileAttemptOpened { ordinal: n, reference: _, reservation: _ } => n
-    RestrictedCompileAttemptUnopened { reason: _ } => 0
+fn w_ordinal(o: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptOpening) -> Int {
+  match o {
+    gunbc.compute.restricted_request_attempt.AttemptOpened { attempt } => attempt.ordinal
+    _ => 0
   }
 }
 
-fn attempt_reserved(a: RestrictedCompileAttempt) -> Int {
-  match a {
-    RestrictedCompileAttemptOpened { ordinal: _, reference: _, reservation: r } => reserved_amount(r: r)
-    RestrictedCompileAttemptUnopened { reason: _ } => 0
+fn w_released(subject: gunbc.compute.host_capacity.ComputeCapacitySubject, o: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptOpening) -> Bool {
+  match o {
+    gunbc.compute.restricted_request_attempt.AttemptOpened { attempt } => test.claim.compute.host_capacity_wet_witness.released(r: gunbc.compute.restricted_request_attempt.restricted_request_attempt_release_on(subject: subject, attempt: attempt, reason: "witness attempt ended" as std.types.NonEmptyStr))
+    _ => false
   }
 }
 
-fn attempt_released(a: RestrictedCompileAttempt) -> Bool {
-  match a {
-    RestrictedCompileAttemptOpened { ordinal: _, reference: _, reservation: r } => released(r: compute_release(reservation: r, reason: "witness attempt ended" as NonEmptyStr))
-    RestrictedCompileAttemptUnopened { reason: _ } => false
+fn w_open_charges(subject: gunbc.compute.host_capacity.ComputeCapacitySubject) -> Int {
+  match gunbc.compute.restricted_request_attempt.restricted_request_ledger_of(subject: subject) {
+    gunbc.compute.restricted_request_attempt.RequestLedgerRead { scans, seats: _, now } => gunbc.compute.restricted_request_attempt.restricted_request_open_charge_count(scans: scans, now: now) as Int
+    _ => 0 - 1
+  }
+}
+
+fn w_key() -> std.types.NonEmptyStr {
+  match gunbc.compute.remote_build_wire.restricted_request_attempt_key(request_words: ["remote-build-v2", "0123456789abcdef0123456789abcdef01234567", "src", "bundle", "shared-os", "compile", "dag/x.dag"]) {
+    std.optional.Present { value: k } => k
+    std.optional.Absent => "absent" as std.types.NonEmptyStr
   }
 }
 
 test fn a_released_attempt_does_not_refuse_the_next_one_for_its_identity_by_real_execution() -> Bool {
-  let root = fresh_root()
-  let subject = subject_at(root: root)
+  let root = test.claim.compute.host_capacity_wet_witness.fresh_root()
+  let subject = test.claim.compute.host_capacity_wet_witness.subject_at(root: root)
   let records = concat(root, "/restricted-compile-consumption")
-  let made = shell.Mkdir.Parents(path: records).success
-  let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
-  let req = kibibyte(count: one_gibibyte_in_kibibytes)
-  let id = "wet-restricted-identity" as NonEmptyStr
-  let burned = reserve_with_room(subject: subject, appropriation: app, request: req, reference: id)
-  let burned_back = released(r: compute_release(reservation: burned, reason: "the identity-keyed route's charge" as NonEmptyStr))
-  let first = restricted_compile_attempt(records_root: records as NonEmptyStr, identity: id, reserve: r => reserve_with_room(subject: subject, appropriation: app, request: req, reference: r))
-  let first_back = attempt_released(a: first)
-  let second = restricted_compile_attempt(records_root: records as NonEmptyStr, identity: id, reserve: r => reserve_with_room(subject: subject, appropriation: app, request: req, reference: r))
-  let second_back = attempt_released(a: second)
-  let verdict = root != "" && made && burned_back
-    && attempt_ordinal(a: first) == 1 && attempt_reserved(a: first) == one_gibibyte_in_kibibytes && first_back
-    && attempt_ordinal(a: second) == 2 && attempt_reserved(a: second) == one_gibibyte_in_kibibytes && second_back
-    && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: id))
-    && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: restricted_compile_reservation_reference(identity: id, ordinal: 1)))
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: records).success
+  let app = std.measure.kibibyte(count: test.claim.compute.host_capacity_wet_witness.one_gibibyte_in_kibibytes * 4)
+  let req = std.measure.kibibyte(count: test.claim.compute.host_capacity_wet_witness.one_gibibyte_in_kibibytes)
+  let key = w_key()
+  let first = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let first_back = w_released(subject: subject, o: first)
+  let second = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let second_back = w_released(subject: subject, o: second)
+  let verdict = root != "" && made
+    && w_ordinal(o: first) == 1 && first_back
+    && w_ordinal(o: second) == 2 && second_back
+    && test.claim.compute.host_capacity_wet_witness.is_ledger_refusal(r: test.claim.compute.host_capacity_wet_witness.reserve_with_room(subject: subject, appropriation: app, request: req, reference: gunbc.compute.restricted_request_attempt.restricted_request_attempt_reference(attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld { key: key, ordinal: 1 })))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   verdict && removed.success
+}
+
+test fn a_second_open_for_a_held_attempt_takes_no_second_charge_by_real_execution() -> Bool {
+  let root = test.claim.compute.host_capacity_wet_witness.fresh_root()
+  let subject = test.claim.compute.host_capacity_wet_witness.subject_at(root: root)
+  let records = concat(root, "/restricted-compile-consumption")
+  let made = extdeps.shell.shell.Mkdir.Parents(path: records).success
+  let app = std.measure.kibibyte(count: test.claim.compute.host_capacity_wet_witness.one_gibibyte_in_kibibytes * 4)
+  let req = std.measure.kibibyte(count: test.claim.compute.host_capacity_wet_witness.one_gibibyte_in_kibibytes)
+  let key = w_key()
+  let first = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let head_after_open = match first {
+    gunbc.compute.restricted_request_attempt.AttemptOpened { attempt } => match gunbc.compute.restricted_request_attempt.restricted_request_record_head(records_root: records as std.types.NonEmptyStr, attempt: attempt) {
+      gunbc.compute.restricted_request_attempt.RecordHeadAt { generation } => generation == attempt.ordinal
+      _ => false
+    }
+    _ => false
+  }
+  let second = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let one_charge = w_open_charges(subject: subject) == 1
+  let second_named_the_first = match first {
+    gunbc.compute.restricted_request_attempt.AttemptOpened { attempt } => match second {
+      gunbc.compute.restricted_request_attempt.AttemptAlreadyOpen { reference } => (reference as String) == (gunbc.compute.restricted_request_attempt.restricted_request_attempt_reference(attempt: attempt) as String)
+      _ => false
+    }
+    _ => false
+  }
+  let first_back = w_released(subject: subject, o: first)
+  let third = w_open(records: records, subject: subject, app: app, req: req, key: key)
+  let third_back = w_released(subject: subject, o: third)
+  let verdict = root != "" && made
+    && w_ordinal(o: first) == 1 && head_after_open
+    && second_named_the_first && one_charge
+    && first_back && w_ordinal(o: third) > 1 && third_back
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}
+
+fn producer_held_then_released(p: gunbc.compute.restricted_compile_serve.RestrictedCompileProducer) -> Bool {
+  match p {
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerHeld { leases, hold } =>
+      match gunbc.compute.restricted_compile_serve.restricted_compile_producer_release(leases: leases, hold: hold) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response: _ } => false
+  }
+}
+
+fn producer_answers_an_attach(p: gunbc.compute.restricted_compile_serve.RestrictedCompileProducer, identity: String) -> Bool {
+  match p {
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerHeld { leases: _, hold: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response } => response_reads_as_an_attach(response: response, identity: identity)
+  }
+}
+
+fn response_reads_as_an_attach(response: gunbc.cli_wire.CliWireResponse, identity: String) -> Bool {
+  match response {
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWirePrintable { bytes, exit } =>
+      match gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: match exit { std.process.ExitSuccess => 0  std.process.ExitFailure { code, reason: _ } => code }, stdout: bytes, stderr: "") {
+        gunbc.compute.remote_build.HostWorkInFlight { receipt } => {
+          let a = gunbc.compute.remote_build.HostWorkInFlight { receipt: receipt }
+          gunbc.compute.remote_build.remote_build_reattach_opens(a: a)
+            && std.algebra.string_contains(s: receipt, pattern: identity)
+            && match gunbc.compute.remote_build.remote_build_reattach_reading(open: gunbc.compute.remote_build.remote_build_delivery_of(a: a), a: a).reading {
+              gunbc.compute.remote_build.ReattachStillRunning => true
+              gunbc.compute.remote_build.ReattachSettled => false
+              gunbc.compute.remote_build.ReattachBehindCapacity => false
+            }
+        }
+        _ => false
+      }
+  }
+}
+
+fn wet_work() -> gunbc.compute.remote_build.RemoteBuildWork? {
+  match gunbc.compute.remote_build.remote_build_source_ref(id: "wet.1") {
+    std.optional.Absent => none
+    std.optional.Present { value: source } =>
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
+        std.optional.Absent => none
+        std.optional.Present { value: commit } => std.optional.Present { value: gunbc.compute.remote_build.RemoteBuildWork { commit: commit, source: source, isolation: gunbc.compute.remote_build.remote_build_shared_os_isolation, operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" } } }
+      }
+  }
+}
+
+fn wet_builds_nothing() -> gunbc.compute.restricted_compile_serve.RestrictedCompileBuilt {
+  gunbc.compute.restricted_compile_serve.RestrictedCompileBuilt { transfer: gunbc.compute.restricted_compile_serve.TransferNeverLaunched, unit: none, ending: gunbc.compute.restricted_compile_serve.RestrictedCompileBuildRefusedAtStart { step: "witness", detail: "the witness builds nothing" }, consumption: "no result: the witness builds nothing" }
+}
+
+test fn a_second_request_for_an_identity_in_flight_attaches_and_starts_no_second_build_by_real_execution() -> Bool {
+  let root = test.claim.compute.host_capacity_wet_witness.fresh_root()
+  let instance = test.claim.compute.host_capacity_wet_witness.instance_at(root: root)
+  let id = "wet-in-flight-identity"
+  let first = gunbc.compute.restricted_compile_serve.restricted_compile_producer(instance: instance, identity: id, holder: "/wet/first-request", term: 600)
+  let second = gunbc.compute.restricted_compile_serve.restricted_compile_producer(instance: instance, identity: id, holder: "/wet/second-request", term: 600)
+  let other = gunbc.compute.restricted_compile_serve.restricted_compile_producer(instance: instance, identity: "wet-other-identity", holder: "/wet/other-request", term: 600)
+  let second_attached = producer_answers_an_attach(p: second, identity: id)
+  let other_built = producer_held_then_released(p: other)
+  let first_released = producer_held_then_released(p: first)
+  let third = gunbc.compute.restricted_compile_serve.restricted_compile_producer(instance: instance, identity: id, holder: "/wet/third-request", term: 600)
+  let third_released = producer_held_then_released(p: third)
+  let verdict = root != "" && second_attached && other_built && first_released && third_released
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}
+
+test fn a_seat_asked_for_an_identity_whose_producer_holds_its_lease_answers_in_flight_by_real_execution() -> Bool {
+  let root = test.claim.compute.host_capacity_wet_witness.fresh_root()
+  let instance = test.claim.compute.host_capacity_wet_witness.instance_at(root: root)
+  let id = "wet-seated-identity"
+  let first = gunbc.compute.restricted_compile_serve.restricted_compile_producer(instance: instance, identity: id, holder: "/wet/first-request", term: 600)
+  let attached = match wet_work() {
+    std.optional.Absent => false
+    std.optional.Present { value: work } =>
+      match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits {
+        std.optional.Absent => false
+        std.optional.Present { value: limits } =>
+          response_reads_as_an_attach(response: gunbc.compute.restricted_compile_serve.restricted_compile_seated(instance: instance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld { key: w_key(), ordinal: 1 }, work: work, limits: limits, command_seconds: 60, scratch: concat(root, "/second-request"), identity: id, build: _ => wet_builds_nothing()), identity: id)
+      }
+  }
+  let first_released = producer_held_then_released(p: first)
+  let verdict = root != "" && attached && first_released
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}
+
+test fn a_door_on_a_host_with_no_compute_directory_takes_the_lease_and_opens_the_attempt_by_real_execution() -> Bool {
+  let bare = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_restricted_fresh_host.XXXXXX").path as String
+  let ledger = test.claim.compute.host_capacity_wet_witness.fresh_root()
+  let subject = test.claim.compute.host_capacity_wet_witness.subject_at(root: ledger)
+  let instance = test.claim.compute.host_capacity_wet_witness.instance_at(root: bare)
+  let id = "wet-fresh-host-identity"
+  let set_up = extdeps.shell.shell.Mkdir.Parents(path: gunbc.compute.restricted_request_attempt.restricted_compile_records_root(instance: instance)).success
+    && extdeps.shell.shell.Mkdir.Parents(path: gunbc.compute.restricted_compile_serve.restricted_compile_scratch_parent(instance: instance)).success
+  let compute_absent = match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: bare, name: "compute") {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => true
+    _ => false
+  }
+  let app = std.measure.kibibyte(count: test.claim.compute.host_capacity_wet_witness.one_gibibyte_in_kibibytes * 4)
+  let req = std.measure.kibibyte(count: test.claim.compute.host_capacity_wet_witness.one_gibibyte_in_kibibytes)
+  let attempt = w_open(records: gunbc.compute.restricted_request_attempt.restricted_compile_records_root(instance: instance), subject: subject, app: app, req: req, key: w_key())
+  let producer = gunbc.compute.restricted_compile_serve.restricted_compile_producer(instance: instance, identity: id, holder: "/wet/fresh-host-request", term: 600)
+  let producer_back = producer_held_then_released(p: producer)
+  let attempt_back = w_released(subject: subject, o: attempt)
+  let verdict = bare != "" && ledger != "" && set_up && compute_absent
+    && w_ordinal(o: attempt) == 1 && attempt_back
+    && producer_back
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: bare).success && extdeps.shell.shell.Remove.RecursiveForce(path: ledger).success
+  verdict && removed
 }

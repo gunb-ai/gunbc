@@ -1,112 +1,78 @@
 module gunbc.provisioning.network_boot_actuation
 
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, BoundDissolution, DeclarationAppears }
-import extdeps.bmc.types { RedfishBootSourceOverrideTarget }
-import gunbc.fleet.site_pxe_edge_converge { SitePxeEdgePinnedChain }
-import gunbc.provisioning.ubuntu_network_origin_observation { UbuntuNetworkOrigin }
-import gunbc.machine_intake.subject { UnitKey, IntakeAttemptId }
-import gunbc.provisioning.ubuntu_autoinstall_seed {
-  UbuntuAutoinstallSeed,
-  UbuntuAutoinstallSeedBinding,
-  ProvisioningTargetAdmission,
-  TargetDiskSelection,
-  bind_ubuntu_autoinstall_seed,
-  Bound,
-  BindRefused,
-}
-import gunbc.provisioning.provisioning_arm {
-  ProvisioningArm,
-  AttemptBinding,
-  ArmShape,
-  ArmedPxeOrUefiHttp,
-  ArmedVirtualMedia,
-  ArmUnobserved,
-  ArmRefused,
-  SeedBindingRefused,
-  BootDeliveryPlanNotCoherent,
-  EvidenceNotForThisPlan,
-  ShapeForOtherDelivery,
-  DeliveryEvidence,
-  provisioning_arm_derive,
-  provisioning_arm_attempt,
-  solution_attempt,
-  FirmwarePreparation,
-}
-import gunbc.boot_artifact_delivery { BootControlTarget, BootDeliveryPlanAdmitted, BootArtifactDelivery, BootDeliveryPlanIncoherent, BootDeliverySolution, MegaRacRestRemoteMedia, OpenBmcConfigfsUsbGadget, OpenBmcNbdProxyWebsocket, PxeChainBoot, RedfishVirtualMediaPull, UefiHttpBoot, admit_boot_delivery_plan, redfish_boot_target_of_control }
 
 type NetworkBootActuation
   = ArmActuationPxe {
-      attempt: AttemptBinding
-      boot_control: BootControlTarget
-      boot_target: RedfishBootSourceOverrideTarget
-      chain: SitePxeEdgePinnedChain
-      firmware: FirmwarePreparation
-      origin: UbuntuNetworkOrigin
-      seed: UbuntuAutoinstallSeedBinding
+      attempt: gunbc.provisioning.provisioning_arm.AttemptBinding
+      boot_control: gunbc.boot_artifact_delivery.BootControlTarget
+      boot_target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
+      chain: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain
+      firmware: gunbc.provisioning.provisioning_arm.FirmwarePreparation
+      origin: gunbc.provisioning.ubuntu_network_origin_observation.UbuntuNetworkOrigin
+      seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding
     }
   | ArmActuationVirtualMedia {
-      attempt: AttemptBinding
-      boot_control: BootControlTarget
-      boot_target: RedfishBootSourceOverrideTarget
-      media_observation: DeclarationRef
-      origin: UbuntuNetworkOrigin
-      seed: UbuntuAutoinstallSeedBinding
+      attempt: gunbc.provisioning.provisioning_arm.AttemptBinding
+      boot_control: gunbc.boot_artifact_delivery.BootControlTarget
+      boot_target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
+      media_observation: std.decl_ref.DeclarationRef
+      origin: gunbc.provisioning.ubuntu_network_origin_observation.UbuntuNetworkOrigin
+      seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeedBinding
     }
   | ArmActuationWithheld {
-      attempt: AttemptBinding?
-      shape: ArmShape
+      attempt: gunbc.provisioning.provisioning_arm.AttemptBinding?
+      shape: gunbc.provisioning.provisioning_arm.ArmShape
     }
 
-fn delivery_is_network_boot(delivery: BootArtifactDelivery) -> Bool {
+fn delivery_is_network_boot(delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery) -> Bool {
   match delivery {
-    PxeChainBoot { evidence: _ } => true
-    UefiHttpBoot { params: _ } => true
-    RedfishVirtualMediaPull { params: _ } => false
-    MegaRacRestRemoteMedia { params: _ } => false
-    OpenBmcNbdProxyWebsocket { params: _ } => false
-    OpenBmcConfigfsUsbGadget { params: _ } => false
+    gunbc.boot_artifact_delivery.PxeChainBoot { evidence: _ } => true
+    gunbc.boot_artifact_delivery.UefiHttpBoot { params: _ } => true
+    gunbc.boot_artifact_delivery.RedfishVirtualMediaPull { params: _ } => false
+    gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: _ } => false
+    gunbc.boot_artifact_delivery.OpenBmcNbdProxyWebsocket { params: _ } => false
+    gunbc.boot_artifact_delivery.OpenBmcConfigfsUsbGadget { params: _ } => false
   }
 }
 
-fn shape_for_other_delivery(attempt: AttemptBinding, delivery: BootArtifactDelivery) -> NetworkBootActuation {
-  ArmActuationWithheld { attempt: Present { value: attempt }, shape: ArmRefused { cause: EvidenceNotForThisPlan { axis: ShapeForOtherDelivery { delivery: delivery } } } }
+fn shape_for_other_delivery(attempt: gunbc.provisioning.provisioning_arm.AttemptBinding, delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery) -> NetworkBootActuation {
+  ArmActuationWithheld { attempt: Present { value: attempt }, shape: gunbc.provisioning.provisioning_arm.ArmRefused { cause: gunbc.provisioning.provisioning_arm.EvidenceNotForThisPlan { axis: gunbc.provisioning.provisioning_arm.ShapeForOtherDelivery { delivery: delivery } } } }
 }
 
-fn network_boot_arm_actuator_steps(arm: ProvisioningArm) -> NetworkBootActuation {
-  match provisioning_arm_attempt(arm: arm) {
+fn network_boot_arm_actuator_steps(arm: gunbc.provisioning.provisioning_arm.ProvisioningArm) -> NetworkBootActuation {
+  match gunbc.provisioning.provisioning_arm.provisioning_arm_attempt(arm: arm) {
     Absent => ArmActuationWithheld { attempt: none, shape: arm.shape }
     Present { value: attempt } => match arm.plan {
       Absent => ArmActuationWithheld { attempt: Present { value: attempt }, shape: arm.shape }
-      Present { value: unadmitted } => match admit_boot_delivery_plan(plan: unadmitted) {
-        BootDeliveryPlanIncoherent { cause: c } =>
-          ArmActuationWithheld { attempt: Present { value: attempt }, shape: ArmRefused { cause: BootDeliveryPlanNotCoherent { cause: c } } }
-        BootDeliveryPlanAdmitted { plan: admitted } => match arm.shape {
-          ArmedPxeOrUefiHttp { chain: c, firmware: f, origin: o, seed: s } =>
+      Present { value: unadmitted } => match gunbc.boot_artifact_delivery.admit_boot_delivery_plan(plan: unadmitted) {
+        gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherent { cause: c } =>
+          ArmActuationWithheld { attempt: Present { value: attempt }, shape: gunbc.provisioning.provisioning_arm.ArmRefused { cause: gunbc.provisioning.provisioning_arm.BootDeliveryPlanNotCoherent { cause: c } } }
+        gunbc.boot_artifact_delivery.BootDeliveryPlanAdmitted { plan: admitted } => match arm.shape {
+          gunbc.provisioning.provisioning_arm.ArmedPxeOrUefiHttp { chain: c, firmware: f, origin: o, seed: s } =>
             if delivery_is_network_boot(delivery: admitted.delivery) == false {
               shape_for_other_delivery(attempt: attempt, delivery: admitted.delivery)
             } else { ArmActuationPxe {
               attempt: attempt,
               boot_control: admitted.boot_control,
-              boot_target: redfish_boot_target_of_control(control: admitted.boot_control),
+              boot_target: gunbc.boot_artifact_delivery.redfish_boot_target_of_control(control: admitted.boot_control),
               chain: c,
               firmware: f,
               origin: o,
               seed: s,
             } }
-          ArmedVirtualMedia { media_observation: m, origin: o, seed: s } =>
+          gunbc.provisioning.provisioning_arm.ArmedVirtualMedia { media_observation: m, origin: o, seed: s } =>
             if delivery_is_network_boot(delivery: admitted.delivery) {
               shape_for_other_delivery(attempt: attempt, delivery: admitted.delivery)
             } else { ArmActuationVirtualMedia {
               attempt: attempt,
               boot_control: admitted.boot_control,
-              boot_target: redfish_boot_target_of_control(control: admitted.boot_control),
+              boot_target: gunbc.boot_artifact_delivery.redfish_boot_target_of_control(control: admitted.boot_control),
               media_observation: m,
               origin: o,
               seed: s,
             } }
-          ArmUnobserved { missing: _ } => ArmActuationWithheld { attempt: Present { value: attempt }, shape: arm.shape }
-          ArmRefused { cause: _ } => ArmActuationWithheld { attempt: Present { value: attempt }, shape: arm.shape }
+          gunbc.provisioning.provisioning_arm.ArmUnobserved { missing: _ } => ArmActuationWithheld { attempt: Present { value: attempt }, shape: arm.shape }
+          gunbc.provisioning.provisioning_arm.ArmRefused { cause: _ } => ArmActuationWithheld { attempt: Present { value: attempt }, shape: arm.shape }
         }
       }
     }
@@ -114,19 +80,19 @@ fn network_boot_arm_actuator_steps(arm: ProvisioningArm) -> NetworkBootActuation
 }
 
 fn network_boot_attempt_actuation(
-  solution: BootDeliverySolution,
-  evidence: DeliveryEvidence,
-  seed: UbuntuAutoinstallSeed,
-  target: ProvisioningTargetAdmission,
-  unit_key: UnitKey,
-  intake_attempt: IntakeAttemptId,
-  selection: TargetDiskSelection,
+  solution: gunbc.boot_artifact_delivery.BootDeliverySolution,
+  evidence: gunbc.provisioning.provisioning_arm.DeliveryEvidence,
+  seed: gunbc.provisioning.ubuntu_autoinstall_seed.UbuntuAutoinstallSeed,
+  target: gunbc.provisioning.ubuntu_autoinstall_seed.ProvisioningTargetAdmission,
+  unit_key: gunbc.machine_intake.subject.UnitKey,
+  intake_attempt: gunbc.machine_intake.subject.IntakeAttemptId,
+  selection: gunbc.provisioning.ubuntu_autoinstall_seed.TargetDiskSelection,
 ) -> NetworkBootActuation {
-  match bind_ubuntu_autoinstall_seed(seed: seed, target: target, unit_key: unit_key, attempt: intake_attempt, selection: selection) {
-    Bound { binding: b } =>
-      network_boot_arm_actuator_steps(arm: provisioning_arm_derive(
+  match gunbc.provisioning.ubuntu_autoinstall_seed.bind_ubuntu_autoinstall_seed(seed: seed, target: target, unit_key: unit_key, attempt: intake_attempt, selection: selection) {
+    gunbc.provisioning.ubuntu_autoinstall_seed.Bound { binding: b } =>
+      network_boot_arm_actuator_steps(arm: gunbc.provisioning.provisioning_arm.provisioning_arm_derive(
         solution: solution,
-        evidence: DeliveryEvidence {
+        evidence: gunbc.provisioning.provisioning_arm.DeliveryEvidence {
           firmware: evidence.firmware,
           chain: evidence.chain,
           virtual_media: evidence.virtual_media,
@@ -134,15 +100,11 @@ fn network_boot_attempt_actuation(
           seed: Present { value: b },
         },
       ))
-    BindRefused { blocker: b } =>
-      ArmActuationWithheld { attempt: solution_attempt(solution: solution), shape: ArmRefused { cause: SeedBindingRefused { blocker: b } } }
+    gunbc.provisioning.ubuntu_autoinstall_seed.BindRefused { blocker: b } =>
+      ArmActuationWithheld { attempt: gunbc.provisioning.provisioning_arm.solution_attempt(solution: solution), shape: gunbc.provisioning.provisioning_arm.ArmRefused { cause: gunbc.provisioning.provisioning_arm.SeedBindingRefused { blocker: b } } }
   }
 }
 
-data network_boot_attempt_actuation_consumer_frontier: DissolutionCondition = BoundDissolution {
-  trigger: DeclarationAppears { ref: network_boot_attempt_actuation_consumer_ref() },
-}
-
-fn network_boot_attempt_actuation_consumer_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.provisioning.network_boot_install_attempt", decl_name: "network_boot_install_attempt_step")
+data network_boot_attempt_actuation_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.BoundDissolution {
+  trigger: std.dissolution.DeclarationAppears { ref: gunbc.provisioning.network_boot_consumer.network_boot_attempt_actuation_consumer_ref() },
 }

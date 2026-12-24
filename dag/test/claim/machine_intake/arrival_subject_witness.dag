@@ -1,49 +1,32 @@
 module test.claim.machine_intake.arrival_subject_witness
 
-import std.types { List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import product.host_identity { HostIdentity }
-import gunbc.auth.authorization_pattern_selection { StandingDestructiveAuthorization, InterlockPending }
-import gunbc.auth.standing_operator_grant {
-  StandingOperatorGrant, StandingGrantEffect, StandingGrantHost, standing_grant_hosts, standing_grant_covers,
-  StandingArrivalArchive, StandingArrivalFirmwareQualification, StandingBmcSecureAccountWrite,
-}
-import gunbc.machine_intake.arrival_subject {
-  ArrivalConvergePopulationRow, admit_arrival_subject_in, admit_arrival_subject,
-  ArrivalSubjectInPopulation, ArrivalSubjectUnknown, ArrivalSubjectIsManagedHostExecutorConfusion, ArrivalSubjectOutsideGrant,
-  arrival_converge_population, arrival_population_row_in, arrival_row_grant_covers_the_door,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_mtcollins1, operator_host_srv15 }
-import gunbc.machine_intake.arrival_unit_captures {
-  arrival_unit_capture_row, arrival_unit_capture_rows, arrival_row_subject_names_its_unit,
-}
 
-data unit_a: HostIdentity = "arrival-fixture-a"
-data unit_b: HostIdentity = "arrival-fixture-b"
+data unit_a: product.host_identity.HostIdentity = "arrival-fixture-a"
+data unit_b: product.host_identity.HostIdentity = "arrival-fixture-b"
 
-fn fixture_grant(host: HostIdentity, effects: List<StandingGrantEffect>) -> StandingOperatorGrant {
-  StandingOperatorGrant {
-    identity: "arrival-fixture-grant" as NonEmptyStr,
-    principal: "operator" as NonEmptyStr,
+fn fixture_grant(host: product.host_identity.HostIdentity, effects: std.types.List<gunbc.auth.standing_operator_grant.StandingGrantEffect>) -> gunbc.auth.standing_operator_grant.StandingOperatorGrant {
+  gunbc.auth.standing_operator_grant.StandingOperatorGrant {
+    identity: "arrival-fixture-grant" as std.types.NonEmptyStr,
+    principal: "operator" as std.types.NonEmptyStr,
     ruled_at: "2026-11-10T00:00:00Z",
-    ruling: StandingDestructiveAuthorization {
-      ruling_text: "fixture ruling for the arrival admit fold" as NonEmptyStr,
-      effect_subject: "fixture arrival unit" as NonEmptyStr,
-      interlock: InterlockPending { obligation: "fixture" as NonEmptyStr },
+    ruling: gunbc.auth.authorization_pattern_selection.StandingDestructiveAuthorization {
+      ruling_text: "fixture ruling for the arrival admit fold" as std.types.NonEmptyStr,
+      effect_subject: "fixture arrival unit" as std.types.NonEmptyStr,
+      interlock: gunbc.auth.authorization_pattern_selection.InterlockPending { obligation: "fixture" as std.types.NonEmptyStr },
     },
-    scope: StandingGrantHost { host: host },
+    scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: host },
     effects: effects,
   }
 }
 
-fn door_effects() -> List<StandingGrantEffect> {
-  [StandingArrivalArchive, StandingArrivalFirmwareQualification]
+fn door_effects() -> std.types.List<gunbc.auth.standing_operator_grant.StandingGrantEffect> {
+  [gunbc.auth.standing_operator_grant.StandingArrivalArchive, gunbc.auth.standing_operator_grant.StandingArrivalFirmwareQualification]
 }
 
-fn row(host: HostIdentity, grant: StandingOperatorGrant) -> ArrivalConvergePopulationRow {
-  ArrivalConvergePopulationRow {
+fn row(host: product.host_identity.HostIdentity, grant: gunbc.auth.standing_operator_grant.StandingOperatorGrant) -> gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow {
+  gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow {
     host: host,
-    producer: decl_ref(module_path: "test.claim.machine_intake.arrival_subject_witness", decl_name: "fixture_producer"),
+    producer: std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_subject_witness", decl_name: "fixture_producer"),
     grant: grant,
   }
 }
@@ -52,12 +35,12 @@ fn fixture_producer() -> Bool {
   true
 }
 
-fn verdict(population: List<ArrivalConvergePopulationRow>, managed: List<HostIdentity>, wire: String) -> String {
-  match admit_arrival_subject_in(population: population, managed: managed, wire: wire) {
-    ArrivalSubjectInPopulation { subject: s } => concat("admitted:", s.host as String)
-    ArrivalSubjectUnknown { wire: _ } => "unknown"
-    ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => "managed"
-    ArrivalSubjectOutsideGrant { wire: _ } => "outside-grant"
+fn verdict(population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>, managed: std.types.List<product.host_identity.HostIdentity>, wire: String) -> String {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject_in(population: population, managed: managed, wire: wire) {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } => concat("admitted:", s.host as String)
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectUnknown { wire: _ } => "unknown"
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => "managed"
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectOutsideGrant { wire: _ } => "outside-grant"
   }
 }
 
@@ -77,8 +60,8 @@ test fn a_grant_for_another_host_does_not_admit_the_row() -> Bool {
 }
 
 test fn a_grant_missing_a_door_effect_does_not_admit() -> Bool {
-  let archive_only = [row(host: unit_a, grant: fixture_grant(host: unit_a, effects: [StandingArrivalArchive, StandingBmcSecureAccountWrite]))]
-  let firmware_only = [row(host: unit_a, grant: fixture_grant(host: unit_a, effects: [StandingArrivalFirmwareQualification]))]
+  let archive_only = [row(host: unit_a, grant: fixture_grant(host: unit_a, effects: [gunbc.auth.standing_operator_grant.StandingArrivalArchive, gunbc.auth.standing_operator_grant.StandingBmcSecureAccountWrite]))]
+  let firmware_only = [row(host: unit_a, grant: fixture_grant(host: unit_a, effects: [gunbc.auth.standing_operator_grant.StandingArrivalFirmwareQualification]))]
   verdict(population: archive_only, managed: [], wire: "arrival-fixture-a") == "outside-grant"
     && verdict(population: firmware_only, managed: [], wire: "arrival-fixture-a") == "outside-grant"
 }
@@ -91,52 +74,52 @@ test fn membership_not_a_name_makes_the_executor_confusion() -> Bool {
 }
 
 test fn the_production_fold_admits_mtjade1_and_refuses_the_member_mtcollins1() -> Bool {
-  match admit_arrival_subject(wire: operator_host_mtjade1 as String) {
-    ArrivalSubjectInPopulation { subject: s } => (s.host as String) == (operator_host_mtjade1 as String)
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String) {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } => (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)
     _ => false
   }
-    && match admit_arrival_subject(wire: operator_host_mtcollins1 as String) {
-      ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => true
+    && match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String) {
+      gunbc.machine_intake.arrival_subject.ArrivalSubjectIsManagedHostExecutorConfusion { wire: _ } => true
       _ => false
     }
 }
 
-test fn the_production_fold_admits_srv15_and_knows_nothing_of_the_retired_srv13() -> Bool {
-  match admit_arrival_subject(wire: operator_host_srv15 as String) {
-    ArrivalSubjectInPopulation { subject: s } =>
-      (s.host as String) == (operator_host_srv15 as String)
+test fn the_production_fold_admits_host_021171_and_knows_nothing_of_the_retired_srv13() -> Bool {
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: gunbc.fleet.fleet_host_identity.operator_host_021171 as String) {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_021171 as String)
         && s.producer.module_path == "gunbc.machine_intake.arrival_converge"
         && s.producer.decl_name == "converge_arrival_unit_prefix"
     _ => false
   }
-    && match admit_arrival_subject(wire: "srv13") {
-      ArrivalSubjectUnknown { wire: _ } => true
+    && match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "srv13") {
+      gunbc.machine_intake.arrival_subject.ArrivalSubjectUnknown { wire: _ } => true
       _ => false
     }
 }
 
-test fn srv15_s_row_is_granted_by_the_standing_grant_ruled_for_it_and_carries_no_write_arm() -> Bool {
-  match arrival_population_row_in(population: arrival_converge_population(), wire: operator_host_srv15 as String) {
+test fn host_021171_s_row_is_granted_by_the_standing_grant_ruled_for_it_and_carries_no_write_arm() -> Bool {
+  match gunbc.machine_intake.arrival_subject.arrival_population_row_in(population: gunbc.machine_intake.arrival_subject.arrival_converge_population(), wire: gunbc.fleet.fleet_host_identity.operator_host_021171 as String) {
     none => false
     Present { value: row } =>
       (row.grant.identity as String) == "srv15-live-standing-grant-2026-11-10"
-        && arrival_row_grant_covers_the_door(row: row)
-        && standing_grant_hosts(g: row.grant) == [operator_host_srv15]
+        && gunbc.machine_intake.arrival_subject.arrival_row_grant_covers_the_door(row: row)
+        && gunbc.auth.standing_operator_grant.standing_grant_hosts(g: row.grant) == [gunbc.fleet.fleet_host_identity.operator_host_021171]
         && length(row.grant.effects) == 2
-        && standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_srv15 }, effect: StandingArrivalArchive)
-        && standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_srv15 }, effect: StandingArrivalFirmwareQualification)
-        && !standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: operator_host_srv15 }, effect: StandingBmcSecureAccountWrite)
+        && gunbc.auth.standing_operator_grant.standing_grant_covers(g: row.grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: gunbc.fleet.fleet_host_identity.operator_host_021171 }, effect: gunbc.auth.standing_operator_grant.StandingArrivalArchive)
+        && gunbc.auth.standing_operator_grant.standing_grant_covers(g: row.grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: gunbc.fleet.fleet_host_identity.operator_host_021171 }, effect: gunbc.auth.standing_operator_grant.StandingArrivalFirmwareQualification)
+        && !gunbc.auth.standing_operator_grant.standing_grant_covers(g: row.grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: gunbc.fleet.fleet_host_identity.operator_host_021171 }, effect: gunbc.auth.standing_operator_grant.StandingBmcSecureAccountWrite)
   }
 }
 
 test fn every_rowed_arrival_unit_keys_its_fold_steps_under_its_own_identity() -> Bool {
-  length(arrival_unit_capture_rows) == 2
-    && match arrival_unit_capture_row(unit: operator_host_srv15) {
+  length(gunbc.machine_intake.arrival_unit_captures.arrival_unit_capture_rows) == 2
+    && match gunbc.machine_intake.arrival_unit_captures.arrival_unit_capture_row(unit: gunbc.fleet.fleet_host_identity.operator_host_021171) {
       none => false
-      Present { value: row } => arrival_row_subject_names_its_unit(row: row) && (row.subject_key as String) == "srv15"
+      Present { value: row } => (gunbc.machine_intake.arrival_unit_captures.arrival_step_subject(row: row) as String) == (gunbc.fleet.fleet_host_identity.operator_host_021171 as String)
     }
-    && match arrival_unit_capture_row(unit: operator_host_mtjade1) {
+    && match gunbc.machine_intake.arrival_unit_captures.arrival_unit_capture_row(unit: gunbc.fleet.fleet_host_identity.operator_host_61f0b4) {
       none => false
-      Present { value: row } => arrival_row_subject_names_its_unit(row: row) && (row.subject_key as String) == "mtjade1"
+      Present { value: row } => (gunbc.machine_intake.arrival_unit_captures.arrival_step_subject(row: row) as String) == "mtjade1"
     }
 }

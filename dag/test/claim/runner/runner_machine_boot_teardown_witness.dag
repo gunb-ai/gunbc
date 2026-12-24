@@ -1,80 +1,40 @@
 module test.claim.runner.runner_machine_boot_teardown_witness
 
-import gunbc.host.host_boot_id { host_boot_id_of_capture_run }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.decl_ref { decl_ref }
-import std.content_hash { Sha256Digest }
-import std.scoped_authorization { AttemptIdentity }
-import std.measure { ObservationInstant, SharedMonotonic, WallClock, nanosecond }
-import product.fabric.identity { FabricIdentity, WorkKey }
-import product.host_identity { HostIdentity }
-import extdeps.exec.command { argv_words }
-import extdeps.bmc.ipmi_chassis_control { ChassisPowerObservation, ChassisPowerRead, ChassisStatusUndecodable, ChassisUnreadable }
-import extdeps.filesystem.linux {
-  linux_proc_mounts_parse, linux_filesystem_kind_from_mount_type, linux_memory_only_filesystems, linux_memory_only_filesystem_row,
-  linux_filesystem_persistence, LinuxMemoryOnlyFs, LinuxFilesystemKeepsNothing,
-}
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
-import gunbc.runner.runner_job_initiator { RunnerEvidenceSource }
-import gunbc.runner.runner_usage_receipt { RunnerAttemptSubject }
-import gunbc.runner.runner_host_unit_slot {
-  host_unit_listener_wait, HostUnitListenerReady, HostUnitListenerUnbuilt, ListenerEndsTheBoot, ListenerOwnLifetime,
-}
-import gunbc.machine_intake.host_capture_envelope { KernelBootId }
-import extdeps.uuid { uuid_of }
-import gunbc.runner.runner_lost_boot_sweep_run { CurrentBootObservation, CurrentBootObserved, CurrentBootUnobserved, mint_current_boot_evidence }
-import gunbc.runner.runner_teardown_receipt {
-  MachineBootEnvironmentInventory, MachineBootInventory, mint_machine_boot_inventory, machine_boot_readback,
-  machine_boot_observation_producer,
-  RunnerResourceReading, RunnerResourcePresent, RunnerResourceAbsent, RunnerResourceUnreadable, RunnerMachineBoot,
-  RunnerEnvironmentObservation, RunnerEnvironmentObserved, RunnerTeardownRequest, produce_runner_teardown_receipt,
-  RunnerTeardownResult, RunnerTeardownProduced, RunnerTeardownRefused,
-  TeardownResourceSurvived, TeardownPositiveControlMissing, TeardownObserverInsideEnvironment,
-  TeardownInstrumentNotAdmitted, TeardownBootMismatch, TeardownResourceUnreadable,
-}
-import gunbc.runner.runner_machine_boot_teardown {
-  machine_boot_reading, machine_boot_volatility, admit_machine_boot_inventory,
-  MachineBootRamOnly, MachineBootHoldsWritablePersistence, MachineBootMountsUnread,
-  MachineBootAdmitted, MachineBootRefused,
-}
 
 data subject_boot: String = "aaaaaaaa-0000-4000-8000-0000000000b1"
 data next_boot: String = "aaaaaaaa-0000-4000-8000-0000000000b2"
 data controller_boot: String = "cccccccc-0000-4000-8000-0000000000c1"
 
-fn observed_boot(host: String, id: String) -> CurrentBootObservation {
-  match uuid_of(text: id) {
-    Absent => CurrentBootUnobserved { cause: "unconstructible boot id" }
-    Present { value: u } =>
-      match host_boot_id_of_capture_run(run: KernelBootId { boot_id: u }) {
-        Present { value: b } => CurrentBootObserved { evidence: mint_current_boot_evidence(host: host, boot: b) }
-        Absent => CurrentBootUnobserved { cause: "unconstructible boot id" }
+fn observed_boot(host: String, id: String) -> gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObservation {
+  match extdeps.uuid.uuid_of(text: id) {
+    std.optional.Absent => gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "unconstructible boot id" }
+    std.optional.Present { value: u } =>
+      match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: (gunbc.machine_intake.host_capture_envelope.KernelBootId { boot_id: u })) {
+        std.optional.Present { value: b } => gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: gunbc.runner.runner_lost_boot_sweep_run.mint_current_boot_evidence(host: host, boot: b) }
+        std.optional.Absent => gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "unconstructible boot id" }
       }
   }
 }
 
-fn fixture_machine_boot() -> MachineBootEnvironmentInventory {
-  mint_machine_boot_inventory(host: "mtcollins1", boot_id: subject_boot as NonEmptyStr)
+fn fixture_machine_boot() -> gunbc.runner.runner_teardown_receipt.MachineBootEnvironmentInventory {
+  gunbc.runner.runner_teardown_receipt.mint_machine_boot_inventory(host: "mtcollins1", boot_id: subject_boot as std.types.NonEmptyStr)
 }
 
 data ram_only_mounts: String = "rootfs / rootfs rw 0 0\nproc /proc proc rw,nosuid,nodev,noexec 0 0\nsysfs /sys sysfs rw,nosuid,nodev,noexec 0 0\ndevtmpfs /dev devtmpfs rw,nosuid,size=4096k 0 0\ntmpfs /run tmpfs rw,nosuid,nodev,mode=755 0 0\ncgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec 0 0\nefivarfs /sys/firmware/efi/efivars efivarfs ro,nosuid,nodev,noexec 0 0\n/dev/sr0 /media/boot iso9660 ro,relatime 0 0\n"
 
 test fn a_boot_whose_writable_mounts_are_all_memory_backed_is_ram_only() -> Bool {
-  match machine_boot_volatility(mounts: linux_proc_mounts_parse(proc_mounts: ram_only_mounts)) {
-    MachineBootRamOnly => true
+  match gunbc.runner.runner_machine_boot_teardown.machine_boot_volatility(mounts: extdeps.filesystem.linux.linux_proc_mounts_parse(proc_mounts: ram_only_mounts)) {
+    gunbc.runner.runner_machine_boot_teardown.MachineBootRamOnly => true
     _ => false
   }
 }
 
 test fn every_memory_only_filesystem_round_trips_through_the_parser_and_keeps_nothing() -> Bool {
-  let names = linux_memory_only_filesystems |> map(f => linux_memory_only_filesystem_row(filesystem: f).mount_type as String)
-  linux_memory_only_filesystems |> all(f => {
-      let kind = linux_filesystem_kind_from_mount_type(mount_type: linux_memory_only_filesystem_row(filesystem: f).mount_type)
-      (kind == LinuxMemoryOnlyFs { filesystem: f })
-        && (match linux_filesystem_persistence(kind: kind) { LinuxFilesystemKeepsNothing { filesystem: g } => g == f _ => false })
+  let names = extdeps.filesystem.linux.linux_memory_only_filesystems |> map(f => extdeps.filesystem.linux.linux_memory_only_filesystem_row(filesystem: f).mount_type as String)
+  extdeps.filesystem.linux.linux_memory_only_filesystems |> all(f => {
+      let kind = extdeps.filesystem.linux.linux_filesystem_kind_from_mount_type(mount_type: extdeps.filesystem.linux.linux_memory_only_filesystem_row(filesystem: f).mount_type)
+      (kind == extdeps.filesystem.linux.LinuxMemoryOnlyFs { filesystem: f })
+        && (match extdeps.filesystem.linux.linux_filesystem_persistence(kind: kind) { extdeps.filesystem.linux.LinuxFilesystemKeepsNothing { filesystem: g } => g == f _ => false })
     })
     && names |> all(n => (names |> filter(m => m == n)).length() == 1)
 }
@@ -86,73 +46,73 @@ test fn a_writable_disk_nvram_or_overlay_mount_refuses() -> Bool {
     ["pstore /sys/fs/pstore pstore rw,nosuid,nodev,noexec 0 0", "/sys/fs/pstore", "pstore"],
     ["overlay /srv overlay rw,lowerdir=/a,upperdir=/b,workdir=/c 0 0", "/srv", "overlay"],
   ] |> all(row => {
-    let line = match row |> first { Present { value: l } => l Absent => "" }
-    let target = match row |> skip(n: 1) |> first { Present { value: t } => t Absent => "" }
-    let fs = match row |> skip(n: 2) |> first { Present { value: f } => f Absent => "" }
-    match machine_boot_volatility(mounts: linux_proc_mounts_parse(proc_mounts: concat(ram_only_mounts, concat(line, "\n")))) {
-      MachineBootHoldsWritablePersistence { target: t, filesystem: f } => (t as String) == target && (f as String) == fs
+    let line = match row |> first { std.optional.Present { value: l } => l std.optional.Absent => "" }
+    let target = match row |> skip(n: 1) |> first { std.optional.Present { value: t } => t std.optional.Absent => "" }
+    let fs = match row |> skip(n: 2) |> first { std.optional.Present { value: f } => f std.optional.Absent => "" }
+    match gunbc.runner.runner_machine_boot_teardown.machine_boot_volatility(mounts: extdeps.filesystem.linux.linux_proc_mounts_parse(proc_mounts: concat(ram_only_mounts, concat(line, "\n")))) {
+      gunbc.runner.runner_machine_boot_teardown.MachineBootHoldsWritablePersistence { target: t, filesystem: f } => (t as String) == target && (f as String) == fs
       _ => false
     }
   })
 }
 
 test fn an_unparsed_or_empty_mount_table_is_unread() -> Bool {
-  let malformed = match machine_boot_volatility(mounts: linux_proc_mounts_parse(proc_mounts: "tmpfs /run tmpfs\n")) {
-    MachineBootMountsUnread { cause: _ } => true
+  let malformed = match gunbc.runner.runner_machine_boot_teardown.machine_boot_volatility(mounts: extdeps.filesystem.linux.linux_proc_mounts_parse(proc_mounts: "tmpfs /run tmpfs\n")) {
+    gunbc.runner.runner_machine_boot_teardown.MachineBootMountsUnread { cause: _ } => true
     _ => false
   }
-  let empty = match machine_boot_volatility(mounts: linux_proc_mounts_parse(proc_mounts: "")) {
-    MachineBootMountsUnread { cause: _ } => true
+  let empty = match gunbc.runner.runner_machine_boot_teardown.machine_boot_volatility(mounts: extdeps.filesystem.linux.linux_proc_mounts_parse(proc_mounts: "")) {
+    gunbc.runner.runner_machine_boot_teardown.MachineBootMountsUnread { cause: _ } => true
     _ => false
   }
   malformed && empty
 }
 
 test fn a_ram_only_observed_boot_is_admitted_as_exactly_that_boot() -> Bool {
-  match admit_machine_boot_inventory(boot: observed_boot(host: "mtcollins1", id: subject_boot), mounts: linux_proc_mounts_parse(proc_mounts: ram_only_mounts)) {
-    MachineBootAdmitted { inventory: i } => (i.host as String) == "mtcollins1" && (i.boot_id as String) == subject_boot
-    MachineBootRefused { cause: _ } => false
+  match gunbc.runner.runner_machine_boot_teardown.admit_machine_boot_inventory(boot: observed_boot(host: "mtcollins1", id: subject_boot), mounts: extdeps.filesystem.linux.linux_proc_mounts_parse(proc_mounts: ram_only_mounts)) {
+    gunbc.runner.runner_machine_boot_teardown.MachineBootAdmitted { inventory: i } => (i.host as String) == "mtcollins1" && (i.boot_id as String) == subject_boot
+    gunbc.runner.runner_machine_boot_teardown.MachineBootRefused { cause: _ } => false
   }
 }
 
 test fn an_unobserved_boot_or_a_boot_with_a_disk_is_not_admitted() -> Bool {
-  let unobserved = match admit_machine_boot_inventory(boot: CurrentBootUnobserved { cause: "no transport" }, mounts: linux_proc_mounts_parse(proc_mounts: ram_only_mounts)) {
-    MachineBootRefused { cause: _ } => true
-    MachineBootAdmitted { inventory: _ } => false
+  let unobserved = match gunbc.runner.runner_machine_boot_teardown.admit_machine_boot_inventory(boot: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "no transport" }), mounts: extdeps.filesystem.linux.linux_proc_mounts_parse(proc_mounts: ram_only_mounts)) {
+    gunbc.runner.runner_machine_boot_teardown.MachineBootRefused { cause: _ } => true
+    gunbc.runner.runner_machine_boot_teardown.MachineBootAdmitted { inventory: _ } => false
   }
-  let disk = match admit_machine_boot_inventory(boot: observed_boot(host: "mtcollins1", id: subject_boot), mounts: linux_proc_mounts_parse(proc_mounts: concat(ram_only_mounts, "/dev/nvme0n1p2 /var ext4 rw,relatime 0 0\n"))) {
-    MachineBootRefused { cause: c } => string_contains(s: c as String, pattern: "ext4")
-    MachineBootAdmitted { inventory: _ } => false
+  let disk = match gunbc.runner.runner_machine_boot_teardown.admit_machine_boot_inventory(boot: observed_boot(host: "mtcollins1", id: subject_boot), mounts: extdeps.filesystem.linux.linux_proc_mounts_parse(proc_mounts: concat(ram_only_mounts, "/dev/nvme0n1p2 /var ext4 rw,relatime 0 0\n"))) {
+    gunbc.runner.runner_machine_boot_teardown.MachineBootRefused { cause: c } => std.algebra.string_contains(s: c as String, pattern: "ext4")
+    gunbc.runner.runner_machine_boot_teardown.MachineBootAdmitted { inventory: _ } => false
   }
   unobserved && disk
 }
 
 test fn a_listener_that_ends_the_boot_carries_both_manager_actions_and_no_other_does() -> Bool {
-  let ends = match host_unit_listener_wait(listener_unit: "gunbc-qualification-q-1.service" as NonEmptyStr, user: "gunbc-runner" as NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as NonEmptyStr, lifetime: ListenerEndsTheBoot) {
-    HostUnitListenerReady { wait: w } => argv_words(command: w.command)
-    HostUnitListenerUnbuilt { cause: _ } => []
+  let ends = match gunbc.runner.runner_host_unit_slot.host_unit_listener_wait(listener_unit: "gunbc-qualification-q-1.service" as std.types.NonEmptyStr, user: "gunbc-runner" as std.types.NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as std.types.NonEmptyStr, lifetime: gunbc.runner.runner_host_unit_slot.ListenerEndsTheBoot) {
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerReady { wait: w } => extdeps.exec.command.argv_words(command: w.command)
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerUnbuilt { cause: _ } => []
   }
-  let own = match host_unit_listener_wait(listener_unit: "gunbc-qualification-q-1.service" as NonEmptyStr, user: "gunbc-runner" as NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as NonEmptyStr, lifetime: ListenerOwnLifetime) {
-    HostUnitListenerReady { wait: w } => argv_words(command: w.command)
-    HostUnitListenerUnbuilt { cause: _ } => []
+  let own = match gunbc.runner.runner_host_unit_slot.host_unit_listener_wait(listener_unit: "gunbc-qualification-q-1.service" as std.types.NonEmptyStr, user: "gunbc-runner" as std.types.NonEmptyStr, root: "/opt/actions-runner/slots/q-1" as std.types.NonEmptyStr, lifetime: gunbc.runner.runner_host_unit_slot.ListenerOwnLifetime) {
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerReady { wait: w } => extdeps.exec.command.argv_words(command: w.command)
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerUnbuilt { cause: _ } => []
   }
   (ends |> any(w => w == "--property=SuccessAction=poweroff")) && (ends |> any(w => w == "--property=FailureAction=poweroff"))
-    && count(own) > 0 && !(own |> any(w => string_contains(s: w, pattern: "Action=")))
+    && count(own) > 0 && !(own |> any(w => std.algebra.string_contains(s: w, pattern: "Action=")))
 }
 
 test fn the_boot_reads_present_only_while_the_chassis_is_on_with_the_subject_boot() -> Bool {
   let inv = fixture_machine_boot()
-  let on = ChassisPowerRead { power_on: true }
-  let present = match machine_boot_reading(inventory: inv, power: on, current: observed_boot(host: "mtcollins1", id: subject_boot)) {
-    RunnerResourcePresent => true
+  let on = extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true }
+  let present = match gunbc.runner.runner_machine_boot_teardown.machine_boot_reading(inventory: inv, power: on, current: observed_boot(host: "mtcollins1", id: subject_boot)) {
+    gunbc.runner.runner_teardown_receipt.RunnerResourcePresent => true
     _ => false
   }
-  let off = match machine_boot_reading(inventory: inv, power: ChassisPowerRead { power_on: false }, current: CurrentBootUnobserved { cause: "the host is off" }) {
-    RunnerResourceAbsent => true
+  let off = match gunbc.runner.runner_machine_boot_teardown.machine_boot_reading(inventory: inv, power: (extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: false }), current: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "the host is off" })) {
+    gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent => true
     _ => false
   }
-  let rebooted = match machine_boot_reading(inventory: inv, power: on, current: observed_boot(host: "mtcollins1", id: next_boot)) {
-    RunnerResourceAbsent => true
+  let rebooted = match gunbc.runner.runner_machine_boot_teardown.machine_boot_reading(inventory: inv, power: on, current: observed_boot(host: "mtcollins1", id: next_boot)) {
+    gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent => true
     _ => false
   }
   present && off && rebooted
@@ -160,117 +120,117 @@ test fn the_boot_reads_present_only_while_the_chassis_is_on_with_the_subject_boo
 
 test fn an_unread_chassis_or_boot_or_a_foreign_host_is_unreadable() -> Bool {
   let inv = fixture_machine_boot()
-  let on = ChassisPowerRead { power_on: true }
+  let on = extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true }
   let here = observed_boot(host: "mtcollins1", id: subject_boot)
   [
-    machine_boot_reading(inventory: inv, power: ChassisUnreadable, current: here),
-    machine_boot_reading(inventory: inv, power: ChassisStatusUndecodable { cause: "two power lines" }, current: here),
-    machine_boot_reading(inventory: inv, power: on, current: CurrentBootUnobserved { cause: "ssh refused" }),
-    machine_boot_reading(inventory: inv, power: on, current: observed_boot(host: "srv3", id: subject_boot)),
+    gunbc.runner.runner_machine_boot_teardown.machine_boot_reading(inventory: inv, power: extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, current: here),
+    gunbc.runner.runner_machine_boot_teardown.machine_boot_reading(inventory: inv, power: extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: "two power lines" }, current: here),
+    gunbc.runner.runner_machine_boot_teardown.machine_boot_reading(inventory: inv, power: on, current: gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "ssh refused" }),
+    gunbc.runner.runner_machine_boot_teardown.machine_boot_reading(inventory: inv, power: on, current: observed_boot(host: "srv3", id: subject_boot)),
   ] |> all(r => match r {
-    RunnerResourceUnreadable { cause: _ } => true
+    gunbc.runner.runner_teardown_receipt.RunnerResourceUnreadable { cause: _ } => true
     _ => false
   })
 }
 
-fn fixture_subject() -> RunnerAttemptSubject<NonEmptyStr> {
-  RunnerAttemptSubject {
-    work: FabricIdentity { principal: "qualification", key: "fixture-work" as WorkKey },
-    host: "mtcollins1" as HostIdentity,
-    boot_id: subject_boot as NonEmptyStr,
-    attempt: "attempt-q-1" as AttemptIdentity,
+fn fixture_subject() -> gunbc.runner.runner_usage_receipt.RunnerAttemptSubject<std.types.NonEmptyStr> {
+  gunbc.runner.runner_usage_receipt.RunnerAttemptSubject {
+    work: product.fabric.identity.FabricIdentity { principal: "qualification", key: "fixture-work" as product.fabric.identity.WorkKey },
+    host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+    boot_id: subject_boot as std.types.NonEmptyStr,
+    attempt: "attempt-q-1" as std.scoped_authorization.AttemptIdentity,
   }
 }
 
-fn fixture_at(ns: Nat) -> ObservationInstant {
-  ObservationInstant { domain: SharedMonotonic { origin: "controller-boot" }, basis: WallClock, since_origin: nanosecond(count: ns) }
+fn fixture_at(ns: std.nat.Nat) -> std.measure.ObservationInstant {
+  std.measure.ObservationInstant { domain: std.measure.SharedMonotonic { origin: "controller-boot" }, basis: std.measure.WallClock, since_origin: std.measure.nanosecond(count: ns) }
 }
 
-fn bmc_source(producer_module: NonEmptyStr, producer_decl: NonEmptyStr) -> RunnerEvidenceSource {
-  RunnerEvidenceSource {
-    producer: decl_ref(module_path: producer_module, decl_name: producer_decl),
+fn bmc_source(producer_module: std.types.NonEmptyStr, producer_decl: std.types.NonEmptyStr) -> gunbc.runner.runner_job_initiator.RunnerEvidenceSource {
+  gunbc.runner.runner_job_initiator.RunnerEvidenceSource {
+    producer: std.decl_ref.decl_ref(module_path: producer_module, decl_name: producer_decl),
     artifact: "controlled fixture, not host evidence",
-    digest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+    digest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
   }
 }
 
-fn admitted_source() -> RunnerEvidenceSource {
-  RunnerEvidenceSource {
-    producer: machine_boot_observation_producer,
+fn admitted_source() -> gunbc.runner.runner_job_initiator.RunnerEvidenceSource {
+  gunbc.runner.runner_job_initiator.RunnerEvidenceSource {
+    producer: gunbc.runner.runner_teardown_receipt.machine_boot_observation_producer,
     artifact: "controlled fixture, not host evidence",
-    digest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+    digest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
   }
 }
 
 fn machine_teardown(
-  before: RunnerResourceReading, after: RunnerResourceReading,
-  observer: ProcessIdentity, destroyer: ProcessIdentity, source: RunnerEvidenceSource,
-) -> RunnerTeardownResult<NonEmptyStr> {
+  before: gunbc.runner.runner_teardown_receipt.RunnerResourceReading, after: gunbc.runner.runner_teardown_receipt.RunnerResourceReading,
+  observer: gunbc.build_cache.build_cache_instance.ProcessIdentity, destroyer: gunbc.build_cache.build_cache_instance.ProcessIdentity, source: gunbc.runner.runner_job_initiator.RunnerEvidenceSource,
+) -> gunbc.runner.runner_teardown_receipt.RunnerTeardownResult<std.types.NonEmptyStr> {
   let subject = fixture_subject()
-  let inventory = MachineBootInventory { inventory: fixture_machine_boot() }
-  produce_runner_teardown_receipt(
-    request: RunnerTeardownRequest { subject: subject, inventory: inventory, destroyer: destroyer, issued_at: fixture_at(ns: 20) },
-    before: RunnerEnvironmentObserved { observation: RunnerEnvironmentObservation {
+  let inventory = gunbc.runner.runner_teardown_receipt.MachineBootInventory { inventory: fixture_machine_boot() }
+  gunbc.runner.runner_teardown_receipt.produce_runner_teardown_receipt(
+    request: gunbc.runner.runner_teardown_receipt.RunnerTeardownRequest { subject: subject, inventory: inventory, destroyer: destroyer, issued_at: fixture_at(ns: 20) },
+    before: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObservation {
       subject: subject, inventory: inventory, observer: observer, at: fixture_at(ns: 10),
-      readback: machine_boot_readback(reading: before), evidence: source,
+      readback: gunbc.runner.runner_teardown_receipt.machine_boot_readback(reading: before), evidence: source,
     } },
-    after: RunnerEnvironmentObserved { observation: RunnerEnvironmentObservation {
+    after: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObservation {
       subject: subject, inventory: inventory, observer: observer, at: fixture_at(ns: 30),
-      readback: machine_boot_readback(reading: after), evidence: source,
+      readback: gunbc.runner.runner_teardown_receipt.machine_boot_readback(reading: after), evidence: source,
     } })
 }
 
-fn controller() -> ProcessIdentity { ProcessIdentity { boot_id: controller_boot as NonEmptyStr, pid: 4242, start_time: "500" } }
-fn subject_manager() -> ProcessIdentity { ProcessIdentity { boot_id: subject_boot as NonEmptyStr, pid: 1, start_time: "1" } }
+fn controller() -> gunbc.build_cache.build_cache_instance.ProcessIdentity { gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: controller_boot as std.types.NonEmptyStr, pid: 4242, start_time: "500" } }
+fn subject_manager() -> gunbc.build_cache.build_cache_instance.ProcessIdentity { gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: subject_boot as std.types.NonEmptyStr, pid: 1, start_time: "1" } }
 
 test fn a_boot_seen_on_then_powered_off_by_its_own_manager_is_torn_down() -> Bool {
-  match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
-    RunnerTeardownProduced { receipt: _ } => true
-    RunnerTeardownRefused { cause: _ } => false
+  match machine_teardown(before: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, after: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownProduced { receipt: _ } => true
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: _ } => false
   }
 }
 
 test fn a_boot_still_running_after_the_teardown_survived() -> Bool {
-  match machine_teardown(before: RunnerResourcePresent, after: RunnerResourcePresent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
-    RunnerTeardownRefused { cause: TeardownResourceSurvived { resource: RunnerMachineBoot } } => true
+  match machine_teardown(before: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, after: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownResourceSurvived { resource: gunbc.runner.runner_teardown_receipt.RunnerMachineBoot } } => true
     _ => false
   }
 }
 
 test fn a_boot_never_seen_running_is_a_missing_positive_control() -> Bool {
-  match machine_teardown(before: RunnerResourceAbsent, after: RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
-    RunnerTeardownRefused { cause: TeardownPositiveControlMissing { resource: RunnerMachineBoot } } => true
+  match machine_teardown(before: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, after: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownPositiveControlMissing { resource: gunbc.runner.runner_teardown_receipt.RunnerMachineBoot } } => true
     _ => false
   }
 }
 
 test fn an_observer_on_the_subject_boot_is_inside_the_environment() -> Bool {
-  let on_boot = ProcessIdentity { boot_id: subject_boot as NonEmptyStr, pid: 777, start_time: "40" }
-  match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceAbsent, observer: on_boot, destroyer: subject_manager(), source: admitted_source()) {
-    RunnerTeardownRefused { cause: TeardownObserverInsideEnvironment } => true
+  let on_boot = gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: subject_boot as std.types.NonEmptyStr, pid: 777, start_time: "40" }
+  match machine_teardown(before: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, after: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, observer: on_boot, destroyer: subject_manager(), source: admitted_source()) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownObserverInsideEnvironment } => true
     _ => false
   }
 }
 
 test fn a_reading_from_another_instrument_is_not_admitted() -> Bool {
-  match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(),
+  match machine_teardown(before: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, after: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, observer: controller(), destroyer: subject_manager(),
     source: bmc_source(producer_module: "gunbc.runner.runner_lost_boot_sweep_run", producer_decl: "lost_boot_observe_current_boot")) {
-    RunnerTeardownRefused { cause: TeardownInstrumentNotAdmitted } => true
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownInstrumentNotAdmitted } => true
     _ => false
   }
 }
 
 test fn a_destroyer_on_another_boot_is_a_boot_mismatch() -> Bool {
-  let elsewhere = ProcessIdentity { boot_id: next_boot as NonEmptyStr, pid: 1, start_time: "1" }
-  match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceAbsent, observer: controller(), destroyer: elsewhere, source: admitted_source()) {
-    RunnerTeardownRefused { cause: TeardownBootMismatch } => true
+  let elsewhere = gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: next_boot as std.types.NonEmptyStr, pid: 1, start_time: "1" }
+  match machine_teardown(before: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, after: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, observer: controller(), destroyer: elsewhere, source: admitted_source()) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownBootMismatch } => true
     _ => false
   }
 }
 
 test fn an_unreadable_after_reading_refuses() -> Bool {
-  match machine_teardown(before: RunnerResourcePresent, after: RunnerResourceUnreadable { cause: "BMC timed out" }, observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
-    RunnerTeardownRefused { cause: TeardownResourceUnreadable { resource: RunnerMachineBoot, cause: _ } } => true
+  match machine_teardown(before: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, after: (gunbc.runner.runner_teardown_receipt.RunnerResourceUnreadable { cause: "BMC timed out" }), observer: controller(), destroyer: subject_manager(), source: admitted_source()) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownResourceUnreadable { resource: gunbc.runner.runner_teardown_receipt.RunnerMachineBoot, cause: _ } } => true
     _ => false
   }
 }

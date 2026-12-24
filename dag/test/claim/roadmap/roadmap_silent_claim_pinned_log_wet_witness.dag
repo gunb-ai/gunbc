@@ -1,29 +1,5 @@
 module test.claim.roadmap.roadmap_silent_claim_pinned_log_wet_witness
 
-import gunbc.roadmap.roadmap_decomposition { WorkDecomposition, decomposition, leaf, findings_family }
-import std.types { Bool, String, Int, List }
-import std.optional { Present, Absent }
-import std.list { distinct_by_key }
-import std.content_hash { sha256_hex_of_text }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_edges, FrontierSetsProjectionRefused, FrontierSetsProjected }
-import test.claim.roadmap.roadmap_authority { scenario_frontier, closed_history }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEventEnvelope, RoadmapEventId,
-  ClaimStanding, ClaimSilentPastDeadline, ClaimOpenWithinDeadline, ClaimNotOpen, ClaimDeadlineUndeclared,
-  ClaimStandingUnestablished, ClaimClockUnreadable, ClaimDayAfterRead,
-  ClaimSettlement, ClaimSettledByResult, ClaimClosedByRelease, ClaimClosedByRetirement,
-  ClaimClosedByAcceptance, ClaimNotSettled, ClaimHistoryUnestablished, ClaimHistoryUnestablishedReason,
-  ClaimHistoryForked, ClaimHistoryMissingAncestors, ClaimHistoryNoSuchEntry, ClaimHistoryEntryNotClaimed,
-  ClaimHistoryUnorderable, ClaimDeadlineUndeclaredCause,
-  claim_standing_key, claim_standing_id, claim_deadline_undeclared_cause_word,
-}
-import gunbc.roadmap.roadmap_silent_claim { silent_claim_standings_of_item_in }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import test.claim.roadmap.roadmap_claim_balance_wet_witness {
-  pinned_lines, pinned_envelopes, pinned_log_commit,
-  pinned_records_sha256, pinned_records_code_points, pinned_event_count, pinned_claim_count, wet_claim,
-}
 
 data read_year: Int = 2026
 data read_month: Int = 12
@@ -39,133 +15,135 @@ data expected_within: Int = 0
 data expected_unestablished: Int = 0
 
 data overdue_node: String = "v2-emitter-direct-rust-door"
-data overdue_claim_a: String = "7a1caefaa4f1c988"
-data overdue_claim_b: String = "7e7bedd623161606"
-data overdue_claim_c: String = "b817955dd8c5801d"
+data overdue_claim_a: String = "feb5c2266a5c6c37"
+data overdue_claim_b: String = "b664cc1b66cacbf9"
+data overdue_claim_c: String = "3f5eb2996e193524"
 
-fn read_on() -> Iso8601CivilDate {
-  Iso8601CivilDate { year: read_year, month: read_month, day: read_day_of_month }
+fn read_on() -> extdeps.units.iso8601_calendar.Iso8601CivilDate {
+  extdeps.units.iso8601_calendar.Iso8601CivilDate { year: read_year, month: read_month, day: read_day_of_month }
 }
 
 fn fixture_is_the_pinned_log() -> Bool {
-  sha256_hex_of_text(text: join(pinned_lines(), "\n")) == pinned_records_sha256
-    && string_length(s: join(pinned_lines(), "\n")) == pinned_records_code_points
-    && count(pinned_lines()) == pinned_event_count
-    && count(pinned_envelopes()) == pinned_event_count
+  std.content_hash.sha256_hex_of_text(text: join(test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_lines(), "\n")) == test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_records_sha256
+    && string_length(s: join(test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_lines(), "\n")) == test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_records_code_points
+    && count(test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_lines()) == test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_event_count
+    && count(test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_envelopes()) == test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_event_count
 }
 
-fn node_names() -> List<String> {
-  distinct_by_key(xs: map(pinned_envelopes(), e => e.event.node as String), key: n => n)
+fn item_identities() -> std.types.List<gunbc.planning.piece.MintedIdentity> {
+  std.list.distinct_by_key(xs: map(test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_envelopes(), e => e.event.identity), key: i => i as String)
 }
 
-fn settlement_word(settlement: ClaimSettlement) -> String {
+fn settlement_word(settlement: gunbc.roadmap.roadmap_event_log.ClaimSettlement) -> String {
   match settlement {
-    ClaimSettledByResult { by: _ } => "settled_by_result"
-    ClaimClosedByRelease { by: _ } => "closed_by_release"
-    ClaimClosedByRetirement { by: _ } => "closed_by_retirement"
-    ClaimClosedByAcceptance { by: _ } => "closed_by_acceptance"
-    ClaimNotSettled => "not_settled"
-    ClaimHistoryUnestablished { reason: _ } => "history_unestablished"
+    gunbc.roadmap.roadmap_event_log.ClaimSettledByResult { by: _ } => "settled_by_result"
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRelease { by: _ } => "closed_by_release"
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByRetirement { by: _ } => "closed_by_retirement"
+    gunbc.roadmap.roadmap_event_log.ClaimClosedByAcceptance { by: _ } => "closed_by_acceptance"
+    gunbc.roadmap.roadmap_event_log.ClaimNotSettled => "not_settled"
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablished { reason: _ } => "history_unestablished"
   }
 }
 
-fn reason_word(reason: ClaimHistoryUnestablishedReason) -> String {
+fn reason_word(reason: gunbc.roadmap.roadmap_event_log.ClaimHistoryUnestablishedReason) -> String {
   match reason {
-    ClaimHistoryForked { heads: _ } => "forked"
-    ClaimHistoryMissingAncestors { missing_parents: _ } => "missing_ancestors"
-    ClaimHistoryNoSuchEntry { entry: _ } => "no_such_entry"
-    ClaimHistoryEntryNotClaimed { entry: _ } => "entry_not_claimed"
-    ClaimHistoryUnorderable {} => "unorderable"
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryForked { heads: _ } => "forked"
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryMissingAncestors { missing_parents: _ } => "missing_ancestors"
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryNoSuchEntry { entry: _ } => "no_such_entry"
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryEntryNotClaimed { entry: _ } => "entry_not_claimed"
+    gunbc.roadmap.roadmap_event_log.ClaimHistoryUnorderable {} => "unorderable"
   }
 }
 
-fn standing_detail(standing: ClaimStanding) -> String {
+fn standing_detail(standing: gunbc.roadmap.roadmap_event_log.ClaimStanding) -> String {
   match standing {
-    ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => ""
-    ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => ""
-    ClaimNotOpen { claim: _, settlement: settlement } => settlement_word(settlement: settlement)
-    ClaimDeadlineUndeclared { claim: _, cause: cause } => claim_deadline_undeclared_cause_word(cause: cause)
-    ClaimStandingUnestablished { claim: _, reason: reason } => reason_word(reason: reason)
-    ClaimClockUnreadable { claim: _, recorded_at: _ } => "clock_unreadable"
-    ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => "day_after_read"
+    gunbc.roadmap.roadmap_event_log.ClaimSilentPastDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _ } => ""
+    gunbc.roadmap.roadmap_event_log.ClaimOpenWithinDeadline { claim: _, claimed_on: _, read_on: _, declared_working_days: _, elapsed_working_days: _, remaining_working_days: _ } => ""
+    gunbc.roadmap.roadmap_event_log.ClaimNotOpen { claim: _, settlement: settlement } => settlement_word(settlement: settlement)
+    gunbc.roadmap.roadmap_event_log.ClaimDeadlineUndeclared { claim: _, cause: cause } => gunbc.roadmap.roadmap_event_log.claim_deadline_undeclared_cause_word(cause: cause)
+    gunbc.roadmap.roadmap_event_log.ClaimStandingUnestablished { claim: _, reason: reason } => reason_word(reason: reason)
+    gunbc.roadmap.roadmap_event_log.ClaimClockUnreadable { claim: _, recorded_at: _ } => "clock_unreadable"
+    gunbc.roadmap.roadmap_event_log.ClaimDayAfterRead { claim: _, claimed_on: _, read_on: _ } => "day_after_read"
   }
 }
 
-fn pinned_unpriced(node: String) -> WorkDecomposition {
-  decomposition(node: node, waits_on: [], stages: [
-    [leaf(label: "probe", days: 2)],
-    [findings_family(label: "findings", days: 3, probe: "probe", owner: node)],
+fn pinned_unpriced(node: String) -> gunbc.roadmap.roadmap_decomposition.WorkDecomposition {
+  gunbc.roadmap.roadmap_decomposition.decomposition(node: node, identity: test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_identity(name: node), waits_on: [], stages: [
+    [gunbc.roadmap.roadmap_decomposition.leaf(label: "probe", days: 2)],
+    [gunbc.roadmap.roadmap_decomposition.findings_family(label: "findings", days: 3, probe: "probe", owner: node)],
   ])
 }
 
-fn pinned_pricing() -> List<WorkDecomposition> {
+fn pinned_pricing() -> std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition> {
   [
     pinned_unpriced(node: "v1-interpreter-primitive-dispatch-authority"),
     pinned_unpriced(node: "v1-rust-source-observation"),
-    decomposition(node: overdue_node, waits_on: [], stages: [
-      [leaf(label: "write", days: 2)],
-      [leaf(label: "compile", days: 2), leaf(label: "provenance", days: 1)],
-      [leaf(label: "refusal", days: 2)],
-      [leaf(label: "contract", days: 2)],
-      [leaf(label: "receipt", days: 1)],
+    gunbc.roadmap.roadmap_decomposition.decomposition(node: overdue_node, identity: test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_identity(name: overdue_node), waits_on: [], stages: [
+      [gunbc.roadmap.roadmap_decomposition.leaf(label: "write", days: 2)],
+      [gunbc.roadmap.roadmap_decomposition.leaf(label: "compile", days: 2), gunbc.roadmap.roadmap_decomposition.leaf(label: "provenance", days: 1)],
+      [gunbc.roadmap.roadmap_decomposition.leaf(label: "refusal", days: 2)],
+      [gunbc.roadmap.roadmap_decomposition.leaf(label: "contract", days: 2)],
+      [gunbc.roadmap.roadmap_decomposition.leaf(label: "receipt", days: 1)],
     ]),
   ]
 }
 
-fn all_standings() -> List<ClaimStanding> {
-  let envs = pinned_envelopes()
-  flat_map(node_names(), n => silent_claim_standings_of_item_in(
-    pieces: pinned_pricing(), envs: envs, item: nid(s: n), read_on: read_on()))
+fn all_standings() -> std.types.List<gunbc.roadmap.roadmap_event_log.ClaimStanding> {
+  let envs = test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_envelopes()
+  flat_map(item_identities(), i => gunbc.roadmap.roadmap_silent_claim.silent_claim_standings_of_item_in(
+    pieces: pinned_pricing(), envs: envs, identity: i, read_on: read_on()))
 }
 
-fn count_standing(rows: List<ClaimStanding>, key: String, detail: String) -> Int {
+fn count_standing(rows: std.types.List<gunbc.roadmap.roadmap_event_log.ClaimStanding>, key: String, detail: String) -> Int {
   count(filter(rows, s =>
-    claim_standing_key(standing: s) == key && standing_detail(standing: s) == detail))
+    gunbc.roadmap.roadmap_event_log.claim_standing_key(standing: s) == key && standing_detail(standing: s) == detail))
 }
 
-fn ids_standing(rows: List<ClaimStanding>, key: String, detail: String) -> List<String> {
+fn ids_standing(rows: std.types.List<gunbc.roadmap.roadmap_event_log.ClaimStanding>, key: String, detail: String) -> std.types.List<String> {
   map(filter(rows, s =>
-    claim_standing_key(standing: s) == key && standing_detail(standing: s) == detail),
-    s => claim_standing_id(standing: s) as String)
+    gunbc.roadmap.roadmap_event_log.claim_standing_key(standing: s) == key && standing_detail(standing: s) == detail),
+    s => gunbc.roadmap.roadmap_event_log.claim_standing_id(standing: s) as String)
 }
 
-fn has_id(ids: List<String>, wanted: String) -> Bool {
+fn has_id(ids: std.types.List<String>, wanted: String) -> Bool {
   count(filter(ids, i => i == wanted)) == 1
 }
 
 test fn the_fixture_reaches_the_law_unchanged() -> Bool {
-  wet_claim("the fixture is byte-for-byte the pinned log at " + pinned_log_commit, fixture_is_the_pinned_log())
-    && wet_claim("every claim the balance witness counts is one this read sees",
-      count(all_standings()) == pinned_claim_count)
+  test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("the fixture is byte-for-byte the pinned log at " + test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_log_commit, fixture_is_the_pinned_log())
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("every priced item's name is a plan piece with a minted identity",
+      all(pinned_pricing(), d => test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_name_resolves(name: d.node as String)))
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("every claim the balance witness counts is one this read sees",
+      count(all_standings()) == test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_claim_count)
 }
 
 test fn the_pinned_log_reports_its_silence_as_escalations() -> Bool {
   let rows = all_standings()
-  wet_claim("three claims read silent past the declared deadline",
+  test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("three claims read silent past the declared deadline",
     count_standing(rows: rows, key: "silent_past_declared_deadline", detail: "") == expected_silent_past_deadline)
-    && wet_claim("they are the three named claims on " + overdue_node,
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("they are the three named claims on " + overdue_node,
       has_id(ids: ids_standing(rows: rows, key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_a)
       && has_id(ids: ids_standing(rows: rows, key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_b)
       && has_id(ids: ids_standing(rows: rows, key: "silent_past_declared_deadline", detail: ""), wanted: overdue_claim_c))
-    && wet_claim("no claim reads open within its deadline",
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("no claim reads open within its deadline",
       count_standing(rows: rows, key: "open_within_declared_deadline", detail: "") == expected_within)
-    && wet_claim("two claims read not-open, settled by result",
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("two claims read not-open, settled by result",
       count_standing(rows: rows, key: "not_open", detail: "settled_by_result") == expected_not_open_settled)
-    && wet_claim("six claims read not-open, closed by retirement",
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("six claims read not-open, closed by retirement",
       count_standing(rows: rows, key: "not_open", detail: "closed_by_retirement") == expected_not_open_retirement)
-    && wet_claim("six claims read not-open, closed by acceptance",
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("six claims read not-open, closed by acceptance",
       count_standing(rows: rows, key: "not_open", detail: "closed_by_acceptance") == expected_not_open_acceptance)
-    && wet_claim("no claim reads unestablished",
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("no claim reads unestablished",
       count_standing(rows: rows, key: "history_unestablished", detail: "forked") == 0
       && count_standing(rows: rows, key: "history_unestablished", detail: "missing_ancestors") == 0
       && count_standing(rows: rows, key: "history_unestablished", detail: "no_such_entry") == 0
       && count_standing(rows: rows, key: "history_unestablished", detail: "entry_not_claimed") == 0
       && count_standing(rows: rows, key: "history_unestablished", detail: "unorderable") == 0)
-    && wet_claim("41 claims report no declared deadline: no item plan declared",
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("41 claims report no declared deadline: no item plan declared",
       count_standing(rows: rows, key: "declared_deadline_undeclared", detail: "no_item_plan_declared") == expected_undeclared_no_plan)
-    && wet_claim("2 claims report no declared deadline: the item plan prices no days",
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("2 claims report no declared deadline: the item plan prices no days",
       count_standing(rows: rows, key: "declared_deadline_undeclared", detail: "item_prices_no_days") == expected_undeclared_no_days)
-    && wet_claim("the arms sum to the whole claim set",
+    && test.claim.roadmap.roadmap_claim_balance_wet_witness.wet_claim("the arms sum to the whole claim set",
       count_standing(rows: rows, key: "silent_past_declared_deadline", detail: "")
         + count_standing(rows: rows, key: "open_within_declared_deadline", detail: "")
         + count_standing(rows: rows, key: "not_open", detail: "settled_by_result")
@@ -182,16 +160,16 @@ test fn the_pinned_log_reports_its_silence_as_escalations() -> Bool {
         + count_standing(rows: rows, key: "history_unestablished", detail: "unorderable")
         + count_standing(rows: rows, key: "claim_clock_unreadable", detail: "clock_unreadable")
         + count_standing(rows: rows, key: "claim_day_after_read", detail: "day_after_read")
-        == pinned_claim_count)
+        == test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_claim_count)
 }
 
 test fn the_pinned_acceptances_still_match_their_declared_criteria() -> Bool {
-  let envs = pinned_envelopes()
-  count(envs) == pinned_event_count && match scenario_frontier(envs: envs) {
-    FrontierSetsProjectionRefused { detail: _ } => false
-    FrontierSetsProjected { accepted, withheld, receipt_mismatched } =>
+  let envs = test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_envelopes()
+  count(envs) == test.claim.roadmap.roadmap_claim_balance_wet_witness.pinned_event_count && match test.claim.roadmap.roadmap_authority.scenario_frontier(envs: envs) {
+    gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted, withheld, receipt_mismatched } =>
       count(accepted) == 67 && count(withheld) >= 16 && count(receipt_mismatched) == 0
-        && all(accepted, id => closed_history(id: id as String))
-        && all(declared_roadmap_edges(), e => !any(accepted, id => id == e.child || id == e.parent))
+        && all(accepted, id => test.claim.roadmap.roadmap_authority.closed_history(id: id as String))
+        && all(gunbc.roadmap.roadmap_authority.declared_roadmap_edges(), e => !any(accepted, id => id == e.child || id == e.parent))
   }
 }

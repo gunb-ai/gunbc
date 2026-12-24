@@ -1,34 +1,15 @@
 module product.capacity.pool_events
 
-import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.measure { Measure, measure_count }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_int }
-import product.capacity.event_json { chain_event_wire_text, chain_event_decode, member_nonempty, member_nat }
-import product.capacity.pool {
-  Pool, PoolOutcome, PoolAdvanced, PoolRefused, PoolRefusal, LedgerRefusal,
-  LeaseCrossesLapse, PoolInstantBeforeAnchor, LeaseAlreadyLapsed, LeaseUnknownToPool, EmptyTerm,
-  PoolReading, PoolRead, PoolReadingRefused,
-  pool_acquire, pool_replay_acquire, pool_settle, pool_release, lapse_pass, observe_upstream_remaining, pool_reading_at, pool_refusal_wire, pool_reanchor,
-}
-import extdeps.accounting.encumbrance { EncumbranceRefusal, ExceedsAppropriation, UnknownEncumbrance, DuplicateReference, ExpenditureExceedsEncumbrance, AlreadyTerminal }
-import product.capacity.event_chain {
-  PartitionId, EventId, ChainEvent, ChainEnvelope, HeadExpectation, HeadAbsent, HeadAt,
-  AppendDecision, AppendAdmitted, AppendStale, EventDecode, EventDecoded, EventUndecodable,
-}
-import std.durable_compare_and_set { cas_generation }
-import product.capacity.lease { LeasePolicy, LeaseGrant, lease_grant, lease_fence_of }
 
 data pool_event_schema: String = "capacity-pool-event/v1"
 
 type PoolEvent
-  = PoolAcquired { reference: NonEmptyStr, amount: Nat, term_seconds: Nat }
-  | PoolSettled { reference: NonEmptyStr, actual: Nat }
-  | PoolReleased { reference: NonEmptyStr, reason: NonEmptyStr }
+  = PoolAcquired { reference: std.types.NonEmptyStr, amount: std.nat.Nat, term_seconds: std.nat.Nat }
+  | PoolSettled { reference: std.types.NonEmptyStr, actual: std.nat.Nat }
+  | PoolReleased { reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
   | PoolLapsed
-  | PoolUpstreamObserved { remaining: Nat, term_seconds: Nat }
-  | PoolResetObserved { reset_at: EpochSecs }
+  | PoolUpstreamObserved { remaining: std.nat.Nat, term_seconds: std.nat.Nat }
+  | PoolResetObserved { reset_at: std.types.EpochSecs }
 
 fn pool_event_kind_word(e: PoolEvent) -> String {
   match e {
@@ -41,80 +22,80 @@ fn pool_event_kind_word(e: PoolEvent) -> String {
   }
 }
 
-fn pool_event_kind_members(e: PoolEvent) -> List<JsonKeyValue> {
+fn pool_event_kind_members(e: PoolEvent) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match e {
     PoolAcquired { reference: r, amount: a, term_seconds: t } => [
-      json_kv(key: "reference", value: json_string(s: r as String)),
-      json_kv(key: "amount", value: json_int(n: a)),
-      json_kv(key: "term_seconds", value: json_int(n: t)),
+      extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: r as String)),
+      extdeps.languages.json.emit.json_kv(key: "amount", value: extdeps.languages.json.emit.json_int(n: a)),
+      extdeps.languages.json.emit.json_kv(key: "term_seconds", value: extdeps.languages.json.emit.json_int(n: t)),
     ]
     PoolSettled { reference: r, actual: a } => [
-      json_kv(key: "reference", value: json_string(s: r as String)),
-      json_kv(key: "actual", value: json_int(n: a)),
+      extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: r as String)),
+      extdeps.languages.json.emit.json_kv(key: "actual", value: extdeps.languages.json.emit.json_int(n: a)),
     ]
     PoolReleased { reference: r, reason: why } => [
-      json_kv(key: "reference", value: json_string(s: r as String)),
-      json_kv(key: "reason", value: json_string(s: why as String)),
+      extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: r as String)),
+      extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: why as String)),
     ]
     PoolLapsed => []
     PoolUpstreamObserved { remaining: n, term_seconds: t } => [
-      json_kv(key: "remaining", value: json_int(n: n)),
-      json_kv(key: "term_seconds", value: json_int(n: t)),
+      extdeps.languages.json.emit.json_kv(key: "remaining", value: extdeps.languages.json.emit.json_int(n: n)),
+      extdeps.languages.json.emit.json_kv(key: "term_seconds", value: extdeps.languages.json.emit.json_int(n: t)),
     ]
-    PoolResetObserved { reset_at: r } => [json_kv(key: "reset_at", value: json_int(n: r))]
+    PoolResetObserved { reset_at: r } => [extdeps.languages.json.emit.json_kv(key: "reset_at", value: extdeps.languages.json.emit.json_int(n: r))]
   }
 }
 
-fn pool_event_wire_text(event: ChainEvent<PoolEvent>) -> String {
-  chain_event_wire_text(schema: pool_event_schema, e: event, kind: pool_event_kind_word(e: event.payload), members: pool_event_kind_members(e: event.payload))
+fn pool_event_wire_text(event: product.capacity.event_chain.ChainEvent<PoolEvent>) -> String {
+  product.capacity.event_json.chain_event_wire_text(schema: pool_event_schema, e: event, kind: pool_event_kind_word(e: event.payload), members: pool_event_kind_members(e: event.payload))
 }
 
-fn pool_event_kind_decode(doc: JsonValue, word: String) -> PoolEvent? {
+fn pool_event_kind_decode(doc: extdeps.languages.json.emit.JsonValue, word: String) -> PoolEvent? {
   if word == "acquired" {
-    match member_nonempty(doc: doc, key: "reference") {
-      Absent => none
-      Present { value: r } =>
-        match member_nat(doc: doc, key: "amount") {
-          Absent => none
-          Present { value: a } =>
-            match member_nat(doc: doc, key: "term_seconds") {
-              Absent => none
-              Present { value: t } => Present { value: PoolAcquired { reference: r, amount: a, term_seconds: t } }
+    match product.capacity.event_json.member_nonempty(doc: doc, key: "reference") {
+      std.optional.Absent => none
+      std.optional.Present { value: r } =>
+        match product.capacity.event_json.member_nat(doc: doc, key: "amount") {
+          std.optional.Absent => none
+          std.optional.Present { value: a } =>
+            match product.capacity.event_json.member_nat(doc: doc, key: "term_seconds") {
+              std.optional.Absent => none
+              std.optional.Present { value: t } => std.optional.Present { value: PoolAcquired { reference: r, amount: a, term_seconds: t } }
             }
         }
     }
   } else if word == "settled" {
-    match member_nonempty(doc: doc, key: "reference") {
-      Absent => none
-      Present { value: r } =>
-        match member_nat(doc: doc, key: "actual") {
-          Absent => none
-          Present { value: a } => Present { value: PoolSettled { reference: r, actual: a } }
+    match product.capacity.event_json.member_nonempty(doc: doc, key: "reference") {
+      std.optional.Absent => none
+      std.optional.Present { value: r } =>
+        match product.capacity.event_json.member_nat(doc: doc, key: "actual") {
+          std.optional.Absent => none
+          std.optional.Present { value: a } => std.optional.Present { value: PoolSettled { reference: r, actual: a } }
         }
     }
   } else if word == "released" {
-    match member_nonempty(doc: doc, key: "reference") {
-      Absent => none
-      Present { value: r } =>
-        match member_nonempty(doc: doc, key: "reason") {
-          Absent => none
-          Present { value: why } => Present { value: PoolReleased { reference: r, reason: why } }
+    match product.capacity.event_json.member_nonempty(doc: doc, key: "reference") {
+      std.optional.Absent => none
+      std.optional.Present { value: r } =>
+        match product.capacity.event_json.member_nonempty(doc: doc, key: "reason") {
+          std.optional.Absent => none
+          std.optional.Present { value: why } => std.optional.Present { value: PoolReleased { reference: r, reason: why } }
         }
     }
   } else if word == "lapsed" {
-    Present { value: PoolLapsed }
+    std.optional.Present { value: PoolLapsed }
   } else if word == "reset-observed" {
-    match member_nat(doc: doc, key: "reset_at") {
-      Absent => none
-      Present { value: r } => Present { value: PoolResetObserved { reset_at: r } }
+    match product.capacity.event_json.member_nat(doc: doc, key: "reset_at") {
+      std.optional.Absent => none
+      std.optional.Present { value: r } => std.optional.Present { value: PoolResetObserved { reset_at: r } }
     }
   } else if word == "upstream-observed" {
-    match member_nat(doc: doc, key: "remaining") {
-      Absent => none
-      Present { value: n } =>
-        match member_nat(doc: doc, key: "term_seconds") {
-          Absent => none
-          Present { value: t } => Present { value: PoolUpstreamObserved { remaining: n, term_seconds: t } }
+    match product.capacity.event_json.member_nat(doc: doc, key: "remaining") {
+      std.optional.Absent => none
+      std.optional.Present { value: n } =>
+        match product.capacity.event_json.member_nat(doc: doc, key: "term_seconds") {
+          std.optional.Absent => none
+          std.optional.Present { value: t } => std.optional.Present { value: PoolUpstreamObserved { remaining: n, term_seconds: t } }
         }
     }
   } else {
@@ -122,106 +103,372 @@ fn pool_event_kind_decode(doc: JsonValue, word: String) -> PoolEvent? {
   }
 }
 
-fn pool_event_decode(text: String) -> EventDecode<PoolEvent> {
-  chain_event_decode(text: text, schema: pool_event_schema, kind_decode: fn(doc, word) { pool_event_kind_decode(doc: doc, word: word) })
+fn pool_event_decode(text: String) -> product.capacity.event_chain.EventDecode<PoolEvent> {
+  product.capacity.event_json.chain_event_decode(text: text, schema: pool_event_schema, kind_decode: fn(doc, word) { pool_event_kind_decode(doc: doc, word: word) })
 }
 
-fn pool_apply_event<Q, S>(pool: Pool<Q, S>, env: ChainEnvelope<PoolEvent>) -> PoolOutcome<Q, S> {
-  pool_apply_payload(pool: pool, payload: env.event.payload, at: env.event.recorded_at, identity: env.id as String as NonEmptyStr)
+fn pool_apply_event<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, env: product.capacity.event_chain.ChainEnvelope<PoolEvent>) -> product.capacity.pool.PoolOutcome<Q, S> {
+  pool_apply_payload(pool: pool, payload: env.event.payload, at: env.event.recorded_at, identity: env.id as String as std.types.NonEmptyStr)
 }
 
-fn pool_apply_payload<Q, S>(pool: Pool<Q, S>, payload: PoolEvent, at: EpochSecs, identity: NonEmptyStr) -> PoolOutcome<Q, S> {
+fn pool_apply_payload<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, payload: PoolEvent, at: std.types.EpochSecs, identity: std.types.NonEmptyStr) -> product.capacity.pool.PoolOutcome<Q, S> {
   match payload {
-    PoolAcquired { reference: r, amount: a, term_seconds: t } => pool_replay_acquire(pool: pool, reference: r, amount: Measure { count: a }, at: at, term_seconds: t)
-    PoolSettled { reference: r, actual: a } => pool_settle(pool: pool, reference: r, actual: Measure { count: a }, at: at)
-    PoolReleased { reference: r, reason: why } => pool_release(pool: pool, reference: r, reason: why, at: at)
-    PoolLapsed => PoolAdvanced { pool: lapse_pass(pool: pool, at: at).pool }
-    PoolUpstreamObserved { remaining: n, term_seconds: t } => observe_upstream_remaining(pool: pool, remaining: Measure { count: n }, at: at, term_seconds: t, reading: identity)
-    PoolResetObserved { reset_at: r } => PoolAdvanced { pool: pool_reanchor(pool: pool, reset_at: r) }
+    PoolAcquired { reference: r, amount: a, term_seconds: t } => product.capacity.pool.pool_replay_acquire(pool: pool, reference: r, amount: std.measure.Measure { count: a }, at: at, term_seconds: t)
+    PoolSettled { reference: r, actual: a } => product.capacity.pool.pool_settle(pool: pool, reference: r, actual: std.measure.Measure { count: a }, at: at)
+    PoolReleased { reference: r, reason: why } => product.capacity.pool.pool_release(pool: pool, reference: r, reason: why, at: at)
+    PoolLapsed => product.capacity.pool.PoolAdvanced { pool: product.capacity.pool.lapse_pass(pool: pool, at: at).pool }
+    PoolUpstreamObserved { remaining: n, term_seconds: t } => product.capacity.pool.observe_upstream_remaining(pool: pool, remaining: std.measure.Measure { count: n }, at: at, term_seconds: t, reading: identity)
+    PoolResetObserved { reset_at: r } => product.capacity.pool.PoolAdvanced { pool: product.capacity.pool.pool_reanchor(pool: pool, reset_at: r) }
   }
 }
 
-type PoolFold<Q, S>
-  = PoolFolded { pool: Pool<Q, S>, generation: Nat }
-  | PoolFoldRefused { at_event: EventId, wire: String }
+type PoolFold<Q: std.measure.Quantity, S: std.measure.Scale>
+  = PoolFolded { pool: product.capacity.pool.Pool<Q, S>, generation: std.nat.Nat }
+  | PoolFoldRefused { at_event: product.capacity.event_chain.EventId, wire: String }
 
-type FoldAcc<Q, S> {
-  pool: Pool<Q, S>
-  generation: Nat
+type FoldAcc<Q: std.measure.Quantity, S: std.measure.Scale> {
+  pool: product.capacity.pool.Pool<Q, S>
+  generation: std.nat.Nat
   refused: PoolFold<Q, S>?
 }
 
-fn pool_fold<Q, S>(root: Pool<Q, S>, oldest_first: List<ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
-  let acc = fold(oldest_first, init: FoldAcc { pool: root, generation: 0, refused: none }, f: (st, env) =>
+fn pool_fold<Q: std.measure.Quantity, S: std.measure.Scale>(root: product.capacity.pool.Pool<Q, S>, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+  pool_fold_from(start: root, generation: 0, oldest_first: oldest_first)
+}
+
+fn pool_fold_from<Q: std.measure.Quantity, S: std.measure.Scale>(start: product.capacity.pool.Pool<Q, S>, generation: std.nat.Nat, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+  let acc = fold(oldest_first, init: FoldAcc { pool: start, generation: generation, refused: none }, f: (st, env) =>
     match st.refused {
-      Present { value: _ } => st
-      Absent =>
+      std.optional.Present { value: _ } => st
+      std.optional.Absent =>
         match pool_apply_event(pool: st.pool, env: env) {
-          PoolAdvanced { pool: p } => FoldAcc { pool: p, generation: st.generation + 1, refused: none }
-          PoolRefused { refusal: r } => FoldAcc { pool: st.pool, generation: st.generation, refused: Present { value: PoolFoldRefused { at_event: env.id, wire: pool_refusal_wire(r: r) } } }
+          product.capacity.pool.PoolAdvanced { pool: p } => FoldAcc { pool: p, generation: st.generation + 1, refused: none }
+          product.capacity.pool.PoolRefused { refusal: r } => FoldAcc { pool: st.pool, generation: st.generation, refused: std.optional.Present { value: PoolFoldRefused { at_event: env.id, wire: product.capacity.pool.pool_refusal_wire(r: r) } } }
         }
     })
   match acc.refused {
-    Present { value: r } => r
-    Absent => PoolFolded { pool: acc.pool, generation: acc.generation }
+    std.optional.Present { value: r } => r
+    std.optional.Absent => PoolFolded { pool: acc.pool, generation: acc.generation }
   }
 }
 
-type SeatRequest<Q, S> {
-  reference: NonEmptyStr
-  amount: Measure<Q, S, Nat>
-  at: EpochSecs
-  term_seconds: Nat
+type SeatRequest<Q: std.measure.Quantity, S: std.measure.Scale> {
+  reference: std.types.NonEmptyStr
+  amount: std.measure.Measure<Q, S, std.nat.Nat>
+  at: std.types.EpochSecs
+  term_seconds: std.nat.Nat
 }
 
 type SeatProposal
-  = SeatProposed { event: ChainEvent<PoolEvent>, expected_head: HeadExpectation }
+  = SeatProposed { event: product.capacity.event_chain.ChainEvent<PoolEvent>, expected_head: product.capacity.event_chain.HeadExpectation }
   | SeatRefused { wire: String }
 
 data pool_full_wire: String = "pool-full"
 
-fn seat_refusal_wire<Q, S>(r: PoolRefusal<Q, S>) -> String {
+fn seat_refusal_wire<Q: std.measure.Quantity, S: std.measure.Scale>(r: product.capacity.pool.PoolRefusal<Q, S>) -> String {
   match r {
-    LedgerRefusal { refusal: lr } =>
+    product.capacity.pool.LedgerRefusal { refusal: lr } =>
       match lr {
-        ExceedsAppropriation { requested: _, committed: _, ceiling: _ } => pool_full_wire
-        UnknownEncumbrance { reference: _ } => pool_refusal_wire(r: r)
-        DuplicateReference { reference: _ } => pool_refusal_wire(r: r)
-        ExpenditureExceedsEncumbrance { reference: _, actual: _, maximum_liability: _ } => pool_refusal_wire(r: r)
-        AlreadyTerminal { reference: _ } => pool_refusal_wire(r: r)
+        extdeps.accounting.encumbrance.ExceedsAppropriation { requested: _, committed: _, ceiling: _ } => pool_full_wire
+        extdeps.accounting.encumbrance.UnknownEncumbrance { reference: _ } => product.capacity.pool.pool_refusal_wire(r: r)
+        extdeps.accounting.encumbrance.DuplicateReference { reference: _ } => product.capacity.pool.pool_refusal_wire(r: r)
+        extdeps.accounting.encumbrance.ExpenditureExceedsEncumbrance { reference: _, actual: _, maximum_liability: _ } => product.capacity.pool.pool_refusal_wire(r: r)
+        extdeps.accounting.encumbrance.AlreadyTerminal { reference: _ } => product.capacity.pool.pool_refusal_wire(r: r)
       }
-    LeaseCrossesLapse { reference: _, expires_at: _, window_end: _ } => pool_refusal_wire(r: r)
-    PoolInstantBeforeAnchor { anchor: _, at: _ } => pool_refusal_wire(r: r)
-    LeaseAlreadyLapsed { reference: _, lapsed_at: _, at: _ } => pool_refusal_wire(r: r)
-    LeaseUnknownToPool { reference: _ } => pool_refusal_wire(r: r)
-    EmptyTerm { reference: _ } => pool_refusal_wire(r: r)
+    product.capacity.pool.LeaseCrossesLapse { reference: _, expires_at: _, window_end: _ } => product.capacity.pool.pool_refusal_wire(r: r)
+    product.capacity.pool.PoolInstantBeforeAnchor { anchor: _, at: _ } => product.capacity.pool.pool_refusal_wire(r: r)
+    product.capacity.pool.LeaseAlreadyLapsed { reference: _, lapsed_at: _, at: _ } => product.capacity.pool.pool_refusal_wire(r: r)
+    product.capacity.pool.LeaseUnknownToPool { reference: _ } => product.capacity.pool.pool_refusal_wire(r: r)
+    product.capacity.pool.EmptyTerm { reference: _ } => product.capacity.pool.pool_refusal_wire(r: r)
   }
 }
 
-fn propose_acquire<Q, S>(pool: Pool<Q, S>, generation: Nat, head: HeadExpectation, partition: PartitionId, actor: NonEmptyStr, request: SeatRequest<Q, S>) -> SeatProposal {
-  match pool_acquire(pool: pool, reference: request.reference, amount: request.amount, at: request.at, term_seconds: request.term_seconds) {
-    PoolRefused { refusal: r } => SeatRefused { wire: seat_refusal_wire(r: r) }
-    PoolAdvanced { pool: _ } => SeatProposed {
-      event: ChainEvent {
+fn propose_acquire<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, generation: std.nat.Nat, head: product.capacity.event_chain.HeadExpectation, partition: product.capacity.event_chain.PartitionId, actor: std.types.NonEmptyStr, request: SeatRequest<Q, S>) -> SeatProposal {
+  match product.capacity.pool.pool_acquire(pool: pool, reference: request.reference, amount: request.amount, at: request.at, term_seconds: request.term_seconds) {
+    product.capacity.pool.PoolRefused { refusal: r } => SeatRefused { wire: seat_refusal_wire(r: r) }
+    product.capacity.pool.PoolAdvanced { pool: _ } => SeatProposed {
+      event: product.capacity.event_chain.ChainEvent {
         partition: partition,
-        parent: match head { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
+        parent: match head { product.capacity.event_chain.HeadAbsent => none  product.capacity.event_chain.HeadAt { id: h } => std.optional.Present { value: h } },
         recorded_at: request.at,
         actor: actor,
-        payload: PoolAcquired { reference: request.reference, amount: measure_count(request.amount), term_seconds: request.term_seconds },
+        payload: PoolAcquired { reference: request.reference, amount: std.measure.measure_count(request.amount), term_seconds: request.term_seconds },
       },
       expected_head: head,
     }
   }
 }
 
-fn grant_from_admission<Q, S>(request: SeatRequest<Q, S>, admission: AppendDecision, policy: LeasePolicy) -> LeaseGrant? {
+fn grant_from_admission<Q: std.measure.Quantity, S: std.measure.Scale>(request: SeatRequest<Q, S>, admission: product.capacity.event_chain.AppendDecision, policy: product.capacity.lease.LeasePolicy) -> product.capacity.lease.LeaseGrant? {
   match admission {
-    AppendStale { expected: _, observed: _ } => none
-    AppendAdmitted { new_head: h, generation: g } =>
-      match cas_generation(n: g as Int) {
-        Absent => none
-        Present { value: cg } =>
-          Present { value: lease_grant(reference: request.reference, fence: lease_fence_of(admitting_event: h, generation: cg), granted_at: request.at, policy: policy) }
+    product.capacity.event_chain.AppendStale { expected: _, observed: _ } => none
+    product.capacity.event_chain.AppendAdmitted { new_head: h, generation: g } =>
+      match std.durable_compare_and_set.cas_generation(n: g as Int) {
+        std.optional.Absent => none
+        std.optional.Present { value: cg } =>
+          std.optional.Present { value: product.capacity.lease.lease_grant(reference: request.reference, fence: product.capacity.lease.lease_fence_of(admitting_event: h, generation: cg), granted_at: request.at, policy: policy) }
+      }
+  }
+}
+
+data pool_checkpoint_schema: String = "capacity-pool-checkpoint/v1"
+
+data pool_checkpoint_kind: String = "checkpoint"
+
+type PoolCheckpointLeaseState
+  = CheckpointHeld { maximum_liability: std.nat.Nat }
+  | CheckpointExpended { actual: std.nat.Nat, settled_at: String }
+
+type PoolCheckpointLease {
+  reference: std.types.NonEmptyStr
+  acquired_at: std.types.EpochSecs
+  expires_at: std.types.EpochSecs
+  state: PoolCheckpointLeaseState
+}
+
+type PoolCheckpoint {
+  compacts: product.capacity.event_chain.EventId
+  generation: std.nat.Nat
+  leases: std.types.List<PoolCheckpointLease>
+  retired: std.types.List<std.types.NonEmptyStr>
+}
+
+fn pool_lease_is_retired<Q: std.measure.Quantity, S: std.measure.Scale>(lease: product.capacity.pool.PoolLease<Q, S>) -> Bool {
+  match lease.encumbrance.state {
+    extdeps.accounting.encumbrance.Released { reason: _, released_at: _ } => true
+    extdeps.accounting.encumbrance.Held { maximum_liability: _ } => false
+    extdeps.accounting.encumbrance.Expended { actual: _, settled_at: _ } => false
+  }
+}
+
+fn pool_checkpoint_lease_of<Q: std.measure.Quantity, S: std.measure.Scale>(lease: product.capacity.pool.PoolLease<Q, S>) -> PoolCheckpointLease? {
+  match lease.encumbrance.state {
+    extdeps.accounting.encumbrance.Released { reason: _, released_at: _ } => none
+    extdeps.accounting.encumbrance.Held { maximum_liability: m } => std.optional.Present { value: PoolCheckpointLease { reference: product.capacity.pool.pool_lease_reference(lease: lease), acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointHeld { maximum_liability: std.measure.measure_count(m) } } }
+    extdeps.accounting.encumbrance.Expended { actual: a, settled_at: t } => std.optional.Present { value: PoolCheckpointLease { reference: product.capacity.pool.pool_lease_reference(lease: lease), acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointExpended { actual: std.measure.measure_count(a), settled_at: t as String } } }
+  }
+}
+
+type PoolCheckpointProposal
+  = PoolCheckpointProposed { checkpoint: PoolCheckpoint }
+  | PoolCheckpointInadmissible { reason: String }
+
+fn pool_checkpoint_of<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, compacts: product.capacity.event_chain.EventId, generation: std.nat.Nat) -> PoolCheckpointProposal {
+  match pool.replenishment {
+    product.capacity.pool.LapseAtPeriodEnd { period: _ } => PoolCheckpointInadmissible { reason: "the pool lapses at a period end, and a checkpoint carries leases only, so a re-anchored period would not survive it" }
+    product.capacity.pool.NoReplenishment =>
+      PoolCheckpointProposed {
+        checkpoint: PoolCheckpoint {
+          compacts: compacts,
+          generation: generation,
+          leases: pool.leases |> flat_map(l => match pool_checkpoint_lease_of(lease: l) { std.optional.Present { value: c } => [c]  std.optional.Absent => [] }),
+          retired: pool.leases |> filter(l => pool_lease_is_retired(lease: l)) |> map(l => product.capacity.pool.pool_lease_reference(lease: l)),
+        },
+      }
+  }
+}
+
+fn pool_lease_of_checkpoint<Q: std.measure.Quantity, S: std.measure.Scale>(lease: PoolCheckpointLease) -> product.capacity.pool.PoolLease<Q, S> {
+  product.capacity.pool.PoolLease {
+    encumbrance: extdeps.accounting.encumbrance.Encumbrance {
+      reference: lease.reference,
+      state: match lease.state {
+        CheckpointHeld { maximum_liability: m } => extdeps.accounting.encumbrance.Held { maximum_liability: std.measure.Measure { count: m } }
+        CheckpointExpended { actual: a, settled_at: t } => extdeps.accounting.encumbrance.Expended { actual: std.measure.Measure { count: a }, settled_at: t }
+      },
+    },
+    acquired_at: lease.acquired_at,
+    expires_at: lease.expires_at,
+  }
+}
+
+fn pool_retired_lease<Q: std.measure.Quantity, S: std.measure.Scale>(reference: std.types.NonEmptyStr, at: std.types.EpochSecs) -> product.capacity.pool.PoolLease<Q, S> {
+  product.capacity.pool.PoolLease {
+    encumbrance: extdeps.accounting.encumbrance.Encumbrance { reference: reference, state: extdeps.accounting.encumbrance.Released { reason: pool_checkpoint_kind as std.types.NonEmptyStr, released_at: to_string(at) } },
+    acquired_at: at,
+    expires_at: at,
+  }
+}
+
+fn pool_fold_over<Q: std.measure.Quantity, S: std.measure.Scale>(root: product.capacity.pool.Pool<Q, S>, base: product.capacity.event_chain.ChainEnvelope<PoolCheckpoint>?, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+  match base {
+    std.optional.Absent => pool_fold(root: root, oldest_first: oldest_first)
+    std.optional.Present { value: b } =>
+      match root.replenishment {
+        product.capacity.pool.LapseAtPeriodEnd { period: _ } => PoolFoldRefused { at_event: b.id, wire: "a checkpoint carries leases only, and this pool lapses at a period end, so the checkpoint cannot stand for its history" }
+        product.capacity.pool.NoReplenishment =>
+          pool_fold_from(
+            start: product.capacity.pool.pool_with(pool: root, leases: concat(
+              map(b.event.payload.leases, l => pool_lease_of_checkpoint(lease: l)),
+              map(b.event.payload.retired, r => pool_retired_lease(reference: r, at: b.event.recorded_at)),
+            )),
+            generation: b.event.payload.generation,
+            oldest_first: oldest_first,
+          )
+      }
+  }
+}
+
+fn pool_checkpoint_lease_json(lease: PoolCheckpointLease) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: lease.reference as String)),
+    extdeps.languages.json.emit.json_kv(key: "acquired_at", value: extdeps.languages.json.emit.json_int(n: lease.acquired_at)),
+    extdeps.languages.json.emit.json_kv(key: "expires_at", value: extdeps.languages.json.emit.json_int(n: lease.expires_at)),
+  ], match lease.state {
+    CheckpointHeld { maximum_liability: m } => [
+      extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "held")),
+      extdeps.languages.json.emit.json_kv(key: "maximum_liability", value: extdeps.languages.json.emit.json_int(n: m)),
+    ]
+    CheckpointExpended { actual: a, settled_at: t } => [
+      extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "expended")),
+      extdeps.languages.json.emit.json_kv(key: "actual", value: extdeps.languages.json.emit.json_int(n: a)),
+      extdeps.languages.json.emit.json_kv(key: "settled_at", value: extdeps.languages.json.emit.json_string(s: t)),
+    ]
+  }))
+}
+
+fn pool_checkpoint_wire_text(event: product.capacity.event_chain.ChainEvent<PoolCheckpoint>) -> String {
+  product.capacity.event_json.chain_event_wire_text(schema: pool_checkpoint_schema, e: event, kind: pool_checkpoint_kind, members: [
+    extdeps.languages.json.emit.json_kv(key: "compacts", value: extdeps.languages.json.emit.json_string(s: event.payload.compacts as String)),
+    extdeps.languages.json.emit.json_kv(key: "generation", value: extdeps.languages.json.emit.json_int(n: event.payload.generation)),
+    extdeps.languages.json.emit.json_kv(key: "leases", value: extdeps.languages.json.emit.json_array(elements: map(event.payload.leases, l => pool_checkpoint_lease_json(lease: l)))),
+    extdeps.languages.json.emit.json_kv(key: "retired", value: extdeps.languages.json.emit.json_array(elements: map(event.payload.retired, r => extdeps.languages.json.emit.json_string(s: r as String)))),
+  ])
+}
+
+fn pool_checkpoint_lease_decode(doc: extdeps.languages.json.emit.JsonValue) -> PoolCheckpointLease? {
+  match product.capacity.event_json.member_nonempty(doc: doc, key: "reference") {
+    std.optional.Absent => none
+    std.optional.Present { value: r } =>
+      match product.capacity.event_json.member_nat(doc: doc, key: "acquired_at") {
+        std.optional.Absent => none
+        std.optional.Present { value: acquired } =>
+          match product.capacity.event_json.member_nat(doc: doc, key: "expires_at") {
+            std.optional.Absent => none
+            std.optional.Present { value: expires } =>
+              match product.capacity.event_json.member_string(doc: doc, key: "state") {
+                std.optional.Absent => none
+                std.optional.Present { value: word } =>
+                  if word == "held" {
+                    match product.capacity.event_json.member_nat(doc: doc, key: "maximum_liability") {
+                      std.optional.Absent => none
+                      std.optional.Present { value: m } => std.optional.Present { value: PoolCheckpointLease { reference: r, acquired_at: acquired, expires_at: expires, state: CheckpointHeld { maximum_liability: m } } }
+                    }
+                  } else if word == "expended" {
+                    match product.capacity.event_json.member_nat(doc: doc, key: "actual") {
+                      std.optional.Absent => none
+                      std.optional.Present { value: a } =>
+                        match product.capacity.event_json.member_string(doc: doc, key: "settled_at") {
+                          std.optional.Absent => none
+                          std.optional.Present { value: t } => std.optional.Present { value: PoolCheckpointLease { reference: r, acquired_at: acquired, expires_at: expires, state: CheckpointExpended { actual: a, settled_at: t } } }
+                        }
+                    }
+                  } else {
+                    none
+                  }
+              }
+          }
+      }
+  }
+}
+
+type PoolCheckpointLeasesDecode
+  = CheckpointLeasesDecoded { leases: std.types.List<PoolCheckpointLease>, retired: std.types.List<std.types.NonEmptyStr> }
+  | CheckpointLeasesUndecodable { reason: String }
+
+fn checkpoint_member_array(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<extdeps.languages.json.emit.JsonValue>? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements: xs } } => std.optional.Present { value: xs }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
+  }
+}
+
+fn checkpoint_retired_reference(x: extdeps.languages.json.emit.JsonValue) -> std.types.List<std.types.NonEmptyStr> {
+  match x {
+    extdeps.languages.json.emit.JsonString { value: v } => if v == "" { [] } else { [v as std.types.NonEmptyStr] }
+    _ => []
+  }
+}
+
+type ReferenceSeen {
+  seen: std.types.Map<String, Bool>
+  repeated: Bool
+}
+
+fn references_are_distinct(references: std.types.List<String>) -> Bool {
+  !(fold(references, init: ReferenceSeen { seen: std.algebra.empty_map(), repeated: false }, f: (acc, r) =>
+    if acc.repeated { acc } else {
+      match std.algebra.map_lookup(m: acc.seen, key: r) {
+        std.optional.Present { value: _ } => ReferenceSeen { seen: acc.seen, repeated: true }
+        std.optional.Absent => ReferenceSeen { seen: std.algebra.map_insert(m: acc.seen, key: r, value: true), repeated: false }
+      }
+    }).repeated)
+}
+
+fn pool_checkpoint_leases_decode(doc: extdeps.languages.json.emit.JsonValue) -> PoolCheckpointLeasesDecode {
+  match checkpoint_member_array(doc: doc, key: "leases") {
+    std.optional.Absent => CheckpointLeasesUndecodable { reason: "leases is missing, repeated or not an array" }
+    std.optional.Present { value: xs } =>
+      match checkpoint_member_array(doc: doc, key: "retired") {
+        std.optional.Absent => CheckpointLeasesUndecodable { reason: "retired is missing, repeated or not an array" }
+        std.optional.Present { value: rs } => {
+          let decoded = flat_map(xs, x => match pool_checkpoint_lease_decode(doc: x) { std.optional.Present { value: l } => [l]  std.optional.Absent => [] })
+          let retired = flat_map(rs, r => checkpoint_retired_reference(x: r))
+          if count(decoded) != count(xs) {
+            CheckpointLeasesUndecodable { reason: "a checkpoint lease did not decode" }
+          } else if count(retired) != count(rs) {
+            CheckpointLeasesUndecodable { reason: "a retired reference is not a non-empty string" }
+          } else if !references_are_distinct(references: concat(map(decoded, l => l.reference as String), map(retired, r => r as String))) {
+            CheckpointLeasesUndecodable { reason: "a checkpoint names one reference twice" }
+          } else {
+            CheckpointLeasesDecoded { leases: decoded, retired: retired }
+          }
+        }
+      }
+  }
+}
+
+type PoolChainObject
+  = PoolChainEvent { event: product.capacity.event_chain.ChainEvent<PoolEvent> }
+  | PoolChainCheckpoint { checkpoint: product.capacity.event_chain.ChainEvent<PoolCheckpoint> }
+  | PoolChainUndecodable { reason: String }
+
+fn pool_chain_object_decode(text: String) -> PoolChainObject {
+  match product.capacity.event_json.chain_envelope_read(text: text) {
+    product.capacity.event_json.EnvelopeUnreadable { reason: why } => PoolChainUndecodable { reason: why }
+    product.capacity.event_json.EnvelopeReadAt { schema: s, doc: doc, event: env } =>
+      if s == pool_event_schema {
+        match pool_event_kind_decode(doc: doc, word: env.payload) {
+          std.optional.Absent => PoolChainUndecodable { reason: join(["kind ", env.payload, " did not decode"], "") }
+          std.optional.Present { value: payload } => PoolChainEvent { event: product.capacity.event_chain.ChainEvent { partition: env.partition, parent: env.parent, recorded_at: env.recorded_at, actor: env.actor, payload: payload } }
+        }
+      } else if s == pool_checkpoint_schema {
+        if env.payload != pool_checkpoint_kind {
+          PoolChainUndecodable { reason: join(["a checkpoint's kind is ", env.payload, ", not ", pool_checkpoint_kind], "") }
+        } else {
+          match env.parent {
+            std.optional.Present { value: p } => PoolChainUndecodable { reason: join(["a checkpoint names the parent ", p as String, ", and a checkpoint starts its chain"], "") }
+            std.optional.Absent =>
+              match product.capacity.event_json.member_nonempty(doc: doc, key: "compacts") {
+                std.optional.Absent => PoolChainUndecodable { reason: "a checkpoint names no compacted head" }
+                std.optional.Present { value: compacted } =>
+                  match product.capacity.event_json.member_nat(doc: doc, key: "generation") {
+                    std.optional.Absent => PoolChainUndecodable { reason: "a checkpoint's generation is missing or not a non-negative integer" }
+                    std.optional.Present { value: g } =>
+                      match pool_checkpoint_leases_decode(doc: doc) {
+                        CheckpointLeasesUndecodable { reason: why } => PoolChainUndecodable { reason: why }
+                        CheckpointLeasesDecoded { leases: ls, retired: rs } =>
+                          PoolChainCheckpoint { checkpoint: product.capacity.event_chain.ChainEvent { partition: env.partition, parent: none, recorded_at: env.recorded_at, actor: env.actor, payload: PoolCheckpoint { compacts: (compacted as String) as product.capacity.event_chain.EventId, generation: g, leases: ls, retired: rs } } }
+                      }
+                  }
+              }
+          }
+        }
+      } else {
+        PoolChainUndecodable { reason: join(["schema ", s, " is neither ", pool_event_schema, " nor ", pool_checkpoint_schema], "") }
       }
   }
 }

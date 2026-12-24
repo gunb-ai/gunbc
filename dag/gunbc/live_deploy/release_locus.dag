@@ -1,14 +1,8 @@
 module gunbc.live_deploy.release_locus
 
-import std.types { String, List, NonEmptyStr, CommitSha, Bool, FreeMonoid }
-import std.algebra { length, list_init, list_at_optional, Empty }
-import std.host_text { string_split_on }
-import std.content_hash { lower_hex_40, lower_hex_64 }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name, release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key, release_locus_tree_receipt_metadata_key }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name }
 
 type ReleaseRevisionBinding
-  = RevisionBoundAtEmission { revision: CommitSha }
+  = RevisionBoundAtEmission { revision: std.types.CommitSha }
   | RevisionNotInstalled
 
 data release_revision_not_installed_poison: String = "__GUNBC_DEPLOY_UNREACHABLE__ the systemd unit writer was reached with RevisionNotInstalled — a retract fold dispatched a unit install. This marker is not a valid release revision, so the golden drift gate reds rather than emitting a unit whose ExecStart names no release (gunbc.design_argument::fail_closed: an unreachable arm refuses loudly, never fabricates)."
@@ -35,7 +29,7 @@ fn release_locus_releases_dir(root: String) -> String {
 
 type ReleaseLocus {
   revision: ReleaseRevisionBinding
-  spine: List<String>
+  spine: std.types.List<String>
   locus: String
 }
 
@@ -51,26 +45,44 @@ fn release_locus_member_path(root: String, revision: ReleaseRevisionBinding, nam
   join([release_locus_dir(root: root, revision: revision), "/", name], "")
 }
 
-data approval_broker_release_locus_executables: List<String> = [gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name]
+data approval_broker_release_locus_executables: std.types.List<String> = [gunbc.ci.ci_release_bins.gunbc_release_bin_name, gunbc.ci.ci_release_bins.approval_device_crypto_serve_release_bin_name]
 
-data helper_snapshot_executables: List<String> = [gunbc_release_bin_name]
+data helper_snapshot_executables: std.types.List<String> = [gunbc.ci.ci_release_bins.gunbc_release_bin_name]
 
 fn release_locus_binary_path(root: String, revision: ReleaseRevisionBinding) -> String {
-  release_locus_member_path(root: root, revision: revision, name: gunbc_release_bin_name)
+  release_locus_member_path(root: root, revision: revision, name: gunbc.ci.ci_release_bins.gunbc_release_bin_name)
 }
 
 fn release_locus_tree_receipt_path(root: String, revision: ReleaseRevisionBinding) -> String {
-  join([release_locus_dir(root: root, revision: revision), "/", release_locus_tree_receipt_name], "")
+  join([release_locus_dir(root: root, revision: revision), "/", gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name], "")
 }
 
-data release_locus_tree_subdirs: List<String> = ["dag", "src/v2"]
+fn release_locus_sibling_tree_receipt_path(serve_binary: String) -> String {
+  let dir = release_record_sibling_dir(serve_binary: serve_binary)
+  if dir == "" {
+    ""
+  } else {
+    join([dir, "/", gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name], "")
+  }
+}
 
-data approval_broker_helper_root_principal: NonEmptyStr = "root"
+fn release_locus_sibling_tree_receipt_staged_path(serve_binary: String) -> String {
+  let sibling = release_locus_sibling_tree_receipt_path(serve_binary: serve_binary)
+  if sibling == "" {
+    ""
+  } else {
+    join([sibling, ".staged"], "")
+  }
+}
+
+data release_locus_tree_subdirs: std.types.List<String> = ["dag", "src/v2"]
+
+data approval_broker_helper_root_principal: std.types.NonEmptyStr = "root"
 
 type HelperLocus {
   base: String
-  owner: NonEmptyStr
-  step_stem: NonEmptyStr
+  owner: std.types.NonEmptyStr
+  step_stem: std.types.NonEmptyStr
 }
 
 fn helper_locus_dir(locus: HelperLocus, revision: ReleaseRevisionBinding) -> String {
@@ -84,7 +96,7 @@ fn helper_locus_member_path(locus: HelperLocus, revision: ReleaseRevisionBinding
   join([gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: revision), "/", name], "")
 }
 
-fn helper_release_locus_record(locus: HelperLocus, spine: List<String>, revision: ReleaseRevisionBinding) -> ReleaseLocus {
+fn helper_release_locus_record(locus: HelperLocus, spine: std.types.List<String>, revision: ReleaseRevisionBinding) -> ReleaseLocus {
   ReleaseLocus {
     revision: revision,
     spine: spine,
@@ -93,24 +105,24 @@ fn helper_release_locus_record(locus: HelperLocus, spine: List<String>, revision
 }
 
 type ReleaseTreeReceiptRead
-  = TreeReceiptUnreadable { detail: NonEmptyStr }
-  | TreeReceiptMalformed { detail: NonEmptyStr }
-  | TreeReceiptObserved { revision: NonEmptyStr, installed_digest: NonEmptyStr }
+  = TreeReceiptUnreadable { detail: std.types.NonEmptyStr }
+  | TreeReceiptMalformed { detail: std.types.NonEmptyStr }
+  | TreeReceiptObserved { revision: std.types.NonEmptyStr, installed_digest: std.types.NonEmptyStr }
 
 type ReleaseRecordIdentity
-  = ReleaseRecordIdentityAdmitted { source_revision: NonEmptyStr, artifact_digest: NonEmptyStr }
-  | ReleaseRecordIdentityRefused { cause: NonEmptyStr }
+  = ReleaseRecordIdentityAdmitted { source_revision: std.types.NonEmptyStr, artifact_digest: std.types.NonEmptyStr }
+  | ReleaseRecordIdentityRefused { cause: std.types.NonEmptyStr }
 
 fn release_record_source_revision_is_admitted(revision: String) -> Bool {
-  lower_hex_40(value: revision) || lower_hex_64(value: revision)
+  std.content_hash.lower_hex_40(value: revision) || std.content_hash.lower_hex_64(value: revision)
 }
 
 fn release_record_artifact_digest_canonical(digest: String) -> String {
-  if lower_hex_64(value: digest) {
+  if std.content_hash.lower_hex_64(value: digest) {
     digest
   } else if starts_with(s: digest, prefix: "sha256:") {
     let tail = substring(s: digest, start: 7, end: string_length(s: digest))
-    if lower_hex_64(value: tail) { tail } else { "" }
+    if std.content_hash.lower_hex_64(value: tail) { tail } else { "" }
   } else {
     ""
   }
@@ -123,16 +135,16 @@ fn release_record_metadata_digest_canonical(metadata_digest: String) -> String {
 fn release_record_identity_admission(revision: String, digest: String) -> ReleaseRecordIdentity {
   if !release_record_source_revision_is_admitted(revision: revision) {
     ReleaseRecordIdentityRefused {
-      cause: join(["the record's source revision is not a 40- or 64-digit lower-case hex object id: ", revision], "") as NonEmptyStr
+      cause: join(["the record's source revision is not a 40- or 64-digit lower-case hex object id: ", revision], "") as std.types.NonEmptyStr
     }
   } else {
     let canonical = release_record_artifact_digest_canonical(digest: digest)
     if canonical == "" {
       ReleaseRecordIdentityRefused {
-        cause: join(["the record's artifact digest is neither 64-digit lower-case hex nor sha256:<64 hex>: ", digest], "") as NonEmptyStr
+        cause: join(["the record's artifact digest is neither 64-digit lower-case hex nor sha256:<64 hex>: ", digest], "") as std.types.NonEmptyStr
       }
     } else {
-      ReleaseRecordIdentityAdmitted { source_revision: revision as NonEmptyStr, artifact_digest: canonical as NonEmptyStr }
+      ReleaseRecordIdentityAdmitted { source_revision: revision as std.types.NonEmptyStr, artifact_digest: canonical as std.types.NonEmptyStr }
     }
   }
 }
@@ -150,22 +162,22 @@ fn release_locus_tree_receipt_mint(revision_hex: String, installed_digest: Strin
       } else {
         ReleaseReceiptMinted {
           body: join([
-            release_locus_tree_receipt_revision_key, "=", source_revision as String, "\n",
-            release_locus_tree_receipt_digest_key, "=", artifact_digest as String, "\n",
-            if metadata_digest == "" { "" } else { join([release_locus_tree_receipt_metadata_key, "=", release_record_metadata_digest_canonical(metadata_digest: metadata_digest), "\n"], "") },
+            gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_revision_key, "=", source_revision as String, "\n",
+            gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_digest_key, "=", artifact_digest as String, "\n",
+            if metadata_digest == "" { "" } else { join([gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_metadata_key, "=", release_record_metadata_digest_canonical(metadata_digest: metadata_digest), "\n"], "") },
           ], ""),
         }
       }
   }
 }
 
-fn release_locus_receipt_lines(text: String, key: String) -> FreeMonoid<String> {
-  release_locus_receipt_lines_go(lines: string_split_on(s: text, delimiter: "\n"), marker: join([key, "="], ""))
+fn release_locus_receipt_lines(text: String, key: String) -> std.algebra.FreeMonoid<String> {
+  release_locus_receipt_lines_go(lines: std.host_text.string_split_on(s: text, delimiter: "\n"), marker: join([key, "="], ""))
 }
 
-fn release_locus_receipt_lines_go(lines: FreeMonoid<String>, marker: String) -> FreeMonoid<String> {
+fn release_locus_receipt_lines_go(lines: std.algebra.FreeMonoid<String>, marker: String) -> std.algebra.FreeMonoid<String> {
   match lines {
-    Empty => Empty
+    std.algebra.Empty => std.algebra.Empty
     Cons { head: h, tail: t } =>
       if h.starts_with(prefix: marker) {
         Cons { head: h, tail: release_locus_receipt_lines_go(lines: t, marker: marker) }
@@ -175,8 +187,8 @@ fn release_locus_receipt_lines_go(lines: FreeMonoid<String>, marker: String) -> 
   }
 }
 
-fn release_locus_receipt_value(lines: FreeMonoid<String>, key: String) -> Optional<String> {
-  match list_at_optional(xs: lines, index: 0) {
+fn release_locus_receipt_value(lines: std.algebra.FreeMonoid<String>, key: String) -> Optional<String> {
+  match std.algebra.list_at_optional(xs: lines, index: 0) {
     Absent => Absent
     Present { value: l } =>
       let marker = join([key, "="], "")
@@ -190,52 +202,52 @@ fn release_locus_receipt_value(lines: FreeMonoid<String>, key: String) -> Option
 
 type ReleaseReceiptParse
   = ReceiptParseAdmitted {
-      revision: NonEmptyStr,
-      installed_digest: NonEmptyStr,
-      metadata_digest: Optional<NonEmptyStr>,
+      revision: std.types.NonEmptyStr,
+      installed_digest: std.types.NonEmptyStr,
+      metadata_digest: Optional<std.types.NonEmptyStr>,
     }
-  | ReceiptParseRefused { cause: NonEmptyStr }
+  | ReceiptParseRefused { cause: std.types.NonEmptyStr }
 
 fn release_locus_parse_receipt(body: String) -> ReleaseReceiptParse {
-  let rev_lines = release_locus_receipt_lines(text: body, key: release_locus_tree_receipt_revision_key)
-  let dig_lines = release_locus_receipt_lines(text: body, key: release_locus_tree_receipt_digest_key)
-  let meta_lines = release_locus_receipt_lines(text: body, key: release_locus_tree_receipt_metadata_key)
-  match list_at_optional(xs: rev_lines, index: 1) {
+  let rev_lines = release_locus_receipt_lines(text: body, key: gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_revision_key)
+  let dig_lines = release_locus_receipt_lines(text: body, key: gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_digest_key)
+  let meta_lines = release_locus_receipt_lines(text: body, key: gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_metadata_key)
+  match std.algebra.list_at_optional(xs: rev_lines, index: 1) {
     Present { value: _ } =>
-      ReceiptParseRefused { cause: "the tree receipt carries more than one candidate_revision line; a receipt that says two revisions says nothing (fail-closed)" as NonEmptyStr }
-    Absent => match list_at_optional(xs: dig_lines, index: 1) {
+      ReceiptParseRefused { cause: "the tree receipt carries more than one candidate_revision line; a receipt that says two revisions says nothing (fail-closed)" as std.types.NonEmptyStr }
+    Absent => match std.algebra.list_at_optional(xs: dig_lines, index: 1) {
       Present { value: _ } =>
-        ReceiptParseRefused { cause: "the tree receipt carries more than one installed_digest line; a receipt that says two digests says nothing (fail-closed)" as NonEmptyStr }
-      Absent => match list_at_optional(xs: meta_lines, index: 1) {
+        ReceiptParseRefused { cause: "the tree receipt carries more than one installed_digest line; a receipt that says two digests says nothing (fail-closed)" as std.types.NonEmptyStr }
+      Absent => match std.algebra.list_at_optional(xs: meta_lines, index: 1) {
         Present { value: _ } =>
-          ReceiptParseRefused { cause: "the tree receipt carries more than one metadata_digest line; a receipt that says two metadata digests says nothing (fail-closed)" as NonEmptyStr }
-        Absent => match release_locus_receipt_value(lines: rev_lines, key: release_locus_tree_receipt_revision_key) {
+          ReceiptParseRefused { cause: "the tree receipt carries more than one metadata_digest line; a receipt that says two metadata digests says nothing (fail-closed)" as std.types.NonEmptyStr }
+        Absent => match release_locus_receipt_value(lines: rev_lines, key: gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_revision_key) {
           Absent => ReceiptParseRefused {
-            cause: "the tree receipt carries no candidate_revision line, so it cannot say which candidate the copy was for" as NonEmptyStr,
+            cause: "the tree receipt carries no candidate_revision line, so it cannot say which candidate the copy was for" as std.types.NonEmptyStr,
           }
           Present { value: rev_raw } =>
-            match release_locus_receipt_value(lines: dig_lines, key: release_locus_tree_receipt_digest_key) {
+            match release_locus_receipt_value(lines: dig_lines, key: gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_digest_key) {
               Absent => ReceiptParseRefused {
-                cause: "the tree receipt carries no installed_digest line, so the copy recorded nothing about the bytes it installed" as NonEmptyStr,
+                cause: "the tree receipt carries no installed_digest line, so the copy recorded nothing about the bytes it installed" as std.types.NonEmptyStr,
               }
               Present { value: dig_raw } =>
                 match release_record_identity_admission(
-                  revision: rev_raw as NonEmptyStr,
-                  digest: dig_raw as NonEmptyStr
+                  revision: rev_raw as std.types.NonEmptyStr,
+                  digest: dig_raw as std.types.NonEmptyStr
                 ) {
                   ReleaseRecordIdentityRefused { cause } =>
-                    ReceiptParseRefused { cause: join(["the tree receipt names bytes the record identity law does not admit: ", cause], "") as NonEmptyStr }
+                    ReceiptParseRefused { cause: join(["the tree receipt names bytes the record identity law does not admit: ", cause], "") as std.types.NonEmptyStr }
                   ReleaseRecordIdentityAdmitted { source_revision, artifact_digest } =>
-                    match release_locus_receipt_value(lines: meta_lines, key: release_locus_tree_receipt_metadata_key) {
+                    match release_locus_receipt_value(lines: meta_lines, key: gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_metadata_key) {
                       Present { value: meta_raw } =>
                         match release_record_metadata_digest_canonical(metadata_digest: meta_raw) {
                           "" => ReceiptParseRefused {
-                            cause: "the tree receipt's metadata_digest is not a 64-digit lower-hex SHA-256, nor a sha256-prefixed one" as NonEmptyStr,
+                            cause: "the tree receipt's metadata_digest is not a 64-digit lower-hex SHA-256, nor a sha256-prefixed one" as std.types.NonEmptyStr,
                           }
                           canonical_meta => ReceiptParseAdmitted {
                             revision: source_revision,
                             installed_digest: artifact_digest,
-                            metadata_digest: Present { value: canonical_meta as NonEmptyStr },
+                            metadata_digest: Present { value: canonical_meta as std.types.NonEmptyStr },
                           }
                         }
                       Absent => ReceiptParseAdmitted {
@@ -252,7 +264,31 @@ fn release_locus_parse_receipt(body: String) -> ReleaseReceiptParse {
   }
 }
 
-fn observe_release_tree_receipt(success: Bool, body: String, error: NonEmptyStr) -> ReleaseTreeReceiptRead {
+type InstanceReleaseRecord sole_constructor {
+  source_revision: std.types.NonEmptyStr
+  artifact_digest: std.types.NonEmptyStr
+}
+
+fn instance_release_record(body: String, observed_digest: String) -> InstanceReleaseRecord? {
+  match release_locus_parse_receipt(body: body) {
+    ReceiptParseRefused { cause: _ } => Absent
+    ReceiptParseAdmitted { revision, installed_digest, metadata_digest: _ } =>
+      if observed_digest != (installed_digest as String) {
+        Absent
+      } else {
+        Present { value: InstanceReleaseRecord { source_revision: revision, artifact_digest: installed_digest } }
+      }
+  }
+}
+
+fn instance_release_current(record: InstanceReleaseRecord?, desired: std.types.CommitSha) -> Bool {
+  match record {
+    Absent => false
+    Present { value } => (value.source_revision as String) == (desired as String)
+  }
+}
+
+fn observe_release_tree_receipt(success: Bool, body: String, error: std.types.NonEmptyStr) -> ReleaseTreeReceiptRead {
   if !success {
     TreeReceiptUnreadable { detail: error }
   } else {
@@ -308,31 +344,31 @@ fn release_record_report_artifact_digest(report: ReleaseRecordReport) -> String 
 
 fn release_record_sibling_dir(serve_binary: String) -> String {
   let parts = split(s: serve_binary, delimiter: "/")
-  if length(xs: parts) <= 1 {
+  if std.algebra.length(xs: parts) <= 1 {
     ""
   } else {
-    join(list_init(xs: parts), "/")
+    join(std.algebra.list_init(xs: parts), "/")
   }
 }
 
-type VerifiedPack { digest: NonEmptyStr }
+type VerifiedPack { digest: std.types.NonEmptyStr }
 
 type DeliveredReleasePair {
-  head: CommitSha
-  binaries_sha256: NonEmptyStr
-  binary_source: NonEmptyStr
+  head: std.types.CommitSha
+  binaries_sha256: std.types.NonEmptyStr
+  binary_source: std.types.NonEmptyStr
 }
 
 type ReleasePairDelivery
   = PairInstalled { pair: DeliveredReleasePair, locus: ReleaseLocus }
-  | PairRefused { reason: NonEmptyStr, kept: ReleaseRevisionBinding }
+  | PairRefused { reason: std.types.NonEmptyStr, kept: ReleaseRevisionBinding }
 
-data release_pair_bins_unbuilt_reason: NonEmptyStr = "the release bins for this main head are not built yet — no release-bins pack was handed off for the head, so there is no verified binary to pair the source with; the lab keeps serving the last good pair"
-data release_pair_pack_unverified_reason: NonEmptyStr = "the release-bins pack for this main head failed build-key verification (--verify-build-artifacts refused it), so its binaries are not trusted; the lab keeps serving the last good pair"
-data release_pair_source_head_mismatch_reason: NonEmptyStr = "the fetched source head is not the main head being delivered for, so the source half of the pair would not match the binary half; the lab keeps serving the last good pair"
-data release_pair_source_missing_reason: NonEmptyStr = "a binary digest was reported for this head but no fetched file was observed to carry it, so the install would have no modeled placement source; the lab keeps serving the last good pair"
+data release_pair_bins_unbuilt_reason: std.types.NonEmptyStr = "the release bins for this main head are not built yet — no release-bins pack was handed off for the head, so there is no verified binary to pair the source with; the lab keeps serving the last good pair"
+data release_pair_pack_unverified_reason: std.types.NonEmptyStr = "the release-bins pack for this main head failed build-key verification (--verify-build-artifacts refused it), so its binaries are not trusted; the lab keeps serving the last good pair"
+data release_pair_source_head_mismatch_reason: std.types.NonEmptyStr = "the fetched source head is not the main head being delivered for, so the source half of the pair would not match the binary half; the lab keeps serving the last good pair"
+data release_pair_source_missing_reason: std.types.NonEmptyStr = "a binary digest was reported for this head but no fetched file was observed to carry it, so the install would have no modeled placement source; the lab keeps serving the last good pair"
 
-fn deliver_release_pair(base_root: String, serving: ReleaseRevisionBinding, main_head: CommitSha, source_head: CommitSha, binaries_sha256: NonEmptyStr?, binary_source: NonEmptyStr?, verified: VerifiedPack?) -> ReleasePairDelivery {
+fn deliver_release_pair(base_root: String, serving: ReleaseRevisionBinding, main_head: std.types.CommitSha, source_head: std.types.CommitSha, binaries_sha256: std.types.NonEmptyStr?, binary_source: std.types.NonEmptyStr?, verified: VerifiedPack?) -> ReleasePairDelivery {
   match binaries_sha256 {
     none => PairRefused { reason: release_pair_bins_unbuilt_reason, kept: serving }
     Present { value: sha } =>

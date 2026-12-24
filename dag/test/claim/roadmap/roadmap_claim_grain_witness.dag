@@ -1,59 +1,57 @@
 module test.claim.roadmap.roadmap_claim_grain_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath }
-import gunbc.roadmap.roadmap_event_log { ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse }
-import gunbc.roadmap.roadmap_decomposition {
-  roadmap_claimed_grain_admissible_in, WorkDecomposition, decomposition, leaf, findings_family, reading_family,
-  ClaimedGrainVerdict, Admitted, Refused, ClaimedGrainRefusal,
-  LeafPathUnknown, LeafWrongItem, PathlessOnDecomposed, DecompositionAmbiguous,
+
+fn node_of(s: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
+  s as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId
 }
 
-fn node_of(s: String) -> RoadmapNodeId {
-  s as NonEmptyStr as RoadmapNodeId
-}
+fn main_rs_identity() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_EMITTER_PRODUCES_MAIN_RS" as gunbc.planning.piece.MintedIdentity }
 
-fn refusal_tag(v: ClaimedGrainVerdict) -> String {
+fn fixed_point_identity() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_V1_EMITTER_FIXED_POINT" as gunbc.planning.piece.MintedIdentity }
+
+fn reading_range_identity() -> gunbc.planning.piece.MintedIdentity { "rn_FIXTURE_READING_RANGE_ITEM" as gunbc.planning.piece.MintedIdentity }
+
+fn refusal_tag(v: gunbc.roadmap.roadmap_decomposition.ClaimedGrainVerdict) -> String {
   match v {
-    Admitted { grain: _ } => "admissible"
-    Refused { reason } => match reason {
-      LeafPathUnknown { path: _ } => "leaf-path-unknown"
-      LeafWrongItem { path: _, expected: _ } => "leaf-wrong-item"
-      PathlessOnDecomposed { node: _ } => "pathless-on-decomposed"
-      DecompositionAmbiguous { node: _, count: _ } => "decomposition-ambiguous"
+    gunbc.roadmap.roadmap_decomposition.Admitted { grain: _ } => "admissible"
+    gunbc.roadmap.roadmap_decomposition.Refused { reason } => match reason {
+      gunbc.roadmap.roadmap_decomposition.LeafPathUnknown { path: _ } => "leaf-path-unknown"
+      gunbc.roadmap.roadmap_decomposition.LeafWrongItem { path: _, expected: _ } => "leaf-wrong-item"
+      gunbc.roadmap.roadmap_decomposition.PathlessOnDecomposed { node: _ } => "pathless-on-decomposed"
+      gunbc.roadmap.roadmap_decomposition.DecompositionAmbiguous { node: _, count: _ } => "decomposition-ambiguous"
     }
   }
 }
 
-fn grain_fixture_pieces() -> List<WorkDecomposition> {
-  [ decomposition(node: "emitter-produces-main-rs", waits_on: [], stages: [
-      [ leaf(label: "the emitted main.rs (fixture leaf)", days: 1) ],
-      [ findings_family(
+fn grain_fixture_pieces() -> List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition> {
+  [ gunbc.roadmap.roadmap_decomposition.decomposition(node: "emitter-produces-main-rs", identity: main_rs_identity(), waits_on: [], stages: [
+      [ gunbc.roadmap.roadmap_decomposition.leaf(label: "the emitted main.rs (fixture leaf)", days: 1) ],
+      [ gunbc.roadmap.roadmap_decomposition.findings_family(
           label: "one host body behind an emitted boundary (fixture findings family)",
           days: 3,
           probe: "the stage-0 host-body probe report",
           owner: "emitter-produces-main-rs") ],
   ]),
-    decomposition(node: "v1-emitter-fixed-point", waits_on: [], stages: [
-      [ leaf(label: "a fixed point (fixture leaf)", days: 1) ],
+    gunbc.roadmap.roadmap_decomposition.decomposition(node: "v1-emitter-fixed-point", identity: fixed_point_identity(), waits_on: [], stages: [
+      [ gunbc.roadmap.roadmap_decomposition.leaf(label: "a fixed point (fixture leaf)", days: 1) ],
     ]) ]
 }
 
-fn grain_guard(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
-  roadmap_claimed_grain_admissible_in(pieces: grain_fixture_pieces(), node: node, grain: grain)
+fn grain_guard(node: gunbc.roadmap.roadmap_model.RoadmapNodeId, grain: gunbc.roadmap.roadmap_model.ClaimGrain) -> gunbc.roadmap.roadmap_decomposition.ClaimedGrainVerdict {
+  gunbc.roadmap.roadmap_decomposition.roadmap_claimed_grain_admissible_in(pieces: grain_fixture_pieces(), node: node, grain: grain)
 }
 
 test fn claim_grain_guard_admits_a_real_leaf() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let v = grain_guard(node: item, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 0, member: 0 } })
+  let v = grain_guard(node: item, grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: main_rs_identity(), stage: 0, piece: 0, member: 0 } })
   refusal_tag(v) == "admissible"
 }
 
 test fn claim_grain_guard_refuses_unknown_paths() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let findings = grain_guard(node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 0 } })
-  let oob = grain_guard(node: item, grain: AtPath { path: LeafPath { item: item, stage: 2, piece: 0, member: 0 } })
-  let oob_piece = grain_guard(node: item, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 1, member: 0 } })
+  let findings = grain_guard(node: item, grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: main_rs_identity(), stage: 1, piece: 0, member: 0 } })
+  let oob = grain_guard(node: item, grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: main_rs_identity(), stage: 2, piece: 0, member: 0 } })
+  let oob_piece = grain_guard(node: item, grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: main_rs_identity(), stage: 0, piece: 1, member: 0 } })
   refusal_tag(findings) == "leaf-path-unknown"
     && refusal_tag(oob) == "leaf-path-unknown"
     && refusal_tag(oob_piece) == "leaf-path-unknown"
@@ -61,9 +59,9 @@ test fn claim_grain_guard_refuses_unknown_paths() -> Bool {
 
 test fn claim_grain_guard_reading_member_index_past_the_count_is_not_a_leaf() -> Bool {
   let item = node_of("reading-range-item")
-  let pieces: List<WorkDecomposition> = [ decomposition(node: "reading-range-item", waits_on: [], stages: [
-      [ leaf(label: "the stage-0 leaf (fixture)", days: 1) ],
-      [ reading_family(
+  let pieces: List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition> = [ gunbc.roadmap.roadmap_decomposition.decomposition(node: "reading-range-item", identity: reading_range_identity(), waits_on: [], stages: [
+      [ gunbc.roadmap.roadmap_decomposition.leaf(label: "the stage-0 leaf (fixture)", days: 1) ],
+      [ gunbc.roadmap.roadmap_decomposition.reading_family(
           label: "a KNOWN reading family (fixture)",
           days: 3,
           members: 2,
@@ -71,9 +69,9 @@ test fn claim_grain_guard_reading_member_index_past_the_count_is_not_a_leaf() ->
           basis: "a probe report (fixture)",
           owner: "reading-range-item") ],
   ]) ]
-  let in_range = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 1 } })
-  let at_count = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 2 } })
-  let past = roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: AtPath { path: LeafPath { item: item, stage: 1, piece: 0, member: 4 } })
+  let in_range = gunbc.roadmap.roadmap_decomposition.roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: reading_range_identity(), stage: 1, piece: 0, member: 1 } })
+  let at_count = gunbc.roadmap.roadmap_decomposition.roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: reading_range_identity(), stage: 1, piece: 0, member: 2 } })
+  let past = gunbc.roadmap.roadmap_decomposition.roadmap_claimed_grain_admissible_in(pieces: pieces, node: item, grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: reading_range_identity(), stage: 1, piece: 0, member: 4 } })
   refusal_tag(in_range) == "admissible"
     && refusal_tag(at_count) == "leaf-path-unknown"
     && refusal_tag(past) == "leaf-path-unknown"
@@ -81,108 +79,101 @@ test fn claim_grain_guard_reading_member_index_past_the_count_is_not_a_leaf() ->
 
 test fn claim_grain_guard_refuses_pathless_on_decomposed() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let v = grain_guard(node: item, grain: Pathless)
+  let v = grain_guard(node: item, grain: gunbc.roadmap.roadmap_model.Pathless)
   refusal_tag(v) == "pathless-on-decomposed"
 }
 
 test fn claim_grain_guard_refuses_wrong_item() -> Bool {
   let item = node_of("emitter-produces-main-rs")
   let other = node_of("v1-emitter-fixed-point")
-  let v = grain_guard(node: other, grain: AtPath { path: LeafPath { item: item, stage: 0, piece: 0, member: 0 } })
+  let v = grain_guard(node: other, grain: gunbc.roadmap.roadmap_model.AtPath { path: gunbc.roadmap.roadmap_model.LeafPath { identity: main_rs_identity(), stage: 0, piece: 0, member: 0 } })
   refusal_tag(v) == "leaf-wrong-item"
 }
 
 test fn claim_grain_guard_admits_pathless_when_undecomposed() -> Bool {
-  let v = grain_guard(node: node_of("roadmap-witness-undecomposed-fixture"), grain: Pathless)
+  let v = grain_guard(node: node_of("roadmap-witness-undecomposed-fixture"), grain: gunbc.roadmap.roadmap_model.Pathless)
   refusal_tag(v) == "admissible"
 }
 
-fn parse_tag(result: ClaimGrainParse) -> String {
+fn parse_tag(result: gunbc.roadmap.roadmap_event_log.ClaimGrainParse) -> String {
   match result {
-    Parsed { grain: _ } => "parsed"
-    Malformed { field: _, why: _ } => "malformed"
+    gunbc.roadmap.roadmap_event_log.Parsed { grain: _ } => "parsed"
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => "malformed"
   }
 }
 
-fn parse_field(result: ClaimGrainParse) -> String {
+fn parse_field(result: gunbc.roadmap.roadmap_event_log.ClaimGrainParse) -> String {
   match result {
-    Parsed { grain: _ } => ""
-    Malformed { field, why: _ } => field
+    gunbc.roadmap.roadmap_event_log.Parsed { grain: _ } => ""
+    gunbc.roadmap.roadmap_event_log.Malformed { field, why: _ } => field
   }
 }
 
 test fn typed_parser_all_blank_is_pathless() -> Bool {
-  let item = node_of("emitter-produces-main-rs")
-  let result = roadmap_claim_grain_parse(node: item, leaf_stage: "", leaf_piece: "", leaf_member: "")
-  parse_tag(result) == "parsed" && match result { Parsed { grain } => match grain { Pathless => true  AtPath { path: _ } => false }  Malformed { field: _, why: _ } => false }
+  let result = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "", leaf_piece: "", leaf_member: "")
+  parse_tag(result) == "parsed" && match result { gunbc.roadmap.roadmap_event_log.Parsed { grain } => match grain { gunbc.roadmap.roadmap_model.Pathless => true  gunbc.roadmap.roadmap_model.AtPath { path: _ } => false }  gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => false }
 }
 
 test fn typed_parser_all_set_is_leaf() -> Bool {
-  let item = node_of("emitter-produces-main-rs")
-  let result = roadmap_claim_grain_parse(node: item, leaf_stage: "0", leaf_piece: "0", leaf_member: "0")
+  let result = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0")
   match result {
-    Parsed { grain } => match grain { AtPath { path } => path.item == item && path.stage == 0 && path.piece == 0 && path.member == 0  Pathless => false }
-    Malformed { field: _, why: _ } => false
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => match grain { gunbc.roadmap.roadmap_model.AtPath { path } => path.identity == main_rs_identity() && path.stage == 0 && path.piece == 0 && path.member == 0  gunbc.roadmap.roadmap_model.Pathless => false }
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => false
   }
 }
 
 test fn typed_parser_blank_stage_names_its_field() -> Bool {
-  let item = node_of("emitter-produces-main-rs")
-  let result = roadmap_claim_grain_parse(node: item, leaf_stage: "", leaf_piece: "0", leaf_member: "0")
+  let result = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "", leaf_piece: "0", leaf_member: "0")
   parse_tag(result) == "malformed" && parse_field(result) == "leaf_stage"
 }
 
 test fn typed_parser_blank_piece_names_its_field() -> Bool {
-  let item = node_of("emitter-produces-main-rs")
-  let result = roadmap_claim_grain_parse(node: item, leaf_stage: "0", leaf_piece: "", leaf_member: "0")
+  let result = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "0", leaf_piece: "", leaf_member: "0")
   parse_tag(result) == "malformed" && parse_field(result) == "leaf_piece"
 }
 
 test fn typed_parser_blank_member_names_its_field() -> Bool {
-  let item = node_of("emitter-produces-main-rs")
-  let result = roadmap_claim_grain_parse(node: item, leaf_stage: "0", leaf_piece: "0", leaf_member: "")
+  let result = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "")
   parse_tag(result) == "malformed" && parse_field(result) == "leaf_member"
 }
 
 test fn typed_parser_non_decimal_names_the_field() -> Bool {
-  let item = node_of("emitter-produces-main-rs")
-  let result = roadmap_claim_grain_parse(node: item, leaf_stage: "abc", leaf_piece: "0", leaf_member: "0")
+  let result = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "abc", leaf_piece: "0", leaf_member: "0")
   parse_tag(result) == "malformed" && parse_field(result) == "leaf_stage"
 }
 
 test fn typed_parser_negative_names_the_field() -> Bool {
-  let item = node_of("emitter-produces-main-rs")
-  let result = roadmap_claim_grain_parse(node: item, leaf_stage: "-1", leaf_piece: "0", leaf_member: "0")
+  let result = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "-1", leaf_piece: "0", leaf_member: "0")
   parse_tag(result) == "malformed" && parse_field(result) == "leaf_stage"
 }
 
 test fn served_route_pipeline_admits_valid_leaf() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let parsed = roadmap_claim_grain_parse(node: item, leaf_stage: "0", leaf_piece: "0", leaf_member: "0")
+  let parsed = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0")
   match parsed {
-    Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "admissible"
-    Malformed { field: _, why: _ } => false
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "admissible"
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => false
   }
 }
 
 test fn served_route_pipeline_refuses_pathless_on_decomposed_with_typed_reason() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let parsed = roadmap_claim_grain_parse(node: item, leaf_stage: "", leaf_piece: "", leaf_member: "")
+  let parsed = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "", leaf_piece: "", leaf_member: "")
   match parsed {
-    Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "pathless-on-decomposed"
-    Malformed { field: _, why: _ } => false
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "pathless-on-decomposed"
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => false
   }
 }
 
 test fn guard_pipeline_admits_and_refuses_correctly() -> Bool {
   let item = node_of("emitter-produces-main-rs")
-  let cli_admits = match roadmap_claim_grain_parse(node: item, leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
-    Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "admissible"
-    Malformed { field: _, why: _ } => false
+  let cli_admits = match gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "0", leaf_piece: "0", leaf_member: "0") {
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "admissible"
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => false
   }
-  let serve_refuses = match roadmap_claim_grain_parse(node: item, leaf_stage: "", leaf_piece: "", leaf_member: "") {
-    Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "pathless-on-decomposed"
-    Malformed { field: _, why: _ } => false
+  let serve_refuses = match gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: main_rs_identity(), leaf_stage: "", leaf_piece: "", leaf_member: "") {
+    gunbc.roadmap.roadmap_event_log.Parsed { grain } => refusal_tag(grain_guard(node: item, grain: grain)) == "pathless-on-decomposed"
+    gunbc.roadmap.roadmap_event_log.Malformed { field: _, why: _ } => false
   }
   cli_admits && serve_refuses
 }

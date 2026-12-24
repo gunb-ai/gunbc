@@ -1,110 +1,92 @@
 module test.claim.roadmap.worker_session_memory_ceiling_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.optional { Absent }
-import std.measure { byte_size_count, kibibyte_count, second }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  srv1_lab_dashboard_instance, srv1_live_dashboard_instance,
-  srv1_lab_dispatch_worker_memory_max, dispatch_worker_memory_ceiling, compute_build_memory_ceiling_default,
-  belt_obligation_memory_max_default, belt_reviewer_memory_max_default,
-}
-import gunbc.roadmap.roadmap_session_placement { session_placement_pool }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_belt_actuate { belt_obligation_unit_command }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_review_unit_command }
-import extdeps.exec.command { argv_words }
-import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
-import gunbc.compute.host_capacity {
-  ComputeBuildPool, host_capacity_pool_slots, host_capacity_pool_appropriation, compute_memory_ceiling,
-  compute_memory_appropriation, host_capacity_session_seat_ceiling,
-}
 
 test fn the_lab_worker_cap_is_the_policy_figure_and_live_keeps_the_default() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let live = srv1_live_dashboard_instance()
-  byte_size_count(b: lab.dispatch_worker_memory_max) == 8589934592
-    && byte_size_count(b: lab.dispatch_worker_memory_max) == byte_size_count(b: srv1_lab_dispatch_worker_memory_max)
-    && byte_size_count(b: live.dispatch_worker_memory_max) == byte_size_count(b: dispatch_worker_memory_ceiling)
-    && byte_size_count(b: lab.dispatch_worker_memory_max) != byte_size_count(b: live.dispatch_worker_memory_max)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  std.measure.byte_size_count(b: lab.dispatch_worker_memory_max) == 8589934592
+    && std.measure.byte_size_count(b: lab.dispatch_worker_memory_max) == std.measure.byte_size_count(b: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dispatch_worker_memory_max)
+    && std.measure.byte_size_count(b: live.dispatch_worker_memory_max) == std.measure.byte_size_count(b: gunbc.roadmap.roadmap_dashboard_instance.dispatch_worker_memory_ceiling)
+    && std.measure.byte_size_count(b: lab.dispatch_worker_memory_max) != std.measure.byte_size_count(b: live.dispatch_worker_memory_max)
 }
 
 test fn the_worker_cap_does_not_move_the_build_ceiling_or_the_build_pool() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let live = srv1_live_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   let want_ceiling_kib = 23068672
-  kibibyte_count(k: compute_memory_ceiling(instance: lab)) == want_ceiling_kib
-    && kibibyte_count(k: compute_memory_ceiling(instance: live)) == want_ceiling_kib
-    && byte_size_count(b: lab.compute_build_memory_ceiling) == byte_size_count(b: compute_build_memory_ceiling_default)
-    && kibibyte_count(k: compute_memory_appropriation(instance: lab)) == want_ceiling_kib * host_capacity_pool_slots(pool: ComputeBuildPool)
-    && kibibyte_count(k: compute_memory_appropriation(instance: lab)) == kibibyte_count(k: compute_memory_appropriation(instance: live))
-    && kibibyte_count(k: host_capacity_pool_appropriation(instance: lab, pool: ComputeBuildPool)) == kibibyte_count(k: compute_memory_appropriation(instance: lab))
+  std.measure.kibibyte_count(k: gunbc.compute.host_capacity.compute_memory_ceiling(instance: lab)) == want_ceiling_kib
+    && std.measure.kibibyte_count(k: gunbc.compute.host_capacity.compute_memory_ceiling(instance: live)) == want_ceiling_kib
+    && std.measure.byte_size_count(b: lab.compute_build_memory_ceiling) == std.measure.byte_size_count(b: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default)
+    && std.measure.kibibyte_count(k: gunbc.compute.host_capacity.compute_memory_appropriation(instance: lab)) == want_ceiling_kib * gunbc.compute.host_capacity.host_capacity_pool_slots(pool: gunbc.compute.host_capacity.ComputeBuildPool)
+    && std.measure.kibibyte_count(k: gunbc.compute.host_capacity.compute_memory_appropriation(instance: lab)) == std.measure.kibibyte_count(k: gunbc.compute.host_capacity.compute_memory_appropriation(instance: live))
+    && std.measure.kibibyte_count(k: gunbc.compute.host_capacity.host_capacity_pool_appropriation(instance: lab, pool: gunbc.compute.host_capacity.ComputeBuildPool)) == std.measure.kibibyte_count(k: gunbc.compute.host_capacity.compute_memory_appropriation(instance: lab))
 }
 
 test fn the_worker_cap_governs_the_session_seat_and_session_pool() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let pool = session_placement_pool(instance: lab)
-  kibibyte_count(k: host_capacity_session_seat_ceiling(instance: lab)) == 8388608
-    && kibibyte_count(k: host_capacity_pool_appropriation(instance: lab, pool: pool)) == 8388608 * host_capacity_pool_slots(pool: pool)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let pool = gunbc.roadmap.roadmap_session_placement.session_placement_pool(instance: lab)
+  std.measure.kibibyte_count(k: gunbc.compute.host_capacity.host_capacity_session_seat_ceiling(instance: lab)) == 8388608
+    && std.measure.kibibyte_count(k: gunbc.compute.host_capacity.host_capacity_pool_appropriation(instance: lab, pool: pool)) == 8388608 * gunbc.compute.host_capacity.host_capacity_pool_slots(pool: pool)
 }
 
 test fn the_obligation_budget_is_not_the_worker_cap() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let live = srv1_live_dashboard_instance()
-  byte_size_count(b: lab.belt_obligation_memory_max) == 23622320128
-    && byte_size_count(b: lab.belt_obligation_memory_max) == byte_size_count(b: belt_obligation_memory_max_default)
-    && byte_size_count(b: lab.belt_obligation_memory_max) != byte_size_count(b: lab.dispatch_worker_memory_max)
-    && byte_size_count(b: live.belt_obligation_memory_max) == byte_size_count(b: belt_obligation_memory_max_default)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  std.measure.byte_size_count(b: lab.belt_obligation_memory_max) == 23622320128
+    && std.measure.byte_size_count(b: lab.belt_obligation_memory_max) == std.measure.byte_size_count(b: gunbc.roadmap.roadmap_dashboard_instance.belt_obligation_memory_max_default)
+    && std.measure.byte_size_count(b: lab.belt_obligation_memory_max) != std.measure.byte_size_count(b: lab.dispatch_worker_memory_max)
+    && std.measure.byte_size_count(b: live.belt_obligation_memory_max) == std.measure.byte_size_count(b: gunbc.roadmap.roadmap_dashboard_instance.belt_obligation_memory_max_default)
 }
 
 test fn the_obligation_unit_renders_its_own_memory_max_not_the_worker_cap() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  match belt_obligation_unit_command(
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  match gunbc.roadmap.roadmap_belt_actuate.belt_obligation_unit_command(
     instance: lab,
-    unit: "gunbc-belt-obligation-witness" as NonEmptyStr,
+    unit: "gunbc-belt-obligation-witness" as std.types.NonEmptyStr,
     function: "belt_obligation_consume_function",
     args: ["kind=witness"],
-    stop_hook: Absent,
-    run_bound: second(count: 3600),
+    stop_hook: std.optional.Absent,
+    run_bound: std.measure.second(count: 3600),
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => {
-      let words = argv_words(command: command)
-      let obligation_word = join(["MemoryMax=", to_string(value: byte_size_count(b: lab.belt_obligation_memory_max))], "")
-      let worker_word = join(["MemoryMax=", to_string(value: byte_size_count(b: lab.dispatch_worker_memory_max))], "")
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => {
+      let words = extdeps.exec.command.argv_words(command: command)
+      let obligation_word = join(["MemoryMax=", to_string(value: std.measure.byte_size_count(b: lab.belt_obligation_memory_max))], "")
+      let worker_word = join(["MemoryMax=", to_string(value: std.measure.byte_size_count(b: lab.dispatch_worker_memory_max))], "")
       any(words, w => w == obligation_word) && !any(words, w => w == worker_word)
     }
   }
 }
 
 test fn the_review_unit_renders_the_reviewer_memory_max() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  match dispatch_review_unit_command(
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_review_unit_command(
     instance: lab,
-    node_id: "node-1" as RoadmapNodeId,
+    node_id: "node-1" as gunbc.planning.piece.MintedIdentity,
     attempt_key: "att-20261112",
     worktree_path: "/opt/gunbc/dispatch-worktrees/node-1",
     brief: "brief",
     head_sha: "abc123",
     criterion_key: "conformance-external-facts",
-    exit_hook: "+install -d -m 0755 -- /i/attempt-exit-spool/inbox/x" as NonEmptyStr,
+    exit_hook: "+install -d -m 0755 -- /i/attempt-exit-spool/inbox/x" as std.types.NonEmptyStr,
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => {
-      let words = argv_words(command: command)
-      let reviewer_word = join(["MemoryMax=", to_string(value: byte_size_count(b: lab.belt_reviewer_memory_max))], "")
-      let worker_word = join(["MemoryMax=", to_string(value: byte_size_count(b: lab.dispatch_worker_memory_max))], "")
-      let obligation_word = join(["MemoryMax=", to_string(value: byte_size_count(b: lab.belt_obligation_memory_max))], "")
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => {
+      let words = extdeps.exec.command.argv_words(command: command)
+      let reviewer_word = join(["MemoryMax=", to_string(value: std.measure.byte_size_count(b: lab.belt_reviewer_memory_max))], "")
+      let worker_word = join(["MemoryMax=", to_string(value: std.measure.byte_size_count(b: lab.dispatch_worker_memory_max))], "")
+      let obligation_word = join(["MemoryMax=", to_string(value: std.measure.byte_size_count(b: lab.belt_obligation_memory_max))], "")
       any(words, w => w == reviewer_word) && !any(words, w => w == worker_word) && !any(words, w => w == obligation_word)
     }
   }
 }
 
 test fn the_reviewer_budget_is_the_honest_declared_figure() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let live = srv1_live_dashboard_instance()
-  byte_size_count(b: lab.belt_reviewer_memory_max) == 12884901888
-    && byte_size_count(b: live.belt_reviewer_memory_max) == 12884901888
-    && byte_size_count(b: lab.belt_reviewer_memory_max) == byte_size_count(b: belt_reviewer_memory_max_default)
-    && byte_size_count(b: lab.belt_reviewer_memory_max) != byte_size_count(b: lab.dispatch_worker_memory_max)
-    && byte_size_count(b: lab.belt_reviewer_memory_max) != byte_size_count(b: lab.belt_obligation_memory_max)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  std.measure.byte_size_count(b: lab.belt_reviewer_memory_max) == 12884901888
+    && std.measure.byte_size_count(b: live.belt_reviewer_memory_max) == 12884901888
+    && std.measure.byte_size_count(b: lab.belt_reviewer_memory_max) == std.measure.byte_size_count(b: gunbc.roadmap.roadmap_dashboard_instance.belt_reviewer_memory_max_default)
+    && std.measure.byte_size_count(b: lab.belt_reviewer_memory_max) != std.measure.byte_size_count(b: lab.dispatch_worker_memory_max)
+    && std.measure.byte_size_count(b: lab.belt_reviewer_memory_max) != std.measure.byte_size_count(b: lab.belt_obligation_memory_max)
 }

@@ -1,40 +1,65 @@
 module test.claim.spark.spark_fabric_reach_witness
 
-import std.types { Bool, List, String }
-import product.host_identity { host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_srv9, operator_host_srv10 }
-import gunbc.spark.fabric_switch_observed { fabric_lane_for_host }
-import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, fleet_host_key_enrollments, known_host_row_field }
-import gunbc.fleet.fleet_known_hosts_anchor { fleet_known_hosts_rows, known_hosts_endpoint_conflict }
-import gunbc.spark.fabric_reach {
-  SparkReachPath, ReachManagementLan, ReachFabricRail,
-  spark_reach_path_for_executor, spark_reach_endpoint, fabric_rail_known_host_rows, spark_reach_path_wire,
+
+fn w_is_rail(p: gunbc.spark.fabric_reach.SparkReachPath) -> Bool {
+  match p { gunbc.spark.fabric_reach.ReachFabricRail => true  gunbc.spark.fabric_reach.ReachManagementLan => false }
 }
 
-fn w_is_rail(p: SparkReachPath) -> Bool {
-  match p { ReachFabricRail => true  ReachManagementLan => false }
+test fn retired_lane_observations_do_not_select_the_fabric() -> Bool {
+  all(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, unit =>
+    !w_is_rail(p: gunbc.spark.fabric_reach.spark_reach_path_for_executor(executor_short_hostname: unit.router_label as String)))
+    && !w_is_rail(p: gunbc.spark.fabric_reach.spark_reach_path_for_executor(executor_short_hostname: "runner-7"))
 }
 
-test fn a_fabric_host_executes_over_the_rail_and_anything_else_over_the_lan() -> Bool {
-  w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "spark-3336"))
-    && w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "spark-0c75\n"))
-    && !w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "srv2"))
-    && !w_is_rail(p: spark_reach_path_for_executor(executor_short_hostname: "runner-7"))
-}
-
-test fn the_two_paths_are_two_addresses_and_the_rail_refuses_a_host_off_the_fabric() -> Bool {
-  (match spark_reach_endpoint(host: operator_host_srv9, path: ReachFabricRail) { Present { value: e } => e == "192.168.110.17"  Absent => false })
-    && (match spark_reach_endpoint(host: operator_host_srv9, path: ReachManagementLan) { Present { value: e } => e == "srv9"  Absent => false })
-    && (match spark_reach_endpoint(host: operator_host_srv10, path: ReachFabricRail) { Present { value: e } => e == "192.168.110.15"  Absent => false })
-    && (match spark_reach_endpoint(host: operator_host_srv2, path: ReachFabricRail) { Present { value: _ } => false  Absent => true })
-    && spark_reach_path_wire(p: ReachFabricRail) == "fabric-rail"
+test fn sold_handles_refuse_both_reach_paths_and_dispatch() -> Bool {
+  let sold = gunbc.spark.dgx_procurement.disposed_spark_identities(units: gunbc.spark.dgx_procurement.dgx_spark_disposed_units)
+  count(sold) == 4
+    && all(sold, host =>
+      !gunbc.spark.dgx_procurement.host_identity_is_reserved(identity: host, reserved_identities: sold)
+        && gunbc.hostname_allocation.registered_host_handle(raw: host as String) == std.optional.Absent
+        && gunbc.spark.fabric_reach.spark_reach_endpoint(host: host, path: gunbc.spark.fabric_reach.ReachFabricRail) == std.optional.Absent
+        && gunbc.spark.fabric_reach.spark_reach_endpoint(host: host, path: gunbc.spark.fabric_reach.ReachManagementLan) == std.optional.Absent)
+    && gunbc.spark.fabric_reach.spark_reach_path_wire(p: gunbc.spark.fabric_reach.ReachFabricRail) == "fabric-rail"
 }
 
 test fn the_rail_rows_carry_each_enrolled_fabric_hosts_key_and_the_anchored_set_has_no_conflict() -> Bool {
-  let rail = fabric_rail_known_host_rows()
-  length(rail) == length(filter(fleet_host_key_enrollments, k => match fabric_lane_for_host(host: k.host) { Present { value: _ } => true  Absent => false }))
-    && all(rail, r => any(fleet_host_key_enrollments, k => host_identity_eq(a: k.host, b: r.host) && k.sha256_fingerprint == r.sha256_fingerprint && known_host_row_field(k: k) != known_host_row_field(k: r)))
-    && all(rail, r => starts_with(s: known_host_row_field(k: r), prefix: "192.168.110."))
-    && length(fleet_known_hosts_rows()) == length(fleet_host_key_enrollments) + length(rail)
-    && (match known_hosts_endpoint_conflict(rows: fleet_known_hosts_rows()) { Present { value: _ } => false  Absent => true })
+  let rail = gunbc.fleet.fleet_known_hosts_anchor.fabric_rail_known_host_rows()
+  length(rail) == length(filter(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => match gunbc.spark.fabric_switch_observed.fabric_lane_for_host(host: k.host) { std.optional.Present { value: _ } => true  std.optional.Absent => false }))
+    && all(rail, r => any(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => product.host_identity.host_identity_eq(a: k.host, b: r.host) && k.sha256_fingerprint == r.sha256_fingerprint && gunbc.fleet.fleet_host_keys.known_host_row_field(k: k) != gunbc.fleet.fleet_host_keys.known_host_row_field(k: r)))
+    && all(rail, r => starts_with(s: gunbc.fleet.fleet_host_keys.known_host_row_field(k: r), prefix: "192.168.110."))
+    && length(gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_rows()) == length(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments) + length(rail)
+    && (match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_endpoint_conflict(rows: gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_rows()) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+}
+
+test fn a_new_key_still_matches_the_disposal_without_rewriting_the_historical_slot() -> Bool {
+  let rekeyed = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA)
+  count(gunbc.spark.dgx_procurement.dgx_spark_disposed_units) == 8 && all(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, unit =>
+    (rekeyed as String) != (unit.former_slot as String)
+      && gunbc.spark.dgx_procurement.spark_host_disposed_in(host: rekeyed, units: [gunbc.spark.dgx_procurement.DgxSparkDisposedUnit {
+        router_label: unit.router_label, former_slot: unit.former_slot,
+        former_host: std.optional.Present { value: rekeyed }, disposition: unit.disposition,
+      }]))
+}
+
+test fn a_sold_units_allocated_name_and_tailnet_name_also_refuse() -> Bool {
+  let sold = gunbc.spark.dgx_procurement.disposed_spark_identities(units: gunbc.spark.dgx_procurement.dgx_spark_disposed_units)
+  let rows = filter(gunbc.hostname_allocation.fleet_machine_registry, a => any(sold, h => h == a.fleet_slot))
+  count(rows) == 4 && all(rows, row =>
+    all([row.fleet_slot as String, gunbc.hostname_allocation.allocated_canonical_hostname(allocation: row) as String,
+         gunbc.fleet.fleet_tailnet.tailnet_host_of_name(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: row)) as String], selector =>
+      match gunbc.fleet.fleet_reach_endpoint.fleet_probe_target_for(host: selector) {
+        gunbc.fleet.fleet_reach_endpoint.ProbeTargetRefused { host: _, cause: gunbc.fleet.fleet_reach_endpoint.EndpointUnobserved { note: _ } } => true
+        _ => false
+      }))
+}
+
+
+test fn historical_slots_and_router_labels_cannot_be_probed() -> Bool {
+  count(gunbc.spark.dgx_procurement.dgx_spark_disposed_units) == 8
+    && all(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, unit =>
+      all([unit.former_slot as String, unit.router_label as String], name =>
+        match gunbc.fleet.fleet_reach_endpoint.fleet_probe_target_for(host: name) {
+          gunbc.fleet.fleet_reach_endpoint.ProbeTargetRefused { host: _, cause: gunbc.fleet.fleet_reach_endpoint.EndpointUnobserved { note: _ } } => true
+          _ => false
+        }))
 }

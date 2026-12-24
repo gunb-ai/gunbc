@@ -1,15 +1,7 @@
 module gunbc.runner.runner_incarnation
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.algebra { Cons, Empty }
-import std.nat { Nat }
-import std.disposition { ConstructionMechanism, Disposition, SingleAuthority, Terminal }
-import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_index_suffix }
-import gunbc.runner.runner_unit { runner_unit_name_of_registration }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
 
-data runner_incarnation_authority_disposition: ConstructionMechanism = SingleAuthority
+data runner_incarnation_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type RunnerSlotInstallationState
   = SlotAbsent {}
@@ -22,12 +14,12 @@ type RunnerSlotInstallationState
 
 type RunnerSlotInstallationObservation
   = SlotInstallationObserved { state: RunnerSlotInstallationState }
-  | SlotInstallationUnobserved { host: HostIdentity, reason: String }
-  | SlotInstallationReachRefused { host: HostIdentity, reason: String }
+  | SlotInstallationUnobserved { host: product.host_identity.HostIdentity, reason: String }
+  | SlotInstallationReachRefused { host: product.host_identity.HostIdentity, reason: String }
 
 data srv4_installation_reach_refused_note: String = "srv4 NO OBSERVATION (vivid-eagle-131 2026-08-07): srv2->192.168.1.196 as briansrls/ubuntu/ghrunner and srv3 hop all Permission denied or host-key verification failed. Carry ReachRefused — do not infer slot state from srv3."
 
-data runner_slot_installation_predicate_family_disposition: Disposition = Terminal {
+data runner_slot_installation_predicate_family_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "runner_slot_add_requires_incarnation_replace and the runner_slot_installation_is_* / runner_slot_installation_observation_* Bool helpers are total matches over RunnerSlotInstallationState / RunnerSlotInstallationObservation — every variant has an explicit arm, no top-level wildcard false arm. Unlike fleet_runner_connectivity connectivity_verdict_is_* (wildcard false arms, enrolled in non_fold_residue_frontier), these dissolve at authoring; NFR rows would stale the roster."
 }
 
@@ -87,7 +79,7 @@ fn runner_slot_installation_observation_must_not_reextract(observation: RunnerSl
   }
 }
 
-fn vivid_eagle_srv3_slot_installation_observation(slot_index: Nat) -> RunnerSlotInstallationObservation {
+fn vivid_eagle_srv3_slot_installation_observation(slot_index: std.nat.Nat) -> RunnerSlotInstallationObservation {
   if slot_index >= 1 && slot_index <= 5 {
     SlotInstallationObserved { state: SlotCurrentlyActive {} }
   } else if slot_index == 6 || slot_index == 7 {
@@ -108,24 +100,24 @@ fn vivid_eagle_srv3_slot_installation_observation(slot_index: Nat) -> RunnerSlot
     }
   } else {
     SlotInstallationUnobserved {
-      host: operator_host_srv3,
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
       reason: concat("srv3 slot index ", concat(to_string(slot_index), " not in vivid-eagle-131 probe roster")),
     }
   }
 }
 
-fn srv4_slot_installation_observation(slot_index: Nat) -> RunnerSlotInstallationObservation {
+fn srv4_slot_installation_observation(slot_index: std.nat.Nat) -> RunnerSlotInstallationObservation {
   SlotInstallationReachRefused {
-    host: operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     reason: srv4_installation_reach_refused_note,
   }
 }
 
 type LocalRunnerSlotIncarnation {
-  slot: RunnerSlotIdentity
-  unit: NonEmptyStr
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  unit: std.types.NonEmptyStr
   unit_active: Bool
-  registration_name: NonEmptyStr
+  registration_name: std.types.NonEmptyStr
 }
 
 type JitRegistrationName {
@@ -146,10 +138,10 @@ fn parse_jit_registration_name(name: String, slot_instance: String) -> JitRegist
     none
   } else {
     match split(s: name, delimiter: "-").skip(n: length(xs: split(s: slot_instance, delimiter: "-"))) {
-      Empty => none
-      Cons { head: _, tail: Empty } => none
-      Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: _ } } } => none
-      Cons { head: e, tail: Cons { head: p, tail: Empty } } =>
+      std.algebra.Empty => none
+      std.algebra.Cons { head: _, tail: std.algebra.Empty } => none
+      std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } } => none
+      std.algebra.Cons { head: e, tail: std.algebra.Cons { head: p, tail: std.algebra.Empty } } =>
         match jit_name_number(token: e) {
           Absent => none
           Present { value: epoch } =>
@@ -163,14 +155,15 @@ fn parse_jit_registration_name(name: String, slot_instance: String) -> JitRegist
 }
 
 fn runner_slot_incarnation(
-  host: HostIdentity,
-  slot_index: Nat,
+  host: product.host_identity.HostIdentity,
+  slot_index: std.nat.Nat,
   unit_active: Bool,
 ) -> LocalRunnerSlotIncarnation {
-  let registration_name = join([host as String, "-", runner_slot_index_suffix(index: slot_index)], "") as NonEmptyStr
+  let slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: slot_index }
+  let registration_name = gunbc.runner.runner_unit.runner_registration_name(slot: slot)
   LocalRunnerSlotIncarnation {
-    slot: RunnerSlotIdentity { host: host, slot_index: slot_index },
-    unit: runner_unit_name_of_registration(registration_name: registration_name),
+    slot: slot,
+    unit: gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: registration_name),
     unit_active: unit_active,
     registration_name: registration_name,
   }

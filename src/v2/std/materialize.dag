@@ -1,98 +1,91 @@
 module v2.std.materialize
 
-import std.types { List }
-import std.content_hash { ContentHash, Fnv1a64 }
-import v2.std.node { Node, content_hash, node_subtree_nodes }
-import std.realization { Materialization, Recompute, Memoize, Share }
-import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, MissingConcept, identity_permits_share }
-import std.algebra { list_snoc_item, fold_list, length }
-import v2.std.integer { Int }
 
 type MaterializedNode {
-  hash: ContentHash
-  materialization: Materialization
+  hash: std.content_hash.ContentHash
+  materialization: std.realization.Materialization
 }
 
-data empty_materialized: List<MaterializedNode> = []
-data empty_hashes: List<ContentHash> = []
+data empty_materialized: std.types.List<MaterializedNode> = []
+data empty_hashes: std.types.List<std.content_hash.ContentHash> = []
 
-fn materialized_mark_peers_share(acc: List<MaterializedNode>, h: ContentHash) -> List<MaterializedNode> {
-  fold_list(
+fn materialized_mark_peers_share(acc: std.types.List<MaterializedNode>, h: std.content_hash.ContentHash) -> std.types.List<MaterializedNode> {
+  std.algebra.fold_list(
     xs: acc,
     empty: empty_materialized,
     cons: fn(out, e) {
       if e.hash == h {
-        list_snoc_item(xs: out, item: MaterializedNode { hash: e.hash, materialization: Share })
+        std.algebra.list_snoc_item(xs: out, item: MaterializedNode { hash: e.hash, materialization: std.realization.Share })
       } else {
-        list_snoc_item(xs: out, item: e)
+        std.algebra.list_snoc_item(xs: out, item: e)
       }
     }
   )
 }
 
-fn materialized_has_peer(acc: List<MaterializedNode>, h: ContentHash) -> Bool {
+fn materialized_has_peer(acc: std.types.List<MaterializedNode>, h: std.content_hash.ContentHash) -> Bool {
   any(xs: acc, predicate: fn(e) { e.hash == h })
 }
 
-fn materialize_fold_step(acc: List<MaterializedNode>, n: Node) -> List<MaterializedNode> {
-  let h = Fnv1a64(content_hash(n: n))
+fn materialize_fold_step(acc: std.types.List<MaterializedNode>, n: v2.std.node.Node) -> std.types.List<MaterializedNode> {
+  let h = std.content_hash.Fnv1a64(v2.std.node.content_hash(n: n))
   if materialized_has_peer(acc: acc, h: h) {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: materialized_mark_peers_share(acc: acc, h: h),
-      item: MaterializedNode { hash: h, materialization: Share }
+      item: MaterializedNode { hash: h, materialization: std.realization.Share }
     )
   } else {
-    list_snoc_item(xs: acc, item: MaterializedNode { hash: h, materialization: Recompute })
+    std.algebra.list_snoc_item(xs: acc, item: MaterializedNode { hash: h, materialization: std.realization.Recompute })
   }
 }
 
-fn materialize(root: Node) -> List<MaterializedNode> {
-  fold_list(
-    xs: node_subtree_nodes(root: root),
+fn materialize(root: v2.std.node.Node) -> std.types.List<MaterializedNode> {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: root),
     empty: empty_materialized,
     cons: fn(acc, n) { materialize_fold_step(acc: acc, n: n) }
   )
 }
 
-fn materialization_is_share(m: Materialization) -> Bool {
+fn materialization_is_share(m: std.realization.Materialization) -> Bool {
   match m {
-    Share => true
-    Recompute => false
-    Memoize => false
+    std.realization.Share => true
+    std.realization.Recompute => false
+    std.realization.Memoize => false
   }
 }
 
-fn hashes_contain(hs: List<ContentHash>, h: ContentHash) -> Bool {
+fn hashes_contain(hs: std.types.List<std.content_hash.ContentHash>, h: std.content_hash.ContentHash) -> Bool {
   any(xs: hs, predicate: fn(x) { x == h })
 }
 
-fn distinct_hashes(root: Node) -> List<ContentHash> {
-  fold_list(
-    xs: node_subtree_nodes(root: root),
+fn distinct_hashes(root: v2.std.node.Node) -> std.types.List<std.content_hash.ContentHash> {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: root),
     empty: empty_hashes,
     cons: fn(acc, n) {
-      let h = Fnv1a64(content_hash(n: n))
-      if hashes_contain(hs: acc, h: h) { acc } else { list_snoc_item(xs: acc, item: h) }
+      let h = std.content_hash.Fnv1a64(v2.std.node.content_hash(n: n))
+      if hashes_contain(hs: acc, h: h) { acc } else { std.algebra.list_snoc_item(xs: acc, item: h) }
     }
   )
 }
 
-fn materialize_node_count(root: Node) -> Int {
-  length(xs: node_subtree_nodes(root: root))
+fn materialize_node_count(root: v2.std.node.Node) -> Int {
+  std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: root))
 }
 
-fn materialize_distinct_computation_count(root: Node) -> Int {
-  length(xs: distinct_hashes(root: root))
+fn materialize_distinct_computation_count(root: v2.std.node.Node) -> Int {
+  std.algebra.length(xs: distinct_hashes(root: root))
 }
 
-fn materialize_share_identity_grade() -> ComputationIdentity {
-  StructurallyIdentical
+fn materialize_share_identity_grade() -> std.computation_identity.ComputationIdentity {
+  std.computation_identity.StructurallyIdentical
 }
 
 fn materialize_share_grade_permits_share() -> Bool {
-  identity_permits_share(ci: materialize_share_identity_grade())
+  std.computation_identity.identity_permits_share(ci: materialize_share_identity_grade())
 }
 
-fn materialize_ungrounded_identity(detail: String) -> ComputationIdentity {
-  IdentityUnknown { cause: MissingConcept { detail: detail } }
+fn materialize_ungrounded_identity(detail: String) -> std.computation_identity.ComputationIdentity {
+  std.computation_identity.IdentityUnknown { cause: std.computation_identity.MissingConcept { detail: detail } }
 }

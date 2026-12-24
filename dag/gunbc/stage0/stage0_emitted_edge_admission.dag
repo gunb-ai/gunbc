@@ -1,28 +1,10 @@
 module gunbc.stage0.stage0_emitted_edge_admission
 
-import std.types { Bool, Int, List, String }
-import gunbc.rust_emitted_edge {
-  EmittedEdge,
-  EmittedEdgeProvenance,
-  EmittedModuleTarget,
-  EmittedCrateRootTarget,
-  RuntimePrelude,
-  ReexportFacade,
-  SemanticSourceReference,
-  DeclaredImport,
-  InlinePathReference,
-  ServiceRuntimeSurface
-}
-import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRow }
-import gunbc.stage0.stage0_partition_package_graph {
-  partition_package_dependency_names_over,
-  stage0_partition_row_is_module_bearing_package
-}
 
 type Stage0EmittedTreePackages {
-  rows: List<GeneratedPartitionCrateRow>
+  rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>
   host_shell_package_name: String
-  host_shell_dependencies: List<String>
+  host_shell_dependencies: std.types.List<String>
 }
 
 type Stage0EmittedModuleOwner
@@ -34,30 +16,30 @@ type Stage0EmittedEdgeCrossing {
   to_module: String
   from_package: String
   to_package: String
-  provenance: EmittedEdgeProvenance
+  provenance: gunbc.rust_emitted_edge.EmittedEdgeProvenance
 }
 
 type Stage0EmittedEdgeUncovered {
   module: String
   edge_from: String
-  provenance: EmittedEdgeProvenance
+  provenance: gunbc.rust_emitted_edge.EmittedEdgeProvenance
 }
 
 type Stage0EmittedEdgeAdmission
   = Stage0EmittedEdgesAdmitted { edge_count: Int }
-  | Stage0EmittedEdgesNotCovered { uncovered: List<Stage0EmittedEdgeUncovered> }
-  | Stage0EmittedEdgesRefused { crossings: List<Stage0EmittedEdgeCrossing> }
+  | Stage0EmittedEdgesNotCovered { uncovered: std.types.List<Stage0EmittedEdgeUncovered> }
+  | Stage0EmittedEdgesRefused { crossings: std.types.List<Stage0EmittedEdgeCrossing> }
 
-fn partition_module_owner_packages_over(module_basename: String, rows: List<GeneratedPartitionCrateRow>) -> List<String> {
+fn partition_module_owner_packages_over(module_basename: String, rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> std.types.List<String> {
   rows
     |> filter(row =>
-      stage0_partition_row_is_module_bearing_package(row: row)
+      gunbc.stage0.stage0_partition_package_graph.stage0_partition_row_is_module_bearing_package(row: row)
         && (row.modules |> any(m => m == module_basename))
     )
     |> map(row => row.package_name)
 }
 
-fn stage0_emitted_module_owner(module_basename: String, host_shell_modules: List<String>, packages: Stage0EmittedTreePackages) -> Stage0EmittedModuleOwner {
+fn stage0_emitted_module_owner(module_basename: String, host_shell_modules: std.types.List<String>, packages: Stage0EmittedTreePackages) -> Stage0EmittedModuleOwner {
   match partition_module_owner_packages_over(module_basename: module_basename, rows: packages.rows) |> first {
     Present { value: package_name } => Stage0EmittedModuleOwned { package_name: package_name }
     Absent =>
@@ -69,17 +51,17 @@ fn stage0_emitted_module_owner(module_basename: String, host_shell_modules: List
   }
 }
 
-fn stage0_package_direct_dependencies(package_name: String, packages: Stage0EmittedTreePackages) -> List<String> {
+fn stage0_package_direct_dependencies(package_name: String, packages: Stage0EmittedTreePackages) -> std.types.List<String> {
   if package_name == packages.host_shell_package_name {
     packages.host_shell_dependencies
   } else {
     packages.rows
       |> filter(row => row.package_name == package_name)
-      |> flat_map(row => partition_package_dependency_names_over(row: row, rows: packages.rows))
+      |> flat_map(row => gunbc.stage0.stage0_partition_package_graph.partition_package_dependency_names_over(row: row, rows: packages.rows))
   }
 }
 
-fn stage0_package_reachable(package_name: String, packages: Stage0EmittedTreePackages) -> List<String> {
+fn stage0_package_reachable(package_name: String, packages: Stage0EmittedTreePackages) -> std.types.List<String> {
   packages.rows |> fold(init: [package_name], f: (reached, _row) =>
     reached
       |> concat(reached |> flat_map(p => stage0_package_direct_dependencies(package_name: p, packages: packages)))
@@ -89,27 +71,27 @@ fn stage0_package_reachable(package_name: String, packages: Stage0EmittedTreePac
 
 type Stage0PackageReach {
   package_name: String
-  reachable: List<String>
+  reachable: std.types.List<String>
 }
 
-fn stage0_package_reach_table(packages: Stage0EmittedTreePackages) -> List<Stage0PackageReach> {
+fn stage0_package_reach_table(packages: Stage0EmittedTreePackages) -> std.types.List<Stage0PackageReach> {
   concat([packages.host_shell_package_name], packages.rows |> map(row => row.package_name))
     |> map(p => Stage0PackageReach { package_name: p, reachable: stage0_package_reachable(package_name: p, packages: packages) })
 }
 
-fn stage0_package_reaches(reach: List<Stage0PackageReach>, from_package: String, to_package: String) -> Bool {
+fn stage0_package_reaches(reach: std.types.List<Stage0PackageReach>, from_package: String, to_package: String) -> Bool {
   from_package == to_package
     || reach |> any(r => r.package_name == from_package && (r.reachable |> any(p => p == to_package)))
 }
 
-fn stage0_emitted_edge_target_basename(edge: EmittedEdge) -> List<String> {
+fn stage0_emitted_edge_target_basename(edge: gunbc.rust_emitted_edge.EmittedEdge) -> std.types.List<String> {
   match edge.to {
-    EmittedModuleTarget { module: target } => if target == edge.from { [] } else { [target] }
-    EmittedCrateRootTarget => []
+    gunbc.rust_emitted_edge.EmittedModuleTarget { module: target } => if target == edge.from { [] } else { [target] }
+    gunbc.rust_emitted_edge.EmittedCrateRootTarget => []
   }
 }
 
-fn stage0_emitted_edge_uncovered(edge: EmittedEdge, host_shell_modules: List<String>, packages: Stage0EmittedTreePackages) -> List<Stage0EmittedEdgeUncovered> {
+fn stage0_emitted_edge_uncovered(edge: gunbc.rust_emitted_edge.EmittedEdge, host_shell_modules: std.types.List<String>, packages: Stage0EmittedTreePackages) -> std.types.List<Stage0EmittedEdgeUncovered> {
   concat([edge.from], stage0_emitted_edge_target_basename(edge: edge)) |> flat_map(m =>
     match stage0_emitted_module_owner(module_basename: m, host_shell_modules: host_shell_modules, packages: packages) {
       Stage0EmittedModuleOwned { package_name: _ } => []
@@ -118,7 +100,7 @@ fn stage0_emitted_edge_uncovered(edge: EmittedEdge, host_shell_modules: List<Str
   )
 }
 
-fn stage0_emitted_edge_crossing(edge: EmittedEdge, host_shell_modules: List<String>, packages: Stage0EmittedTreePackages, reach: List<Stage0PackageReach>) -> List<Stage0EmittedEdgeCrossing> {
+fn stage0_emitted_edge_crossing(edge: gunbc.rust_emitted_edge.EmittedEdge, host_shell_modules: std.types.List<String>, packages: Stage0EmittedTreePackages, reach: std.types.List<Stage0PackageReach>) -> std.types.List<Stage0EmittedEdgeCrossing> {
   stage0_emitted_edge_target_basename(edge: edge) |> flat_map(target =>
     match stage0_emitted_module_owner(module_basename: edge.from, host_shell_modules: host_shell_modules, packages: packages) {
       Stage0EmittedModuleNotCovered => []
@@ -142,7 +124,17 @@ fn stage0_emitted_edge_crossing(edge: EmittedEdge, host_shell_modules: List<Stri
   )
 }
 
-fn stage0_emitted_edge_admission(edges: List<EmittedEdge>, host_shell_modules: List<String>, packages: Stage0EmittedTreePackages) -> Stage0EmittedEdgeAdmission {
+fn stage0_partition_module_bearing_packages(packages: Stage0EmittedTreePackages) -> std.types.List<std.types.List<String>> {
+  packages.rows
+    |> filter(row => gunbc.stage0.stage0_partition_package_graph.stage0_partition_row_is_module_bearing_package(row: row))
+    |> map(row => row.modules)
+}
+
+fn stage0_emitted_edge_admission(edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>, emitted_population: std.types.List<String>, packages: Stage0EmittedTreePackages) -> Stage0EmittedEdgeAdmission {
+  let host_shell_modules = gunbc.stage0.stage0_host_shell_modules.stage0_host_shell_modules(
+    declared_modules: emitted_population,
+    module_bearing_packages: stage0_partition_module_bearing_packages(packages: packages)
+  )
   let uncovered = edges |> flat_map(edge => stage0_emitted_edge_uncovered(edge: edge, host_shell_modules: host_shell_modules, packages: packages))
   let reach = stage0_package_reach_table(packages: packages)
   let crossings = edges |> flat_map(edge => stage0_emitted_edge_crossing(edge: edge, host_shell_modules: host_shell_modules, packages: packages, reach: reach))
@@ -155,14 +147,14 @@ fn stage0_emitted_edge_admission(edges: List<EmittedEdge>, host_shell_modules: L
   }
 }
 
-fn stage0_emitted_edge_provenance_name(provenance: EmittedEdgeProvenance) -> String {
+fn stage0_emitted_edge_provenance_name(provenance: gunbc.rust_emitted_edge.EmittedEdgeProvenance) -> String {
   match provenance {
-    RuntimePrelude => "runtime-prelude"
-    ReexportFacade => "reexport-facade"
-    SemanticSourceReference => "semantic-source-reference"
-    DeclaredImport => "declared-import"
-    InlinePathReference => "inline-path-reference"
-    ServiceRuntimeSurface => "service-runtime-surface"
+    gunbc.rust_emitted_edge.RuntimePrelude => "runtime-prelude"
+    gunbc.rust_emitted_edge.ReexportFacade => "reexport-facade"
+    gunbc.rust_emitted_edge.SemanticSourceReference => "semantic-source-reference"
+    gunbc.rust_emitted_edge.DeclaredImport => "declared-import"
+    gunbc.rust_emitted_edge.InlinePathReference => "inline-path-reference"
+    gunbc.rust_emitted_edge.ServiceRuntimeSurface => "service-runtime-surface"
   }
 }
 

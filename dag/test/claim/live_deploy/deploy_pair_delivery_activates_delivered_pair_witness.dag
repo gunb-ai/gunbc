@@ -1,125 +1,5 @@
 module test.claim.live_deploy.deploy_pair_delivery_activates_delivered_pair_witness
 
-import std.types { String, NonEmptyStr, Bool, CommitSha }
-import std.optional { Present, Absent }
-import gunbc.live_deploy.release_locus {
-  DeliveredReleasePair,
-  RevisionBoundAtEmission,
-  release_locus_tree_receipt_path,
-}
-import gunbc.live_deploy.release_pair_delivery {
-  PairInvocationSelection,
-  pair_invocation_selection,
-  release_pair_member_binding,
-  release_pair_selector_path,
-  release_pair_selector_next_path,
-}
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.systemd.systemctl { systemctl_restart_argv }
-import extdeps.tools.gnu_coreutils { readlink_command, readlink_program }
-import extdeps.filesystem.filesystem_io {
-  FilesystemEntryLookup,
-  FilesystemEntryPresentByLookup,
-  FilesystemEntryAbsentByLookup,
-  FilesystemEntryUnobservable,
-}
-import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
-import gunbc.live_deploy.release_pair_activation {
-  PairSelectorObservation,
-  SelectorNamesTarget,
-  SelectorEstablishedAbsent,
-  SelectorUnreadable,
-  release_pair_selector_observation,
-  release_pair_selector_read_command,
-  PairStagingLinkObservation,
-  StagingNamesTarget,
-  StagingEstablishedAbsent,
-  StagingUnreadable,
-  release_pair_staging_link_observation,
-  PairLocusAdmission,
-  LocusAdmitted,
-  LocusRefused,
-  release_pair_locus_admission,
-  PairSelectorSwitch,
-  SwitchPublishesStaged,
-  SwitchRefused,
-  release_pair_selector_switch,
-  PairSelectionPrecedence,
-  PrecedenceRepetition,
-  PrecedenceForwardPublication,
-  PrecedenceIncomingStale,
-  PrecedenceUnrelated,
-  PrecedenceUnobserved,
-  release_pair_selection_precedence,
-  PairReconcileDecision,
-  ReconcileRestartOnly,
-  ReconcilePublishThenRestart,
-  ReconcileRefused,
-  ReconcileNoLaunch,
-  release_pair_reconcile_before_restart,
-  PairJudgedSubject,
-  JudgedAgainstAbsent,
-  JudgedAgainstCurrent,
-  PairPublicationDecision,
-  PublicationAuthorized,
-  PublicationUnauthorized,
-  release_pair_publication_decision,
-  PairReceiptObservation,
-  ReceiptEstablishedAbsent,
-  ReceiptUnreadable,
-  ReceiptDisagrees,
-  ReceiptMatching,
-  release_pair_receipt_observation,
-  PairStableMemberObservation,
-  MemberEstablishedAbsent,
-  MemberDisagrees,
-  MemberUnobservable,
-  MemberVerified,
-  release_pair_stable_member_observation,
-  PairPublicationResume,
-  ResumeCompletePlacement,
-  ResumeMaterializeMember,
-  ResumeRestartOnly,
-  ResumePublishThenRestart,
-  ResumeRefused,
-  ResumeHandoffToReconcile,
-  release_pair_publication_resume,
-  PairReceiptAdmission,
-  ReceiptAdmitted,
-  ReceiptMalformed,
-  release_pair_receipt_admission,
-  PairCandidateSelection,
-  CandidateSelected,
-  CandidateRefused,
-  release_pair_candidate_selection,
-  PairExecutableVerification,
-  ExecVerified,
-  ExecMismatch,
-  ExecUnverified,
-  ReleasePairLaunchPlan,
-  release_pair_launch_plan,
-  PairStartupAdmission,
-  StartupAdmissionBound,
-  StartupAdmissionRefused,
-  release_pair_startup_admission,
-  PairProcessObservation,
-  release_pair_activation_verdict,
-  release_pair_process_exe_command,
-  release_pair_process_cwd_command,
-  release_pair_process_pid,
-  PairInvocationReading,
-  InvocationReading,
-  ReadingUnreadable,
-  release_pair_invocation_reading,
-  PairObservationMint,
-  ObservedMinted,
-  MintRefused,
-  release_pair_process_observation,
-  release_pair_command_first_argument,
-  release_pair_executable_verification,
-  release_pair_executable_unverified,
-}
 
 fn lab_base_root() -> String { "/srv/gunbc-lab" }
 
@@ -127,238 +7,247 @@ fn head_a_hex() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 fn head_b_hex() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
 fn head_c_hex() -> String { "cccccccccccccccccccccccccccccccccccccccc" }
 
-fn head_a() -> CommitSha { head_a_hex() as CommitSha }
-fn head_b() -> CommitSha { head_b_hex() as CommitSha }
-fn head_c() -> CommitSha { head_c_hex() as CommitSha }
+fn head_a() -> std.types.CommitSha { head_a_hex() as std.types.CommitSha }
+fn head_b() -> std.types.CommitSha { head_b_hex() as std.types.CommitSha }
+fn head_c() -> std.types.CommitSha { head_c_hex() as std.types.CommitSha }
 
 fn digest_a_hex() -> String { "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" }
 fn digest_b_hex() -> String { "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2" }
 fn digest_c_hex() -> String { "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3" }
 
-fn pair_b() -> DeliveredReleasePair {
-  DeliveredReleasePair {
+fn pair_b() -> gunbc.live_deploy.release_locus.DeliveredReleasePair {
+  gunbc.live_deploy.release_locus.DeliveredReleasePair {
     head: head_b(),
-    binaries_sha256: digest_b_hex() as NonEmptyStr,
-    binary_source: "/tmp/fetch/b/gunbc" as NonEmptyStr,
+    binaries_sha256: digest_b_hex() as std.types.NonEmptyStr,
+    binary_source: "/tmp/fetch/b/gunbc" as std.types.NonEmptyStr,
   }
 }
 
-fn selector_path() -> String { release_pair_selector_path(base_root: lab_base_root()) }
-fn staging_path() -> String { release_pair_selector_next_path(base_root: lab_base_root()) }
+fn selector_path() -> String { gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: lab_base_root()) }
+fn staging_path() -> String { gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: lab_base_root()) }
 
 fn locus_a() -> String { concat("/srv/gunbc-lab/releases/", head_a_hex()) }
 fn locus_c() -> String { concat("/srv/gunbc-lab/releases/", head_c_hex()) }
 
-fn selection_b() -> PairInvocationSelection {
-  pair_invocation_selection(
+fn selection_b() -> gunbc.live_deploy.release_pair_delivery.PairInvocationSelection {
+  gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(
     base_root: lab_base_root(),
     head: head_b(),
-    digest: digest_b_hex() as NonEmptyStr
+    digest: digest_b_hex() as std.types.NonEmptyStr
   )
 }
 
 fn receipt_path_b() -> String {
-  release_locus_tree_receipt_path(
+  gunbc.live_deploy.release_locus.release_locus_tree_receipt_path(
     root: lab_base_root(),
-    revision: RevisionBoundAtEmission { revision: head_b() }
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_b() }
   )
 }
 
-fn present(path: String) -> FilesystemEntryLookup { FilesystemEntryPresentByLookup { path: path } }
-fn absent(path: String) -> FilesystemEntryLookup {
-  FilesystemEntryAbsentByLookup { path: path, cause: "the listing positively reported no entry" as NonEmptyStr }
+fn present(path: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup { extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: path } }
+fn absent(path: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup {
+  extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: path, cause: "the listing positively reported no entry" as std.types.NonEmptyStr }
 }
-fn unobservable(path: String) -> FilesystemEntryLookup {
-  FilesystemEntryUnobservable { path: path, cause: "the host declined the entry lookup" as NonEmptyStr }
-}
-
-fn link_printed(target: String) -> ProcessOutcome { ProcessOutputPresent { text: target } }
-fn link_refused() -> ProcessOutcome { ProcessRefused { exit_code: 1, stderr: "readlink: not a symbolic link" as NonEmptyStr } }
-fn link_missing() -> ProcessOutcome { ProcessOutputAbsent }
-
-fn digest_printed(hex: String) -> ProcessOutcome { ProcessOutputPresent { text: concat(hex, "  gunbc\n") } }
-fn digest_refused() -> ProcessOutcome { ProcessRefused { exit_code: 1, stderr: "sha256sum: refused" as NonEmptyStr } }
-
-fn sel_names(target: String) -> PairSelectorObservation {
-  release_pair_selector_observation(presence: present(selector_path()), link_read: link_printed(target))
-}
-fn sel_established_absent() -> PairSelectorObservation {
-  release_pair_selector_observation(presence: absent(selector_path()), link_read: link_missing())
-}
-fn sel_hard_link() -> PairSelectorObservation {
-  release_pair_selector_observation(presence: present(selector_path()), link_read: link_refused())
-}
-fn sel_unobservable_entry() -> PairSelectorObservation {
-  release_pair_selector_observation(presence: unobservable(selector_path()), link_read: link_missing())
-}
-fn sel_empty_output() -> PairSelectorObservation {
-  release_pair_selector_observation(presence: present(selector_path()), link_read: link_printed(""))
+fn unobservable(path: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup {
+  extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: "the host declined the entry lookup" as std.types.NonEmptyStr }
 }
 
-fn staging_names(target: String) -> PairStagingLinkObservation {
-  release_pair_staging_link_observation(presence: present(staging_path()), link_read: link_printed(target))
+fn link_printed(target: String) -> extdeps.shell.exec.ProcessOutcome { extdeps.shell.exec.ProcessOutputPresent { text: target } }
+fn link_refused() -> extdeps.shell.exec.ProcessOutcome { extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "readlink: not a symbolic link" as std.types.NonEmptyStr } }
+fn link_missing() -> extdeps.shell.exec.ProcessOutcome { extdeps.shell.exec.ProcessOutputAbsent }
+
+fn digest_printed(hex: String) -> extdeps.shell.exec.ProcessOutcome { extdeps.shell.exec.ProcessOutputPresent { text: concat(hex, "  gunbc\n") } }
+fn digest_refused() -> extdeps.shell.exec.ProcessOutcome { extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "sha256sum: refused" as std.types.NonEmptyStr } }
+
+fn sel_names(target: String) -> gunbc.live_deploy.release_pair_activation.PairSelectorObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_selector_observation(presence: present(selector_path()), link_read: link_printed(target))
 }
-fn staging_established_absent() -> PairStagingLinkObservation {
-  release_pair_staging_link_observation(presence: absent(staging_path()), link_read: link_missing())
+fn sel_established_absent() -> gunbc.live_deploy.release_pair_activation.PairSelectorObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_selector_observation(presence: absent(selector_path()), link_read: link_missing())
 }
-fn staging_unobservable() -> PairStagingLinkObservation {
-  release_pair_staging_link_observation(presence: unobservable(staging_path()), link_read: link_missing())
+fn sel_hard_link() -> gunbc.live_deploy.release_pair_activation.PairSelectorObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_selector_observation(presence: present(selector_path()), link_read: link_refused())
+}
+fn sel_unobservable_entry() -> gunbc.live_deploy.release_pair_activation.PairSelectorObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_selector_observation(presence: unobservable(selector_path()), link_read: link_missing())
+}
+fn sel_empty_output() -> gunbc.live_deploy.release_pair_activation.PairSelectorObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_selector_observation(presence: present(selector_path()), link_read: link_printed(""))
+}
+
+fn staging_names(target: String) -> gunbc.live_deploy.release_pair_activation.PairStagingLinkObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_staging_link_observation(presence: present(staging_path()), link_read: link_printed(target))
+}
+fn staging_established_absent() -> gunbc.live_deploy.release_pair_activation.PairStagingLinkObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_staging_link_observation(presence: absent(staging_path()), link_read: link_missing())
+}
+fn staging_unobservable() -> gunbc.live_deploy.release_pair_activation.PairStagingLinkObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_staging_link_observation(presence: unobservable(staging_path()), link_read: link_missing())
 }
 
 fn receipt_text(revision: String, digest: String) -> String {
   concat("candidate_revision=", concat(revision, concat("\ninstalled_digest=", digest)))
 }
 
-fn receipt_matching() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_b_hex()) }
+fn receipt_matching() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) }
 }
-fn receipt_with_digest_c() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_c_hex()) }
+fn receipt_with_digest_c() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_c_hex()) }
 }
-fn receipt_foreign_b_in_a() -> ProcessOutcome {
-  ProcessOutputPresent { text: receipt_text(head_b_hex(), digest_b_hex()) }
+fn receipt_foreign_b_in_a() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: receipt_text(head_b_hex(), digest_b_hex()) }
 }
-fn receipt_duplicate_revision() -> ProcessOutcome {
-  ProcessOutputPresent {
-    text: concat("candidate_revision=", concat(head_b_hex(),
+fn receipt_duplicate_revision() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadSucceeded {
+    content: concat("candidate_revision=", concat(head_b_hex(),
       concat("\ncandidate_revision=", concat(head_a_hex(), concat("\ninstalled_digest=", digest_b_hex())))))
   }
 }
-fn receipt_duplicate_digest() -> ProcessOutcome {
-  ProcessOutputPresent {
-    text: concat("candidate_revision=", concat(head_b_hex(),
+fn receipt_duplicate_digest() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadSucceeded {
+    content: concat("candidate_revision=", concat(head_b_hex(),
       concat("\ninstalled_digest=", concat(digest_b_hex(), concat("\ninstalled_digest=", digest_c_hex())))))
   }
 }
-fn receipt_malformed() -> ProcessOutcome {
-  ProcessOutputPresent { text: "candidate_revision=zzzz\ninstalled_digest=yyyy" }
+fn receipt_malformed() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "candidate_revision=zzzz\ninstalled_digest=yyyy" }
 }
-fn receipt_unreadable() -> ProcessOutcome {
-  ProcessRefused { exit_code: 1, stderr: "cat: permission denied" as NonEmptyStr }
+fn receipt_trailing_space() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: concat(receipt_text(head_b_hex(), digest_b_hex()), " ") }
 }
-fn receipt_no_output() -> ProcessOutcome { ProcessOutputAbsent }
+fn receipt_trailing_tab() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: concat(receipt_text(head_b_hex(), digest_b_hex()), "\t") }
+}
+fn receipt_unreadable() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "permission denied" as std.types.NonEmptyStr }
+}
+fn receipt_not_read() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "the receipt document was not read at the candidate locus" as std.types.NonEmptyStr }
+}
+fn receipt_empty_read() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome { extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "" } }
 
-fn receipt_present_obs() -> PairReceiptObservation {
-  release_pair_receipt_observation(
+fn receipt_present_obs() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_matching(),
     expected_head: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn receipt_absent_obs() -> PairReceiptObservation {
-  release_pair_receipt_observation(
+fn receipt_absent_obs() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
     presence: absent(receipt_path_b()),
     read: receipt_matching(),
     expected_head: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn receipt_unreadable_obs() -> PairReceiptObservation {
-  release_pair_receipt_observation(
+fn receipt_unreadable_obs() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_unreadable(),
     expected_head: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn receipt_no_output_obs() -> PairReceiptObservation {
-  release_pair_receipt_observation(
+fn receipt_empty_read_obs() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
     presence: present(receipt_path_b()),
-    read: receipt_no_output(),
+    read: receipt_empty_read(),
     expected_head: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn receipt_disagree_obs() -> PairReceiptObservation {
-  release_pair_receipt_observation(
+fn receipt_disagree_obs() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
     presence: present(receipt_path_b()),
-    read: ProcessOutputPresent { text: receipt_text(head_a_hex(), digest_b_hex()) },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: receipt_text(head_a_hex(), digest_b_hex()) },
     expected_head: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn receipt_malformed_obs() -> PairReceiptObservation {
-  release_pair_receipt_observation(
+fn receipt_malformed_obs() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_malformed(),
     expected_head: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn receipt_duplicate_obs() -> PairReceiptObservation {
-  release_pair_receipt_observation(
+fn receipt_duplicate_obs() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_duplicate_revision(),
     expected_head: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn receipt_matching_under_wrong_expectation() -> PairReceiptObservation {
-  release_pair_receipt_observation(
+fn receipt_matching_under_wrong_expectation() -> gunbc.live_deploy.release_pair_activation.PairReceiptObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
     presence: present(receipt_path_b()),
     read: receipt_with_digest_c(),
     expected_head: head_b(),
-    expected_digest: digest_c_hex() as NonEmptyStr
+    expected_digest: digest_c_hex() as std.types.NonEmptyStr
   )
 }
 
-fn member_verified_obs() -> PairStableMemberObservation {
-  release_pair_stable_member_observation(
+fn member_verified_obs() -> gunbc.live_deploy.release_pair_activation.PairStableMemberObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_stable_member_observation(
     presence: present(selection_b().executable),
     digest_read: digest_printed(digest_b_hex()),
-    expected_path: selection_b().executable as NonEmptyStr,
-    expected: digest_b_hex() as NonEmptyStr
+    expected_path: selection_b().executable as std.types.NonEmptyStr,
+    expected: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn member_absent_obs() -> PairStableMemberObservation {
-  release_pair_stable_member_observation(
+fn member_absent_obs() -> gunbc.live_deploy.release_pair_activation.PairStableMemberObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_stable_member_observation(
     presence: absent(selection_b().executable),
     digest_read: digest_printed(digest_b_hex()),
-    expected_path: selection_b().executable as NonEmptyStr,
-    expected: digest_b_hex() as NonEmptyStr
+    expected_path: selection_b().executable as std.types.NonEmptyStr,
+    expected: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn member_disagree_obs() -> PairStableMemberObservation {
-  release_pair_stable_member_observation(
+fn member_disagree_obs() -> gunbc.live_deploy.release_pair_activation.PairStableMemberObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_stable_member_observation(
     presence: present(selection_b().executable),
     digest_read: digest_printed(digest_c_hex()),
-    expected_path: selection_b().executable as NonEmptyStr,
-    expected: digest_b_hex() as NonEmptyStr
+    expected_path: selection_b().executable as std.types.NonEmptyStr,
+    expected: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn member_unobservable_obs() -> PairStableMemberObservation {
-  release_pair_stable_member_observation(
+fn member_unobservable_obs() -> gunbc.live_deploy.release_pair_activation.PairStableMemberObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_stable_member_observation(
     presence: present(selection_b().executable),
     digest_read: digest_refused(),
-    expected_path: selection_b().executable as NonEmptyStr,
-    expected: digest_b_hex() as NonEmptyStr
+    expected_path: selection_b().executable as std.types.NonEmptyStr,
+    expected: digest_b_hex() as std.types.NonEmptyStr
   )
 }
-fn member_foreign_path_obs() -> PairStableMemberObservation {
-  release_pair_stable_member_observation(
+fn member_foreign_path_obs() -> gunbc.live_deploy.release_pair_activation.PairStableMemberObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_stable_member_observation(
     presence: present(concat(locus_a(), "/gunbc")),
     digest_read: digest_printed(digest_b_hex()),
-    expected_path: selection_b().executable as NonEmptyStr,
-    expected: digest_b_hex() as NonEmptyStr
+    expected_path: selection_b().executable as std.types.NonEmptyStr,
+    expected: digest_b_hex() as std.types.NonEmptyStr
   )
 }
 
-fn member_verified_foreign_selection_obs() -> PairStableMemberObservation {
-  release_pair_stable_member_observation(
+fn member_verified_foreign_selection_obs() -> gunbc.live_deploy.release_pair_activation.PairStableMemberObservation {
+  gunbc.live_deploy.release_pair_activation.release_pair_stable_member_observation(
     presence: present(concat(locus_a(), "/gunbc")),
     digest_read: digest_printed(digest_b_hex()),
-    expected_path: concat(locus_a(), "/gunbc") as NonEmptyStr,
-    expected: digest_b_hex() as NonEmptyStr
+    expected_path: concat(locus_a(), "/gunbc") as std.types.NonEmptyStr,
+    expected: digest_b_hex() as std.types.NonEmptyStr
   )
 }
 
-fn merge_base_a() -> MergeBaseOutcome { MergeBaseReported { base_hex: head_a_hex() } }
+fn merge_base_a() -> extdeps.git.inspect.MergeBaseOutcome { extdeps.git.inspect.MergeBaseReported { base_hex: head_a_hex() } }
 
-fn restart_command() -> ArgvCommand { systemctl_restart_argv(unit: "gunbc.service") }
+fn restart_command() -> extdeps.exec.command.ArgvCommand { extdeps.systemd.systemctl.systemctl_restart_argv(unit: "gunbc.service") }
 
-fn reconcile_a_to_b() -> PairReconcileDecision {
-  release_pair_reconcile_before_restart(
+fn reconcile_a_to_b() -> gunbc.live_deploy.release_pair_activation.PairReconcileDecision {
+  gunbc.live_deploy.release_pair_activation.release_pair_reconcile_before_restart(
     base_root: lab_base_root(),
     incoming: head_b(),
     reading: sel_names(locus_a()),
@@ -367,12 +256,12 @@ fn reconcile_a_to_b() -> PairReconcileDecision {
   )
 }
 
-fn decision_a_to_b() -> PairPublicationDecision {
-  release_pair_publication_decision(decision: reconcile_a_to_b())
+fn decision_a_to_b() -> gunbc.live_deploy.release_pair_activation.PairPublicationDecision {
+  gunbc.live_deploy.release_pair_activation.release_pair_publication_decision(decision: reconcile_a_to_b())
 }
 
-fn reconcile_first_publication() -> PairReconcileDecision {
-  release_pair_reconcile_before_restart(
+fn reconcile_first_publication() -> gunbc.live_deploy.release_pair_activation.PairReconcileDecision {
+  gunbc.live_deploy.release_pair_activation.release_pair_reconcile_before_restart(
     base_root: lab_base_root(),
     incoming: head_b(),
     reading: sel_established_absent(),
@@ -381,13 +270,13 @@ fn reconcile_first_publication() -> PairReconcileDecision {
   )
 }
 
-fn decision_first_publication() -> PairPublicationDecision {
-  release_pair_publication_decision(decision: reconcile_first_publication())
+fn decision_first_publication() -> gunbc.live_deploy.release_pair_activation.PairPublicationDecision {
+  gunbc.live_deploy.release_pair_activation.release_pair_publication_decision(decision: reconcile_first_publication())
 }
 
-fn decision_repetition() -> PairPublicationDecision {
-  release_pair_publication_decision(
-    decision: release_pair_reconcile_before_restart(
+fn decision_repetition() -> gunbc.live_deploy.release_pair_activation.PairPublicationDecision {
+  gunbc.live_deploy.release_pair_activation.release_pair_publication_decision(
+    decision: gunbc.live_deploy.release_pair_activation.release_pair_reconcile_before_restart(
       base_root: lab_base_root(),
       incoming: head_b(),
       reading: sel_names(selection_b().locus),
@@ -397,9 +286,9 @@ fn decision_repetition() -> PairPublicationDecision {
   )
 }
 
-fn decision_stale() -> PairPublicationDecision {
-  release_pair_publication_decision(
-    decision: release_pair_reconcile_before_restart(
+fn decision_stale() -> gunbc.live_deploy.release_pair_activation.PairPublicationDecision {
+  gunbc.live_deploy.release_pair_activation.release_pair_publication_decision(
+    decision: gunbc.live_deploy.release_pair_activation.release_pair_reconcile_before_restart(
       base_root: lab_base_root(),
       incoming: head_a(),
       reading: sel_names(selection_b().locus),
@@ -409,50 +298,50 @@ fn decision_stale() -> PairPublicationDecision {
   )
 }
 
-fn candidate_b() -> PairCandidateSelection {
-  release_pair_candidate_selection(
+fn candidate_b() -> gunbc.live_deploy.release_pair_activation.PairCandidateSelection {
+  gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(
     base_root: lab_base_root(),
     reading: sel_names(selection_b().locus),
     receipt_read: receipt_matching()
   )
 }
-fn verified_b() -> PairExecutableVerification {
-  release_pair_executable_verification(expected: digest_b_hex() as NonEmptyStr, observed: digest_b_hex() as NonEmptyStr)
+fn verified_b() -> gunbc.live_deploy.release_pair_activation.PairExecutableVerification {
+  gunbc.live_deploy.release_pair_activation.release_pair_executable_verification(expected: digest_b_hex() as std.types.NonEmptyStr, observed: digest_b_hex() as std.types.NonEmptyStr)
 }
-fn admitted_b() -> PairStartupAdmission {
-  release_pair_startup_admission(candidate: candidate_b(), verification: verified_b())
+fn admitted_b() -> gunbc.live_deploy.release_pair_activation.PairStartupAdmission {
+  gunbc.live_deploy.release_pair_activation.release_pair_startup_admission(candidate: candidate_b(), verification: verified_b())
 }
 
-fn reading(invocation: String, value: String) -> PairInvocationReading {
-  match release_pair_invocation_reading(invocation: invocation, value: value) {
-    Present { value: r } => r
-    Absent => ReadingUnreadable { cause: "empty invocation identity or value" as NonEmptyStr }
+fn reading(invocation: String, value: String) -> gunbc.live_deploy.release_pair_activation.PairInvocationReading {
+  match gunbc.live_deploy.release_pair_activation.release_pair_invocation_reading(invocation: invocation, value: value) {
+    std.optional.Present { value: r } => r
+    std.optional.Absent => gunbc.live_deploy.release_pair_activation.ReadingUnreadable { cause: "empty invocation identity or value" as std.types.NonEmptyStr }
   }
 }
 
-fn opt_digest_reading(invocation: String, digest: Optional<NonEmptyStr>) -> Optional<PairInvocationReading> {
+fn opt_digest_reading(invocation: String, digest: std.optional.Optional<std.types.NonEmptyStr>) -> std.optional.Optional<gunbc.live_deploy.release_pair_activation.PairInvocationReading> {
   match digest {
-    Absent => Absent
-    Present { value: d } => Present { value: reading(invocation, d as String) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d } => std.optional.Present { value: reading(invocation, d as String) }
   }
 }
 
-fn opt_revision_reading(invocation: String, reported: Optional<String>) -> Optional<PairInvocationReading> {
+fn opt_revision_reading(invocation: String, reported: std.optional.Optional<String>) -> std.optional.Optional<gunbc.live_deploy.release_pair_activation.PairInvocationReading> {
   match reported {
-    Absent => Absent
-    Present { value: r } => Present { value: reading(invocation, r) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => std.optional.Present { value: reading(invocation, r) }
   }
 }
 
 fn observing(
   invocation: String,
-  pid: Nat,
+  pid: std.nat.Nat,
   exe: String,
   cwd: String,
-  digest: Optional<NonEmptyStr>,
-  reported: Optional<String>
-) -> PairObservationMint {
-  release_pair_process_observation(
+  digest: std.optional.Optional<std.types.NonEmptyStr>,
+  reported: std.optional.Optional<String>
+) -> gunbc.live_deploy.release_pair_activation.PairObservationMint {
+  gunbc.live_deploy.release_pair_activation.release_pair_process_observation(
     pid: pid,
     exe: reading(invocation, exe),
     cwd: reading(invocation, cwd),
@@ -461,90 +350,90 @@ fn observing(
   )
 }
 
-fn is_mint_refused(mint: PairObservationMint) -> Bool {
+fn is_mint_refused(mint: gunbc.live_deploy.release_pair_activation.PairObservationMint) -> Bool {
   match mint {
-    MintRefused { cause: _ } => true
-    ObservedMinted { observation: _ } => false
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: _ } => false
   }
 }
 
-fn is_refused_containing(decision: PairPublicationResume, needle: String) -> Bool {
+fn is_refused_containing(decision: gunbc.live_deploy.release_pair_activation.PairPublicationResume, needle: String) -> Bool {
   match decision {
-    ResumeRefused { cause: cause } => (cause as String).contains(needle: needle)
+    gunbc.live_deploy.release_pair_activation.ResumeRefused { cause: cause } => (cause as String).contains(needle: needle)
     _ => false
   }
 }
 
-fn is_candidate_refused(candidate: PairCandidateSelection) -> Bool {
+fn is_candidate_refused(candidate: gunbc.live_deploy.release_pair_activation.PairCandidateSelection) -> Bool {
   match candidate {
-    CandidateRefused { cause: _ } => true
-    CandidateSelected { selection: _ } => false
+    gunbc.live_deploy.release_pair_activation.CandidateRefused { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.CandidateSelected { selection: _ } => false
   }
 }
 
-fn is_admission_refused(admission: PairStartupAdmission) -> Bool {
+fn is_admission_refused(admission: gunbc.live_deploy.release_pair_activation.PairStartupAdmission) -> Bool {
   match admission {
-    StartupAdmissionRefused { cause: _ } => true
-    StartupAdmissionBound { plan: _, revision: _ } => false
+    gunbc.live_deploy.release_pair_activation.StartupAdmissionRefused { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.StartupAdmissionBound { plan: _, revision: _ } => false
   }
 }
 
-fn is_receipt_malformed(admission: PairReceiptAdmission) -> Bool {
+fn is_receipt_malformed(admission: gunbc.live_deploy.release_pair_activation.PairReceiptAdmission) -> Bool {
   match admission {
-    ReceiptMalformed { cause: _ } => true
-    ReceiptAdmitted { revision: _, digest: _ } => false
+    gunbc.live_deploy.release_pair_activation.ReceiptMalformed { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.ReceiptAdmitted { revision: _, digest: _ } => false
   }
 }
 
-fn is_switch_refused(switch: PairSelectorSwitch) -> Bool {
+fn is_switch_refused(switch: gunbc.live_deploy.release_pair_activation.PairSelectorSwitch) -> Bool {
   match switch {
-    SwitchRefused { cause: _ } => true
-    SwitchPublishesStaged { from: _, to: _ } => false
+    gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from: _, to: _ } => false
   }
 }
 
-fn is_switch_refused_containing(switch: PairSelectorSwitch, needle: String) -> Bool {
+fn is_switch_refused_containing(switch: gunbc.live_deploy.release_pair_activation.PairSelectorSwitch, needle: String) -> Bool {
   match switch {
-    SwitchRefused { cause: cause } => (cause as String).contains(needle: needle)
-    SwitchPublishesStaged { from: _, to: _ } => false
+    gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: cause } => (cause as String).contains(needle: needle)
+    gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from: _, to: _ } => false
   }
 }
 
 test fn witness_selector_target_is_observed_as_a_named_locus() -> Bool {
   match sel_names(selection_b().locus) {
-    SelectorNamesTarget { target: target } => target == selection_b().locus
-    SelectorEstablishedAbsent { path: _ } => false
-    SelectorUnreadable { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: target } => target == selection_b().locus
+    gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: _ } => false
   }
 }
 
 test fn witness_established_absence_is_observed_as_absence() -> Bool {
   match sel_established_absent() {
-    SelectorEstablishedAbsent { path: path } => path == selector_path()
-    SelectorNamesTarget { target: _ } => false
-    SelectorUnreadable { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: path } => path == selector_path()
+    gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: _ } => false
   }
 }
 
 test fn witness_hard_link_selector_target_is_unreadable_never_absent() -> Bool {
   match sel_hard_link() {
-    SelectorUnreadable { cause: _ } => true
-    SelectorNamesTarget { target: _ } => false
-    SelectorEstablishedAbsent { path: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } => false
   }
 }
 
 test fn witness_unobservable_entry_is_refusal_not_absence() -> Bool {
   match sel_unobservable_entry() {
-    SelectorUnreadable { cause: cause } => (cause as String).contains(needle: "could not be observed")
-    SelectorNamesTarget { target: _ } => false
-    SelectorEstablishedAbsent { path: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: cause } => (cause as String).contains(needle: "could not be observed")
+    gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: _ } => false
+    gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } => false
   }
 }
 
 test fn witness_empty_link_output_is_unreadable() -> Bool {
   match sel_empty_output() {
-    SelectorUnreadable { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: _ } => true
     _ => false
   }
 }
@@ -554,11 +443,11 @@ test fn witness_staging_absence_foreignness_and_refusal_are_distinguished() -> B
   let n = staging_names(selection_b().locus)
   let u = staging_unobservable()
   match a {
-    StagingEstablishedAbsent { path: p } =>
+    gunbc.live_deploy.release_pair_activation.StagingEstablishedAbsent { path: p } =>
       match n {
-        StagingNamesTarget { target: t } =>
+        gunbc.live_deploy.release_pair_activation.StagingNamesTarget { target: t } =>
           match u {
-            StagingUnreadable { cause: _ } => p == staging_path() && t == selection_b().locus
+            gunbc.live_deploy.release_pair_activation.StagingUnreadable { cause: _ } => p == staging_path() && t == selection_b().locus
             _ => false
           }
         _ => false
@@ -568,86 +457,86 @@ test fn witness_staging_absence_foreignness_and_refusal_are_distinguished() -> B
 }
 
 test fn witness_selector_read_command_names_the_owned_selector_path() -> Bool {
-  let cmd = release_pair_selector_read_command(base_root: lab_base_root())
-  cmd.program == readlink_program()
-    && match release_pair_command_first_argument(cmd: cmd) {
-         Present { value: arg } => arg == selector_path()
-         Absent => false
+  let cmd = gunbc.live_deploy.release_pair_activation.release_pair_selector_read_command(base_root: lab_base_root())
+  cmd.program == extdeps.tools.gnu_coreutils.readlink_program()
+    && match gunbc.live_deploy.release_pair_activation.release_pair_command_first_argument(cmd: cmd) {
+         std.optional.Present { value: arg } => arg == selector_path()
+         std.optional.Absent => false
        }
 }
 
 test fn witness_precedence_same_revision_is_repetition() -> Bool {
-  match release_pair_selection_precedence(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selection_precedence(
     incoming: head_b(),
     current: head_b(),
-    base: MergeBaseReported { base_hex: head_a_hex() }
+    base: (extdeps.git.inspect.MergeBaseReported { base_hex: head_a_hex() })
   ) {
-    PrecedenceRepetition => true
+    gunbc.live_deploy.release_pair_activation.PrecedenceRepetition => true
     _ => false
   }
 }
 
 test fn witness_proven_descendant_publishes_forward() -> Bool {
-  match release_pair_selection_precedence(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selection_precedence(
     incoming: head_c(),
     current: head_b(),
-    base: MergeBaseReported { base_hex: head_b_hex() }
+    base: (extdeps.git.inspect.MergeBaseReported { base_hex: head_b_hex() })
   ) {
-    PrecedenceForwardPublication => true
+    gunbc.live_deploy.release_pair_activation.PrecedenceForwardPublication => true
     _ => false
   }
 }
 
 test fn witness_proven_ancestor_is_stale() -> Bool {
-  match release_pair_selection_precedence(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selection_precedence(
     incoming: head_a(),
     current: head_b(),
-    base: MergeBaseReported { base_hex: head_a_hex() }
+    base: (extdeps.git.inspect.MergeBaseReported { base_hex: head_a_hex() })
   ) {
-    PrecedenceIncomingStale { current: c } => c == head_b_hex()
+    gunbc.live_deploy.release_pair_activation.PrecedenceIncomingStale { current: c } => c == head_b_hex()
     _ => false
   }
 }
 
 test fn witness_siblings_under_a_merge_are_unrelated() -> Bool {
-  match release_pair_selection_precedence(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selection_precedence(
     incoming: head_c(),
     current: head_b(),
-    base: MergeBaseReported { base_hex: head_a_hex() }
+    base: (extdeps.git.inspect.MergeBaseReported { base_hex: head_a_hex() })
   ) {
-    PrecedenceUnrelated { reason: _ } => true
+    gunbc.live_deploy.release_pair_activation.PrecedenceUnrelated { reason: _ } => true
     _ => false
   }
 }
 
 test fn witness_no_common_ancestor_is_unrelated() -> Bool {
-  match release_pair_selection_precedence(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selection_precedence(
     incoming: head_c(),
     current: head_b(),
-    base: NoCommonAncestor
+    base: extdeps.git.inspect.NoCommonAncestor
   ) {
-    PrecedenceUnrelated { reason: _ } => true
+    gunbc.live_deploy.release_pair_activation.PrecedenceUnrelated { reason: _ } => true
     _ => false
   }
 }
 
 test fn witness_refused_merge_base_is_unobserved_never_defaulted() -> Bool {
-  match release_pair_selection_precedence(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selection_precedence(
     incoming: head_c(),
     current: head_b(),
-    base: MergeBaseRefused { exit_code: 128, stderr: "not a git repository" as NonEmptyStr }
+    base: (extdeps.git.inspect.MergeBaseRefused { exit_code: 128, stderr: "not a git repository" as std.types.NonEmptyStr })
   ) {
-    PrecedenceUnobserved { reason: _ } => true
+    gunbc.live_deploy.release_pair_activation.PrecedenceUnobserved { reason: _ } => true
     _ => false
   }
 }
 
 test fn witness_reconcile_absent_selector_publishes_first() -> Bool {
   match reconcile_first_publication() {
-    ReconcilePublishThenRestart { locus: l, base_root: b, judged_against: j } =>
-      l == selection_b().locus && b == lab_base_root() as NonEmptyStr
+    gunbc.live_deploy.release_pair_activation.ReconcilePublishThenRestart { locus: l, base_root: b, judged_against: j } =>
+      l == selection_b().locus && b == lab_base_root() as std.types.NonEmptyStr
         && match j {
-             JudgedAgainstAbsent {} => true
+             gunbc.live_deploy.release_pair_activation.JudgedAgainstAbsent {} => true
              _ => false
            }
     _ => false
@@ -656,10 +545,10 @@ test fn witness_reconcile_absent_selector_publishes_first() -> Bool {
 
 test fn witness_reconcile_forward_publishes_the_incoming_locus() -> Bool {
   match reconcile_a_to_b() {
-    ReconcilePublishThenRestart { locus: l, base_root: b, judged_against: j } =>
-      l == selection_b().locus && l != locus_a() && b == lab_base_root() as NonEmptyStr
+    gunbc.live_deploy.release_pair_activation.ReconcilePublishThenRestart { locus: l, base_root: b, judged_against: j } =>
+      l == selection_b().locus && l != locus_a() && b == lab_base_root() as std.types.NonEmptyStr
         && match j {
-             JudgedAgainstCurrent { locus: observed } => observed == locus_a()
+             gunbc.live_deploy.release_pair_activation.JudgedAgainstCurrent { locus: observed } => observed == locus_a()
              _ => false
            }
     _ => false
@@ -667,40 +556,40 @@ test fn witness_reconcile_forward_publishes_the_incoming_locus() -> Bool {
 }
 
 test fn witness_reconcile_refused_selector_refuses() -> Bool {
-  match release_pair_reconcile_before_restart(
+  match gunbc.live_deploy.release_pair_activation.release_pair_reconcile_before_restart(
     base_root: lab_base_root(),
     incoming: head_b(),
     reading: sel_hard_link(),
-    base: MergeBaseReported { base_hex: head_b_hex() },
+    base: (extdeps.git.inspect.MergeBaseReported { base_hex: head_b_hex() }),
     restart_command: restart_command()
   ) {
-    ReconcileRefused { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.ReconcileRefused { cause: _ } => true
     _ => false
   }
 }
 
 test fn witness_reconcile_selected_pair_restarts_only() -> Bool {
-  match release_pair_reconcile_before_restart(
+  match gunbc.live_deploy.release_pair_activation.release_pair_reconcile_before_restart(
     base_root: lab_base_root(),
     incoming: head_b(),
     reading: sel_names(selection_b().locus),
-    base: MergeBaseReported { base_hex: head_b_hex() },
+    base: (extdeps.git.inspect.MergeBaseReported { base_hex: head_b_hex() }),
     restart_command: restart_command()
   ) {
-    ReconcileRestartOnly { locus: l, reason: _ } => l == selection_b().locus
+    gunbc.live_deploy.release_pair_activation.ReconcileRestartOnly { locus: l, reason: _ } => l == selection_b().locus
     _ => false
   }
 }
 
 test fn witness_reconcile_unrelated_selection_refuses_launch() -> Bool {
-  match release_pair_reconcile_before_restart(
+  match gunbc.live_deploy.release_pair_activation.release_pair_reconcile_before_restart(
     base_root: lab_base_root(),
     incoming: head_b(),
     reading: sel_names(locus_c()),
     base: merge_base_a(),
     restart_command: restart_command()
   ) {
-    ReconcileNoLaunch { reason: _ } => true
+    gunbc.live_deploy.release_pair_activation.ReconcileNoLaunch { reason: _ } => true
     _ => false
   }
 }
@@ -708,82 +597,82 @@ test fn witness_reconcile_unrelated_selection_refuses_launch() -> Bool {
 test fn witness_forward_publication_composes_A_to_B() -> Bool {
   let decision = decision_a_to_b()
   match decision {
-    PublicationAuthorized { base_root: b, incoming_locus: incoming_locus, judged_against: judged_against } =>
+    gunbc.live_deploy.release_pair_activation.PublicationAuthorized { base_root: b, incoming_locus: incoming_locus, judged_against: judged_against } =>
       incoming_locus == selection_b().locus
-        && b == lab_base_root() as NonEmptyStr
+        && b == lab_base_root() as std.types.NonEmptyStr
         && match judged_against {
-             JudgedAgainstCurrent { locus: c } => c == locus_a()
-             JudgedAgainstAbsent {} => false
+             gunbc.live_deploy.release_pair_activation.JudgedAgainstCurrent { locus: c } => c == locus_a()
+             gunbc.live_deploy.release_pair_activation.JudgedAgainstAbsent {} => false
            }
-        && match release_pair_selector_switch(
+        && match gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
              base_root: lab_base_root(),
              decision: decision,
              reading: sel_names(locus_a()),
              staging: staging_names(selection_b().locus)
            ) {
-             SwitchPublishesStaged { from: f, to: t } => f == staging_path() && t == selector_path()
-             SwitchRefused { cause: _ } => false
+             gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from: f, to: t } => f == staging_path() && t == selector_path()
+             gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: _ } => false
            }
-    PublicationUnauthorized { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.PublicationUnauthorized { cause: _ } => false
   }
 }
 
 test fn witness_first_publication_composes() -> Bool {
   let decision = decision_first_publication()
   match decision {
-    PublicationAuthorized { base_root: b, incoming_locus: incoming_locus, judged_against: judged_against } =>
+    gunbc.live_deploy.release_pair_activation.PublicationAuthorized { base_root: b, incoming_locus: incoming_locus, judged_against: judged_against } =>
       incoming_locus == selection_b().locus
-        && b == lab_base_root() as NonEmptyStr
+        && b == lab_base_root() as std.types.NonEmptyStr
         && match judged_against {
-             JudgedAgainstAbsent {} => true
-             JudgedAgainstCurrent { locus: _ } => false
+             gunbc.live_deploy.release_pair_activation.JudgedAgainstAbsent {} => true
+             gunbc.live_deploy.release_pair_activation.JudgedAgainstCurrent { locus: _ } => false
            }
-        && match release_pair_selector_switch(
+        && match gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
              base_root: lab_base_root(),
              decision: decision,
              reading: sel_established_absent(),
              staging: staging_names(selection_b().locus)
            ) {
-             SwitchPublishesStaged { from: f, to: t } => f == staging_path() && t == selector_path()
-             SwitchRefused { cause: _ } => false
+             gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from: f, to: t } => f == staging_path() && t == selector_path()
+             gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: _ } => false
            }
-    PublicationUnauthorized { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.PublicationUnauthorized { cause: _ } => false
   }
 }
 
 test fn witness_switch_requires_an_authorized_publication() -> Bool {
-  match release_pair_selector_switch(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
     base_root: lab_base_root(),
     decision: decision_repetition(),
     reading: sel_names(selection_b().locus),
     staging: staging_names(selection_b().locus)
   ) {
-    SwitchRefused { cause: cause } =>
+    gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: cause } =>
       (cause as String).contains(needle: "no authorized publication")
-        && is_switch_refused(release_pair_selector_switch(
+        && is_switch_refused(gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
              base_root: lab_base_root(),
              decision: decision_stale(),
              reading: sel_names(locus_a()),
              staging: staging_names(selection_b().locus)
            ))
-    SwitchPublishesStaged { from: _, to: _ } => false
+    gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from: _, to: _ } => false
   }
 }
 
 test fn witness_switch_refuses_unstaged_selection() -> Bool {
-  match release_pair_selector_switch(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
     base_root: lab_base_root(),
     decision: decision_a_to_b(),
     reading: sel_names(locus_a()),
     staging: staging_established_absent()
   ) {
-    SwitchRefused { cause: cause } => (cause as String).contains(needle: "nothing is staged")
-    SwitchPublishesStaged { from: _, to: _ } => false
+    gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: cause } => (cause as String).contains(needle: "nothing is staged")
+    gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from: _, to: _ } => false
   }
 }
 
 test fn witness_switch_refuses_foreign_staging() -> Bool {
-  is_switch_refused(release_pair_selector_switch(
+  is_switch_refused(gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
     base_root: lab_base_root(),
     decision: decision_a_to_b(),
     reading: sel_names(locus_a()),
@@ -792,7 +681,7 @@ test fn witness_switch_refuses_foreign_staging() -> Bool {
 }
 
 test fn witness_switch_refuses_an_unobservable_staging_sibling() -> Bool {
-  is_switch_refused(release_pair_selector_switch(
+  is_switch_refused(gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
     base_root: lab_base_root(),
     decision: decision_a_to_b(),
     reading: sel_names(locus_a()),
@@ -801,7 +690,7 @@ test fn witness_switch_refuses_an_unobservable_staging_sibling() -> Bool {
 }
 
 test fn witness_refused_selector_authorizes_no_publication() -> Bool {
-  is_switch_refused(release_pair_selector_switch(
+  is_switch_refused(gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
     base_root: lab_base_root(),
     decision: decision_a_to_b(),
     reading: sel_hard_link(),
@@ -810,32 +699,32 @@ test fn witness_refused_selector_authorizes_no_publication() -> Bool {
 }
 
 test fn witness_switch_refuses_to_republish_an_already_published_selector() -> Bool {
-  match release_pair_selector_switch(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
     base_root: lab_base_root(),
     decision: decision_a_to_b(),
     reading: sel_names(selection_b().locus),
     staging: staging_names(selection_b().locus)
   ) {
-    SwitchRefused { cause: cause } => (cause as String).contains(needle: "already names")
-    SwitchPublishesStaged { from: _, to: _ } => false
+    gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: cause } => (cause as String).contains(needle: "already names")
+    gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from: _, to: _ } => false
   }
 }
 
 test fn witness_switch_refuses_a_foreign_target() -> Bool {
-  match release_pair_selector_switch(
+  match gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
     base_root: lab_base_root(),
     decision: decision_a_to_b(),
     reading: sel_names(locus_c()),
     staging: staging_names(selection_b().locus)
   ) {
-    SwitchRefused { cause: cause } => (cause as String).contains(needle: "authorized against")
-    SwitchPublishesStaged { from: _, to: _ } => false
+    gunbc.live_deploy.release_pair_activation.SwitchRefused { cause: cause } => (cause as String).contains(needle: "authorized against")
+    gunbc.live_deploy.release_pair_activation.SwitchPublishesStaged { from: _, to: _ } => false
   }
 }
 
 test fn witness_authorization_premised_on_a_current_refuses_an_absent_selector() -> Bool {
   is_switch_refused_containing(
-    release_pair_selector_switch(
+    gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
       base_root: lab_base_root(),
       decision: decision_a_to_b(),
       reading: sel_established_absent(),
@@ -847,7 +736,7 @@ test fn witness_authorization_premised_on_a_current_refuses_an_absent_selector()
 
 test fn witness_authorization_premised_on_absence_refuses_a_named_selector() -> Bool {
   is_switch_refused_containing(
-    release_pair_selector_switch(
+    gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
       base_root: lab_base_root(),
       decision: decision_first_publication(),
       reading: sel_names(locus_c()),
@@ -859,7 +748,7 @@ test fn witness_authorization_premised_on_absence_refuses_a_named_selector() -> 
 
 test fn witness_decision_bound_to_another_base_root_refuses() -> Bool {
   is_switch_refused_containing(
-    release_pair_selector_switch(
+    gunbc.live_deploy.release_pair_activation.release_pair_selector_switch(
       base_root: "/srv/other-deployment",
       decision: decision_a_to_b(),
       reading: sel_names(locus_a()),
@@ -870,83 +759,83 @@ test fn witness_decision_bound_to_another_base_root_refuses() -> Bool {
 }
 
 test fn witness_resume_published_restarts_only() -> Bool {
-  match release_pair_publication_resume(
+  match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
     receipt: receipt_present_obs(),
     member: member_verified_obs()
   ) {
-    ResumeRestartOnly { locus: l } => l == selection_b().locus
+    gunbc.live_deploy.release_pair_activation.ResumeRestartOnly { locus: l } => l == selection_b().locus
     _ => false
   }
 }
 
 test fn witness_resume_missing_member_materializes() -> Bool {
-  match release_pair_publication_resume(
+  match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
     receipt: receipt_present_obs(),
     member: member_absent_obs()
   ) {
-    ResumeMaterializeMember { locus: l } => l == selection_b().locus
+    gunbc.live_deploy.release_pair_activation.ResumeMaterializeMember { locus: l } => l == selection_b().locus
     _ => false
   }
 }
 
 test fn witness_resume_receipt_absent_completes_placement() -> Bool {
-  match release_pair_publication_resume(
+  match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_established_absent(),
     staging: staging_established_absent(),
     receipt: receipt_absent_obs(),
     member: member_verified_obs()
   ) {
-    ResumeCompletePlacement { locus: l } => l == selection_b().locus
+    gunbc.live_deploy.release_pair_activation.ResumeCompletePlacement { locus: l } => l == selection_b().locus
     _ => false
   }
 }
 
 test fn witness_resume_publishes_complete_pair_and_resumes_own_staging_rename() -> Bool {
-  match release_pair_publication_resume(
+  match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_established_absent(),
     staging: staging_established_absent(),
     receipt: receipt_present_obs(),
     member: member_verified_obs()
   ) {
-    ResumePublishThenRestart { locus: l } => l == selection_b().locus
+    gunbc.live_deploy.release_pair_activation.ResumePublishThenRestart { locus: l } => l == selection_b().locus
     _ => false
   }
-    && match release_pair_publication_resume(
+    && match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
          base_root: lab_base_root(),
          incoming: head_b(),
-         expected_digest: digest_b_hex() as NonEmptyStr,
+         expected_digest: digest_b_hex() as std.types.NonEmptyStr,
          reading: sel_established_absent(),
          staging: staging_names(selection_b().locus),
          receipt: receipt_present_obs(),
          member: member_verified_obs()
        ) {
-         ResumePublishThenRestart { locus: l } => l == selection_b().locus
+         gunbc.live_deploy.release_pair_activation.ResumePublishThenRestart { locus: l } => l == selection_b().locus
          _ => false
        }
 }
 
 test fn witness_resume_refuses_a_member_verified_under_another_selection() -> Bool {
   is_refused_containing(
-    release_pair_publication_resume(
+    gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
       base_root: lab_base_root(),
       incoming: head_b(),
-      expected_digest: digest_b_hex() as NonEmptyStr,
+      expected_digest: digest_b_hex() as std.types.NonEmptyStr,
       reading: sel_names(selection_b().locus),
       staging: staging_established_absent(),
       receipt: receipt_present_obs(),
@@ -958,10 +847,10 @@ test fn witness_resume_refuses_a_member_verified_under_another_selection() -> Bo
 
 test fn witness_resume_absent_receipt_refuses_a_member_from_another_selection() -> Bool {
   is_refused_containing(
-    release_pair_publication_resume(
+    gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
       base_root: lab_base_root(),
       incoming: head_b(),
-      expected_digest: digest_b_hex() as NonEmptyStr,
+      expected_digest: digest_b_hex() as std.types.NonEmptyStr,
       reading: sel_established_absent(),
       staging: staging_established_absent(),
       receipt: receipt_absent_obs(),
@@ -973,10 +862,10 @@ test fn witness_resume_absent_receipt_refuses_a_member_from_another_selection() 
 
 test fn witness_resume_absent_receipt_refuses_a_disagreeing_member() -> Bool {
   is_refused_containing(
-    release_pair_publication_resume(
+    gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
       base_root: lab_base_root(),
       incoming: head_b(),
-      expected_digest: digest_b_hex() as NonEmptyStr,
+      expected_digest: digest_b_hex() as std.types.NonEmptyStr,
       reading: sel_established_absent(),
       staging: staging_established_absent(),
       receipt: receipt_absent_obs(),
@@ -987,26 +876,26 @@ test fn witness_resume_absent_receipt_refuses_a_disagreeing_member() -> Bool {
 }
 
 test fn witness_resume_absent_receipt_with_absent_member_completes_placement() -> Bool {
-  match release_pair_publication_resume(
+  match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_established_absent(),
     staging: staging_established_absent(),
     receipt: receipt_absent_obs(),
     member: member_absent_obs()
   ) {
-    ResumeCompletePlacement { locus: l } => l == selection_b().locus
+    gunbc.live_deploy.release_pair_activation.ResumeCompletePlacement { locus: l } => l == selection_b().locus
     _ => false
   }
 }
 
 test fn witness_resume_refuses_foreign_and_unreadable_staging() -> Bool {
   is_refused_containing(
-    release_pair_publication_resume(
+    gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
       base_root: lab_base_root(),
       incoming: head_b(),
-      expected_digest: digest_b_hex() as NonEmptyStr,
+      expected_digest: digest_b_hex() as std.types.NonEmptyStr,
       reading: sel_established_absent(),
       staging: staging_names(locus_c()),
       receipt: receipt_present_obs(),
@@ -1015,10 +904,10 @@ test fn witness_resume_refuses_foreign_and_unreadable_staging() -> Bool {
     "not this release's own staged copy"
   )
     && is_refused_containing(
-      release_pair_publication_resume(
+      gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
         base_root: lab_base_root(),
         incoming: head_b(),
-        expected_digest: digest_b_hex() as NonEmptyStr,
+        expected_digest: digest_b_hex() as std.types.NonEmptyStr,
         reading: sel_established_absent(),
         staging: staging_unobservable(),
         receipt: receipt_present_obs(),
@@ -1029,37 +918,37 @@ test fn witness_resume_refuses_foreign_and_unreadable_staging() -> Bool {
 }
 
 test fn witness_resume_receipt_states_are_distinguished() -> Bool {
-  let unreadable_case = release_pair_publication_resume(
+  let unreadable_case = gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
     receipt: receipt_unreadable_obs(),
     member: member_verified_obs()
   )
-  let no_output_case = release_pair_publication_resume(
+  let no_output_case = gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
-    receipt: receipt_no_output_obs(),
+    receipt: receipt_empty_read_obs(),
     member: member_verified_obs()
   )
-  let disagree_case = release_pair_publication_resume(
+  let disagree_case = gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
     receipt: receipt_disagree_obs(),
     member: member_verified_obs()
   )
-  let malformed_case = release_pair_publication_resume(
+  let malformed_case = gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_names(selection_b().locus),
     staging: staging_established_absent(),
     receipt: receipt_malformed_obs(),
@@ -1073,12 +962,12 @@ test fn witness_resume_receipt_states_are_distinguished() -> Bool {
 
 test fn witness_resume_duplicate_receipt_refuses_via_original_observation() -> Bool {
   match receipt_duplicate_obs() {
-    ReceiptDisagrees { cause: cause } => (cause as String).contains(needle: "malformed")
+    gunbc.live_deploy.release_pair_activation.ReceiptDisagrees { cause: cause } => (cause as String).contains(needle: "malformed")
       && is_refused_containing(
-        release_pair_publication_resume(
+        gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
           base_root: lab_base_root(),
           incoming: head_b(),
-          expected_digest: digest_b_hex() as NonEmptyStr,
+          expected_digest: digest_b_hex() as std.types.NonEmptyStr,
           reading: sel_names(selection_b().locus),
           staging: staging_established_absent(),
           receipt: receipt_duplicate_obs(),
@@ -1092,10 +981,10 @@ test fn witness_resume_duplicate_receipt_refuses_via_original_observation() -> B
 
 test fn witness_resume_unverified_member_blocks_restart() -> Bool {
   is_refused_containing(
-    release_pair_publication_resume(
+    gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
       base_root: lab_base_root(),
       incoming: head_b(),
-      expected_digest: digest_b_hex() as NonEmptyStr,
+      expected_digest: digest_b_hex() as std.types.NonEmptyStr,
       reading: sel_names(selection_b().locus),
       staging: staging_established_absent(),
       receipt: receipt_present_obs(),
@@ -1104,10 +993,10 @@ test fn witness_resume_unverified_member_blocks_restart() -> Bool {
     "does not match"
   )
     && is_refused_containing(
-      release_pair_publication_resume(
+      gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
         base_root: lab_base_root(),
         incoming: head_b(),
-        expected_digest: digest_b_hex() as NonEmptyStr,
+        expected_digest: digest_b_hex() as std.types.NonEmptyStr,
         reading: sel_names(selection_b().locus),
         staging: staging_established_absent(),
         receipt: receipt_present_obs(),
@@ -1116,10 +1005,10 @@ test fn witness_resume_unverified_member_blocks_restart() -> Bool {
       "could not be verified"
     )
     && is_refused_containing(
-      release_pair_publication_resume(
+      gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
         base_root: lab_base_root(),
         incoming: head_b(),
-        expected_digest: digest_b_hex() as NonEmptyStr,
+        expected_digest: digest_b_hex() as std.types.NonEmptyStr,
         reading: sel_names(selection_b().locus),
         staging: staging_established_absent(),
         receipt: receipt_present_obs(),
@@ -1131,10 +1020,10 @@ test fn witness_resume_unverified_member_blocks_restart() -> Bool {
 
 test fn witness_resume_consumes_the_expected_digest() -> Bool {
   is_refused_containing(
-    release_pair_publication_resume(
+    gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
       base_root: lab_base_root(),
       incoming: head_b(),
-      expected_digest: digest_b_hex() as NonEmptyStr,
+      expected_digest: digest_b_hex() as std.types.NonEmptyStr,
       reading: sel_names(selection_b().locus),
       staging: staging_established_absent(),
       receipt: receipt_matching_under_wrong_expectation(),
@@ -1145,201 +1034,247 @@ test fn witness_resume_consumes_the_expected_digest() -> Bool {
 }
 
 test fn witness_resume_over_another_selection_hands_off_to_reconcile() -> Bool {
-  match release_pair_publication_resume(
+  match gunbc.live_deploy.release_pair_activation.release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
-    expected_digest: digest_b_hex() as NonEmptyStr,
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr,
     reading: sel_names(locus_c()),
     staging: staging_established_absent(),
     receipt: receipt_present_obs(),
     member: member_verified_obs()
   ) {
-    ResumeHandoffToReconcile {} => true
-    ResumeRefused { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.ResumeHandoffToReconcile {} => true
+    gunbc.live_deploy.release_pair_activation.ResumeRefused { cause: _ } => false
     _ => false
   }
 }
 
 test fn witness_candidate_requires_an_observed_selector() -> Bool {
-  is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_established_absent(), receipt_read: receipt_matching()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_hard_link(), receipt_read: receipt_matching()))
+  is_candidate_refused(gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_established_absent(), receipt_read: receipt_matching()))
+    && is_candidate_refused(gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_hard_link(), receipt_read: receipt_matching()))
 }
 
 test fn witness_a_locus_with_bs_receipt_refuses() -> Bool {
-  match release_pair_candidate_selection(
+  match gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(
     base_root: lab_base_root(),
     reading: sel_names(locus_a()),
     receipt_read: receipt_foreign_b_in_a()
   ) {
-    CandidateRefused { cause: cause } => (cause as String).contains(needle: "named for")
-    CandidateSelected { selection: _ } => false
+    gunbc.live_deploy.release_pair_activation.CandidateRefused { cause: cause } => (cause as String).contains(needle: "named for")
+    gunbc.live_deploy.release_pair_activation.CandidateSelected { selection: _ } => false
   }
 }
 
 test fn witness_foreign_root_selector_admits_nothing() -> Bool {
   let foreign = concat("/srv/another-deployment/releases/", head_b_hex())
-  match release_pair_locus_admission(base_root: lab_base_root(), path: foreign as NonEmptyStr) {
-    LocusRefused { cause: cause } =>
+  match gunbc.live_deploy.release_pair_activation.release_pair_locus_admission(base_root: lab_base_root(), path: foreign as std.types.NonEmptyStr) {
+    gunbc.live_deploy.release_pair_activation.LocusRefused { cause: cause } =>
       (cause as String).contains(needle: "outside the base root")
-        && is_candidate_refused(release_pair_candidate_selection(
+        && is_candidate_refused(gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(
              base_root: lab_base_root(),
              reading: sel_names(foreign),
              receipt_read: receipt_matching()
            ))
-    LocusAdmitted { head: _, locus: _ } => false
+    gunbc.live_deploy.release_pair_activation.LocusAdmitted { head: _, locus: _ } => false
   }
 }
 
 test fn witness_duplicate_conflicting_receipt_refuses_at_the_candidate() -> Bool {
-  is_candidate_refused(release_pair_candidate_selection(
+  is_candidate_refused(gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(
     base_root: lab_base_root(),
     reading: sel_names(selection_b().locus),
     receipt_read: receipt_duplicate_revision()
   ))
-    && is_candidate_refused(release_pair_candidate_selection(
+    && is_candidate_refused(gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(
       base_root: lab_base_root(),
       reading: sel_names(selection_b().locus),
       receipt_read: receipt_duplicate_digest()
     ))
-    && match release_pair_candidate_selection(
+    && match gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(
          base_root: lab_base_root(),
          reading: sel_names(selection_b().locus),
          receipt_read: receipt_matching()
        ) {
-         CandidateSelected { selection: s } => s.digest == digest_b_hex() as NonEmptyStr && s.head == head_b()
-         CandidateRefused { cause: _ } => false
+         gunbc.live_deploy.release_pair_activation.CandidateSelected { selection: s } => s.digest == digest_b_hex() as std.types.NonEmptyStr && s.head == head_b()
+         gunbc.live_deploy.release_pair_activation.CandidateRefused { cause: _ } => false
        }
 }
 
 test fn witness_malformed_or_unreadable_receipt_admits_no_candidate() -> Bool {
-  is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()))
-    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_no_output()))
+  let malformed_ok =
+    match gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()) {
+      gunbc.live_deploy.release_pair_activation.CandidateRefused { cause: cause } => (cause as String).contains(needle: "cannot be admitted")
+      gunbc.live_deploy.release_pair_activation.CandidateSelected { selection: _ } => false
+    }
+  let unreadable_ok =
+    match gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()) {
+      gunbc.live_deploy.release_pair_activation.CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "was refused")
+          && (cause as String).contains(needle: "permission denied")
+      gunbc.live_deploy.release_pair_activation.CandidateSelected { selection: _ } => false
+    }
+  let not_read_ok =
+    match gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_not_read()) {
+      gunbc.live_deploy.release_pair_activation.CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "was refused")
+          && (cause as String).contains(needle: "the receipt document was not read at the candidate locus")
+      gunbc.live_deploy.release_pair_activation.CandidateSelected { selection: _ } => false
+    }
+  let empty_read_ok =
+    match gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_empty_read()) {
+      gunbc.live_deploy.release_pair_activation.CandidateRefused { cause: cause } =>
+        (cause as String).contains(needle: "observed nothing")
+          && (cause as String).contains(needle: "was refused") == false
+      gunbc.live_deploy.release_pair_activation.CandidateSelected { selection: _ } => false
+    }
+  malformed_ok && unreadable_ok && not_read_ok && empty_read_ok
 }
 
 test fn witness_startup_binds_exe_roots_and_revision_from_one_selection() -> Bool {
   match admitted_b() {
-    StartupAdmissionBound { plan: plan, revision: revision } =>
+    gunbc.live_deploy.release_pair_activation.StartupAdmissionBound { plan: plan, revision: revision } =>
       plan.executable == selection_b().executable
         && plan.source_root == selection_b().source_root
         && plan.digest == selection_b().digest
         && revision == head_b()
-    StartupAdmissionRefused { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.StartupAdmissionRefused { cause: _ } => false
   }
 }
 
 test fn witness_unverified_executable_never_bounds_a_start() -> Bool {
-  match release_pair_startup_admission(
+  match gunbc.live_deploy.release_pair_activation.release_pair_startup_admission(
     candidate: candidate_b(),
-    verification: release_pair_executable_unverified(cause: "sha256sum was refused" as NonEmptyStr)
+    verification: gunbc.live_deploy.release_pair_activation.release_pair_executable_unverified(cause: "sha256sum was refused" as std.types.NonEmptyStr)
   ) {
-    StartupAdmissionRefused { cause: _ } => true
-    StartupAdmissionBound { plan: _, revision: _ } => false
+    gunbc.live_deploy.release_pair_activation.StartupAdmissionRefused { cause: _ } => true
+    gunbc.live_deploy.release_pair_activation.StartupAdmissionBound { plan: _, revision: _ } => false
   }
 }
 
 test fn witness_executable_must_be_the_admitted_member() -> Bool {
-  is_admission_refused(release_pair_startup_admission(
+  is_admission_refused(gunbc.live_deploy.release_pair_activation.release_pair_startup_admission(
       candidate: candidate_b(),
-      verification: release_pair_executable_verification(expected: digest_b_hex() as NonEmptyStr, observed: digest_c_hex() as NonEmptyStr)
+      verification: gunbc.live_deploy.release_pair_activation.release_pair_executable_verification(expected: digest_b_hex() as std.types.NonEmptyStr, observed: digest_c_hex() as std.types.NonEmptyStr)
     ))
-    && is_admission_refused(release_pair_startup_admission(
+    && is_admission_refused(gunbc.live_deploy.release_pair_activation.release_pair_startup_admission(
       candidate: candidate_b(),
-      verification: release_pair_executable_verification(expected: digest_c_hex() as NonEmptyStr, observed: digest_c_hex() as NonEmptyStr)
+      verification: gunbc.live_deploy.release_pair_activation.release_pair_executable_verification(expected: digest_c_hex() as std.types.NonEmptyStr, observed: digest_c_hex() as std.types.NonEmptyStr)
     ))
+}
+
+fn fixed_lab_accepts(root: String, digest: String) -> Bool {
+  let fixed = gunbc.live_deploy.release_pair_activation.InstanceActivationTarget {
+    head: head_b(), digest: digest_b_hex() as std.types.NonEmptyStr,
+    executable: "/lab/bin/gunbc", source_root: "/lab/source",
+  }
+  match observing("lab-start", 4321, "/lab/bin/gunbc", root,
+                  (std.optional.Present { value: digest as std.types.NonEmptyStr }), (std.optional.Present { value: head_b_hex() })) {
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+      match gunbc.live_deploy.release_pair_activation.instance_activation_verdict(expected: fixed, observed: o) {
+        ActivatedWithRevision { revision: r } => r == head_b()
+        _ => false
+      }
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => false
+  }
+}
+
+test fn fixed_lab_activation_requires_the_running_bytes_and_checkout() -> Bool {
+  fixed_lab_accepts(root: "/lab/source", digest: digest_b_hex())
+    && !fixed_lab_accepts(root: "/lab/source", digest: digest_c_hex())
+    && !fixed_lab_accepts(root: "/other", digest: digest_b_hex())
 }
 
 test fn witness_coherent_b_invocation_is_credited() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
-                  Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
-    ObservedMinted { observation: o } =>
-      match release_pair_activation_verdict(selection: selection_b(), observed: o) {
+                  (std.optional.Present { value: digest_b_hex() as std.types.NonEmptyStr }), (std.optional.Present { value: head_b_hex() })) {
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+      match gunbc.live_deploy.release_pair_activation.release_pair_activation_verdict(selection: selection_b(), observed: o) {
         ActivatedWithRevision { revision: r } => r == head_b()
         _ => false
       }
-    MintRefused { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => false
   }
 }
 
 test fn witness_running_a_is_refused_while_the_selection_is_b() -> Bool {
   match observing("service-start-4321", 4321, concat(locus_a(), "/gunbc"), selection_b().source_root,
-                  Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
-    ObservedMinted { observation: o } =>
-      match release_pair_activation_verdict(selection: selection_b(), observed: o) {
+                  (std.optional.Present { value: digest_b_hex() as std.types.NonEmptyStr }), (std.optional.Present { value: head_b_hex() })) {
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+      match gunbc.live_deploy.release_pair_activation.release_pair_activation_verdict(selection: selection_b(), observed: o) {
         Refused { cause: _ } => true
         _ => false
       }
-    MintRefused { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => false
   }
 }
 
 test fn witness_paths_agree_but_reports_a_credits_nothing() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
-                  Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_a_hex() }) {
-    ObservedMinted { observation: o } =>
-      match release_pair_activation_verdict(selection: selection_b(), observed: o) {
+                  (std.optional.Present { value: digest_b_hex() as std.types.NonEmptyStr }), (std.optional.Present { value: head_a_hex() })) {
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+      match gunbc.live_deploy.release_pair_activation.release_pair_activation_verdict(selection: selection_b(), observed: o) {
         Refused { cause: _ } => true
         ActivatedWithRevision { revision: _ } => false
         _ => false
       }
-    MintRefused { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => false
   }
 }
 
 test fn witness_unreported_revision_awaits_readiness_not_credited() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
-                  Present { value: digest_b_hex() as NonEmptyStr }, Absent) {
-    ObservedMinted { observation: o } =>
-      match release_pair_activation_verdict(selection: selection_b(), observed: o) {
+                  (std.optional.Present { value: digest_b_hex() as std.types.NonEmptyStr }), std.optional.Absent) {
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+      match gunbc.live_deploy.release_pair_activation.release_pair_activation_verdict(selection: selection_b(), observed: o) {
         ActivationPendingReadiness { reason: _ } => true
         ActivatedWithRevision { revision: _ } => false
         ActivationUndetermined { reason: _ } => false
         _ => false
       }
-    MintRefused { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => false
   }
 }
 
 test fn witness_observations_need_one_invocation_identity() -> Bool {
   is_mint_refused(observing("", 4321, selection_b().executable, selection_b().source_root,
-                            Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() }))
+                            std.optional.Present { value: digest_b_hex() as std.types.NonEmptyStr }, std.optional.Present { value: head_b_hex() }))
 }
 
 test fn witness_cross_invocation_readings_refuse_the_mint() -> Bool {
-  match release_pair_process_observation(
+  match gunbc.live_deploy.release_pair_activation.release_pair_process_observation(
     pid: 4321,
     exe: reading("service-start-1", selection_b().executable),
     cwd: reading("service-start-2", selection_b().source_root),
-    exe_digest: Present { value: reading("service-start-1", digest_b_hex()) },
-    reported_revision: Present { value: reading("service-start-1", head_b_hex()) }
+    exe_digest: (std.optional.Present { value: reading("service-start-1", digest_b_hex()) }),
+    reported_revision: (std.optional.Present { value: reading("service-start-1", head_b_hex()) })
   ) {
-    MintRefused { cause: cause } =>
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: cause } =>
       (cause as String).contains(needle: "different invocations")
-        && is_mint_refused(release_pair_process_observation(
+        && is_mint_refused(gunbc.live_deploy.release_pair_activation.release_pair_process_observation(
              pid: 4321,
              exe: reading("service-start-1", selection_b().executable),
              cwd: reading("service-start-1", selection_b().source_root),
-             exe_digest: Present { value: reading("service-start-2", digest_b_hex()) },
-             reported_revision: Present { value: reading("service-start-1", head_b_hex()) }
+             exe_digest: std.optional.Present { value: reading("service-start-2", digest_b_hex()) },
+             reported_revision: std.optional.Present { value: reading("service-start-1", head_b_hex()) }
            ))
-    ObservedMinted { observation: _ } => false
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: _ } => false
   }
 }
 
 test fn witness_disagreeing_executing_image_is_refused() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
-                  Present { value: digest_c_hex() as NonEmptyStr }, Present { value: head_b_hex() }) {
-    ObservedMinted { observation: o } =>
-      match release_pair_activation_verdict(selection: selection_b(), observed: o) {
+                  (std.optional.Present { value: digest_c_hex() as std.types.NonEmptyStr }), (std.optional.Present { value: head_b_hex() })) {
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+      match gunbc.live_deploy.release_pair_activation.release_pair_activation_verdict(selection: selection_b(), observed: o) {
         Refused { cause: _ } => true
         _ => false
       }
-    MintRefused { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => false
   }
 }
 
 test fn witness_placement_and_invocation_share_one_member_authority() -> Bool {
-  let binding = release_pair_member_binding(base_root: lab_base_root(), pair: pair_b())
+  let binding = gunbc.live_deploy.release_pair_delivery.release_pair_member_binding(base_root: lab_base_root(), pair: pair_b())
   binding.placed_member == selection_b().member
     && binding.placed_executable == selection_b().executable
     && binding.placed_source_root == selection_b().source_root
@@ -1347,7 +1282,7 @@ test fn witness_placement_and_invocation_share_one_member_authority() -> Bool {
 }
 
 test fn witness_launch_plan_is_one_projection_of_the_selection() -> Bool {
-  let plan = release_pair_launch_plan(selection: selection_b())
+  let plan = gunbc.live_deploy.release_pair_activation.release_pair_launch_plan(selection: selection_b())
   plan.executable == selection_b().executable
     && plan.source_root == selection_b().source_root
     && plan.digest == selection_b().digest
@@ -1355,61 +1290,98 @@ test fn witness_launch_plan_is_one_projection_of_the_selection() -> Bool {
 }
 
 test fn witness_process_read_commands_are_proc_observations() -> Bool {
-  let exe_cmd = release_pair_process_exe_command(pid: 4321)
-  let cwd_cmd = release_pair_process_cwd_command(pid: 4321)
-  exe_cmd.program == readlink_program()
-    && cwd_cmd.program == readlink_program()
-    && match release_pair_command_first_argument(cmd: exe_cmd) {
-         Present { value: e } => e == "/proc/4321/exe"
-         Absent => false
+  let exe_cmd = gunbc.live_deploy.release_pair_activation.release_pair_process_exe_command(pid: 4321)
+  let cwd_cmd = gunbc.live_deploy.release_pair_activation.release_pair_process_cwd_command(pid: 4321)
+  exe_cmd.program == extdeps.tools.gnu_coreutils.readlink_program()
+    && cwd_cmd.program == extdeps.tools.gnu_coreutils.readlink_program()
+    && match gunbc.live_deploy.release_pair_activation.release_pair_command_first_argument(cmd: exe_cmd) {
+         std.optional.Present { value: e } => e == "/proc/4321/exe"
+         std.optional.Absent => false
        }
-    && match release_pair_command_first_argument(cmd: cwd_cmd) {
-         Present { value: c } => c == "/proc/4321/cwd"
-         Absent => false
+    && match gunbc.live_deploy.release_pair_activation.release_pair_command_first_argument(cmd: cwd_cmd) {
+         std.optional.Present { value: c } => c == "/proc/4321/cwd"
+         std.optional.Absent => false
        }
 }
 
 test fn witness_process_pid_admits_only_kernel_digits() -> Bool {
-  match release_pair_process_pid(pid_text: "4321") {
-    Present { value: p } =>
+  match gunbc.live_deploy.release_pair_activation.release_pair_process_pid(pid_text: "4321") {
+    std.optional.Present { value: p } =>
       p == 4321
-        && match release_pair_process_pid(pid_text: "43a1") {
-             Absent => true
-             Present { value: _ } => false
+        && match gunbc.live_deploy.release_pair_activation.release_pair_process_pid(pid_text: "43a1") {
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
            }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_receipt_admission_is_stronger_than_presence() -> Bool {
-  let good = release_pair_receipt_admission(body: receipt_text(head_b_hex(), digest_b_hex()))
-  let duplicate = release_pair_receipt_admission(
+  let good = gunbc.live_deploy.release_pair_activation.release_pair_receipt_admission(body: receipt_text(head_b_hex(), digest_b_hex()))
+  let duplicate = gunbc.live_deploy.release_pair_activation.release_pair_receipt_admission(
     body: concat("candidate_revision=", concat(head_b_hex(),
       concat("\ncandidate_revision=", concat(head_a_hex(), concat("\ninstalled_digest=", digest_b_hex())))))
   )
-  let malformed = release_pair_receipt_admission(body: "candidate_revision=zzzz\ninstalled_digest=yyyy\n")
+  let malformed = gunbc.live_deploy.release_pair_activation.release_pair_receipt_admission(body: "candidate_revision=zzzz\ninstalled_digest=yyyy\n")
   match good {
-    ReceiptAdmitted { revision: r, digest: d } =>
+    gunbc.live_deploy.release_pair_activation.ReceiptAdmitted { revision: r, digest: d } =>
       r == head_b()
-        && d == digest_b_hex() as NonEmptyStr
+        && d == digest_b_hex() as std.types.NonEmptyStr
         && is_receipt_malformed(duplicate)
         && is_receipt_malformed(malformed)
-    ReceiptMalformed { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.ReceiptMalformed { cause: _ } => false
   }
 }
 
 test fn witness_one_admitted_invocation_end_to_end() -> Bool {
   match admitted_b() {
-    StartupAdmissionBound { plan: plan, revision: revision } =>
+    gunbc.live_deploy.release_pair_activation.StartupAdmissionBound { plan: plan, revision: revision } =>
       match observing("service-start-4321", 4321, plan.executable, plan.source_root,
-                      Present { value: plan.digest }, Present { value: revision }) {
-        ObservedMinted { observation: o } =>
-          match release_pair_activation_verdict(selection: selection_b(), observed: o) {
+                      (std.optional.Present { value: plan.digest }), (std.optional.Present { value: revision })) {
+        gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+          match gunbc.live_deploy.release_pair_activation.release_pair_activation_verdict(selection: selection_b(), observed: o) {
             ActivatedWithRevision { revision: credited } => credited == revision
             _ => false
           }
-        MintRefused { cause: _ } => false
+        gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => false
       }
-    StartupAdmissionRefused { cause: _ } => false
+    gunbc.live_deploy.release_pair_activation.StartupAdmissionRefused { cause: _ } => false
   }
+}
+
+test fn witness_receipt_admission_refuses_trailing_space_and_tab_via_observation_route() -> Bool {
+  let space_case = gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
+    presence: present(receipt_path_b()),
+    read: receipt_trailing_space(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
+  )
+  let tab_case = gunbc.live_deploy.release_pair_activation.release_pair_receipt_observation(
+    presence: present(receipt_path_b()),
+    read: receipt_trailing_tab(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as std.types.NonEmptyStr
+  )
+  match space_case {
+    gunbc.live_deploy.release_pair_activation.ReceiptDisagrees { cause: cause } =>
+      (cause as String).contains(needle: "malformed") &&
+        match tab_case {
+          gunbc.live_deploy.release_pair_activation.ReceiptDisagrees { cause: c2 } => (c2 as String).contains(needle: "malformed")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn witness_receipt_admission_refuses_trailing_space_and_tab_via_candidate_route() -> Bool {
+  is_candidate_refused(gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(
+    base_root: lab_base_root(),
+    reading: sel_names(selection_b().locus),
+    receipt_read: receipt_trailing_space()
+  )) &&
+    is_candidate_refused(gunbc.live_deploy.release_pair_activation.release_pair_candidate_selection(
+      base_root: lab_base_root(),
+      reading: sel_names(selection_b().locus),
+      receipt_read: receipt_trailing_tab()
+    ))
 }

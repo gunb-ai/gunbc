@@ -1,46 +1,35 @@
 module gunbc.machine_intake.arrival_subject
 
-import std.types { List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref }
-import product.host_identity { HostIdentity }
-import gunbc.auth.standing_operator_grant {
-  mtjade1_live_standing_grant,
-  srv15_live_standing_grant, standing_grant_covers, StandingGrantHost, StandingOperatorGrant, StandingGrantEffect,
-  StandingArrivalArchive, StandingArrivalFirmwareQualification,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_mtjade1, operator_host_srv15 }
-import gunbc.host.managed_host { managed_hosts }
 
 type ArrivalConvergePopulationRow {
-  host: HostIdentity
-  producer: DeclarationRef
-  grant: StandingOperatorGrant
+  host: product.host_identity.HostIdentity
+  producer: std.decl_ref.DeclarationRef
+  grant: gunbc.auth.standing_operator_grant.StandingOperatorGrant
 }
 
-data arrival_converge_population: List<ArrivalConvergePopulationRow> = [
+data arrival_converge_population: std.types.List<ArrivalConvergePopulationRow> = [
   ArrivalConvergePopulationRow {
-    host: operator_host_mtjade1,
-    producer: decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_mtjade1_arrival_prefix"),
-    grant: mtjade1_live_standing_grant,
+    host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4,
+    producer: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_mtjade1_arrival_prefix"),
+    grant: gunbc.auth.standing_operator_grant.mtjade1_live_standing_grant,
   },
   ArrivalConvergePopulationRow {
-    host: operator_host_srv15,
-    producer: decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_unit_prefix"),
-    grant: srv15_live_standing_grant,
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    producer: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "converge_arrival_unit_prefix"),
+    grant: gunbc.auth.standing_operator_grant.srv15_live_standing_grant,
   },
 ]
 
-data arrival_door_effects: List<StandingGrantEffect> = [StandingArrivalArchive, StandingArrivalFirmwareQualification]
+data arrival_door_effects: std.types.List<gunbc.auth.standing_operator_grant.StandingGrantEffect> = [gunbc.auth.standing_operator_grant.StandingArrivalArchive, gunbc.auth.standing_operator_grant.StandingArrivalFirmwareQualification]
 
-fn arrival_converge_subject_options() -> List<String> {
+fn arrival_converge_subject_options() -> std.types.List<String> {
   map(arrival_converge_population, r => r.host as String)
 }
 
 type ArrivalSubjectAdmitted sole_constructor {
-  wire: NonEmptyStr
-  host: HostIdentity
-  producer: DeclarationRef
+  wire: std.types.NonEmptyStr
+  host: product.host_identity.HostIdentity
+  producer: std.decl_ref.DeclarationRef
 }
 
 type ArrivalSubjectAdmission
@@ -49,28 +38,28 @@ type ArrivalSubjectAdmission
   | ArrivalSubjectIsManagedHostExecutorConfusion { wire: String }
   | ArrivalSubjectOutsideGrant { wire: String }
 
-fn arrival_population_row_in(population: List<ArrivalConvergePopulationRow>, wire: String) -> ArrivalConvergePopulationRow? {
+fn arrival_population_row_in(population: std.types.List<ArrivalConvergePopulationRow>, wire: String) -> ArrivalConvergePopulationRow? {
   filter(population, r => (r.host as String) == wire).first()
 }
 
 fn arrival_row_grant_covers_the_door(row: ArrivalConvergePopulationRow) -> Bool {
-  all(arrival_door_effects, e => standing_grant_covers(g: row.grant, scope: StandingGrantHost { host: row.host }, effect: e))
+  all(arrival_door_effects, e => gunbc.auth.standing_operator_grant.standing_grant_covers(g: row.grant, scope: gunbc.auth.standing_operator_grant.StandingGrantHost { host: row.host }, effect: e))
 }
 
 fn admit_arrival_subject_in(
-  population: List<ArrivalConvergePopulationRow>,
-  managed: List<HostIdentity>,
+  population: std.types.List<ArrivalConvergePopulationRow>,
+  managed: std.types.List<product.host_identity.HostIdentity>,
   wire: String,
 ) -> ArrivalSubjectAdmission {
   if any(managed, h => (h as String) == wire) {
     ArrivalSubjectIsManagedHostExecutorConfusion { wire: wire }
   } else {
     match arrival_population_row_in(population: population, wire: wire) {
-      Absent => ArrivalSubjectUnknown { wire: wire }
-      Present { value: row } =>
+      std.optional.Absent => ArrivalSubjectUnknown { wire: wire }
+      std.optional.Present { value: row } =>
         if arrival_row_grant_covers_the_door(row: row) {
           ArrivalSubjectInPopulation {
-            subject: ArrivalSubjectAdmitted { wire: row.host as NonEmptyStr, host: row.host, producer: row.producer },
+            subject: ArrivalSubjectAdmitted { wire: row.host as std.types.NonEmptyStr, host: row.host, producer: row.producer },
           }
         } else {
           ArrivalSubjectOutsideGrant { wire: wire }
@@ -82,7 +71,7 @@ fn admit_arrival_subject_in(
 fn admit_arrival_subject(wire: String) -> ArrivalSubjectAdmission {
   admit_arrival_subject_in(
     population: arrival_converge_population,
-    managed: map(managed_hosts(), m => m.host),
+    managed: map(gunbc.host.managed_host.managed_hosts(), m => m.host),
     wire: wire,
   )
 }

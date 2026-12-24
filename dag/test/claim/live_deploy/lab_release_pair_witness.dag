@@ -1,0 +1,78 @@
+module test.claim.live_deploy.lab_release_pair_witness
+
+
+data prior: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+data next: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data compiler: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+fn admits(row: gunbc.live_deploy.desired.DesiredDeployment, rev: String, sum: String) -> Bool {
+  match gunbc.live_deploy.lab_release_pair.lab_release_admit(row: row, revision: rev, digest: sum, previous: prior, previous_digest: compiler) {
+    gunbc.live_deploy.lab_release_pair.LabMoveAdmitted { move: _ } => true
+    gunbc.live_deploy.lab_release_pair.LabMoveRefused { reason: _ } => false
+  }
+}
+
+test fn a_new_lab_source_can_carry_the_same_verified_executable() -> Bool {
+  let row = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  admits(row: row, rev: next, sum: compiler)
+    && !admits(row: row, rev: prior, sum: compiler)
+    && !admits(row: row, rev: concat("../", next), sum: compiler)
+    && !admits(row: row, rev: next, sum: prior)
+    && !admits(row: gunbc.live_deploy.desired.srv1_production_desired_deployment(), rev: next, sum: compiler)
+    && !admits(row: gunbc.live_deploy.desired.srv2_deploy_desired_deployment(), rev: next, sum: compiler)
+}
+
+test fn the_lab_cannot_enter_automatic_discovery_and_still_requires_the_deployment_lease() -> Bool {
+  let row = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let root = row.instance.instance_root as String
+  let child = std.optional.Present { value: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_value as String }
+  row.pair_delivery == gunbc.live_deploy.spec.OperatorAdmittedPair { base_root: root as std.types.NonEmptyStr }
+    && !gunbc.live_deploy.release_pair_deliver_cli.release_pair_automatic_delivery_allowed(instance: row.instance, base_root: root, serve_unit: row.names.unit_name as String)
+    && gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_gate_decision(marker: std.optional.Absent, mode: row.pair_delivery) == gunbc.live_deploy.deployment_execution_lease.GateOuterWrap {}
+    && gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_gate_decision(marker: child, mode: row.pair_delivery) == gunbc.live_deploy.deployment_execution_lease.GateAdmitChild {}
+}
+
+test fn the_two_launch_plans_share_the_admitted_selector_and_keep_their_listeners() -> Bool {
+  let row = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let dashboard = gunbc.live_deploy.lab_release_pair.lab_pair_drop_in(row: row, revision: next as std.types.CommitSha, agent: false)
+  let agent = gunbc.live_deploy.lab_release_pair.lab_pair_drop_in(row: row, revision: next as std.types.CommitSha, agent: true)
+  let socket = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_agent_door_socket(instance: row.instance)
+  all([dashboard, agent], text =>
+    std.algebra.string_contains(s: text, pattern: concat("Environment=GUNBC_PAIR_LAUNCH_BASE_ROOT=", row.instance.instance_root as String))
+      && std.algebra.string_contains(s: text, pattern: concat("Environment=GUNBC_PAIR_DELIVER_SERVE_BINARY=", row.instance.serve_binary as String))
+      && std.algebra.string_contains(s: text, pattern: "\nExecStart=\nExecStart=/bin/sh -c ")
+      && std.algebra.string_contains(s: text, pattern: "release_pair_launch_admit_cli")
+      && std.algebra.string_contains(s: text, pattern: "gunbc_pair_launch_bin=\"$$0\"")
+      && !std.algebra.string_contains(s: text, pattern: next))
+    && std.algebra.string_contains(s: dashboard, pattern: "\"handler=roadmap_serve_handle_srv1_lab\"")
+    && std.algebra.string_contains(s: dashboard, pattern: "\"listener=tcp:0.0.0.0:18081\"")
+    && std.algebra.string_contains(s: agent, pattern: "\"handler=roadmap_serve_handle_srv1_lab_agent_door\"")
+    && std.algebra.string_contains(s: agent, pattern: concat("listener=unix:", socket as String))
+    && std.algebra.string_contains(s: dashboard, pattern: "\"cpu_limit_ms=30000\"")
+    && std.algebra.string_contains(s: dashboard, pattern: "\"wall_limit_ms=120000\"")
+    && std.algebra.string_contains(s: agent, pattern: "\"cpu_limit_ms=900000\"")
+    && std.algebra.string_contains(s: agent, pattern: "\"wall_limit_ms=1200000\"")
+}
+
+test fn both_directions_use_the_exact_predecessor_and_reject_a_foreign_selection() -> Bool {
+  let row = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  match gunbc.live_deploy.lab_release_pair.lab_release_admit(row: row, revision: next, digest: compiler, previous: prior, previous_digest: compiler) {
+    gunbc.live_deploy.lab_release_pair.LabMoveRefused { reason: _ } => false
+    gunbc.live_deploy.lab_release_pair.LabMoveAdmitted { move } => {
+      let a = move.before.locus as std.types.NonEmptyStr
+      let b = move.after.locus as std.types.NonEmptyStr
+      let from_a = gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: a }
+      let from_b = gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: b }
+      let root = row.instance.instance_root as String as std.types.NonEmptyStr
+      gunbc.live_deploy.lab_release_pair.lab_pair_selector_decision(move: move, reading: from_a, rollback: false)
+        == gunbc.live_deploy.release_pair_activation.PublicationAuthorized { base_root: root, incoming_locus: b, judged_against: gunbc.live_deploy.release_pair_activation.JudgedAgainstCurrent { locus: a } }
+        && gunbc.live_deploy.lab_release_pair.lab_pair_selector_decision(move: move, reading: from_b, rollback: true)
+          == gunbc.live_deploy.release_pair_activation.PublicationAuthorized { base_root: root, incoming_locus: a, judged_against: gunbc.live_deploy.release_pair_activation.JudgedAgainstCurrent { locus: b } }
+        && all([from_b, gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: "/missing" as std.types.NonEmptyStr }, gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: "/other" as std.types.NonEmptyStr }], reading =>
+          match gunbc.live_deploy.lab_release_pair.lab_pair_selector_decision(move: move, reading: reading, rollback: false) {
+            gunbc.live_deploy.release_pair_activation.PublicationUnauthorized { cause: _ } => true
+            _ => false
+          })
+    }
+  }
+}

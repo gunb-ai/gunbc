@@ -1,229 +1,223 @@
 module gunbc.serving.serving_benchmark_run_receipt
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat, nat_max, nat_min }
-import std.optional { Present, Absent }
-import std.algebra { skip }
-import std.content_hash { Sha256Digest }
-import std.decimal { ExactDecimal, exact_decimal_sub, ExactDifference, ExactDifferenceUnrepresentable, ExactDifferenceOperandScaleRefused }
-import std.measure {
-  TokenCount, token_count, token_count_value, ByteSize, Mebibyte, Milliwatt, Watt, Hertz, Celsius, Bandwidth, Millicore,
-  HardwareThreadCount, Microsecond, microsecond, microsecond_count, millisecond_count, milli_per_unit, basis_point_count,
-  MilliTokensPerSecond, milli_tokens_per_second, EventsPerHour, events_per_hour, millicore, byte_size, byte_size_count,
-}
-import product.host_identity { HostIdentity }
-import extdeps.linux.proc_cpuinfo { CpuModelReading }
-import extdeps.uri { Uri }
-import extdeps.storage.types { PcieLink }
-import extdeps.nvidia.management_library { NvmlClocksEventMask }
-import extdeps.strata.serve_flags { StrataServeFlags }
-import extdeps.gpu_bench.request_v2 { GpuBenchPhasePrime, GpuBenchPhaseWarm, GpuBenchPhaseShort, GpuBenchRequestOk, GpuBenchRequestError }
-import extdeps.gpu_bench.request_v4 { GpuBenchRequestV4 }
-import gunbc.serving.serving_benchmark { ServingBenchmarkVersion }
 
 type ServingEnginePatch {
-  location: NonEmptyStr
-  digest: Sha256Digest
+  location: std.types.NonEmptyStr
+  digest: std.content_hash.Sha256Digest
 }
 
 type ServingEngineBuild {
-  upstream: Uri
-  base_commit: NonEmptyStr
-  patches: List<ServingEnginePatch>
-  binary: Sha256Digest
+  upstream: extdeps.uri.Uri
+  base_commit: std.types.NonEmptyStr
+  patches: std.types.List<ServingEnginePatch>
+  binary: std.content_hash.Sha256Digest
 }
 
 type ServingEngineCell
-  = StrataEngineCell { build: ServingEngineBuild, flags: StrataServeFlags }
+  = StrataEngineCell { build: ServingEngineBuild, flags: extdeps.strata.serve_flags.StrataServeFlags }
 
 type ServingArtifactFile {
-  name: NonEmptyStr
-  digest: Sha256Digest
+  name: std.types.NonEmptyStr
+  digest: std.content_hash.Sha256Digest
 }
 
 type ServingArtifact {
-  name: NonEmptyStr
-  quantization: NonEmptyStr
-  files: List<ServingArtifactFile>
+  name: std.types.NonEmptyStr
+  quantization: std.types.NonEmptyStr
+  files: std.types.List<ServingArtifactFile>
 }
 
 type ObservedCpu {
-  model: CpuModelReading
-  logical_cpus: HardwareThreadCount
+  model: extdeps.linux.proc_cpuinfo.CpuModelReading
+  logical_cpus: std.measure.HardwareThreadCount
 }
 
 type ObservedGpu {
-  name: NonEmptyStr
-  uuid: NonEmptyStr
-  vbios: NonEmptyStr
-  driver: NonEmptyStr
-  memory: Mebibyte
-  power_limit: Milliwatt
-  link_max: PcieLink
+  name: std.types.NonEmptyStr
+  uuid: std.types.NonEmptyStr
+  vbios: std.types.NonEmptyStr
+  driver: std.types.NonEmptyStr
+  memory: std.measure.Mebibyte
+  power_limit: std.measure.Milliwatt
+  link_max: extdeps.storage.types.PcieLink
 }
 
 type ServingTopology {
-  engines: Nat
-  gpus_per_engine: Nat
+  engines: std.nat.Nat
+  gpus_per_engine: std.nat.Nat
 }
 
 type ServingCellIdentity {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   cpu: ObservedCpu
-  memory: ByteSize
-  gpus: List<ObservedGpu>
+  memory: std.measure.ByteSize
+  gpus: std.types.List<ObservedGpu>
   engine: ServingEngineCell
   artifact: ServingArtifact
   topology: ServingTopology
 }
 
 type GpuLevelTelemetry {
-  uuid: NonEmptyStr
-  power_mean: Milliwatt
-  power_peak: Milliwatt
-  sm_clock_mean: Hertz
-  memory_clock_mean: Hertz
-  temperature_peak: Celsius
-  clocks_events: NvmlClocksEventMask
-  link_observed: PcieLink
-  pcie_rx_mean: Bandwidth
-  pcie_tx_mean: Bandwidth
+  uuid: std.types.NonEmptyStr
+  power_mean: std.measure.Milliwatt
+  power_peak: std.measure.Milliwatt
+  sm_clock_mean: std.measure.Hertz
+  memory_clock_mean: std.measure.Hertz
+  temperature_peak: std.measure.Celsius
+  clocks_events: extdeps.nvidia.management_library.NvmlClocksEventMask
+  link_observed: extdeps.storage.types.PcieLink
+  pcie_rx_mean: std.measure.Bandwidth
+  pcie_tx_mean: std.measure.Bandwidth
 }
 
 type WallPowerReading
-  = WallPowerMetered { mean: Watt }
+  = WallPowerMetered { mean: std.measure.Watt }
   | WallPowerUnmetered
 
 type LevelTelemetry {
-  active: Nat
-  gpus: List<GpuLevelTelemetry>
+  active: std.nat.Nat
+  gpus: std.types.List<GpuLevelTelemetry>
   wall_power: WallPowerReading
 }
 
 type ServingBenchmarkRunObservation {
   cell: ServingCellIdentity
-  requests: List<GpuBenchRequestV4>
-  telemetry: List<LevelTelemetry>
+  requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>
+  telemetry: std.types.List<LevelTelemetry>
 }
 
 type ServingBenchmarkGap
   = GapNoGpu
-  | GapTopologyDoesNotCoverGpus { engines: Nat, gpus_per_engine: Nat, gpus: Nat }
+  | GapTopologyDoesNotCoverGpus { engines: std.nat.Nat, gpus_per_engine: std.nat.Nat, gpus: std.nat.Nat }
   | GapPoolWorkersUnpinned
   | GapSessionTextsNotDistinct
   | GapRunMixesKitRuns
   | GapShortPhaseInRun
-  | GapRequestFailed { round: Nat, session: Nat }
-  | GapTokensUnread { round: Nat, session: Nat }
-  | GapFirstTokenUnread { round: Nat, session: Nat }
-  | GapTimestampsUnordered { round: Nat, session: Nat }
-  | GapRetainedSessions { observed: Nat }
-  | GapPrimeCount { observed: Nat }
-  | GapPrimeContextOutsideBand { session: Nat, prompt: TokenCount }
-  | GapMaxTokens { round: Nat, observed: TokenCount }
-  | GapToolDelta { round: Nat, session: Nat }
-  | GapLevelNotInVersion { active: Nat }
-  | GapLevelRounds { active: Nat, observed: Nat }
-  | GapRoundSize { round: Nat, active: Nat, observed: Nat }
-  | GapSubmissionSpread { round: Nat, spread: Microsecond }
-  | GapEmptyWindow { round: Nat }
-  | GapTelemetryMissing { active: Nat }
-  | GapTelemetryGpus { active: Nat }
-  | GapEngineCountersUnread { round: Nat, session: Nat }
-  | GapEngineCountersCoverOneEngine { engines: Nat }
+  | GapRequestFailed { round: std.nat.Nat, session: std.nat.Nat }
+  | GapTokensUnread { round: std.nat.Nat, session: std.nat.Nat }
+  | GapFirstTokenUnread { round: std.nat.Nat, session: std.nat.Nat }
+  | GapTimestampsUnordered { round: std.nat.Nat, session: std.nat.Nat }
+  | GapRetainedSessions { observed: std.nat.Nat }
+  | GapPrimeCount { observed: std.nat.Nat }
+  | GapPrimeContextOutsideBand { session: std.nat.Nat, prompt: std.measure.TokenCount }
+  | GapMaxTokens { round: std.nat.Nat, observed: std.measure.TokenCount }
+  | GapToolDelta { round: std.nat.Nat, session: std.nat.Nat }
+  | GapLevelNotInVersion { active: std.nat.Nat }
+  | GapLevelRounds { active: std.nat.Nat, observed: std.nat.Nat }
+  | GapRoundSize { round: std.nat.Nat, active: std.nat.Nat, observed: std.nat.Nat }
+  | GapSubmissionSpread { round: std.nat.Nat, spread: std.measure.Microsecond }
+  | GapEmptyWindow { round: std.nat.Nat }
+  | GapTelemetryMissing { active: std.nat.Nat }
+  | GapTelemetryGpus { active: std.nat.Nat }
+  | GapEngineCountersUnread { round: std.nat.Nat, session: std.nat.Nat }
+  | GapEngineCountersCoverOneEngine { engines: std.nat.Nat }
 
 type ServingLevelResult {
-  active: Nat
-  rounds: Nat
-  generated: TokenCount
-  completed_turns: Nat
-  window: Microsecond
-  aggregate_end_to_end: MilliTokensPerSecond
-  decode_median: MilliTokensPerSecond
-  completed_turns_per_hour: EventsPerHour
-  engine_cpu_busy: Millicore
-  engine_memory_current_max: ByteSize
+  active: std.nat.Nat
+  rounds: std.nat.Nat
+  generated: std.measure.TokenCount
+  completed_turns: std.nat.Nat
+  window: std.measure.Microsecond
+  aggregate_end_to_end: std.measure.MilliTokensPerSecond
+  decode_median: std.measure.MilliTokensPerSecond
+  completed_turns_per_hour: std.measure.EventsPerHour
+  engine_cpu_busy: std.measure.Millicore
+  engine_memory_current_max: std.measure.ByteSize
 }
 
 type ServingBenchmarkRunReceipt {
-  version: ServingBenchmarkVersion
+  version: gunbc.serving.serving_benchmark.ServingBenchmarkVersion
   cell: ServingCellIdentity
-  requests: List<GpuBenchRequestV4>
-  telemetry: List<LevelTelemetry>
+  requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>
+  telemetry: std.types.List<LevelTelemetry>
 }
 
 type ServingBenchmarkRunAdmission
-  = ServingBenchmarkRunAdmitted { receipt: ServingBenchmarkRunReceipt, levels: List<ServingLevelResult> }
-  | ServingBenchmarkRunRefused { gaps: List<ServingBenchmarkGap> }
+  = ServingBenchmarkRunAdmitted { receipt: ServingBenchmarkRunReceipt, levels: std.types.List<ServingLevelResult> }
+  | ServingBenchmarkRunRefused { gaps: std.types.List<ServingBenchmarkGap> }
 
-fn micro_scale(fraction_digits: Nat) -> Nat {
+fn micro_scale(fraction_digits: std.nat.Nat) -> std.nat.Nat {
   if fraction_digits == 0 { 1 } else { 10 * micro_scale(fraction_digits: fraction_digits - 1) }
 }
 
-fn micros_of_seconds(d: ExactDecimal) -> Microsecond? {
+fn micros_of_seconds(d: std.decimal.ExactDecimal) -> std.measure.Microsecond? {
   if d.units < 0 {
     none
   } else if d.fraction_digits <= 6 {
-    Present { value: microsecond(count: d.units * micro_scale(fraction_digits: 6 - d.fraction_digits)) }
+    match std.checked_arithmetic.checked_int_to_nat(n: 6 - d.fraction_digits) {
+      std.optional.Absent => none
+      std.optional.Present { value: scale_pow } =>
+        match std.checked_arithmetic.checked_int_to_nat(n: d.units * micro_scale(fraction_digits: scale_pow)) {
+          std.optional.Absent => none
+          std.optional.Present { value: count } => std.optional.Present { value: std.measure.microsecond(count: count) }
+        }
+    }
   } else {
-    Present { value: microsecond(count: d.units / micro_scale(fraction_digits: d.fraction_digits - 6)) }
+    match std.checked_arithmetic.checked_int_to_nat(n: d.fraction_digits - 6) {
+      std.optional.Absent => none
+      std.optional.Present { value: scale_pow } =>
+        match std.checked_arithmetic.checked_int_to_nat(n: d.units / micro_scale(fraction_digits: scale_pow)) {
+          std.optional.Absent => none
+          std.optional.Present { value: count } => std.optional.Present { value: std.measure.microsecond(count: count) }
+        }
+    }
   }
 }
 
-fn micros_since(origin: ExactDecimal, t: ExactDecimal) -> Microsecond? {
-  match exact_decimal_sub(a: t, b: origin) {
-    ExactDifference { value: d } => micros_of_seconds(d: d)
-    ExactDifferenceUnrepresentable { cause: _ } => none
-    ExactDifferenceOperandScaleRefused { observed_fraction_digits: _ } => none
+fn micros_since(origin: std.decimal.ExactDecimal, t: std.decimal.ExactDecimal) -> std.measure.Microsecond? {
+  match std.decimal.exact_decimal_sub(a: t, b: origin) {
+    std.decimal.ExactDifference { value: d } => micros_of_seconds(d: d)
+    std.decimal.ExactDifferenceUnrepresentable { cause: _ } => none
+    std.decimal.ExactDifferenceOperandScaleRefused { observed_fraction_digits: _ } => none
   }
 }
 
-fn earliest_start(requests: List<GpuBenchRequestV4>) -> ExactDecimal? {
+fn earliest_start(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.decimal.ExactDecimal? {
   match get(xs: requests, index: 0) {
-    Absent => none
-    Present { value: first } => Present {
+    std.optional.Absent => none
+    std.optional.Present { value: first } => std.optional.Present {
       value: fold(requests, init: first.t_start, f: (best, r) => match micros_since(origin: r.t_start, t: best) {
-        Present { value: _ } => r.t_start
-        Absent => best
+        std.optional.Present { value: _ } => r.t_start
+        std.optional.Absent => best
       })
     }
   }
 }
 
 type TimedRequest {
-  round: Nat
-  n_active: Nat
-  session: Nat
+  round: std.nat.Nat
+  n_active: std.nat.Nat
+  session: std.nat.Nat
   prime: Bool
-  max_tokens: TokenCount
-  prompt: Nat
-  completion: Nat
-  started: Microsecond
-  first_token: Microsecond
-  completed: Microsecond
-  engine_cpu_start: Microsecond
-  engine_cpu_end: Microsecond
-  engine_memory_start: ByteSize
-  engine_memory_end: ByteSize
+  max_tokens: std.measure.TokenCount
+  prompt: std.nat.Nat
+  completion: std.nat.Nat
+  started: std.measure.Microsecond
+  first_token: std.measure.Microsecond
+  completed: std.measure.Microsecond
+  engine_cpu_start: std.measure.Microsecond
+  engine_cpu_end: std.measure.Microsecond
+  engine_memory_start: std.measure.ByteSize
+  engine_memory_end: std.measure.ByteSize
 }
 
 type EngineCounters {
-  cpu_start: Microsecond
-  cpu_end: Microsecond
-  memory_start: ByteSize
-  memory_end: ByteSize
+  cpu_start: std.measure.Microsecond
+  cpu_end: std.measure.Microsecond
+  memory_start: std.measure.ByteSize
+  memory_end: std.measure.ByteSize
 }
 
-fn engine_counters(r: GpuBenchRequestV4) -> EngineCounters? {
+fn engine_counters(r: extdeps.gpu_bench.request_v4.GpuBenchRequestV4) -> EngineCounters? {
   match r.engine.cpu_usage_start {
-    Absent => none
-    Present { value: cs } => match r.engine.cpu_usage_end {
-      Absent => none
-      Present { value: ce } => match r.engine.memory_current_start {
-        Absent => none
-        Present { value: ms } => match r.engine.memory_current_end {
-          Absent => none
-          Present { value: me } => Present { value: EngineCounters { cpu_start: cs, cpu_end: ce, memory_start: ms, memory_end: me } }
+    std.optional.Absent => none
+    std.optional.Present { value: cs } => match r.engine.cpu_usage_end {
+      std.optional.Absent => none
+      std.optional.Present { value: ce } => match r.engine.memory_current_start {
+        std.optional.Absent => none
+        std.optional.Present { value: ms } => match r.engine.memory_current_end {
+          std.optional.Absent => none
+          std.optional.Present { value: me } => std.optional.Present { value: EngineCounters { cpu_start: cs, cpu_end: ce, memory_start: ms, memory_end: me } }
         }
       }
     }
@@ -234,45 +228,45 @@ type TimedRead
   = TimedRead { request: TimedRequest }
   | TimedRefused { gap: ServingBenchmarkGap }
 
-fn is_prime(r: GpuBenchRequestV4) -> Bool {
+fn is_prime(r: extdeps.gpu_bench.request_v4.GpuBenchRequestV4) -> Bool {
   match r.phase {
-    GpuBenchPhasePrime => true
-    GpuBenchPhaseWarm => false
-    GpuBenchPhaseShort => false
+    extdeps.gpu_bench.request_v2.GpuBenchPhasePrime => true
+    extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm => false
+    extdeps.gpu_bench.request_v2.GpuBenchPhaseShort => false
   }
 }
 
-fn timed_request(origin: ExactDecimal, r: GpuBenchRequestV4) -> TimedRead {
+fn timed_request(origin: std.decimal.ExactDecimal, r: extdeps.gpu_bench.request_v4.GpuBenchRequestV4) -> TimedRead {
   match r.status {
-    GpuBenchRequestError { detail: _ } => TimedRefused { gap: GapRequestFailed { round: r.round, session: r.session } }
-    GpuBenchRequestOk =>
+    extdeps.gpu_bench.request_v2.GpuBenchRequestError { detail: _ } => TimedRefused { gap: GapRequestFailed { round: r.round, session: r.session } }
+    extdeps.gpu_bench.request_v2.GpuBenchRequestOk =>
       match r.prompt_tokens {
-        Absent => TimedRefused { gap: GapTokensUnread { round: r.round, session: r.session } }
-        Present { value: p } => match r.completion_tokens {
-          Absent => TimedRefused { gap: GapTokensUnread { round: r.round, session: r.session } }
-          Present { value: c } => match r.t_first {
-            Absent => TimedRefused { gap: GapFirstTokenUnread { round: r.round, session: r.session } }
-            Present { value: tf } =>
+        std.optional.Absent => TimedRefused { gap: GapTokensUnread { round: r.round, session: r.session } }
+        std.optional.Present { value: p } => match r.completion_tokens {
+          std.optional.Absent => TimedRefused { gap: GapTokensUnread { round: r.round, session: r.session } }
+          std.optional.Present { value: c } => match r.t_first {
+            std.optional.Absent => TimedRefused { gap: GapFirstTokenUnread { round: r.round, session: r.session } }
+            std.optional.Present { value: tf } =>
               match micros_since(origin: origin, t: r.t_start) {
-                Absent => TimedRefused { gap: GapTimestampsUnordered { round: r.round, session: r.session } }
-                Present { value: s } => match micros_since(origin: r.t_start, t: tf) {
-                  Absent => TimedRefused { gap: GapTimestampsUnordered { round: r.round, session: r.session } }
-                  Present { value: to_first } => match micros_since(origin: tf, t: r.t_end) {
-                    Absent => TimedRefused { gap: GapTimestampsUnordered { round: r.round, session: r.session } }
-                    Present { value: to_end } => match engine_counters(r: r) {
-                    Absent => TimedRefused { gap: GapEngineCountersUnread { round: r.round, session: r.session } }
-                    Present { value: eng } => TimedRead {
+                std.optional.Absent => TimedRefused { gap: GapTimestampsUnordered { round: r.round, session: r.session } }
+                std.optional.Present { value: s } => match micros_since(origin: r.t_start, t: tf) {
+                  std.optional.Absent => TimedRefused { gap: GapTimestampsUnordered { round: r.round, session: r.session } }
+                  std.optional.Present { value: to_first } => match micros_since(origin: tf, t: r.t_end) {
+                    std.optional.Absent => TimedRefused { gap: GapTimestampsUnordered { round: r.round, session: r.session } }
+                    std.optional.Present { value: to_end } => match engine_counters(r: r) {
+                    std.optional.Absent => TimedRefused { gap: GapEngineCountersUnread { round: r.round, session: r.session } }
+                    std.optional.Present { value: eng } => TimedRead {
                       request: TimedRequest {
                         round: r.round,
                         n_active: r.n_active,
                         session: r.session,
                         prime: is_prime(r: r),
                         max_tokens: r.max_tokens,
-                        prompt: token_count_value(t: p),
-                        completion: token_count_value(t: c),
+                        prompt: std.measure.token_count_value(t: p),
+                        completion: std.measure.token_count_value(t: c),
                         started: s,
-                        first_token: microsecond(count: microsecond_count(m: s) + microsecond_count(m: to_first)),
-                        completed: microsecond(count: microsecond_count(m: s) + microsecond_count(m: to_first) + microsecond_count(m: to_end)),
+                        first_token: std.measure.microsecond(count: std.measure.microsecond_count(m: s) + std.measure.microsecond_count(m: to_first)),
+                        completed: std.measure.microsecond(count: std.measure.microsecond_count(m: s) + std.measure.microsecond_count(m: to_first) + std.measure.microsecond_count(m: to_end)),
                         engine_cpu_start: eng.cpu_start,
                         engine_cpu_end: eng.cpu_end,
                         engine_memory_start: eng.memory_start,
@@ -290,96 +284,96 @@ fn timed_request(origin: ExactDecimal, r: GpuBenchRequestV4) -> TimedRead {
 }
 
 type TimedFold {
-  requests: List<TimedRequest>
-  gaps: List<ServingBenchmarkGap>
+  requests: std.types.List<TimedRequest>
+  gaps: std.types.List<ServingBenchmarkGap>
 }
 
-fn timed_requests(requests: List<GpuBenchRequestV4>) -> TimedFold {
+fn timed_requests(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> TimedFold {
   match earliest_start(requests: requests) {
-    Absent => TimedFold { requests: [], gaps: [] }
-    Present { value: origin } =>
+    std.optional.Absent => TimedFold { requests: [], gaps: [] }
+    std.optional.Present { value: origin } =>
       {
         let reads = map(requests, r => timed_request(origin: origin, r: r))
         TimedFold {
-          requests: flat_map(reads, t => match t { TimedRead { request: q } => [q], TimedRefused { gap: _ } => [] as List<TimedRequest> }),
-          gaps: flat_map(reads, t => match t { TimedRead { request: _ } => [] as List<ServingBenchmarkGap>, TimedRefused { gap: g } => [g] }),
+          requests: flat_map(reads, t => match t { TimedRead { request: q } => [q], TimedRefused { gap: _ } => [] as std.types.List<TimedRequest> }),
+          gaps: flat_map(reads, t => match t { TimedRead { request: _ } => [] as std.types.List<ServingBenchmarkGap>, TimedRefused { gap: g } => [g] }),
         }
       }
   }
 }
 
 type DistinctScan {
-  values: List<Nat>
-  last: Nat
+  values: std.types.List<std.nat.Nat>
+  last: std.nat.Nat
   seen: Bool
 }
 
-fn distinct_ascending(xs: List<Nat>) -> List<Nat> {
+fn distinct_ascending(xs: std.types.List<std.nat.Nat>) -> std.types.List<std.nat.Nat> {
   fold(sort_by(xs, x => x), init: DistinctScan { values: [], last: 0, seen: false }, f: (acc, x) =>
     if acc.seen && acc.last == x { acc } else { DistinctScan { values: acc.values |> list_push(x), last: x, seen: true } }).values
 }
 
-fn measured_round_numbers(requests: List<TimedRequest>, active: Nat, warmup: Nat) -> List<Nat> {
+fn measured_round_numbers(requests: std.types.List<TimedRequest>, active: std.nat.Nat, warmup: std.nat.Nat) -> std.types.List<std.nat.Nat> {
   round_numbers(requests: requests, active: active) |> skip(n: warmup)
 }
 
-fn round_numbers(requests: List<TimedRequest>, active: Nat) -> List<Nat> {
+fn round_numbers(requests: std.types.List<TimedRequest>, active: std.nat.Nat) -> std.types.List<std.nat.Nat> {
   distinct_ascending(xs: map(requests |> filter(r => !r.prime && r.n_active == active), r => r.round))
 }
 
-fn round_requests(requests: List<TimedRequest>, round: Nat) -> List<TimedRequest> {
+fn round_requests(requests: std.types.List<TimedRequest>, round: std.nat.Nat) -> std.types.List<TimedRequest> {
   requests |> filter(r => !r.prime && r.round == round)
 }
 
-fn us(t: Microsecond) -> Nat {
-  microsecond_count(m: t)
+fn us(t: std.measure.Microsecond) -> std.nat.Nat {
+  std.measure.microsecond_count(m: t)
 }
 
-fn round_last_start(rs: List<TimedRequest>) -> Microsecond {
-  microsecond(count: fold(rs, init: 0, f: (acc, r) => nat_max(a: acc, b: us(t: r.started))))
+fn round_last_start(rs: std.types.List<TimedRequest>) -> std.measure.Microsecond {
+  std.measure.microsecond(count: fold(rs, init: 0, f: (acc, r) => std.nat.nat_max(a: acc, b: us(t: r.started))))
 }
 
-fn round_last_completion(rs: List<TimedRequest>) -> Microsecond {
-  microsecond(count: fold(rs, init: 0, f: (acc, r) => nat_max(a: acc, b: us(t: r.completed))))
+fn round_last_completion(rs: std.types.List<TimedRequest>) -> std.measure.Microsecond {
+  std.measure.microsecond(count: fold(rs, init: 0, f: (acc, r) => std.nat.nat_max(a: acc, b: us(t: r.completed))))
 }
 
-fn round_submission(rs: List<TimedRequest>) -> Microsecond {
-  microsecond(count: fold(rs, init: us(t: round_last_start(rs: rs)), f: (acc, r) => nat_min(a: acc, b: us(t: r.started))))
+fn round_submission(rs: std.types.List<TimedRequest>) -> std.measure.Microsecond {
+  std.measure.microsecond(count: fold(rs, init: us(t: round_last_start(rs: rs)), f: (acc, r) => std.nat.nat_min(a: acc, b: us(t: r.started))))
 }
 
-fn round_window(rs: List<TimedRequest>) -> Microsecond {
-  microsecond(count: us(t: round_last_completion(rs: rs)) - us(t: round_submission(rs: rs)))
+fn round_window(rs: std.types.List<TimedRequest>) -> std.measure.Microsecond {
+  std.measure.microsecond(count: us(t: round_last_completion(rs: rs)) - us(t: round_submission(rs: rs)))
 }
 
-fn round_spread(rs: List<TimedRequest>) -> Microsecond {
-  microsecond(count: us(t: round_last_start(rs: rs)) - us(t: round_submission(rs: rs)))
+fn round_spread(rs: std.types.List<TimedRequest>) -> std.measure.Microsecond {
+  std.measure.microsecond(count: us(t: round_last_start(rs: rs)) - us(t: round_submission(rs: rs)))
 }
 
-fn round_engine_cpu(rs: List<TimedRequest>) -> Microsecond {
-  let last = fold(rs, init: 0, f: (acc, r) => nat_max(a: acc, b: us(t: r.engine_cpu_end)))
-  let first = fold(rs, init: last, f: (acc, r) => nat_min(a: acc, b: us(t: r.engine_cpu_start)))
-  microsecond(count: last - first)
+fn round_engine_cpu(rs: std.types.List<TimedRequest>) -> std.measure.Microsecond {
+  let last = fold(rs, init: 0, f: (acc, r) => std.nat.nat_max(a: acc, b: us(t: r.engine_cpu_end)))
+  let first = fold(rs, init: last, f: (acc, r) => std.nat.nat_min(a: acc, b: us(t: r.engine_cpu_start)))
+  std.measure.microsecond(count: last - first)
 }
 
-fn request_decode_milli_tps(r: TimedRequest) -> Nat? {
+fn request_decode_milli_tps(r: TimedRequest) -> std.nat.Nat? {
   let span = us(t: r.completed) - us(t: r.first_token)
   if r.completion < 2 || span == 0 {
     none
   } else {
-    Present { value: ((r.completion - 1) * 1000000000) / span }
+    std.optional.Present { value: ((r.completion - 1) * 1000000000) / span }
   }
 }
 
 type NthScan {
-  index: Nat
-  value: Nat
+  index: std.nat.Nat
+  value: std.nat.Nat
 }
 
-fn nth_or_zero(xs: List<Nat>, i: Nat) -> Nat {
+fn nth_or_zero(xs: std.types.List<std.nat.Nat>, i: std.nat.Nat) -> std.nat.Nat {
   fold(xs, init: NthScan { index: 0, value: 0 }, f: (acc, x) => NthScan { index: acc.index + 1, value: if acc.index == i { x } else { acc.value } }).value
 }
 
-fn median_of(values: List<Nat>) -> Nat {
+fn median_of(values: std.types.List<std.nat.Nat>) -> std.nat.Nat {
   let sorted = sort_by(values, v => v)
   let n = count(sorted)
   (nth_or_zero(xs: sorted, i: (n - 1) / 2) + nth_or_zero(xs: sorted, i: n / 2)) / 2
@@ -387,14 +381,14 @@ fn median_of(values: List<Nat>) -> Nat {
 
 type LevelRead
   = LevelRead { result: ServingLevelResult }
-  | LevelRefused { gaps: List<ServingBenchmarkGap> }
+  | LevelRefused { gaps: std.types.List<ServingBenchmarkGap> }
 
-fn serving_level_result(requests: List<TimedRequest>, active: Nat, warmup: Nat) -> LevelRead {
+fn serving_level_result(requests: std.types.List<TimedRequest>, active: std.nat.Nat, warmup: std.nat.Nat) -> LevelRead {
   let rounds = measured_round_numbers(requests: requests, active: active, warmup: warmup)
   let size_gaps = flat_map(rounds, n =>
-    if count(round_requests(requests: requests, round: n)) == active { [] as List<ServingBenchmarkGap> } else { [GapRoundSize { round: n, active: active, observed: count(round_requests(requests: requests, round: n)) }] })
+    if count(round_requests(requests: requests, round: n)) == active { [] as std.types.List<ServingBenchmarkGap> } else { [GapRoundSize { round: n, active: active, observed: count(round_requests(requests: requests, round: n)) }] })
   let window_gaps = flat_map(rounds, n =>
-    if us(t: round_window(rs: round_requests(requests: requests, round: n))) == 0 { [GapEmptyWindow { round: n }] } else { [] as List<ServingBenchmarkGap> })
+    if us(t: round_window(rs: round_requests(requests: requests, round: n))) == 0 { [GapEmptyWindow { round: n }] } else { [] as std.types.List<ServingBenchmarkGap> })
   let gaps = concat(size_gaps, window_gaps)
   if count(rounds) == 0 {
     LevelRefused { gaps: [GapLevelRounds { active: active, observed: 0 }] }
@@ -406,31 +400,31 @@ fn serving_level_result(requests: List<TimedRequest>, active: Nat, warmup: Nat) 
     let window = fold(rounds, init: 0, f: (acc, n) => acc + us(t: round_window(rs: round_requests(requests: requests, round: n))))
     let cpu = fold(rounds, init: 0, f: (acc, n) => acc + us(t: round_engine_cpu(rs: round_requests(requests: requests, round: n))))
     let decodes = flat_map(warm, r => match request_decode_milli_tps(r: r) {
-      Present { value: v } => [v]
-      Absent => [] as List<Nat>
+      std.optional.Present { value: v } => [v]
+      std.optional.Absent => [] as std.types.List<std.nat.Nat>
     })
     LevelRead {
       result: ServingLevelResult {
         active: active,
         rounds: count(rounds),
-        generated: token_count(count: generated),
+        generated: std.measure.token_count(count: generated),
         completed_turns: count(warm),
-        window: microsecond(count: window),
-        aggregate_end_to_end: milli_tokens_per_second(count: (generated * 1000000000) / window),
-        decode_median: milli_tokens_per_second(count: median_of(values: decodes)),
-        completed_turns_per_hour: events_per_hour(count: (count(warm) * 3600000000) / window),
-        engine_cpu_busy: millicore(count: (cpu * milli_per_unit()) / window),
-        engine_memory_current_max: byte_size(count: fold(warm, init: 0, f: (acc, r) => nat_max(a: acc, b: nat_max(a: byte_size_count(b: r.engine_memory_start), b: byte_size_count(b: r.engine_memory_end))))),
+        window: std.measure.microsecond(count: window),
+        aggregate_end_to_end: std.measure.milli_tokens_per_second(count: (generated * 1000000000) / window),
+        decode_median: std.measure.milli_tokens_per_second(count: median_of(values: decodes)),
+        completed_turns_per_hour: std.measure.events_per_hour(count: (count(warm) * 3600000000) / window),
+        engine_cpu_busy: std.measure.millicore(count: (cpu * std.measure.milli_per_unit()) / window),
+        engine_memory_current_max: std.measure.byte_size(count: fold(warm, init: 0, f: (acc, r) => std.nat.nat_max(a: acc, b: std.nat.nat_max(a: std.measure.byte_size_count(b: r.engine_memory_start), b: std.measure.byte_size_count(b: r.engine_memory_end))))),
       }
     }
   }
 }
 
-fn observed_levels(requests: List<TimedRequest>) -> List<Nat> {
+fn observed_levels(requests: std.types.List<TimedRequest>) -> std.types.List<std.nat.Nat> {
   distinct_ascending(xs: map(requests |> filter(r => !r.prime), r => r.n_active))
 }
 
-fn identity_gaps(cell: ServingCellIdentity) -> List<ServingBenchmarkGap> {
+fn identity_gaps(cell: ServingCellIdentity) -> std.types.List<ServingBenchmarkGap> {
   let gpus = count(cell.gpus)
   let no_gpu = if gpus == 0 { [GapNoGpu] } else { [] }
   let topology = if cell.topology.engines * cell.topology.gpus_per_engine == gpus && gpus > 0 { [] } else {
@@ -438,82 +432,82 @@ fn identity_gaps(cell: ServingCellIdentity) -> List<ServingBenchmarkGap> {
   }
   let pool = match cell.engine {
     StrataEngineCell { build: _, flags: f } => match f.launch.pool_workers {
-      Present { value: _ } => []
-      Absent => [GapPoolWorkersUnpinned]
+      std.optional.Present { value: _ } => []
+      std.optional.Absent => [GapPoolWorkersUnpinned]
     }
   }
   let one_engine = if cell.topology.engines == 1 { [] } else { [GapEngineCountersCoverOneEngine { engines: cell.topology.engines }] }
   concat(concat(concat(no_gpu, topology), pool), one_engine)
 }
 
-fn digest_eq(a: Sha256Digest, b: Sha256Digest) -> Bool {
+fn digest_eq(a: std.content_hash.Sha256Digest, b: std.content_hash.Sha256Digest) -> Bool {
   (a.hex as String) == (b.hex as String)
 }
 
-fn session_text_gaps(requests: List<GpuBenchRequestV4>) -> List<ServingBenchmarkGap> {
+fn session_text_gaps(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<ServingBenchmarkGap> {
   let primes = requests |> filter(r => is_prime(r: r))
   if any(primes, p => count(primes |> filter(q => digest_eq(a: p.messages_sha256, b: q.messages_sha256))) > 1) { [GapSessionTextsNotDistinct] } else { [] }
 }
 
-fn run_shape_gaps(requests: List<GpuBenchRequestV4>) -> List<ServingBenchmarkGap> {
+fn run_shape_gaps(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<ServingBenchmarkGap> {
   let mixed = match get(xs: requests, index: 0) {
-    Absent => false
-    Present { value: first } => any(requests, r => r.run != first.run)
+    std.optional.Absent => false
+    std.optional.Present { value: first } => any(requests, r => r.run != first.run)
   }
   let short = any(requests, r => match r.phase {
-    GpuBenchPhaseShort => true
-    GpuBenchPhasePrime => false
-    GpuBenchPhaseWarm => false
+    extdeps.gpu_bench.request_v2.GpuBenchPhaseShort => true
+    extdeps.gpu_bench.request_v2.GpuBenchPhasePrime => false
+    extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm => false
   })
   concat(if mixed { [GapRunMixesKitRuns] } else { [] }, if short { [GapShortPhaseInRun] } else { [] })
 }
 
-fn within_band(observed: Nat, target: Nat, band_bp: Nat) -> Bool {
+fn within_band(observed: std.nat.Nat, target: std.nat.Nat, band_bp: std.nat.Nat) -> Bool {
   let slack = (target * band_bp) / 10000
   observed + slack >= target && observed <= target + slack
 }
 
-fn workload_gaps(version: ServingBenchmarkVersion, requests: List<GpuBenchRequestV4>, timed: List<TimedRequest>) -> List<ServingBenchmarkGap> {
+fn workload_gaps(version: gunbc.serving.serving_benchmark.ServingBenchmarkVersion, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>, timed: std.types.List<TimedRequest>) -> std.types.List<ServingBenchmarkGap> {
   let w = version.workload
   let retained = map(distinct_ascending(xs: map(requests, r => r.retained)) |> filter(n => n != w.retained_sessions), n => GapRetainedSessions { observed: n })
   let primes = timed |> filter(r => r.prime)
   let prime_count = if count(requests |> filter(r => is_prime(r: r))) == w.retained_sessions { [] } else { [GapPrimeCount { observed: count(requests |> filter(r => is_prime(r: r))) }] }
-  let band = map(primes |> filter(r => !within_band(observed: r.prompt, target: token_count_value(t: w.retained_context), band_bp: basis_point_count(bp: w.retained_context_band))),
-    r => GapPrimeContextOutsideBand { session: r.session, prompt: token_count(count: r.prompt) })
-  let max_tokens = map(timed |> filter(r => !r.prime && token_count_value(t: r.max_tokens) != token_count_value(t: w.max_output)),
+  let band = map(primes |> filter(r => !within_band(observed: r.prompt, target: std.measure.token_count_value(t: w.retained_context), band_bp: std.measure.basis_point_count(bp: w.retained_context_band))),
+    r => GapPrimeContextOutsideBand { session: r.session, prompt: std.measure.token_count(count: r.prompt) })
+  let max_tokens = map(timed |> filter(r => !r.prime && std.measure.token_count_value(t: r.max_tokens) != std.measure.token_count_value(t: w.max_output)),
     r => GapMaxTokens { round: r.round, observed: r.max_tokens })
   let levels = map(observed_levels(requests: timed) |> filter(n => !any(w.active_levels, l => l == n)), n => GapLevelNotInVersion { active: n })
   let rounds = flat_map(w.active_levels, n =>
-    if count(round_numbers(requests: timed, active: n)) == w.warmup_rounds_per_level + w.rounds_per_level { [] as List<ServingBenchmarkGap> } else { [GapLevelRounds { active: n, observed: count(round_numbers(requests: timed, active: n)) }] })
-  let spread_bound = millisecond_count(m: w.submission_spread_bound) * milli_per_unit()
+    if count(round_numbers(requests: timed, active: n)) == w.warmup_rounds_per_level + w.rounds_per_level { [] as std.types.List<ServingBenchmarkGap> } else { [GapLevelRounds { active: n, observed: count(round_numbers(requests: timed, active: n)) }] })
+  let spread_bound = std.measure.millisecond_count(m: w.submission_spread_bound) * std.measure.milli_per_unit()
   let spread = flat_map(w.active_levels, n => flat_map(round_numbers(requests: timed, active: n), k =>
-    if us(t: round_spread(rs: round_requests(requests: timed, round: k))) <= spread_bound { [] as List<ServingBenchmarkGap> } else { [GapSubmissionSpread { round: k, spread: round_spread(rs: round_requests(requests: timed, round: k)) }] }))
+    if us(t: round_spread(rs: round_requests(requests: timed, round: k))) <= spread_bound { [] as std.types.List<ServingBenchmarkGap> } else { [GapSubmissionSpread { round: k, spread: round_spread(rs: round_requests(requests: timed, round: k)) }] }))
   concat(concat(concat(concat(concat(concat(concat(retained, prime_count), band), max_tokens), levels), rounds), spread), tool_delta_gaps(version: version, timed: timed))
 }
 
-fn previous_in_session(timed: List<TimedRequest>, r: TimedRequest) -> TimedRequest? {
+fn previous_in_session(timed: std.types.List<TimedRequest>, r: TimedRequest) -> TimedRequest? {
   let warm_before = timed |> filter(e => e.session == r.session && !e.prime && e.round < r.round)
   match get(xs: reverse(sort_by(warm_before, e => e.round)), index: 0) {
-    Present { value: e } => Present { value: e }
-    Absent => get(xs: timed |> filter(e => e.session == r.session && e.prime), index: 0)
+    std.optional.Present { value: e } => std.optional.Present { value: e }
+    std.optional.Absent => get(xs: timed |> filter(e => e.session == r.session && e.prime), index: 0)
   }
 }
 
-fn tool_delta_gaps(version: ServingBenchmarkVersion, timed: List<TimedRequest>) -> List<ServingBenchmarkGap> {
-  let delta = token_count_value(t: version.workload.tool_delta)
-  let allowance = token_count_value(t: version.workload.tool_delta_template_allowance)
+fn tool_delta_gaps(version: gunbc.serving.serving_benchmark.ServingBenchmarkVersion, timed: std.types.List<TimedRequest>) -> std.types.List<ServingBenchmarkGap> {
+  let delta = std.measure.token_count_value(t: version.workload.tool_delta)
+  let allowance = std.measure.token_count_value(t: version.workload.tool_delta_template_allowance)
   flat_map(timed |> filter(r => !r.prime), r => match previous_in_session(timed: timed, r: r) {
-    Absent => [GapToolDelta { round: r.round, session: r.session }]
-    Present { value: p } =>
-      if r.prompt >= p.prompt + delta && r.prompt <= p.prompt + delta + p.completion + allowance { [] as List<ServingBenchmarkGap> } else { [GapToolDelta { round: r.round, session: r.session }] }
+    std.optional.Absent => [GapToolDelta { round: r.round, session: r.session }]
+    std.optional.Present { value: p } =>
+      if r.prompt >= p.prompt + delta && r.prompt <= p.prompt + delta + p.completion + allowance { [] as std.types.List<ServingBenchmarkGap> } else { [GapToolDelta { round: r.round, session: r.session }] }
   })
 }
 
-fn telemetry_gaps(version: ServingBenchmarkVersion, cell: ServingCellIdentity, telemetry: List<LevelTelemetry>) -> List<ServingBenchmarkGap> {
+fn telemetry_gaps(version: gunbc.serving.serving_benchmark.ServingBenchmarkVersion, cell: ServingCellIdentity, telemetry: std.types.List<LevelTelemetry>) -> std.types.List<ServingBenchmarkGap> {
   flat_map(version.workload.active_levels, n => match get(xs: telemetry |> filter(t => t.active == n), index: 0) {
-    Absent => [GapTelemetryMissing { active: n }]
-    Present { value: t } =>
-      if count(t.gpus) == count(cell.gpus) && all_gpus_covered(cell: cell, t: t) { [] as List<ServingBenchmarkGap> } else { [GapTelemetryGpus { active: n }] }
+    std.optional.Absent => [GapTelemetryMissing { active: n }]
+    std.optional.Present { value: t } =>
+      if count(t.gpus) == count(cell.gpus) && all_gpus_covered(cell: cell, t: t) { [] as std.types.List<ServingBenchmarkGap> } else { [GapTelemetryGpus { active: n }] }
   })
 }
 
@@ -521,20 +515,20 @@ fn all_gpus_covered(cell: ServingCellIdentity, t: LevelTelemetry) -> Bool {
   count(cell.gpus |> filter(g => any(t.gpus, s => (s.uuid as String) == (g.uuid as String)))) == count(cell.gpus)
 }
 
-fn level_results(version: ServingBenchmarkVersion, timed: List<TimedRequest>) -> LevelFold {
+fn level_results(version: gunbc.serving.serving_benchmark.ServingBenchmarkVersion, timed: std.types.List<TimedRequest>) -> LevelFold {
   let reads = map(version.workload.active_levels, n => serving_level_result(requests: timed, active: n, warmup: version.workload.warmup_rounds_per_level))
   LevelFold {
-    results: flat_map(reads, l => match l { LevelRead { result: r } => [r], LevelRefused { gaps: _ } => [] as List<ServingLevelResult> }),
-    gaps: flat_map(reads, l => match l { LevelRead { result: _ } => [] as List<ServingBenchmarkGap>, LevelRefused { gaps: g } => g }),
+    results: flat_map(reads, l => match l { LevelRead { result: r } => [r], LevelRefused { gaps: _ } => [] as std.types.List<ServingLevelResult> }),
+    gaps: flat_map(reads, l => match l { LevelRead { result: _ } => [] as std.types.List<ServingBenchmarkGap>, LevelRefused { gaps: g } => g }),
   }
 }
 
 type LevelFold {
-  results: List<ServingLevelResult>
-  gaps: List<ServingBenchmarkGap>
+  results: std.types.List<ServingLevelResult>
+  gaps: std.types.List<ServingBenchmarkGap>
 }
 
-fn admit_serving_benchmark_run(version: ServingBenchmarkVersion, observation: ServingBenchmarkRunObservation) -> ServingBenchmarkRunAdmission {
+fn admit_serving_benchmark_run(version: gunbc.serving.serving_benchmark.ServingBenchmarkVersion, observation: ServingBenchmarkRunObservation) -> ServingBenchmarkRunAdmission {
   let timed = timed_requests(requests: observation.requests)
   let levels = level_results(version: version, timed: timed.requests)
   let gaps = concat(concat(concat(concat(concat(concat(
@@ -558,4 +552,19 @@ fn admit_serving_benchmark_run(version: ServingBenchmarkVersion, observation: Se
   } else {
     ServingBenchmarkRunRefused { gaps: gaps }
   }
+}
+
+fn group_milliwatts(telemetry: std.types.List<LevelTelemetry>, active: std.nat.Nat) -> Int {
+  let rows = filter(telemetry, t => t.active == active)
+  if count(rows) != 1 { 0 } else {
+    fold(rows, init: 0, f: (acc, t) =>
+      if any(t.gpus, g => std.measure.milliwatt_count(w: g.power_mean) == 0 || count(filter(t.gpus, other => other.uuid == g.uuid)) != 1) { 0 }
+      else { fold(t.gpus, init: acc, f: (total, g) => total + std.measure.milliwatt_count(w: g.power_mean)) })
+  }
+}
+
+fn group_energy_text(telemetry: std.types.List<LevelTelemetry>, active: std.nat.Nat, window_us: Int, tokens: Int) -> String {
+  let mw = group_milliwatts(telemetry: telemetry, active: active)
+  if mw <= 0 || window_us <= 0 || tokens <= 0 { " gpu_energy=unread" }
+  else { join([" gpu_group_mean_mW=", to_string(mw), " gpu_estimated_mJ_per_generated_token=", to_string(mw * window_us / (1000000 * tokens))], "") }
 }

@@ -1,24 +1,18 @@
 module test.claim.compile_pool_ensure_wiring_witness
 
-import gunbc.host.host_toolchain_ensure { host_toolchain_ensure_effect, CompilePool }
-import gunbc.host.host_compile_pool_provision {
-  provision_compile_pool_effect_for_host,
-  provision_compile_pool_routes_through_host_effect_apply,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_compile_pool_kind_produces_the_effect() -> Bool {
-  match host_toolchain_ensure_effect(kind: CompilePool, host: "srv1" as HostIdentity) {
+  match gunbc.host.host_toolchain_ensure.host_toolchain_ensure_effect(kind: gunbc.host.host_toolchain_ensure.CompilePool, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     EnsureCompilePoolSlice {} => true
     _ => false
   }
 }
 
 test fn witness_production_entry_point_selects_the_compile_pool_effect() -> Bool {
-  match provision_compile_pool_effect_for_host(host: "srv1" as HostIdentity) {
-    EnsureCompilePoolSlice {} => provision_compile_pool_routes_through_host_effect_apply()
+  match gunbc.host.host_compile_pool_provision.provision_compile_pool_effect_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    EnsureCompilePoolSlice {} => gunbc.host.host_compile_pool_provision.provision_compile_pool_routes_through_host_effect_apply()
     _ => false
   }
 }

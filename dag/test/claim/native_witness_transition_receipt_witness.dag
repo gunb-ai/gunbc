@@ -1,28 +1,18 @@
 module test.claim.native_witness_transition_receipt_witness
 
-import std.decl_ref { decl_ref }
-import std.types { Bool, Int, String }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
-import gunbc.roadmap.roadmap_model { RoadmapNodeIdentity }
-import gunbc.open_node_partial_evidence { OpenNodePartialEvidenceReceipt }
-import gunbc.native_witness_transition_receipt {
-  native_at_small_scale_transition_receipt,
-}
-import test.claim.native_cache_measurement_preconditions_witness {
-  selected_logic_cutover_evidence_holds,
-}
+
 
 fn planted_receipt(
   identity: String,
   merge_commit: String,
   evaluated_head: String,
-) -> OpenNodePartialEvidenceReceipt {
-  OpenNodePartialEvidenceReceipt {
-    node: identity as RoadmapNodeIdentity,
+) -> gunbc.open_node_partial_evidence.OpenNodePartialEvidenceReceipt {
+  gunbc.open_node_partial_evidence.OpenNodePartialEvidenceReceipt {
+    node: identity as gunbc.planning.piece.MintedIdentity,
     landed_pull_request: 1,
     landed_merge_commit: merge_commit,
     evaluated_head: evaluated_head,
-    executed_evidence: decl_ref(
+    executed_evidence: std.decl_ref.decl_ref(
       module_path: "test.claim.native_witness_transition_receipt_witness",
       decl_name: "planted_receipt",
     ),
@@ -30,13 +20,13 @@ fn planted_receipt(
 }
 
 fn declared_nodes_carrying_identity(identity: String) -> Int {
-  declared_roadmap_nodes()
+  gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
     |> filter(n => (n.identity as String) == identity)
     |> count
 }
 
 test fn receipt_subject_joins_exactly_one_declared_roadmap_node() -> Bool {
-  let receipt = native_at_small_scale_transition_receipt()
+  let receipt = gunbc.native_witness_transition_receipt.native_at_small_scale_transition_receipt()
   return declared_nodes_carrying_identity(identity: receipt.node as String) == 1
 }
 
@@ -47,7 +37,7 @@ test fn a_fabricated_subject_identity_joins_no_declared_node() -> Bool {
 }
 
 fn citation_names_the_imported_evidence_symbol(
-  receipt: OpenNodePartialEvidenceReceipt,
+  receipt: gunbc.open_node_partial_evidence.OpenNodePartialEvidenceReceipt,
 ) -> Bool {
   let cited_module = receipt.executed_evidence.module_path as String
   let cited_decl = receipt.executed_evidence.decl_name as String
@@ -58,19 +48,19 @@ fn citation_names_the_imported_evidence_symbol(
 fn receipt_citing(
   module_path: String,
   decl_name: String,
-) -> OpenNodePartialEvidenceReceipt {
-  OpenNodePartialEvidenceReceipt {
-    node: "rn_2I5K7M9O1Q3R6T8V0W2X4Y7Z9A1C" as RoadmapNodeIdentity,
+) -> gunbc.open_node_partial_evidence.OpenNodePartialEvidenceReceipt {
+  gunbc.open_node_partial_evidence.OpenNodePartialEvidenceReceipt {
+    node: "rn_2I5K7M9O1Q3R6T8V0W2X4Y7Z9A1C" as gunbc.planning.piece.MintedIdentity,
     landed_pull_request: 1,
     landed_merge_commit: "1ebff27f1e538a06edbaf6a1871bff4c10887b39",
     evaluated_head: "2f9e780e6d2130680c4d9fb49739bf0c6cc7c746",
-    executed_evidence: decl_ref(module_path: module_path, decl_name: decl_name),
+    executed_evidence: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
   }
 }
 
 test fn cited_evidence_declaration_names_the_imported_symbol() -> Bool {
   return citation_names_the_imported_evidence_symbol(
-    receipt: native_at_small_scale_transition_receipt(),
+    receipt: gunbc.native_witness_transition_receipt.native_at_small_scale_transition_receipt(),
   )
 }
 
@@ -90,5 +80,5 @@ test fn a_citation_drifted_from_the_imported_symbol_is_rejected() -> Bool {
 }
 
 test fn cited_evidence_declaration_is_an_executing_witness() -> Bool {
-  return selected_logic_cutover_evidence_holds()
+  return test.claim.native_cache_measurement_preconditions_witness.selected_logic_cutover_evidence_holds()
 }

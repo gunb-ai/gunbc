@@ -1,18 +1,5 @@
 module gunbc.output_policy
 
-import extdeps.github.log_annotations { neutralize_workflow_commands, subject_text_line_guard }
-import std.observation {
-  ObservationGrain,
-  BatchGrain,
-  ObservationEventClass,
-  ClassDone,
-  ClassFailed,
-  ObservationDensity,
-  RoutineCollapsible,
-  SummaryAlwaysShown,
-  AnomalyExpanded,
-  observation_class_density,
-}
 
 type Verbosity = Quiet | Normal | Verbose
 
@@ -30,6 +17,7 @@ type OutputDecision = Suppressed | Condensed | Full
 
 type OutputChannel
   = Diagnostic
+  | AdvisoryDiagnostic
   | ClaimResult
   | Progress
   | ShellTrace
@@ -53,6 +41,7 @@ fn resolve_verbosity(env: VerbosityEnv) -> Verbosity {
 fn channel_decision(channel: OutputChannel, verbosity: Verbosity) -> OutputDecision {
   match channel {
     Diagnostic => Full
+    AdvisoryDiagnostic => Full
     ClaimResult => match verbosity {
       Quiet => Suppressed
       Normal => Full
@@ -78,17 +67,18 @@ fn channel_decision(channel: OutputChannel, verbosity: Verbosity) -> OutputDecis
 
 type ChannelPolicy {
   diagnostic: OutputDecision
+  advisory_diagnostic: OutputDecision
   claim_result: OutputDecision
   progress: OutputDecision
   shell_trace: OutputDecision
   instrumentation: OutputDecision
-  routine_rollup_grain: ObservationGrain?
+  routine_rollup_grain: std.observation.ObservationGrain?
 }
 
-fn routine_rollup_grain_for(verbosity: Verbosity) -> ObservationGrain? {
+fn routine_rollup_grain_for(verbosity: Verbosity) -> std.observation.ObservationGrain? {
   match verbosity {
-    Quiet => Present { value: BatchGrain }
-    Normal => Present { value: BatchGrain }
+    Quiet => Present { value: std.observation.BatchGrain }
+    Normal => Present { value: std.observation.BatchGrain }
     Verbose => none
   }
 }
@@ -105,6 +95,7 @@ fn routine_rollup_folds(verbose: Bool, quiet: Bool) -> Bool {
 fn channel_policy(verbosity: Verbosity) -> ChannelPolicy {
   ChannelPolicy {
     diagnostic: channel_decision(channel: Diagnostic, verbosity: verbosity)
+    advisory_diagnostic: channel_decision(channel: AdvisoryDiagnostic, verbosity: verbosity)
     claim_result: channel_decision(channel: ClaimResult, verbosity: verbosity)
     progress: channel_decision(channel: Progress, verbosity: verbosity)
     shell_trace: channel_decision(channel: ShellTrace, verbosity: verbosity)
@@ -115,6 +106,43 @@ fn channel_policy(verbosity: Verbosity) -> ChannelPolicy {
 
 fn resolve_channel_policy(verbose: Bool, quiet: Bool) -> ChannelPolicy {
   channel_policy(verbosity: resolve_verbosity(env: VerbosityEnv { verbose: verbose, quiet: quiet }))
+}
+
+data output_channels: List<OutputChannel> = [Diagnostic, AdvisoryDiagnostic, ClaimResult, Progress, ShellTrace, Instrumentation]
+
+fn output_channel_word(channel: OutputChannel) -> String {
+  match channel {
+    Diagnostic => "diagnostic"
+    AdvisoryDiagnostic => "advisory_diagnostic"
+    ClaimResult => "claim_result"
+    Progress => "progress"
+    ShellTrace => "shell_trace"
+    Instrumentation => "instrumentation"
+  }
+}
+
+fn output_decision_word(decision: OutputDecision) -> String {
+  match decision {
+    Suppressed => "Suppressed"
+    Condensed => "Condensed"
+    Full => "Full"
+  }
+}
+
+fn channel_decision_for_reader(channel: OutputChannel, read: List<OutputChannel>) -> OutputDecision {
+  if any(read, c => output_channel_word(channel: c) == output_channel_word(channel: channel)) { Full } else { Suppressed }
+}
+
+data installed_output_policy_variable: std.types.NonEmptyStr = "GUNBC_OUTPUT_POLICY"
+
+data require_output_policy_flag: std.types.NonEmptyStr = "--require-output-policy"
+
+fn installed_output_policy_value(read: List<OutputChannel>) -> String {
+  join(map(output_channels, c => join([output_channel_word(channel: c), ":", output_decision_word(decision: channel_decision_for_reader(channel: c, read: read))], "")), ",")
+}
+
+fn installed_output_policy_assignment(read: List<OutputChannel>) -> String {
+  join([installed_output_policy_variable as String, "=", installed_output_policy_value(read: read)], "")
 }
 
 fn is_emitted(channel: OutputChannel, verbosity: Verbosity) -> Bool {
@@ -187,7 +215,7 @@ fn effect_stream_disposition(
 
 fn surface_effect_stream(disposition: StreamDisposition, text: String) -> String? {
   match disposition {
-    SurfaceContent => Present { value: neutralize_workflow_commands(text: text) }
+    SurfaceContent => Present { value: extdeps.github.log_annotations.neutralize_workflow_commands(text: text) }
     SummarizeCounts => Absent
     StreamSuppressed => Absent
   }
@@ -229,7 +257,7 @@ fn shell_trace_stream_policy(verbosity: Verbosity) -> EffectStreamPolicy {
       channel: ShellTrace, verbosity: verbosity,
       expected: OutcomeIsData, observed: observed_outcome_from_exit(exit: 1)
     )
-    subject_line_guard: subject_text_line_guard
+    subject_line_guard: extdeps.github.log_annotations.subject_text_line_guard
   }
 }
 
@@ -238,9 +266,9 @@ fn resolve_shell_trace_stream_policy(verbose: Bool, quiet: Bool) -> EffectStream
 }
 
 fn concluded_outcome_folds(passed: Bool) -> Bool {
-  match observation_class_density(c: if passed { ClassDone } else { ClassFailed }) {
-    RoutineCollapsible => true
-    SummaryAlwaysShown => false
-    AnomalyExpanded => false
+  match std.observation.observation_class_density(c: if passed { std.observation.ClassDone } else { std.observation.ClassFailed }) {
+    std.observation.RoutineCollapsible => true
+    std.observation.SummaryAlwaysShown => false
+    std.observation.AnomalyExpanded => false
   }
 }

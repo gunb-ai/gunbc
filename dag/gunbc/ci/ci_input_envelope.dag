@@ -1,9 +1,4 @@
 module gunbc.ci.ci_input_envelope
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { List }
-import std.nat { Nat }
-import std.measure { Measure, Count, One }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
 
 type InputSizeAxis
   = WitnessCount
@@ -12,11 +7,11 @@ type InputSizeAxis
 
 type InputBound {
   axis: InputSizeAxis
-  max: Measure<Count, One, Nat>
+  max: std.measure.Measure<std.measure.Count, std.measure.One, std.nat.Nat>
 }
 
 type InputEnvelope
-  = BoundedInput { bounds: List<InputBound> }
+  = BoundedInput { bounds: std.types.List<InputBound> }
   | EnvelopeUnknown
 
 type AdmissionVerdict
@@ -24,7 +19,7 @@ type AdmissionVerdict
   | RefusedOverEnvelope { axis: InputSizeAxis }
   | RefusedUndeclared
 
-fn find_input_bound_for_axis(declared: List<InputBound>, axis: InputSizeAxis) -> InputBound? {
+fn find_input_bound_for_axis(declared: std.types.List<InputBound>, axis: InputSizeAxis) -> InputBound? {
   fold(
     declared,
     init: none,
@@ -36,7 +31,7 @@ fn find_input_bound_for_axis(declared: List<InputBound>, axis: InputSizeAxis) ->
   )
 }
 
-fn input_admitted(envelope: InputEnvelope, actual: List<InputBound>) -> AdmissionVerdict {
+fn input_admitted(envelope: InputEnvelope, actual: std.types.List<InputBound>) -> AdmissionVerdict {
   match envelope {
     EnvelopeUnknown => RefusedUndeclared
     BoundedInput { bounds: declared } =>
@@ -66,24 +61,24 @@ data gunbc_ci_corpus_envelope: InputEnvelope = BoundedInput {
   bounds: [
     InputBound {
       axis: WitnessCount,
-      max: Measure { count: 2000 }
+      max: std.measure.Measure { count: 2000 }
     },
     InputBound {
       axis: SourceNodeCount,
-      max: Measure { count: 500000 }
+      max: std.measure.Measure { count: 500000 }
     },
     InputBound {
       axis: CorpusNodeCount,
-      max: Measure { count: 5000000 }
+      max: std.measure.Measure { count: 5000000 }
     },
   ]
 }
 
-data gunbc_ci_corpus_envelope_ceiling_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gunbc_ci_corpus_envelope_ceiling_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.plans.input_envelope_roadmap",
     decl_name: "input_envelope_roadmap_plan",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }

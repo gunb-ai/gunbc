@@ -3,19 +3,9 @@
 
 use self::Stage0EmittedEdgeAdmission::*;
 use self::Stage0EmittedModuleOwner::*;
-use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::{
-    DeclaredImport, InlinePathReference, ReexportFacade, RuntimePrelude, SemanticSourceReference,
-    ServiceRuntimeSurface,
-};
-use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
-    EmittedCrateRootTarget, EmittedModuleTarget,
-};
-pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
+use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::*;
+pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance};
 pub use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow;
-pub use crate::gunbc_stage0_stage0_partition_package_graph::{
-    partition_package_dependency_names_over, stage0_partition_row_is_module_bearing_package,
-};
-pub use crate::std_types::{Bool, List};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -25,7 +15,9 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stage0EmittedTreePackages {
-    pub rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    pub rows: Rc<
+        Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>,
+    >,
     pub host_shell_package_name: String,
     pub host_shell_dependencies: Rc<Vec<String>>,
 }
@@ -56,14 +48,14 @@ pub struct Stage0EmittedEdgeCrossing {
     pub to_module: String,
     pub from_package: String,
     pub to_package: String,
-    pub provenance: EmittedEdgeProvenance,
+    pub provenance: crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stage0EmittedEdgeUncovered {
     pub module: String,
     pub edge_from: String,
-    pub provenance: EmittedEdgeProvenance,
+    pub provenance: crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -333,12 +325,27 @@ pub fn stage0_emitted_edge_crossing(
     })
 }
 
+pub fn stage0_partition_module_bearing_packages(
+    packages: Rc<Stage0EmittedTreePackages>,
+) -> Rc<Vec<Rc<Vec<String>>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for row in Rc::new({ let mut __result = Vec::new(); for row in packages.rows.clone().iter().cloned() { if crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_row_is_module_bearing_package(row.clone()) { __result.push(row); } } __result }).iter().cloned() { __result.push(row.modules.clone()); }
+        __result
+    })
+}
+
 pub fn stage0_emitted_edge_admission(
     edges: Rc<Vec<Rc<EmittedEdge>>>,
-    host_shell_modules: Rc<Vec<String>>,
+    emitted_population: Rc<Vec<String>>,
     packages: Rc<Stage0EmittedTreePackages>,
 ) -> Rc<Stage0EmittedEdgeAdmission> {
     {
+        let host_shell_modules =
+            crate::gunbc_stage0_stage0_host_shell_modules::stage0_host_shell_modules(
+                emitted_population,
+                stage0_partition_module_bearing_packages(packages.clone()),
+            );
         let uncovered = Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {
