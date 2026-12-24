@@ -550,7 +550,7 @@ fn type_reference_report_span(env: v1.compiler.infer_env.TypeEnv, n: v1.std.core
   }
 }
 
-fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String, depth: Int, masked: Bool, binders: List<v1.std.core.Node>) -> NodeResolveResult {
+fn resolve_node_bounded_at_position(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String, depth: Int, masked: Bool, binders: List<v1.std.core.Node>, position: v1.std.core.TypeReferencePosition) -> NodeResolveResult {
   if depth > 100 {
     return NodeResolveResult {
       resolved: n,
@@ -562,7 +562,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
   if n_is_callable_type {
     let param_results = n.params |> map(p =>
       let authored_param_type = v1.std.core.param_node_type_expr(n: p)
-      let pr = resolve_node_bounded(n: authored_param_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+      let pr = resolve_node_bounded_at_position(n: authored_param_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
       ParamResolveResult {
         param: v1.std.core.make_resolved_param_node(
           occurrence_identity: p.occurrence_identity,
@@ -580,7 +580,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
     let param_diags = flat_map(param_results, pr => pr.diagnostics)
     let return_resolution = match n.inferred {
       Present { value: v1.std.core.Resolved { node: rt } } =>
-        let rr = resolve_node_bounded(n: rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+        let rr = resolve_node_bounded_at_position(n: rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
         NodeResolveResult { resolved: rendered_use_site_type(authored: rt, resolved: rr.resolved), diagnostics: rr.diagnostics }
       _ => NodeResolveResult { resolved: v1.std.core.unit_type, diagnostics: [] }
     }
@@ -602,7 +602,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
       if n.type_annotation != none {
         match n.children |> first {
           Present { value: base } =>
-            let base_result = resolve_node_bounded(n: base, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+            let base_result = resolve_node_bounded_at_position(n: base, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
             let base_resolved = base_result.resolved
             let base_diags = base_result.diagnostics
             NodeResolveResult {
@@ -617,7 +617,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
             NodeResolveResult { resolved: child, diagnostics: [] }
           } else {
             let child_rt = v1.compiler.infer_types.resolved_type(n: child)
-            let rt_result = resolve_node_bounded(n: child_rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+            let rt_result = resolve_node_bounded_at_position(n: child_rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
             let rt_resolved = rt_result.resolved
             let rt_diags = rt_result.diagnostics
             NodeResolveResult {
@@ -637,7 +637,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
       let is_optional = n.return_cardinality == v1.std.core.CardOptional
       if is_optional {
         let inner = v1.std.core.with_required_cardinality(n: n)
-        let inner_result = resolve_node_bounded(n: inner, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+        let inner_result = resolve_node_bounded_at_position(n: inner, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
         let inner_resolved = inner_result.resolved
         let inner_diags = inner_result.diagnostics
         NodeResolveResult {
@@ -655,7 +655,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
               let rt_result = if is_self_ref {
                 NodeResolveResult { resolved: field_rt, diagnostics: [] }
               } else {
-                resolve_node_bounded(n: field_rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+                resolve_node_bounded_at_position(n: field_rt, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
               }
               let rt_resolved = rt_result.resolved
               let rt_diags = rt_result.diagnostics
@@ -685,11 +685,20 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
     let decl = resolve_generic_use_decl(env: env, n: n)
     let expected_arity = decl.params |> count
     let actual_arity = n.children |> count
-    let arity_diags = if expected_arity != actual_arity {
+    let not_a_type_diags = match n.module_item_kind {
+      v1.std.core.NotAModuleItem => match v1.std.core.declaration_kind_not_a_type_in_position(kind: decl.module_item_kind, position: position) {
+        Present { value: bad_kind } => [v1.std.core.make_error_node(diagnostic: v1.std.core.DeclarationIsNotAType { name: type_name, kind: bad_kind, span: type_reference_report_span(env: env, n: n, name: type_name) }, module_name: module_name)]
+        Absent => []
+      }
+      _ => []
+    }
+    let arity_diags = if not_a_type_diags |> count > 0 {
+      []
+    } else if expected_arity != actual_arity {
       [v1.std.core.make_error_node(diagnostic: v1.std.core.ArityMismatch { name: type_name, expected: expected_arity, got: actual_arity, span: n.span }, module_name: module_name)]
     } else { [] }
     let kind_diags = type_param_kind_diagnostics(carrier: n, decl: decl, type_name: type_name, env: env, module_name: module_name, binders: binders)
-    let arg_results = n.children |> map(child => resolve_node_bounded(n: child, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders))
+    let arg_results = n.children |> map(child => resolve_node_bounded_at_position(n: child, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position))
     let resolved_args = n.children |> enumerate |> map(pair =>
       match arg_results |> skip(pair.first) |> first {
         Present { value: ar } => rendered_use_site_type(authored: pair.second, resolved: ar.resolved)
@@ -712,15 +721,15 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
         Present { value: v1.std.core.Resolved { node: target } } => v1.compiler.infer_env.substitute_type_slots(n: target, slot_bindings: slot_bindings, decl_name: type_name, source_indices: env.source_indices)
         _ => n
       }
-      let target_result = resolve_node_bounded(n: alias_target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: binders)
+      let target_result = resolve_node_bounded_at_position(n: alias_target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: binders, position: position)
       let is_recursive = v1.compiler.infer_env.is_recursive_type_by_name(env: env, name: type_name)
       let expanded_node = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: type_name, span: n.span, ident_span: n.ident_span, children: target_result.resolved.children, connective: target_result.resolved.connective, params: [], inferred: target_result.resolved.inferred, return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport, properties: target_result.resolved.properties, type_annotation: n.type_annotation, is_self_recursive: is_recursive, has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data }
       let resolved_node = v1.std.core.Node { ident: Absent, occurrence_identity: n.occurrence_identity, name: type_name, span: n.span, ident_span: n.ident_span, children: resolved_args, connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: expanded_node } }, return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport, properties: target_result.resolved.properties, type_annotation: n.type_annotation, is_self_recursive: is_recursive, has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data }
-      NodeResolveResult { resolved: resolved_node, diagnostics: concat(arity_diags, kind_diags, arg_diags, target_result.diagnostics) }
+      NodeResolveResult { resolved: resolved_node, diagnostics: concat(not_a_type_diags, arity_diags, kind_diags, arg_diags, target_result.diagnostics) }
     } else {
       let result = NodeResolveResult {
         resolved: generic_declaration_application(n: n, decl: decl, type_name: type_name, resolved_args: resolved_args, slot_bindings: slot_bindings, env: env),
-        diagnostics: concat(arity_diags, kind_diags, arg_diags)
+        diagnostics: concat(not_a_type_diags, arity_diags, kind_diags, arg_diags)
       }
       result
     }
@@ -737,10 +746,10 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
       let val_child_node = match skip(n.children, 1) |> first { Present { value: v } => v  Absent => v1.std.core.unit_type }
       let key_type = v1.compiler.infer_types.child_type_node(ch: key_child_node)
       let val_type = v1.compiler.infer_types.child_type_node(ch: val_child_node)
-      let key_result = resolve_node_bounded(n: key_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+      let key_result = resolve_node_bounded_at_position(n: key_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
       let key_resolved = key_result.resolved
       let key_diags = key_result.diagnostics
-      let val_result = resolve_node_bounded(n: val_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+      let val_result = resolve_node_bounded_at_position(n: val_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
       let val_resolved = val_result.resolved
       let val_diags = val_result.diagnostics
       let key_param_name = if key_child_node.inferred != none { v1.compiler.infer_env.authored_name(env: env, node: key_child_node) } else { match std.types.container_param_name(kind_name: type_name, index: 0) { Present { value: pn } => pn  Absent => v1.compiler.infer_env.authored_name(env: env, node: key_child_node) } }
@@ -756,7 +765,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
     match n.children |> first {
       Present { value: child_node } =>
         let el_type = v1.compiler.infer_types.child_type_node(ch: child_node)
-        let el_result = resolve_node_bounded(n: el_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders)
+        let el_result = resolve_node_bounded_at_position(n: el_type, env: env, module_name: module_name, depth: depth + 1, masked: masked, binders: binders, position: position)
         let el_resolved = el_result.resolved
         let el_diags = el_result.diagnostics
         let el_param_name = if child_node.inferred != none { v1.compiler.infer_env.authored_name(env: env, node: child_node) } else { match std.types.container_param_name(kind_name: type_name, index: 0) { Present { value: pn } => pn  Absent => v1.compiler.infer_env.authored_name(env: env, node: child_node) } }
@@ -781,7 +790,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
                 let preserve_sequence = v1.compiler.infer_env.authored_name(env: env, node: target) == "std.algebra.FreeMonoid" && !(target.children |> any(ch => v1.std.core.qualified_last_segment(name: v1.compiler.infer_env.authored_name(env: env, node: ch)) == "Char"))
                 let target_is_coproduct_use = !preserve_sequence && target.connective == v1.std.core.NoConnective && target.children |> count > 0 && is_user_generic_use_site(n: target, env: env) && resolve_generic_use_decl(env: env, n: target).connective == v1.std.core.Disj
                 if target_is_coproduct_use {
-                  resolve_node_bounded(n: target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: []).resolved
+                  resolve_node_bounded_at_position(n: target, env: env, module_name: module_name, depth: depth + 1, masked: false, binders: [], position: position).resolved
                 } else {
                   preserve_nominal_brand_on_resolve(
                     identity: resolved,
@@ -802,6 +811,13 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
             && v1.std.core.qualified_last_segment(name: v1.compiler.infer_env.authored_name(env: env, node: shape)) != v1.std.core.qualified_last_segment(name: type_name)
           let cardinal_shape = if is_optional { v1.std.core.with_optional_cardinality(n: shape) } else { shape }
           let final_resolved = if shape_is_alias_expansion { cardinal_shape } else { qualified_reference_with_declaration(n: cardinal_shape, type_name: type_name, env: env) }
+          let kind_refusal = match n.module_item_kind {
+            v1.std.core.NotAModuleItem => match v1.std.core.declaration_kind_not_a_type_in_position(kind: resolved.module_item_kind, position: position) {
+              Present { value: bad_kind } => [v1.std.core.make_error_node(diagnostic: v1.std.core.DeclarationIsNotAType { name: type_name, kind: bad_kind, span: type_reference_report_span(env: env, n: n, name: type_name) }, module_name: module_name)]
+              Absent => []
+            }
+            _ => []
+          }
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
             && std.types.is_kernel_type(name: type_name) == false
@@ -812,7 +828,9 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
               v1.compiler.infer_env.TypeRefMeasureDisagreesWithProduction => [v1.std.core.make_error_node(diagnostic: v1.std.core.TypeRefMeasureBindingDisagreement { name: type_name, production_route: "v1.compiler.infer_env lookup_qualified_module_projection (exact symbol_index hit on the qualified name)", span: n.span }, module_name: module_name)]
             }
           } else { [] }
-          if measure_refusal |> count > 0 {
+          if kind_refusal |> count > 0 {
+            NodeResolveResult { resolved: final_resolved, diagnostics: kind_refusal }
+          } else if measure_refusal |> count > 0 {
             NodeResolveResult { resolved: final_resolved, diagnostics: measure_refusal }
           } else {
             let unlisted_diags = if masked && map_is_empty(m: env.source_visible_names) == false && map_has(m: env.source_visible_names, key: type_name) == false && v1.std.core.resolved_node_is_kernel_identity_for_name(node: n, name: type_name) == false {
@@ -849,11 +867,31 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
   }
 }
 
+fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String, depth: Int, masked: Bool, binders: List<v1.std.core.Node>) -> NodeResolveResult {
+  resolve_node_bounded_at_position(n: n, env: env, module_name: module_name, depth: depth, masked: masked, binders: binders, position: v1.std.core.TypePosition)
+}
+
+fn resolve_node_in_position(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String, position: v1.std.core.TypeReferencePosition) -> NodeResolveResult {
+  resolve_node_bounded_at_position(n: n, env: env, module_name: module_name, depth: 0, masked: true, binders: [], position: position)
+}
+
+
 fn missing_generic_args_diagnostics(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> List<v1.std.core.ErrorNode> {
   if n.children |> count == 0 && n.params |> count == 0 && is_user_generic_use_site(n: n, env: env) {
     let type_name = v1.compiler.infer_env.authored_name(env: env, node: n)
     let decl = match v1.compiler.infer_env.lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
-    [v1.std.core.make_error_node(diagnostic: v1.std.core.ArityMismatch { name: type_name, expected: decl.params |> count, got: 0, span: n.span }, module_name: module_name)]
+    let reported_at_the_leaf = match n.module_item_kind {
+      v1.std.core.NotAModuleItem => match v1.std.core.declaration_kind_not_a_type_in_position(kind: decl.module_item_kind, position: v1.std.core.TypePosition) {
+        Present { value: _ } => true
+        Absent => false
+      }
+      _ => false
+    }
+    if reported_at_the_leaf {
+      []
+    } else {
+      [v1.std.core.make_error_node(diagnostic: v1.std.core.ArityMismatch { name: type_name, expected: decl.params |> count, got: 0, span: n.span }, module_name: module_name)]
+    }
   } else {
     []
   }
@@ -949,7 +987,7 @@ fn resolve_param(param: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, mo
 }
 
 fn resolve_resource_use(ru: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> ResourceUseResult {
-  let type_result = resolve_node(n: v1.std.core.resource_use_resource(n: ru), env: env, module_name: module_name)
+  let type_result = resolve_node_in_position(n: v1.std.core.resource_use_resource(n: ru), env: env, module_name: module_name, position: v1.std.core.ResourcePosition)
   let type_resolved = type_result.resolved
   let type_diags = type_result.diagnostics
   ResourceUseResult {

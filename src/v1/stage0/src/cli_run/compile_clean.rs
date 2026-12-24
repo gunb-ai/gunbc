@@ -233,6 +233,7 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         TypeNameCarriesNoRecordConstructor { type_name, .. } => type_name.clone(), None;
         DeclarationRealizationGap { name, .. } => name.clone(), None;
         DeclarationRealizationProfile { grain, .. } => grain.clone(), None;
+        DeclarationIsNotAType { name, .. } => name.clone(), None;
     }
 }
 

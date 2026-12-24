@@ -329,6 +329,7 @@ type CompilerDiagnostic
       summary: String,
       span: std.types.SourceSpan
     }
+  | DeclarationIsNotAType { name: String, kind: DeclarationKindNotAType, span: std.types.SourceSpan }
 
 type DiagnosticSeverity
   = SeverityError
@@ -523,6 +524,7 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> std.types.SourceSpan {
     TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: s } => s
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: s } => s
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: s } => s
+    DeclarationIsNotAType { name: _, kind: _, span: s } => s
   }
 }
 
@@ -670,6 +672,13 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
       concat("read outside the realized set: reading check '", r, "' asked for the row of declaration '", n, "' in module '", m, "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '", r, "' to '", n, "' in v1.compiler.infer realization_edges, or the read is a silent miss)")
     DeclarationRealizationProfile { grain: g, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: s, span: _ } =>
       concat("declaration-grain realization [", g, "]: ", s)
+    DeclarationIsNotAType { name: n, kind: k, span: _ } => match k {
+      KindFunction => concat("'", n, "' names a function, not a type")
+      KindDataValue => concat("'", n, "' names a data value, not a type")
+      KindResource => concat("'", n, "' names a resource, not a type")
+      KindService => concat("'", n, "' names a service, not a type")
+      KindUnrecognized => concat("'", n, "' names a declaration that is not a type")
+    }
   }
 }
 
@@ -794,6 +803,7 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
+    DeclarationIsNotAType { name: _, kind: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
   }
 }
 
@@ -846,6 +856,32 @@ type ParsedModuleItemKind
   | ModuleItemResource
   | ModuleItemUnrecognized
   | NotAModuleItem
+
+type TypeReferencePosition
+  = TypePosition
+  | ResourcePosition
+
+type DeclarationKindNotAType
+  = KindFunction
+  | KindDataValue
+  | KindResource
+  | KindService
+  | KindUnrecognized
+
+fn declaration_kind_not_a_type_in_position(kind: ParsedModuleItemKind, position: TypeReferencePosition) -> DeclarationKindNotAType? {
+  match position {
+    ResourcePosition => none
+    TypePosition => match kind {
+      ModuleItemTypeDeclaration => none
+      ModuleItemFunction => Present { value: KindFunction }
+      ModuleItemDataValue => Present { value: KindDataValue }
+      ModuleItemResource => Present { value: KindResource }
+      ModuleItemService => Present { value: KindService }
+      ModuleItemUnrecognized => Present { value: KindUnrecognized }
+      NotAModuleItem => none
+    }
+  }
+}
 
 type DeclarationMarker = Unmarked | TestMarked
 
