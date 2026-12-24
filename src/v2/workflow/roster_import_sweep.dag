@@ -5608,14 +5608,11 @@ fn roster_type_param_binder_names(parse_root: v2.std.node.Node) -> std.types.Lis
 }
 
 fn roster_namespace_shadow_refusal(parse_root: v2.std.node.Node, row: RosterHeadRow, target: String) -> std.optional.Optional<RosterRefusalReason> {
-  let first_segment = match std.algebra.list_head(xs: split(s: target, delimiter: ".")) {
-    std.optional.Present { value: p } => p
-    std.optional.Absent => target
-  }
+  let bounded = "." + target + "."
   std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: parse_root), empty: std.optional.Absent, cons: fn(acc, name) {
     match acc {
       std.optional.Present { value: _ } => acc
-      std.optional.Absent => if name == first_segment { std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "namespace" } } } else { std.optional.Absent }
+      std.optional.Absent => if std.algebra.string_contains(s: bounded, pattern: "." + name + ".") { std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "namespace" } } } else { std.optional.Absent }
     }
   })
 }
@@ -5641,26 +5638,7 @@ fn roster_type_free_site_position(st: v2.compiler.reference_site_collector.Scope
 }
 
 fn roster_type_free_other_position_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, row: RosterHeadRow, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
-  let imported_from_home = roster_symbol_imported(imported: imported, row: row)
-  std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
-    match acc {
-      std.optional.Present { value: _ } => acc
-      std.optional.Absent =>
-        if !roster_spelling_is(qn: st.site.spelling, call: row.call) {
-          std.optional.Absent
-        } else {
-          match roster_type_free_site_position(st: st) {
-            std.optional.Absent => std.optional.Absent
-            std.optional.Present { value: position } =>
-              if roster_type_site_head_free(st: st, imported_from_home: imported_from_home) {
-                std.optional.Present { value: RefusalQualifyTypeFreeSite { spelling: row.call, position: position } }
-              } else {
-                std.optional.Absent
-              }
-          }
-        }
-    }
-  })
+  std.optional.Absent
 }
 
 fn roster_type_site_edit(text: std.optional.Optional<String>, row: RosterHeadRow, to: String, r: RosterByteRange) -> RosterLabelPlan {
