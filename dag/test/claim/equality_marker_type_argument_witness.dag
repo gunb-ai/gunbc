@@ -1,125 +1,147 @@
 module test.claim.equality_marker_type_argument_witness
 
-fn marker_rows_all(rows: List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: rows)
+data user_placeholder: String = "@USER@"
+
+data marker_placeholder: String = "@K@"
+
+data marker_kinds_body: String = "\n\ntype Hard\n\ntype Soft\n\ntype Hardware\n\ntype Software\n\ntype Duplicate\n"
+
+data case_preamble: String = "module @USER@\n\ntype Tagged<D> {\n  legal_name: std.types.NonEmptyStr\n}\n\ntype Vendor<D> {\n  legal_name: std.types.NonEmptyStr\n}\n\n"
+
+data real_case_preamble: String = "module @USER@\n\n"
+
+data same_marker_case_body: String = "data left_value: Tagged<@K@.Hard> = Tagged { legal_name: \"left\" }\n\ndata right_value: Tagged<@K@.Hard> = Tagged { legal_name: \"right\" }\n\nfn agree() -> Bool {\n  left_value == right_value\n}\n"
+
+data two_markers_case_body: String = "data left_value: Tagged<@K@.Hard> = Tagged { legal_name: \"left\" }\n\ndata right_value: Tagged<@K@.Soft> = Tagged { legal_name: \"right\" }\n\nfn agree() -> Bool {\n  left_value == right_value\n}\n"
+
+data int_and_string_case_body: String = "data left_value: Tagged<Int> = Tagged { legal_name: \"left\" }\n\ndata right_value: Tagged<std.types.String> = Tagged { legal_name: \"right\" }\n\nfn agree() -> Bool {\n  left_value == right_value\n}\n"
+
+data function_argument_case_body: String = "data left_value: Tagged<fn(Int) -> Int> = Tagged { legal_name: \"left\" }\n\ndata right_value: Tagged<fn(Int) -> Int> = Tagged { legal_name: \"right\" }\n\nfn agree() -> Bool {\n  left_value == right_value\n}\n"
+
+data short_and_full_case_body: String = "data full_value: Vendor<@K@.Hardware> = Vendor { legal_name: \"NVIDIA Corporation\" }\n\ndata short_value: Vendor<Hardware> = Vendor { legal_name: \"NVIDIA Corporation\" }\n\nfn agree() -> Bool {\n  full_value == short_value\n}\n"
+
+data shared_last_name_case_body: String = "data left_value: Vendor<eqh_marker.a.kinds.Duplicate> = Vendor { legal_name: \"left\" }\n\ndata right_value: Vendor<eqh_marker.b.kinds.Duplicate> = Vendor { legal_name: \"right\" }\n\nfn agree() -> Bool {\n  left_value == right_value\n}\n"
+
+data inhabitance_case_body: String = "data hard_value: Tagged<@K@.Hard> = Tagged { legal_name: \"hard\" }\n\nfn accepts_soft(value: Tagged<@K@.Soft>) -> Bool {\n  value.legal_name == \"hard\"\n}\n\nfn passes_hard_to_soft() -> Bool {\n  accepts_soft(value: hard_value)\n}\n"
+
+data real_vendor_case_body: String = "data left_value: extdeps.vendor.Vendor<extdeps.hardware.Hardware> = extdeps.vendor.Vendor { legal_name: \"NVIDIA Corporation\" }\n\ndata right_value: extdeps.vendor.Vendor<extdeps.hardware.Hardware> = extdeps.vendor.Vendor { legal_name: \"NVIDIA Corporation\" }\n\nfn agree() -> Bool {\n  left_value == right_value\n}\n"
+
+fn marker_kinds_source(module_name: String) -> String {
+  concat("module ", concat(module_name, marker_kinds_body))
 }
 
-fn marker_inline(path: String, content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
-  gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: path, content: content)
+fn case_user_source(user_module: String, marker_module: String, body: String) -> String {
+  let joined = concat(case_preamble, body)
+  let with_user = std.host_text.replace(s: joined, from: user_placeholder, to: user_module)
+  std.host_text.replace(s: with_user, from: marker_placeholder, to: marker_module)
 }
 
-fn marker_manifest(modules: List<gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule>, entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+fn real_case_user_source(user_module: String, body: String) -> String {
+  std.host_text.replace(s: concat(real_case_preamble, body), from: user_placeholder, to: user_module)
+}
+
+fn fixture(modules: List<gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule>, entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: modules, entry: entry)
 }
 
-fn marker_kinds_source(module_name: String) -> String {
-  concat(concat("module ", module_name), "\n\ntype Hard\n\ntype Soft\n\ntype Hardware\n\ntype Software\n\ntype Duplicate\n")
+fn module_at(path: String, content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
+  gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: path, content: content)
 }
 
-data marker_placeholder: String = "@KINDS@"
-
-data marker_user_module_source: String = "module eqh_marker.user\n\ntype Tagged<D> {\n  legal_name: std.types.NonEmptyStr\n}\n\ntype Vendor<D> {\n  legal_name: std.types.NonEmptyStr\n}\n\ndata tag_hard: Tagged<@KINDS@.Hard> = Tagged { legal_name: \"hard\" }\n\ndata tag_hard_again: Tagged<@KINDS@.Hard> = Tagged { legal_name: \"hard\" }\n\ndata tag_soft: Tagged<@KINDS@.Soft> = Tagged { legal_name: \"soft\" }\n\ndata tag_int: Tagged<Int> = Tagged { legal_name: \"int\" }\n\ndata tag_string: Tagged<std.types.String> = Tagged { legal_name: \"string\" }\n\ndata tag_function: Tagged<fn(Int) -> Int> = Tagged { legal_name: \"function\" }\n\ndata tag_function_again: Tagged<fn(Int) -> Int> = Tagged { legal_name: \"function\" }\n\ndata vendor_hardware: Vendor<@KINDS@.Hardware> = Vendor { legal_name: \"NVIDIA Corporation\" }\n\ndata vendor_hardware_again: Vendor<@KINDS@.Hardware> = Vendor { legal_name: \"NVIDIA Corporation\" }\n\nfn same_marker_agrees() -> Bool {\n  tag_hard == tag_hard_again\n}\n\nfn two_markers_agree() -> Bool {\n  tag_hard == tag_soft\n}\n\nfn int_and_string_agree() -> Bool {\n  tag_int == tag_string\n}\n\nfn function_arguments_agree() -> Bool {\n  tag_function == tag_function_again\n}\n\nfn real_vendor_agrees() -> Bool {\n  vendor_hardware == vendor_hardware_again\n}\n"
-
-fn marker_user_source(marker_module: String) -> String {
-  std.host_text.replace(s: marker_user_module_source, from: marker_placeholder, to: marker_module)
+fn marker_module_at(order: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
+  module_at(path: concat("eqh_marker/", concat(order, "/kinds.dag")), content: marker_kinds_source(module_name: concat("eqh_marker.", concat(order, ".kinds"))))
 }
 
-fn marker_before_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  marker_manifest(modules: [
-    marker_inline(path: "eqh_marker/a/kinds.dag", content: marker_kinds_source(module_name: "eqh_marker.a.kinds")),
-    marker_inline(path: "eqh_marker/user.dag", content: marker_user_source(marker_module: "eqh_marker.a.kinds"))
-  ], entry: "eqh_marker/user.dag")
+fn case_fixture(order: String, case_name: String, body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  let marker_path = concat("eqh_marker/", concat(order, "/kinds.dag"))
+  let marker_name = concat("eqh_marker.", concat(order, ".kinds"))
+  let user_path = concat("eqh_marker/case_", concat(case_name, ".dag"))
+  let user_name = concat("eqh_marker.case_", case_name)
+  fixture(
+    modules: [
+      marker_module_at(order: order),
+      module_at(path: user_path, content: case_user_source(user_module: user_name, marker_module: marker_name, body: body))
+    ],
+    entry: user_path
+  )
 }
 
-fn marker_after_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  marker_manifest(modules: [
-    marker_inline(path: "eqh_marker/z/kinds.dag", content: marker_kinds_source(module_name: "eqh_marker.z.kinds")),
-    marker_inline(path: "eqh_marker/user.dag", content: marker_user_source(marker_module: "eqh_marker.z.kinds"))
-  ], entry: "eqh_marker/user.dag")
+fn real_case_fixture(user_path: String, user_module: String, body: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  fixture(modules: [module_at(path: user_path, content: real_case_user_source(user_module: user_module, body: body))], entry: user_path)
 }
 
-fn admits_rows(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  marker_rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: fixture, paths: ["src/eqh_marker_user.rs"]),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture, gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+fn admits_rows(candidate: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: candidate),
+    gunbc.instruments.multi_module_compile_fixture.row_count(candidate, gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-fn refuses_as_rows(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, diagnostic_class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  marker_rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture, gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture, gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(fixture, gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking())
+fn refuses_exactly_rows(candidate: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, diagnostic_class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(candidate, gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(candidate, gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking())
   ])
 }
 
 test fn before_markers_the_same_marker_argument_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admits_rows(fixture: marker_before_fixture())
+  admits_rows(candidate: case_fixture(order: "a", case_name: "same_marker", body: same_marker_case_body))
 }
 
 test fn after_markers_the_same_marker_argument_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admits_rows(fixture: marker_after_fixture())
+  admits_rows(candidate: case_fixture(order: "z", case_name: "same_marker", body: same_marker_case_body))
 }
 
 test fn before_markers_two_different_markers_refuse_as_a_type_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_as_rows(fixture: marker_before_fixture(), diagnostic_class: "DeclaredTypeNotInhabited")
+  refuses_exactly_rows(candidate: case_fixture(order: "a", case_name: "two_markers", body: two_markers_case_body), diagnostic_class: "TypeMismatch")
 }
 
 test fn after_markers_two_different_markers_refuse_as_a_type_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_as_rows(fixture: marker_after_fixture(), diagnostic_class: "DeclaredTypeNotInhabited")
+  refuses_exactly_rows(candidate: case_fixture(order: "z", case_name: "two_markers", body: two_markers_case_body), diagnostic_class: "TypeMismatch")
 }
 
 test fn before_markers_int_and_string_arguments_refuse_as_a_type_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_as_rows(fixture: marker_before_fixture(), diagnostic_class: "DeclaredTypeNotInhabited")
+  refuses_exactly_rows(candidate: case_fixture(order: "a", case_name: "int_string", body: int_and_string_case_body), diagnostic_class: "TypeMismatch")
 }
 
 test fn after_markers_int_and_string_arguments_refuse_as_a_type_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_as_rows(fixture: marker_after_fixture(), diagnostic_class: "DeclaredTypeNotInhabited")
+  refuses_exactly_rows(candidate: case_fixture(order: "z", case_name: "int_string", body: int_and_string_case_body), diagnostic_class: "TypeMismatch")
 }
 
-test fn before_markers_a_function_argument_refuses_as_judged_and_not_comparable() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_as_rows(fixture: marker_before_fixture(), diagnostic_class: "EqualityOnFunctionMember")
+test fn before_markers_a_function_argument_refuses_as_cannot_be_judged() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_exactly_rows(candidate: case_fixture(order: "a", case_name: "function_argument", body: function_argument_case_body), diagnostic_class: "EqualityMemberUnjudgeable")
 }
 
-test fn after_markers_a_function_argument_refuses_as_judged_and_not_comparable() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_as_rows(fixture: marker_after_fixture(), diagnostic_class: "EqualityOnFunctionMember")
+test fn after_markers_a_function_argument_refuses_as_cannot_be_judged() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_exactly_rows(candidate: case_fixture(order: "z", case_name: "function_argument", body: function_argument_case_body), diagnostic_class: "EqualityMemberUnjudgeable")
 }
 
-test fn before_markers_the_real_vendor_shape_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admits_rows(fixture: marker_before_fixture())
+test fn the_real_vendor_argument_admits_from_a_module_sorted_before_hardware() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_rows(candidate: real_case_fixture(user_path: "aaa_real_vendor.dag", user_module: "aaa_real_vendor", body: real_vendor_case_body))
 }
 
-test fn after_markers_the_real_vendor_shape_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admits_rows(fixture: marker_after_fixture())
+test fn the_real_vendor_argument_admits_from_a_module_sorted_after_hardware() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_rows(candidate: real_case_fixture(user_path: "zzz_real_vendor.dag", user_module: "zzz_real_vendor", body: real_vendor_case_body))
 }
 
-fn short_and_full_source(marker_module: String) -> String {
-  std.host_text.replace(s: "module eqh_marker.short\n\ntype Vendor<D> {\n  legal_name: std.types.NonEmptyStr\n}\n\ndata vendor_full: Vendor<@KINDS@.Hardware> = Vendor { legal_name: \"NVIDIA Corporation\" }\n\ndata vendor_short: Vendor<Hardware> = Vendor { legal_name: \"NVIDIA Corporation\" }\n\nfn short_and_full_agree() -> Bool {\n  vendor_full == vendor_short\n}\n", from: marker_placeholder, to: marker_module)
+test fn a_marker_written_short_once_and_in_full_once_is_one_identity() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_rows(candidate: case_fixture(order: "a", case_name: "short_and_full", body: short_and_full_case_body))
 }
 
-fn short_and_full_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  marker_manifest(modules: [
-    marker_inline(path: "eqh_marker/a/kinds.dag", content: marker_kinds_source(module_name: "eqh_marker.a.kinds")),
-    marker_inline(path: "eqh_marker/short.dag", content: short_and_full_source(marker_module: "eqh_marker.a.kinds"))
-  ], entry: "eqh_marker/short.dag")
+test fn two_markers_sharing_a_last_name_in_different_modules_refuse_as_a_type_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_exactly_rows(
+    candidate: fixture(
+      modules: [
+        marker_module_at(order: "a"),
+        marker_module_at(order: "b"),
+        module_at(path: "eqh_marker/case_shared_last_name.dag", content: case_user_source(user_module: "eqh_marker.case_shared_last_name", marker_module: "eqh_marker.a.kinds", body: shared_last_name_case_body))
+      ],
+      entry: "eqh_marker/case_shared_last_name.dag"
+    ),
+    diagnostic_class: "TypeMismatch"
+  )
 }
 
-test fn the_same_marker_written_short_once_and_in_full_once_is_one_identity() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admits_rows(fixture: short_and_full_fixture())
-}
-
-fn same_last_name_source() -> String {
-  "module eqh_marker.dupe\n\ntype Vendor<D> {\n  legal_name: std.types.NonEmptyStr\n}\n\ndata vendor_left: Vendor<eqh_marker.a.kinds.Duplicate> = Vendor { legal_name: \"left\" }\n\ndata vendor_right: Vendor<eqh_marker.b.kinds.Duplicate> = Vendor { legal_name: \"right\" }\n\nfn same_last_name_agree() -> Bool {\n  vendor_left == vendor_right\n}\n"
-}
-
-fn same_last_name_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  marker_manifest(modules: [
-    marker_inline(path: "eqh_marker/a/kinds.dag", content: marker_kinds_source(module_name: "eqh_marker.a.kinds")),
-    marker_inline(path: "eqh_marker/b/kinds.dag", content: marker_kinds_source(module_name: "eqh_marker.b.kinds")),
-    marker_inline(path: "eqh_marker/dupe.dag", content: same_last_name_source())
-  ], entry: "eqh_marker/dupe.dag")
-}
-
-test fn two_markers_with_the_same_last_name_in_different_modules_are_one() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admits_rows(fixture: same_last_name_fixture())
+test fn a_hard_argument_passed_to_a_soft_parameter_refuses_as_not_inhabited() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_exactly_rows(candidate: case_fixture(order: "a", case_name: "inhabitance", body: inhabitance_case_body), diagnostic_class: "DeclaredTypeNotInhabited")
 }
