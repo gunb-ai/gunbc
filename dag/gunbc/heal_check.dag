@@ -176,6 +176,128 @@ fn heal_boundary_recorded(work: String, run: HealRun) -> String {
   })
 }
 
+type HealSliceReading = HealSliceRead { checkout: std.optional.Optional<String>, carried: std.optional.Optional<String> } | HealSliceRefused { cause: String }
+
+type HealBinaryAdmit = HealBinaryProceed { identity: String } | HealBinaryRefused { cause: String, carried: String, checkout: String }
+
+data heal_build_slice_checkout_label: String = "checkout"
+
+data heal_build_slice_carried_label: String = "carried"
+
+data heal_check_checkout_root: String = "."
+
+data heal_slice_line_shape_cause: String = "the build-slice identity verb printed a line that is not exactly two fields: "
+
+data heal_slice_identity_unreadable_cause: String = "the build-slice identity verb printed a line whose identity is not a sha256 content hash: "
+
+data heal_slice_unknown_line_cause: String = "the build-slice identity verb printed a line that is neither a checkout line nor a carried line: "
+
+data heal_slice_duplicate_line_cause: String = "the build-slice identity verb printed more than one checkout line or more than one carried line"
+
+data heal_slice_missing_pair_reason: String = "the build-slice identity verb printed no checkout and carried line"
+
+fn heal_slice_identity_is_sha256(token: String) -> Bool {
+  match std.content_hash.parse_content_hash(wire: token) {
+    std.optional.Absent => false
+    std.optional.Present { value: parsed } =>
+      match std.content_hash.content_hash_family(hash: parsed) {
+        std.content_hash.Sha256Family => true
+        std.content_hash.Sha512Family => false
+        std.content_hash.Sha1Family => false
+        std.content_hash.Fnv1a64StructuralFamily => false
+      }
+  }
+}
+
+fn heal_slice_read_step(acc: HealSliceReading, line: String) -> HealSliceReading {
+  match acc {
+    HealSliceRefused { cause: kept } => HealSliceRefused { cause: kept }
+    HealSliceRead { checkout: ck, carried: cc } => {
+      let fields = split(s: line, delimiter: " ")
+      if std.algebra.length(xs: fields) != 2 {
+        HealSliceRefused { cause: concat(heal_slice_line_shape_cause, line) }
+      } else {
+        match std.algebra.list_at_optional(xs: fields, index: 1) {
+          std.optional.Absent => HealSliceRefused { cause: concat(heal_slice_line_shape_cause, line) }
+          std.optional.Present { value: identity } =>
+            if !heal_slice_identity_is_sha256(token: identity) {
+              HealSliceRefused { cause: concat(heal_slice_identity_unreadable_cause, line) }
+            } else {
+              match std.algebra.list_at_optional(xs: fields, index: 0) {
+                std.optional.Absent => HealSliceRefused { cause: concat(heal_slice_line_shape_cause, line) }
+                std.optional.Present { value: label } =>
+                  if label == heal_build_slice_checkout_label {
+                    match ck {
+                      std.optional.Absent => HealSliceRead { checkout: std.optional.Present { value: identity }, carried: cc }
+                      std.optional.Present { value: _ } => HealSliceRefused { cause: heal_slice_duplicate_line_cause }
+                    }
+                  } else if label == heal_build_slice_carried_label {
+                    match cc {
+                      std.optional.Absent => HealSliceRead { checkout: ck, carried: std.optional.Present { value: identity } }
+                      std.optional.Present { value: _ } => HealSliceRefused { cause: heal_slice_duplicate_line_cause }
+                    }
+                  } else {
+                    HealSliceRefused { cause: concat(heal_slice_unknown_line_cause, line) }
+                  }
+              }
+            }
+        }
+      }
+    }
+  }
+}
+
+fn heal_slice_reading_of(text: String) -> HealSliceReading {
+  fold(heal_lines(text: text), init: HealSliceRead { checkout: std.optional.Absent, carried: std.optional.Absent }, f: (acc, line) => heal_slice_read_step(acc: acc, line: line))
+}
+
+fn heal_slice_observation(binary: String, checkout: std.optional.Optional<String>, carried: std.optional.Optional<String>) -> gunbc.test_admission.BinaryProvenanceObservation {
+  match checkout {
+    std.optional.Present { value: k } =>
+      match carried {
+        std.optional.Present { value: c } => gunbc.test_admission.ProvenanceObserved { binary: binary, carried: c, checkout: k }
+        std.optional.Absent => gunbc.test_admission.CheckoutSliceUnreadable { binary: binary, reason: heal_slice_missing_pair_reason }
+      }
+    std.optional.Absent => gunbc.test_admission.CheckoutSliceUnreadable { binary: binary, reason: heal_slice_missing_pair_reason }
+  }
+}
+
+fn heal_binary_admit_of(binary: String, run: HealRun) -> HealBinaryAdmit {
+  match run {
+    HealNotSpawned { cause: c } =>
+      HealBinaryRefused { cause: concat("the build-slice identity verb could not be spawned: ", c), carried: "", checkout: "" }
+    HealRan { exit_code: code, stdout: out, stderr: err } =>
+      if code != 0 {
+        HealBinaryRefused { cause: concat("the build-slice identity verb did not run cleanly: ", err), carried: "", checkout: "" }
+      } else {
+        match heal_slice_reading_of(text: out) {
+          HealSliceRefused { cause: why } =>
+            HealBinaryRefused { cause: why, carried: "", checkout: "" }
+          HealSliceRead { checkout: ck, carried: cc } =>
+            match gunbc.test_admission.assess_binary_freshness(observed: heal_slice_observation(binary: binary, checkout: ck, carried: cc)) {
+              gunbc.test_admission.BinaryFresh { binary: _, identity: i } => HealBinaryProceed { identity: i }
+              gunbc.test_admission.BinaryStale { binary: b, carried: c, checkout: k } =>
+                HealBinaryRefused { cause: concat(concat(concat(concat("binary ", b), " carries "), c), concat(" but the checkout build slice is ", k)), carried: c, checkout: k }
+              gunbc.test_admission.BinaryFreshnessUndecided { binary: b, reason: r } =>
+                HealBinaryRefused { cause: concat(concat("build-slice freshness undecided for ", b), concat(": ", r)), carried: "", checkout: "" }
+            }
+        }
+      }
+  }
+}
+
+fn heal_binary_admits_program(program: extdeps.exec.program.ProgramIdentity, checkout_root: String) -> HealBinaryAdmit {
+  let cmd = gunbc.gunbc_cli_command.gunbc_build_slice_identity_command(program: program, checkout_root: checkout_root)
+  heal_binary_admit_of(binary: cmd.program.invocation as String, run: heal_run(command: cmd))
+}
+
+fn heal_binary_admits(checkout_root: String) -> HealBinaryAdmit {
+  heal_binary_admits_program(
+    program: gunbc.gunbc_cli_command.gunbc_program(),
+    checkout_root: checkout_root,
+  )
+}
+
 type HealEmission = HealEmitted { work: String } | HealEmissionRefused { cause: String }
 
 fn heal_emission() -> HealEmission {
@@ -186,6 +308,13 @@ fn heal_emission() -> HealEmission {
 }
 
 fn heal_emission_in(work: String) -> HealEmission {
+  match heal_binary_admits(checkout_root: heal_check_checkout_root) {
+    HealBinaryRefused { cause: c, carried: _, checkout: _ } => HealEmissionRefused { cause: concat("refusing to run a candidate whose build slice is not the checkout's: ", c) }
+    HealBinaryProceed { identity: _ } => heal_emission_gated(work: work)
+  }
+}
+
+fn heal_emission_gated(work: String) -> HealEmission {
   match heal_mirror_listing() {
     HealListingRefused { cause: c } => HealEmissionRefused { cause: c }
     HealListed { entries: _ } => {
@@ -239,7 +368,11 @@ fn heal_compared(function: String, arguments: std.types.List<gunbc.cli_invoke.Na
     HealEmitted { work: w } =>
       match heal_fresh_process_command(module: heal_compare_module_name, function: function, arguments: concat([(gunbc.cli_invoke.NamedArgumentRequest { name: "work", value: w })], arguments)) {
         std.optional.Absent => std.process.exit_failure(reason: concat("heal-check: the comparison command could not be derived for ", heal_compare_module_name))
-        std.optional.Present { value: cmd } => heal_answer_of(run: heal_run(command: cmd))
+        std.optional.Present { value: cmd } =>
+          match heal_binary_admits(checkout_root: heal_check_checkout_root) {
+            HealBinaryRefused { cause: c, carried: _, checkout: _ } => std.process.exit_failure(reason: concat("heal-check: refusing to spawn a comparison process whose build slice is not the checkout's: ", c))
+            HealBinaryProceed { identity: _ } => heal_answer_of(run: heal_run(command: cmd))
+          }
       }
   }
 }

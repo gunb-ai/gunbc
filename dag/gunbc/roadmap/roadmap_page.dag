@@ -279,7 +279,7 @@ fn issue_assign_suggestions(viewer: String, recents: List<gunbc.roadmap.roadmap_
   let fabric_row = [gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.fabric_workflow_principal }]
   let self_row = match gunbc.principal_projection.principal_ref_parse_label(s: viewer) {
     Present { value: ref } => [gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: ref }]
-    Absent => if string_contains(s: viewer, pattern: "@") { [gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: viewer as NonEmptyStr, authentication_unestablished: true }] } else { [] }
+    Absent => if string_contains(s: viewer, pattern: "@") { [gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: viewer as std.types.NonEmptyStr, authentication_unestablished: true }] } else { [] }
   }
   fold(concat(fabric_row, concat(self_row, recents)), init: [] as List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, f: (acc, p) =>
     if any(acc, existing => gunbc.roadmap.roadmap_event_log.event_principal_label(p: existing) == gunbc.roadmap.roadmap_event_log.event_principal_label(p: p)) {
@@ -834,7 +834,7 @@ fn node_li_attributes(view: gunbc.roadmap.roadmap_presentation.WorkRowView) -> L
 }
 
 fn node_work_row_view(rn: gunbc.roadmap.roadmap_model.RoadmapNode, graph: gunbc.roadmap.roadmap_spawner.ReadinessGraph, merged: List<Int>, launch: gunbc.roadmap.roadmap_presentation.LaunchRowContext) -> gunbc.roadmap.roadmap_presentation.WorkRowView {
-  gunbc.roadmap.roadmap_presentation.work_row_view_in(rn: rn, graph: graph, merged: merged, activity: gunbc.roadmap.roadmap_presentation.NoActiveWork, rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as NonEmptyStr }, worker_alive: false, standing: none, launch: launch, attempt_stale: false, profiles: [], assignment: none, standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "this row helper observes no live standings" as NonEmptyStr })
+  gunbc.roadmap.roadmap_presentation.work_row_view_in(rn: rn, graph: graph, merged: merged, activity: gunbc.roadmap.roadmap_presentation.NoActiveWork, rounds: gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as std.types.NonEmptyStr }, worker_alive: false, standing: none, launch: launch, attempt_stale: false, profiles: [], assignment: none, standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "this row helper observes no live standings" as std.types.NonEmptyStr })
 }
 
 type PageTree {
@@ -1230,6 +1230,7 @@ fn issue_event_payload(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope
     Blocked { reason } => join(["blocked: ", reason as String], "")
     HandedBack { reason } => join(["handed back: ", reason as String], "")
     Retired { reason } => join(["retired: ", reason as String], "")
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action, payload: _ } => action as String
     ReceiptReferenced { obligation, address, verdict } =>
       join(["receipt ", obligation as String, " at ", address as String, ": ", verdict as String], "")
     RedTreeRecorded { observation } => match observation {
@@ -1372,7 +1373,7 @@ type IssueStreamEntry
 
 fn issue_stream_entries(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> List<IssueStreamEntry> {
   let comments = map(gunbc.roadmap.roadmap_event_log.roadmap_issue_comments(envs: envs), c => StreamComment { comment: c })
-  let publications = map(filter(envs, e => match e.event.kind { gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: _, claim: _, outcome: _ } => true  Claimed { assignee: _, return_to: _ } => false  Released => false  Progress { note: _ } => false  Blocked { reason: _ } => false  HandedBack { reason: _ } => false  Retired { reason: _ } => false  gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => false  gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false  ReceiptReferenced { obligation: _, address: _, verdict: _ } => false  RedTreeRecorded { observation: _ } => false  PullRequestMergedEvent { merge: _ } => false  CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false  CommentEdited { comment: _, body: _ } => false  CommentDeleted { comment: _ } => false }), e => StreamPublication { env: e })
+  let publications = map(filter(envs, e => match e.event.kind { gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: _, claim: _, outcome: _ } => true  Claimed { assignee: _, return_to: _ } => false  Released => false  Progress { note: _ } => false  Blocked { reason: _ } => false  HandedBack { reason: _ } => false  Retired { reason: _ } => false  gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => false  gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false  PieceTransition { action: _, payload: _ } => false ReceiptReferenced { obligation: _, address: _, verdict: _ } => false  RedTreeRecorded { observation: _ } => false  PullRequestMergedEvent { merge: _ } => false  CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false  CommentEdited { comment: _, body: _ } => false  CommentDeleted { comment: _ } => false }), e => StreamPublication { env: e })
   issue_entries_sort_ascending(concat(comments, publications))
 }
 
@@ -1460,6 +1461,8 @@ fn issue_publication_entry_row_node(node_id: String, envs: List<gunbc.roadmap.ro
     HandedBack { reason: _ } =>
       gunbc.site.markup.el_class("div", "issue-comment-body", [ gunbc.site.markup.txt("") ])
     Retired { reason: _ } =>
+      gunbc.site.markup.el_class("div", "issue-comment-body", [ gunbc.site.markup.txt("") ])
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } =>
       gunbc.site.markup.el_class("div", "issue-comment-body", [ gunbc.site.markup.txt("") ])
     ReceiptReferenced { obligation: _, address: _, verdict: _ } =>
       gunbc.site.markup.el_class("div", "issue-comment-body", [ gunbc.site.markup.txt("") ])
@@ -1832,7 +1835,7 @@ fn issue_detail_page_launch(view: gunbc.roadmap.roadmap_presentation.WorkRowView
   gunbc.site.document.site_document(title: join(["gunbc — issue ", view.node_id], ""), heading: "issue", styles: gunbc.roadmap.roadmap_style.roadmap_styles(), content: [
 issue_detail_page(view: view, hierarchy: hierarchy, observation: observation, attempts: attempts, events: events, viewer: viewer, recents: recents, expected_revision: expected_revision, command_context: command_context),
 dispatch_client_script()
-])
+], navigation: gunbc.site.document.site_navigation())
 }
 
 fn issue_detail_nodes(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
@@ -1908,7 +1911,7 @@ fn issue_detail_not_found_page(node_id: String, viewer: String) -> std.markup.Fr
 gunbc.site.markup.el_class("main", "issue-detail", [
           gunbc.site.markup.el_class("p", "issue-not-found", [ gunbc.site.markup.txt(join(["no issue named ", node_id, " is declared in the roadmap authority"], "")) ]),
         ])
-])
+], navigation: gunbc.site.document.site_navigation())
 }
 
 fn workspace_markup(ws: gunbc.roadmap.roadmap_presentation.DailyWorkspaceView, edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> std.markup.Fragment {
@@ -1938,11 +1941,11 @@ fn daily_attempt_progress_for(node_id: String, attempts: List<gunbc.roadmap.road
 
 fn daily_row_rounds(node_id: String, attempts: List<gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress>, attempts_refused: String?) -> gunbc.harness.harness_throughput.HarnessRoundLedger {
   match attempts_refused {
-    Present { value: _ } => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "attempts refused" as NonEmptyStr }
+    Present { value: _ } => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "attempts refused" as std.types.NonEmptyStr }
     Absent =>
       match daily_attempt_progress_for(node_id: node_id, attempts: attempts) {
         Present { value: p } => p.rounds
-        Absent => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as NonEmptyStr }
+        Absent => gunbc.harness.harness_throughput.RoundsUnobserved { reason: "no active attempt" as std.types.NonEmptyStr }
       }
   }
 }
@@ -2152,7 +2155,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted(
   roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
     doc: doc, merged: merged, accepted_ids: accepted_ids, withheld: withheld, receipt_mismatched: receipt_mismatched, main_prefix: main_prefix,
     attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: launch,
-    stale_nodes: stale_nodes, profiles: profiles, stylesheet: gunbc.roadmap.roadmap_style.roadmap_styles())
+    stale_nodes: stale_nodes, profiles: profiles, stylesheet: gunbc.roadmap.roadmap_style.roadmap_styles(), source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded())
 }
 
 fn roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
@@ -2198,7 +2201,7 @@ fn daily_workspace_page_from_view(
   gunbc.site.document.site_document(title: "gunbc — daily workspace", heading: "workspace", styles: stylesheet, content: [
     gunbc.site.markup.el_attrs("main", [std.markup.attr(name: "class", value: "daily-workspace"), std.markup.attr(name: "data-observation-banners", value: "off")], concat(main_prefix, [workspace_markup(ws: ws, edges: edges), roadmap_daily_workspace_footer(source: source) ])),
     dispatch_client_script()
-  ])
+  ], navigation: gunbc.site.document.site_navigation())
 }
 
 fn roadmap_fleet_page() -> std.markup.Fragment {
@@ -2207,7 +2210,7 @@ gunbc.site.markup.el_class("main", "daily-workspace", [
           gunbc.fleet.fleet_hardware_standing_panel.fleet_hardware_standing_panel(),
           gunbc.fleet.fleet_capacity_panel.fleet_capacity_panel(),
         ])
-])
+], navigation: gunbc.site.document.site_navigation())
 }
 
 fn roadmap_page_impl_with_stylesheet(
@@ -2234,7 +2237,7 @@ fn roadmap_page_impl_with_stylesheet(
   } else {
     concat(body_base, [ dispatch_client_script() ])
   }
-  gunbc.site.document.site_document(title: "gunbc — roadmap", heading: "roadmap", styles: stylesheet, content: body_children)
+  gunbc.site.document.site_document(title: "gunbc — roadmap", heading: "roadmap", styles: stylesheet, content: body_children, navigation: gunbc.site.document.site_navigation())
 }
 
 fn roadmap_page_impl(
@@ -2391,7 +2394,7 @@ fn roadmap_daily_workspace_page(doc: gunbc.roadmap.roadmap_document.RoadmapDocum
 
 fn roadmap_daily_workspace_page_launch_with_stylesheet(doc: gunbc.roadmap.roadmap_document.RoadmapDocument, merged: List<Int>, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, stylesheet: gunbc.site.document.SiteStyles) -> std.markup.Fragment {
   roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(doc: doc, merged: merged, accepted_ids: [], withheld: [], receipt_mismatched: [], main_prefix: [], attempts: [], attempts_refused: none, standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "static render: the event carrier is not consulted" }, launch: launch, stale_nodes: [], profiles: [],
-      stylesheet: stylesheet)
+      stylesheet: stylesheet, source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded())
 }
 
 fn roadmap_daily_workspace_page_launch(doc: gunbc.roadmap.roadmap_document.RoadmapDocument, merged: List<Int>, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding) -> std.markup.Fragment {
@@ -2530,7 +2533,7 @@ fn roadmap_daily_workspace_page_for_projection(proj: gunbc.roadmap.roadmap_autho
     attempts_refused: none,
     standings: gunbc.roadmap.roadmap_event_log.StandingsUnobserved { reason: "static render: the event carrier is not consulted" },
     launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(),
-   profiles: [])
+   profiles: [], source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded())
 
 }
 
