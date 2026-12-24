@@ -1185,23 +1185,6 @@ fn rust_carrier_optional_wrap(n: v1.std.core.Node, rendered: String) -> String {
   }
 }
 
-fn type_node_reaches_bare_reference_branch(n: v1.std.core.Node, generic_param_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  let name = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
-  let ownership_settled = match type_node_unit_variant_ownership(n: n, generic_param_names: generic_param_names, env: env, source_indices: source_indices) {
-    TypeNodeUnitVariantOwnershipUndecided { cause_tag: _ } => false
-    _ => true
-  }
-  n.connective == v1.std.core.NoConnective
-    && n.children |> count == 0
-    && name != ""
-    && !(generic_param_names |> any(g => g == name))
-    && !is_host_text_carrier_type(n: n, source_indices: source_indices)
-    && !is_host_optional_carrier_type(n: n, source_indices: source_indices, env: env)
-    && !is_host_diagnostics_carrier_type(n: n, source_indices: source_indices)
-    && !type_node_has_value_variant_arg(n: n, generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, source_indices: source_indices)
-    && ownership_settled
-}
-
 fn render_rust_fn_sig_type(n: v1.std.core.Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv) -> String {
   if is_host_text_carrier_type(n: n, source_indices: source_indices) { return rust_carrier_optional_wrap(n: n, rendered: "String") }
   if is_host_optional_carrier_type(n: n, source_indices: source_indices, env: env) {
@@ -1220,7 +1203,7 @@ fn render_rust_fn_sig_type(n: v1.std.core.Node, generic_param_names: List<String
     return render_rust_decl_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
   }
   let name = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
-  let exact_leaf = if type_node_reaches_bare_reference_branch(n: n, generic_param_names: generic_param_names, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env) { rust_exact_reference_spelling(n: n, source_indices: source_indices, env: env) } else { none }
+  let exact_leaf = if n.connective == v1.std.core.NoConnective && n.children |> count == 0 && !(generic_param_names |> any(g => g == name)) { rust_exact_reference_spelling(n: n, source_indices: source_indices, env: env) } else { none }
   match exact_leaf {
     Present { value: exact } => rust_carrier_optional_wrap(n: n, rendered: exact)
     Absent =>
@@ -1289,26 +1272,13 @@ fn external_type_owner(n: v1.std.core.Node, leaf: String, env: v1.compiler.infer
   }
 }
 
-fn bare_leaf_binds_same_declaration(leaf: String, d: std.decl_ref.DeclarationRef, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  match v1.compiler.infer_env.lookup_type_by_name(env: env, name: leaf) {
-    Present { value: bound } =>
-      match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
-        Present { value: b } => std.decl_ref.declaration_ref_eq(a: b, b: d)
-        Absent => false
-      }
-    Absent => true
-  }
-}
-
 fn rust_qualified_type_reference_spelling(n: v1.std.core.Node, rendered: String, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
   let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
   let leaf = v1.std.core.qualified_last_segment(name: authored)
-  let authored_qualified = leaf != authored
-  let renders_authored_path = authored_qualified && rendered == authored
-  if !renders_authored_path && rendered != leaf {
+  if rendered != leaf {
     rendered
   } else {
-    let owner = if authored_qualified {
+    let owner = if leaf != authored {
       v1.compiler.infer_env.type_reference_declaration_ref(n: n, source_indices: source_indices, env: env)
     } else {
       match map_get(env.symbol_index.global_bare, leaf) {
@@ -1320,15 +1290,7 @@ fn rust_qualified_type_reference_spelling(n: v1.std.core.Node, rendered: String,
       Present { value: d } =>
         match d.field {
           std.decl_ref.WholeDeclaration =>
-            if (d.decl_name as String) != leaf {
-              rendered
-            } else if (d.module_path as String) == env.module_path {
-              leaf
-            } else if authored_qualified {
-              if bare_leaf_binds_same_declaration(leaf: leaf, d: d, env: env) { leaf } else { concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: d.module_path as String), "::", leaf) }
-            } else {
-              concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: d.module_path as String), "::", leaf)
-            }
+            if (d.module_path as String) == env.module_path || (d.decl_name as String) != leaf { rendered } else { concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: d.module_path as String), "::", leaf) }
           _ => rendered
         }
       Absent => rendered
@@ -3843,79 +3805,6 @@ fn collect_item_type_surface_occurrences(item: v1.std.core.Node, source_indices:
   concat(surface.occurrences, from_decl_children)
 }
 
-fn collect_item_reference_surface_nodes(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
-  let from_ann = match item.type_annotation {
-    Present { value: t } => v1.compiler.infer_emit_info.collect_type_node_import_surface_nodes(n: t, source_indices: source_indices)
-    Absent => []
-  }
-  let from_params = item.params |> flat_map(p =>
-    v1.compiler.infer_emit_info.collect_type_node_import_surface_nodes(n: v1.std.core.param_node_type_expr(n: p), source_indices: source_indices)
-  )
-  let from_inferred = match item.inferred {
-    Present { value: v1.std.core.Resolved { node: rt } } => v1.compiler.infer_emit_info.collect_type_node_import_surface_nodes(n: rt, source_indices: source_indices)
-    _ => []
-  }
-  let from_uses = item.uses |> flat_map(u =>
-    v1.compiler.infer_emit_info.collect_type_node_import_surface_nodes(n: v1.std.core.resource_use_resource(n: u), source_indices: source_indices)
-  )
-  let field_arms = item.children |> flat_map(variant =>
-    variant.children |> flat_map(field =>
-      let from_ann = match field.type_annotation {
-        Present { value: t } => v1.compiler.infer_emit_info.collect_type_node_import_surface_nodes(n: t, source_indices: source_indices)
-        Absent => []
-      }
-      let from_child = if field.children |> count > 0 {
-        v1.compiler.infer_emit_info.collect_type_node_import_surface_nodes(n: v1.std.core.field_node_type_expr(n: field), source_indices: source_indices)
-      } else { [] }
-      concat(from_ann, from_child)
-    )
-  )
-  let from_fields = if item.module_item_kind == v1.std.core.ModuleItemDataValue {
-    item.children |> flat_map(variant =>
-      variant.children |> flat_map(field =>
-        if field.children |> count > 0 {
-          v1.compiler.infer_emit_info.collect_type_node_import_surface_nodes(n: v1.std.core.field_node_type_expr(n: field), source_indices: source_indices)
-        } else {
-          collect_item_reference_surface_nodes(item: field, source_indices: source_indices)
-        }
-      )
-    )
-  } else if v1.compiler.emit_core_support.is_type_def_item(item: item) {
-    field_arms
-  } else { [] }
-  concat(concat(from_ann, concat(from_params, from_inferred)), concat(from_uses, from_fields))
-}
-
-fn type_node_identity_provider(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, variant_to_enum: Map<String, String>) -> String {
-  let carried = v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: env.source_indices, env: env)
-  let d = match carried {
-    Present { value: c } => Present { value: c }
-    Absent => v1.compiler.infer_env.type_reference_declaration_ref(n: n, source_indices: env.source_indices, env: env)
-  }
-  let direct = match d {
-    Present { value: r } =>
-      match r.field {
-        std.decl_ref.WholeDeclaration =>
-          let provider_module = r.module_path as String
-          if provider_module == "" { "" } else { provider_module }
-        _ => ""
-      }
-    Absent => ""
-  }
-  if direct != "" { direct }
-  else {
-    let leaf = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: env.source_indices, n: n)
-    match map_get(variant_to_enum, leaf) {
-      Present { value: enum_name } =>
-        match env_provider_for_leaf(name: enum_name, env: env) {
-          Present { value: p } => p
-          Absent => ""
-        }
-      Absent => ""
-    }
-  }
-}
-
 fn emit_scrutinee_type_name(scrutinee: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   emit_inferred_type_leaf_name(n: scrutinee, source_indices: source_indices)
 }
@@ -4110,6 +3999,8 @@ fn imported_names_in_use_line(line: String) -> List<String> {
   }
 }
 
+data reference_derived_use_lines_note: String = "emit_import_closure_root (gunbc.design_argument::fail_closed). emit_imports wires a per-module use-line only for names in an authored import list. Namespace-only resolution (post-PR 6848) references cross-module names WITHOUT importing them, so the ref is KNOWN but the use-line is declined (advisory UnlistedImportUse, is_error_diagnostic=false) — a gunbc.design_argument::fail_closed fail-open (⊤-as-ignorance) that emits invalid Rust (E0422/E0433/E0425 downstream). This pass derives the missing use-lines from the SAME resolver signal, split by reference kind onto its precise authority (gunbc.design_argument::minimize_redundancy Realization: one closure, two consumers): (1) TYPE refs come from the resolver's UnlistedImportUse diagnostics (04_resolve.dag resolve_node, masked && not-in-SVN at type positions) threaded through ResolvedGraph.diagnostics — zero-drift by construction, the resolver already applied its SVN mask AT RESOLVE TIME; (2) VALUE-position refs come from collect_value_ref_names, a NARROW walk that structurally excludes the type over-collection classes (container heads, field labels, deep-inferred type names): fn/data refs (FunctionValueBinding ExprVar + ExprCall callee names) AND record-literal type constructions (ExprRecordLit type name + its parent_enum) — the latter matter because a GENERIC user type constructed as `T{..}` (e.g. RealizedStep<Nano>) is grounded by resolve_node (masked flips false into the defining-module descent) so it NEVER fires UnlistedImportUse, yet its bare `T` still needs a use-line; (3) TYPE-surface refs on item signatures come from collect_item_emit_surface_names (collect_item_type_surface_names + collect_value_emit_type_surface_names over data bodies) over each item's type_annotation, param types, inferred Resolved return/signature, AND value-position record-literal / variant-parent-enum surfaces the emitter will qualify (e.g. UriScheme::Https in a data anchor) — covering masked-at-resolve TYPE positions (e.g. partial-import return type PilotWidget) that never enter UnlistedImportUse and are not ExprVar/ExprCall harvests. Registry cross-module resolve + is_known_variant fallback keep variant constructors routed through their parent's import. CONSTRUCTION WALL (ROOT 3, gunbc.design_argument::fail_closed): a candidate that registry-resolves to a provider module MUST also pass provider_proven_exports_symbol (name_in_transitive_export_surface) before any use-line is synthesized — never a plausible guess from the bare-name registry alone (the v1_rt::member fabrication class: registry homonym without export proof). NOTE the SVN authority is resolve-time-only: env.source_visible_names is built in 04_infer's unresolved_env and consumed by resolve_node, but is NOT persisted onto TypedModule.type_env (emit reads empty_map), so emit MUST NOT re-apply an SVN filter — it would be a no-op that (worse, when non-empty) diverges from the resolve-time mask. The union is instead already-imported filtered (a name already carried by an authored import / prelude / carrier use-line is skipped — this is what keeps a fully-imported SEED module zero-drift: its refs are all in an import line) and kernel filtered (no E0252 against the runtime prelude), then LOCAL-DECL filtered (any name the module itself declares — local_decl_names from authored_name_at over items, plus local_type_names aliases/phantoms — is never an import candidate: the containment tree binds a bare ref to the module's own declaration before any cross-module lookup, and the bare-name registry is last-write-wins, so a dual-tree homonym — dag/std List/Map/GroupCompletion vs their src/v2/std twins — steals the registry row and would otherwise synthesize a SELF-COLLIDING pub-use, the E0255 std_dup class measured on the 2026-07-22 curated 4-module baseline), then cross-module registry-resolved (a ref the registry maps to this same module is skipped), then reuses emit_specific_import_block for variant/reexport correctness with a gunbc.design_argument::fail_closed direct-emit fallback (arm (c): the name resolved via registry to provider AND export-proven). A candidate that registry-resolves to nothing, or resolves but fails export proof, is left unsynthesized, and it never fabricates a use-line. STEP 2 HAS LANDED: the reason is no longer silent. Each such candidate carries a ReferenceDerivedCandidateDisposition -- CandidateRegistryAbsent or CandidateExportProofFailed, distinct because the remedies are opposite -- and CandidateExportProofFailed emits the typed, located, counted ReferenceDerivedImportExportUnproven. THE EMISSION IS NOT REFUSED, and the distinction matters because a reader of the phrase typed refusal will otherwise expect one: the diagnostic is ADVISORY, so emission completes and produces its files beside it. Measured on the required build lane at this branch head, entry:src/v2/compiler/compile.dag: emitted=175 blocking=0 -- so what step 2 closed is the SILENCE, not the emission. Whether the line stops is the severity question, and v1.compiler.core reference_derived_import_refusal_severity_note owns it, including why the blocking flip was executed and then falsified by its own first run over a second closure. SCOPE (emit_module_full): import-free modules run the full union (TYPE unlisted + VALUE refs) — the namespace-resolution case the post-PR-6848 regression is about. SUPERSEDED-MECHANISM, THIS CUT (eager-deer-389): the two sentences that follow describe the corpus_repr_is_faithful / HostNative gate, which NO LONGER EXISTS -- RustCorpusRepr and both its variants are deleted and the gate is gone, so import-bearing modules are no longer split by corpus mode. They are retained as the history of WHY the walk was gated at all (the spurious-use-line and seed zero-drift hazards below are real and still constrain any future gating), not as a live description; reference_use_lines_representation_invariant_note in this module carries the post-cut statement. Read them as quarry. AS WRITTEN BEFORE THE CUT: Import-bearing modules run reference_derived_use_lines ONLY when corpus_repr_is_faithful (FaithfulFreeMonoid / v2 namespace corpus): a partial-import namespace module (e.g. v2.std.node_query importing Outcome but calling outcome_with_diagnostics, or importing Outcome but annotating NamedEdgeTargetLookup) must synthesize BOTH the missing fn-value use-line AND the missing type use-line without duplicating names emit_imports already owns. HostNative import-bearing modules (v1 seed) get [] — running the walk there adds spurious/wrong use-lines (registry homonyms like kernel_span/is_type_variable) and breaks zero-drift seed regen."
+
 fn expand_variant_payload_struct_imports(names: List<String>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>) -> List<String> {
   names |> flat_map(n =>
     match map_get(variant_to_enum, n) {
@@ -4192,25 +4083,13 @@ fn local_coproduct_variant_names(items: List<v1.std.core.Node>, source_indices: 
     ))
 }
 
-fn reference_derived_candidate_disposition(name: String, this_module_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>, in_type_position: Bool, resolved_leaf_providers: Map<String, String>) -> gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateDisposition {
-  let identity_provider = match map_get(resolved_leaf_providers, name) {
-    Present { value: p } => p
-    Absent => ""
-  }
+fn reference_derived_candidate_disposition(name: String, this_module_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, variant_to_enum: Map<String, String>, in_type_position: Bool) -> gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateDisposition {
   if v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: variant_to_enum, name: name) && !in_type_position {
     match map_get(variant_to_enum, name) {
       Present { value: parent } =>
         if parent == "" { gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved }
         else { gunbc.namespace_cut.reference_derived_candidate.CandidateVariantDelegatedToParent { parent_enum: v1.std.core.qualified_last_segment(name: parent) } }
       Absent => gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved
-    }
-  } else if identity_provider != "" {
-    if identity_provider == this_module_name {
-      gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule
-    } else if provider_proven_exports_symbol(name: name, provider_module: identity_provider, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
-      gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: identity_provider }
-    } else {
-      gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: identity_provider }
     }
   } else {
   match lookup_item_by_leaf(leaf: name, registry: registry, refs: emit_info.value_refs) {
@@ -4237,14 +4116,6 @@ fn reference_derived_row_diagnostics(rows: List<gunbc.namespace_cut.reference_de
           referencing_module: r.module_name,
           provider_module: p,
           span: module_span
-        },
-        module_name: r.module_name
-      )]
-      gunbc.namespace_cut.reference_derived_candidate.CandidateTypeReferenceUnresolved { span: sp } => [v1.std.core.make_error_node(
-        diagnostic: v1.std.core.TypePositionReferenceUnresolved {
-          name: r.name,
-          referencing_module: r.module_name,
-          span: sp
         },
         module_name: r.module_name
       )]
@@ -4284,7 +4155,6 @@ fn reference_derived_disposition_name(disposition: gunbc.namespace_cut.reference
     gunbc.namespace_cut.reference_derived_candidate.CandidateRegistryAbsent => "registry-absent"
     gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous => "leaf-ambiguous"
     gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: _ } => "export-proof-failed"
-    gunbc.namespace_cut.reference_derived_candidate.CandidateTypeReferenceUnresolved { span: _ } => "type-reference-unresolved"
   }
 }
 
@@ -4297,12 +4167,11 @@ type ReferenceDerivedCensus {
   registry_absent: Int
   leaf_ambiguous: Int
   export_proof_failed: Int
-  type_reference_unresolved: Int
 }
 
 fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow>) -> ReferenceDerivedCensus {
   rows |> fold(
-    init: ReferenceDerivedCensus { candidates: 0, survived: 0, own_module: 0, variant_delegated_to_parent: 0, variant_parent_unresolved: 0, registry_absent: 0, leaf_ambiguous: 0, export_proof_failed: 0, type_reference_unresolved: 0 },
+    init: ReferenceDerivedCensus { candidates: 0, survived: 0, own_module: 0, variant_delegated_to_parent: 0, variant_parent_unresolved: 0, registry_absent: 0, leaf_ambiguous: 0, export_proof_failed: 0 },
     f: (acc, r) =>
       match r.disposition {
         gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: _ } =>
@@ -4314,8 +4183,7 @@ fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_can
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed,
-            type_reference_unresolved: acc.type_reference_unresolved
+            export_proof_failed: acc.export_proof_failed
           }
         gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule =>
           ReferenceDerivedCensus {
@@ -4326,8 +4194,7 @@ fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_can
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed,
-            type_reference_unresolved: acc.type_reference_unresolved
+            export_proof_failed: acc.export_proof_failed
           }
         gunbc.namespace_cut.reference_derived_candidate.CandidateVariantDelegatedToParent { parent_enum: _ } =>
           ReferenceDerivedCensus {
@@ -4338,8 +4205,7 @@ fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_can
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed,
-            type_reference_unresolved: acc.type_reference_unresolved
+            export_proof_failed: acc.export_proof_failed
           }
         gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved =>
           ReferenceDerivedCensus {
@@ -4350,8 +4216,7 @@ fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_can
             variant_parent_unresolved: acc.variant_parent_unresolved + 1,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed,
-            type_reference_unresolved: acc.type_reference_unresolved
+            export_proof_failed: acc.export_proof_failed
           }
         gunbc.namespace_cut.reference_derived_candidate.CandidateRegistryAbsent =>
           ReferenceDerivedCensus {
@@ -4362,8 +4227,7 @@ fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_can
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent + 1,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed,
-            type_reference_unresolved: acc.type_reference_unresolved
+            export_proof_failed: acc.export_proof_failed
           }
         gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous =>
           ReferenceDerivedCensus {
@@ -4374,8 +4238,7 @@ fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_can
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous + 1,
-            export_proof_failed: acc.export_proof_failed,
-            type_reference_unresolved: acc.type_reference_unresolved
+            export_proof_failed: acc.export_proof_failed
           }
         gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: _ } =>
           ReferenceDerivedCensus {
@@ -4386,20 +4249,7 @@ fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_can
             variant_parent_unresolved: acc.variant_parent_unresolved,
             registry_absent: acc.registry_absent,
             leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed + 1,
-            type_reference_unresolved: acc.type_reference_unresolved
-          }
-        CandidateTypeReferenceUnresolved { span: _ } =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed,
-            type_reference_unresolved: acc.type_reference_unresolved + 1
+            export_proof_failed: acc.export_proof_failed + 1
           }
       }
   )
@@ -4423,88 +4273,7 @@ fn canonical_string_set(items: List<String>) -> List<String> {
   sorted_map_keys(presence)
 }
 
-fn resolved_reference_type_nodes(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
-  if item.module_item_kind == v1.std.core.ModuleItemFunction {
-    concat(
-      function_value_params(params: item.params) |> flat_map(p => signature_type_reference_nodes(n: v1.std.core.param_node_type_expr(n: p), source_indices: source_indices)),
-      signature_type_reference_nodes(n: v1.compiler.infer_types.resolved_type(n: item), source_indices: source_indices)
-    )
-  } else if item.module_item_kind == v1.std.core.ModuleItemDataValue {
-    item.children |> flat_map(child => signature_type_reference_nodes(n: v1.std.core.field_node_type_expr(n: child), source_indices: source_indices))
-  } else {
-    []
-  }
-}
-
-fn resolved_reference_provider_bindings(items: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, registry: Map<String, v1.compiler.infer_items.ItemInfo>, this_module_name: String, already: Map<String, Bool>, emitted_source_token_set: Map<String, Bool>) -> List<ReferenceDerivedProviderBinding> {
-  let type_nodes = items |> flat_map(item => resolved_reference_type_nodes(item: item, source_indices: env.source_indices))
-  let local_name_seed: Map<String, Bool> = empty_map()
-  let local_names = items |> fold(init: local_name_seed, f: (acc, item) => map_insert(acc, v1.std.core.authored_name_at(source_indices: env.source_indices, node: item), true))
-  type_nodes |> flat_map(t =>
-    match v1.compiler.infer_env.type_reference_declaration_ref(n: t, source_indices: env.source_indices, env: env) {
-      Present { value: d } =>
-        match d.field {
-          std.decl_ref.WholeDeclaration =>
-            let provider_module = d.module_path as String
-            let decl_name = d.decl_name as String
-            if provider_module == "" || decl_name == "" || provider_module == this_module_name {
-              []
-            } else if !v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: decl_name) || reference_is_host_realized_builtin(name: decl_name) || v1.compiler.infer_types.emit_map_has(m: already, key: decl_name) || v1.compiler.infer_types.emit_map_has(m: local_names, key: decl_name) || module_owns_declared_item(leaf: decl_name, module_name: this_module_name, registry: registry) || !bare_leaf_binds_same_declaration(leaf: decl_name, d: d, env: env) {
-              []
-            } else {
-              [ReferenceDerivedProviderBinding { name: decl_name, provider_module: provider_module }]
-            }
-          _ => []
-        }
-      Absent => []
-    }
-  )
-}
-
-fn resolved_leaf_provider_map(items: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv) -> Map<String, String> {
-  let type_nodes = items |> flat_map(item => resolved_reference_type_nodes(item: item, source_indices: env.source_indices))
-  let seed: Map<String, String> = empty_map()
-  type_nodes |> fold(init: seed, f: (acc, t) =>
-    match v1.compiler.infer_env.type_reference_declaration_ref(n: t, source_indices: env.source_indices, env: env) {
-      Present { value: d } =>
-        match d.field {
-          std.decl_ref.WholeDeclaration =>
-            let provider_module = d.module_path as String
-            let decl_name = d.decl_name as String
-            if provider_module == "" || decl_name == "" {
-              acc
-            } else {
-              let existing = match map_get(acc, decl_name) { Present { value: v } => v Absent => "" }
-              if existing == "" { map_insert(acc, decl_name, provider_module) }
-              else if existing == provider_module { acc }
-              else { map_insert(acc, decl_name, "") }
-            }
-          _ => acc
-        }
-      Absent => acc
-    }
-  )
-}
-
-fn env_provider_for_leaf(name: String, env: v1.compiler.infer_env.TypeEnv) -> String? {
-  match v1.compiler.infer_env.lookup_type_by_name(env: env, name: name) {
-    Present { value: bound } =>
-      match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
-        Present { value: d } =>
-          match d.field {
-            std.decl_ref.WholeDeclaration =>
-              let provider = d.module_path as String
-              if provider == "" { Absent } else { Present { value: provider } }
-            _ => Absent
-          }
-        Absent => Absent
-      }
-    Absent => Absent
-  }
-}
-
-
-fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<ReferenceDerivedNameOccurrence>, this_module_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>, resolved_leaf_providers: Map<String, String>) -> ReferenceDerivedUseLinePlan {
+fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surface_rows: List<ItemTypeSurfaceRow>, unlisted_type_names: List<ReferenceDerivedNameOccurrence>, this_module_name: String, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, shared_types: v1.compiler.infer_emit_info.SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
   {
     let value_occurrences = items |> flat_map(item => collect_value_ref_occurrences(n: item, source_indices: source_indices, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum))
     let value_names = v1.compiler.emit_core_support.unique_strings(items: value_occurrences |> map(e => e.name))
@@ -4546,38 +4315,10 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
       variant_payload_surface_names: variant_payload_structs,
       rendered_type_surface_names: realized_surface_names,
     )
-    let plan_identity_env = match map_get(module_index.by_name, this_module_name) {
-      Present { value: tm } => tm.type_env
-      Absent => emit_info.fn_type_env
-    }
-    let type_nodes = items |> flat_map(item => collect_item_reference_surface_nodes(item: item, source_indices: source_indices))
-    let node_identity_map = type_nodes |> fold(init: resolved_leaf_providers, f: (acc, nd) =>
-      let leaf = v1.std.core.authored_name_at(source_indices: source_indices, node: nd)
-      if leaf == "" {
-        acc
-      } else {
-        let p = type_node_identity_provider(n: nd, env: plan_identity_env, variant_to_enum: emit_info.value_refs.variant_to_enum)
-        if p == "" {
-          acc
-        } else {
-          let existing = match map_get(acc, leaf) { Present { value: v } => v Absent => "" }
-          if existing == "" { map_insert(acc, leaf, p) }
-          else if existing == p { acc }
-          else { map_insert(acc, leaf, "") }
-        }
-      }
-    )
-    let node_candidate_names = v1.compiler.emit_core_support.unique_strings(items: type_nodes |> flat_map(nd =>
-      let leaf = v1.std.core.authored_name_at(source_indices: source_indices, node: nd)
-      if leaf == "" { [] } else { [leaf] }
-    ))
-      |> filter(name => !reference_is_host_realized_builtin(name: name))
-      |> filter(name => v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: name))
-      |> filter(name => match map_get(node_identity_map, name) { Present { value: p } => p != "" Absent => false })
     let surface_names = std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates)
     let qualified_leaves = surface_names |> filter(n => contains(n, ".")) |> map(n => v1.std.core.qualified_last_segment(name: n))
     let witness_names = emitted_source_tokens |> filter(token => rust_witness_parent_leaf(parent: token))
-    let candidates = v1.compiler.emit_core_support.unique_strings(items: concat(surface_names, concat(qualified_leaves, concat(witness_names, node_candidate_names))))
+    let candidates = v1.compiler.emit_core_support.unique_strings(items: concat(surface_names, concat(qualified_leaves, witness_names)))
       |> filter(name => rust_witness_parent_leaf(parent: name) || !reference_is_host_realized_builtin(name: name))
       |> filter(name => v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: name))
     let local_decl_names = items |> flat_map(item =>
@@ -4587,22 +4328,6 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
     let local_variant_names = local_coproduct_variant_names(items: items, source_indices: source_indices)
     let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
       |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
-    let env_identity_map = candidates |> fold(init: node_identity_map, f: (acc, nm) =>
-      match map_get(acc, nm) {
-        Present { value: have } =>
-          if have != "" { acc } else {
-            match env_provider_for_leaf(name: nm, env: plan_identity_env) {
-              Present { value: p } => map_insert(acc, nm, p)
-              Absent => acc
-            }
-          }
-        Absent =>
-          match env_provider_for_leaf(name: nm, env: plan_identity_env) {
-            Present { value: p } => map_insert(acc, nm, p)
-            Absent => acc
-          }
-      }
-    )
     let rows = candidates |> flat_map(name =>
       if v1.compiler.infer_types.emit_map_has(m: already, key: name) || (!rust_witness_parent_leaf(parent: name) && candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)) {
         []
@@ -4610,7 +4335,7 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
         [gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow {
           module_name: this_module_name,
           name: name,
-          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: v1.compiler.infer_types.emit_map_has(m: type_position_set, key: name), resolved_leaf_providers: env_identity_map),
+          disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: name, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: v1.compiler.infer_types.emit_map_has(m: type_position_set, key: name)),
           occurrence: map_get(occurrence_index, name)
         }]
       }
@@ -4621,10 +4346,8 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
         _ => []
       }
     )
-    let identity_bindings = resolved_reference_provider_bindings(items: items, env: plan_identity_env, registry: registry, this_module_name: this_module_name, already: already, emitted_source_token_set: emitted_source_token_set)
-    let resolved_all = concat(resolved, identity_bindings)
     let grouped_seed: Map<String, List<String>> = empty_map()
-    let grouped = resolved_all |> fold(init: grouped_seed, f: (acc, b) =>
+    let grouped = resolved |> fold(init: grouped_seed, f: (acc, b) =>
       if b.provider_module == "" { acc } else {
         let existing = match map_get(acc, b.provider_module) { Present { value: v } => v  Absent => [] }
         map_insert(acc, b.provider_module, concat(existing, [b.name]))
@@ -4658,54 +4381,14 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
         let rebound_index = reference_derived_occurrence_index(entries: rebound_occurrences, source_indices: source_indices)
         v1.compiler.emit_core_support.unique_strings(items: rebound_occurrences |> map(e => e.name))
           |> filter(leaf => v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: leaf))
-          |> map(leaf => match map_get(env_identity_map, leaf) {
-              Present { value: p } => if p != "" {
-                gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: reference_derived_candidate_disposition(emit_info: emit_info, name: leaf, this_module_name: this_module_name, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, type_summaries: emit_info.value_refs.type_summaries, variant_to_enum: emit_info.value_refs.variant_to_enum, in_type_position: v1.compiler.infer_types.emit_map_has(m: type_position_set, key: leaf), resolved_leaf_providers: env_identity_map), occurrence: map_get(rebound_index, leaf) }
-              } else {
-                gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous, occurrence: map_get(rebound_index, leaf) }
-              }
-              Absent => gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous, occurrence: map_get(rebound_index, leaf) }
-            })
+          |> map(leaf => gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow { module_name: this_module_name, name: leaf, disposition: gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous, occurrence: map_get(rebound_index, leaf) })
       }
       Absent => []
     }
-    let generic_param_names = v1.compiler.emit_core_support.unique_strings(items: items |> flat_map(item => v1.std.core.item_generic_param_names(item: item, source_indices: source_indices)))
-    let applied_or_generic_set = concat(applied_type_argument_names, generic_param_names)
-      |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
-    let candidate_name_set = candidates |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
-    let unresolved_node_seed: Map<String, v1.std.core.Node> = empty_map()
-    let unresolved_node_by_key = type_nodes |> fold(init: unresolved_node_seed, f: (acc, nd) =>
-      let leaf = v1.std.core.authored_name_at(source_indices: source_indices, node: nd)
-      if leaf == "" {
-        acc
-      } else if !type_node_reaches_bare_reference_branch(n: nd, generic_param_names: [], source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: plan_identity_env) {
-        acc
-      } else if v1.compiler.infer_types.emit_map_has(m: already, key: leaf) || v1.compiler.infer_types.emit_map_has(m: candidate_name_set, key: leaf) || v1.compiler.infer_types.emit_map_has(m: applied_or_generic_set, key: leaf) || reference_is_host_realized_builtin(name: leaf) {
-        acc
-      } else {
-        let key = concat(leaf, "|", v1.compiler.infer_emit_info.declaring_span_key(sp: nd.span))
-        if match map_get(acc, key) { Present { value: _ } => true Absent => false } { acc } else { map_insert(acc, key, nd) }
-      }
-    )
-    let unresolved_rows = map_values(unresolved_node_by_key) |> flat_map(nd =>
-      let leaf = v1.std.core.authored_name_at(source_indices: source_indices, node: nd)
-      let provider = match map_get(env_identity_map, leaf) { Present { value: p } => p Absent => "" }
-      if provider != "" || candidate_path_is_kernel_home(name: leaf, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
-        []
-      } else {
-        [gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow {
-          module_name: this_module_name,
-          name: leaf,
-          disposition: gunbc.namespace_cut.reference_derived_candidate.CandidateTypeReferenceUnresolved { span: nd.span },
-          occurrence: Present { value: nd.span }
-        }]
-      }
-    )
-
     let this_module_filename = gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: this_module_name)
     ReferenceDerivedUseLinePlan {
       lines: lines,
-      rows: concat(rows, concat(qualified_rows, concat(rebound_rows, unresolved_rows))),
+      rows: concat(rows, concat(qualified_rows, rebound_rows)),
       edges: rust_use_line_edges(from: this_module_filename, lines: typed_lines)
     }
   }
@@ -4930,11 +4613,6 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
     prelude_imported_names,
     concat(dag_import_lines, prelude |> split(delimiter: "\n")) |> flat_map(l => imported_names_in_use_line(line: l))
   )
-  let resolved_leaf_provider_env = match map_get(module_index.by_name, this_module_name) {
-    Present { value: tm } => tm.type_env
-    Absent => emit_info.fn_type_env
-  }
-  let resolved_leaf_providers = resolved_leaf_provider_map(items: wire_context_items, env: resolved_leaf_provider_env)
   let reference_plan = reference_derived_use_line_plan(
       items: typed_module.items,
       item_type_surface_rows: item_type_surface_rows,
@@ -4950,11 +4628,10 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       module_index: module_index,
       shared_types: shared_types,
       emitted_source: items_str,
-      applied_type_argument_names: applied_type_argument_names,
-      resolved_leaf_providers: resolved_leaf_providers
+      applied_type_argument_names: applied_type_argument_names
     )
   let reference_use_lines = reference_plan.lines
-  let merged_import_lines = dedupe_rust_import_lines(lines: reference_use_lines)
+  let merged_import_lines = dedupe_rust_import_lines(lines: concat(dag_import_lines, reference_use_lines))
   let merged_imports = merged_import_lines |> join(separator: "\n")
   let imports_section = if merged_imports == "" { "" } else { concat("\n", merged_imports) }
   let this_mod_filename = gunbc.rust_emitted_edge.module_to_filename(name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m))
@@ -5017,7 +4694,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       declared_import_edges(from: this_mod_endpoint, imports: v1.std.core.module_imports(n: m), source_indices: scope.type_env.source_indices, module_index: module_index),
       if typed_module.items |> any(item => item.module_item_kind == v1.std.core.ModuleItemService) { [gunbc.rust_emitted_edge.service_runtime_surface_edge(from: this_mod_endpoint)] } else { [] },
       rust_use_line_edges_surviving(
-        edges: concat(reference_plan.edges, rust_use_line_edges(from: this_mod_endpoint, lines: uncovered_svc_use_lines)),
+        edges: concat(rendered_imports.edges, reference_plan.edges, rust_use_line_edges(from: this_mod_endpoint, lines: uncovered_svc_use_lines)),
         final_lines: concat(merged_import_lines, uncovered_svc_imports)
       )
     ),

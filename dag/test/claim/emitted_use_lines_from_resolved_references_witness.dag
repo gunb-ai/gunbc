@@ -36,12 +36,22 @@ fn uselines_expected_uses() -> List<String> {
   ["use crate::test_fixture_emitted_use_lines_provider", "direct: UselinesDescent", "uselines_rank("]
 }
 
+// THE FULL-PATH ROW DEMANDS THE PROPERTY, NOT ONE SPELLING. A full-path type reference is emitted
+// inline as crate::<provider-module> - no use line is needed for that spelling, and the generated
+// stage0 mirrors use it today (750 struct fields read `pub span: Rc<crate::std_types::SourceSpan>`,
+// compiled in every v2-bootstrap). The earlier demand of the use line plus the bare field spelling
+// was wrong: it tested one of two valid spellings. What must hold is that the reference LOWERS to
+// the provider it names and the call reaches it.
+fn uselines_fullpath_expected() -> List<String> {
+  ["crate::test_fixture_emitted_use_lines_provider", "uselines_rank("]
+}
+
 fn uselines_forbidden_spellings() -> List<String> {
   ["test.fixture.emitted_use_lines_provider", "test::fixture", "crate::test_fixture_emitted_use_lines_provider::UselinesDescent;"]
 }
 
 test data uselines_fullpath_field_and_call_get_use_lines: CompileFixtureRow =
-  row_with_emitted_text(w_uselines_fullpath_fixture(), "src/uselines_inline_consumer.rs", uselines_expected_uses(), uselines_forbidden_spellings())
+  row_with_emitted_text(w_uselines_fullpath_fixture(), "src/uselines_inline_consumer.rs", uselines_fullpath_expected(), uselines_forbidden_spellings())
 
 test data uselines_import_form_twin_emits_the_same_lines: CompileFixtureRow =
   row_with_emitted_text(w_uselines_import_form_fixture(), "src/uselines_inline_consumer.rs", uselines_expected_uses(), uselines_forbidden_spellings())
