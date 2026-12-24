@@ -306,17 +306,24 @@ fn native_file_refusal_at(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol,
     v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: inv } => v2.compiler.native_test_vocabulary.FileRefusalAtInvariant { invariant: inv }
     v2.std.diagnostic.DeclarationLocus { declaration: q } => v2.compiler.native_test_vocabulary.FileRefusalAtDeclaration { declaration: q }
     v2.std.diagnostic.NodeLocus { anchor: a } =>
-      match a.at.node.occurrence_id {
-        std.occurrence_identity.OccurrencePending { caused_by: cause } =>
-          match v2.std.provenance.span_index_textual_locus_optional(index: spans, id: cause) {
-            std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtSpanNotRecorded { occurrence: cause, file: path }
-            std.optional.Present { value: resolved } => native_file_refusal_from_resolved_locus(resolved: resolved, path: path, lines: lines)
-          }
-        _ =>
-          match v2.std.provenance.node_authored_span_optional(node: a.at.node, index: spans) {
-            std.optional.Absent => native_census_node_span_loss(node: a.at.node, file: path)
-            std.optional.Present { value: resolved } => native_file_refusal_from_resolved_locus(resolved: resolved, path: path, lines: lines)
-          }
+      if native_census_claim_proven_by(index: spans, node: a.at.node) {
+        match a.at.node.occurrence_id {
+          std.occurrence_identity.OccurrencePending { caused_by: cause } =>
+            match v2.std.provenance.span_index_textual_locus_optional(index: spans, id: cause) {
+              std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtSpanNotRecorded { occurrence: cause, file: path }
+              std.optional.Present { value: resolved } => native_file_refusal_from_resolved_locus(resolved: resolved, path: path, lines: lines)
+            }
+          _ =>
+            match v2.std.provenance.node_authored_span_optional(node: a.at.node, index: spans) {
+              std.optional.Absent => native_census_node_span_loss(node: a.at.node, file: path)
+              std.optional.Present { value: resolved } => native_file_refusal_from_resolved_locus(resolved: resolved, path: path, lines: lines)
+            }
+        }
+      } else {
+        match native_census_owner_key(node: a.at.node) {
+          std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceSynthetic
+          std.optional.Present { value: id } => v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceUnowned { occurrence: id }
+        }
       }
   }
 }
@@ -462,10 +469,10 @@ fn native_census_owner_key(node: v2.std.node.Node) -> std.optional.Optional<std.
   }
 }
 
-fn native_census_owner_proves_claim(file: NativeCensusFileSpans, node: v2.std.node.Node) -> Bool {
+fn native_census_claim_proven_by(index: v2.std.provenance.SpanIndex, node: v2.std.node.Node) -> Bool {
   match node.occurrence_id {
     std.occurrence_identity.OccurrenceProjected { id: _, caused_by: cause } =>
-      match v2.std.provenance.node_authored_projected_cause_in_index(cause: cause, index: file.spans) {
+      match v2.std.provenance.node_authored_projected_cause_in_index(cause: cause, index: index) {
         std.optional.Absent => false
         std.optional.Present { value: _ } => true
       }
@@ -490,12 +497,7 @@ fn native_census_locate(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol, p
             std.optional.Present { value: owner_path } =>
               match std.algebra.map_lookup(positions.files, owner_path) {
                 std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtFileNotAbsorbed { file: owner_path }
-                std.optional.Present { value: file } =>
-                  if native_census_owner_proves_claim(file: file, node: a.at.node) {
-                    native_census_owner_located(at: at, path: path, owner_path: owner_path, file: file)
-                  } else {
-                    v2.compiler.native_test_vocabulary.FileRefusalAtOccurrenceUnowned { occurrence: id }
-                  }
+                std.optional.Present { value: file } => native_census_owner_located(at: at, path: path, owner_path: owner_path, file: file)
               }
           }
       }
@@ -2521,7 +2523,6 @@ type NativeCensusCauseMember {
   head_reason: v2.std.node.Symbol
   at: v2.compiler.native_test_vocabulary.FileRefusalAt
   occurrence: std.optional.Optional<std.occurrence_identity.OccurrenceId>
-  declarer: std.optional.Optional<v2.std.qualified_name.QualifiedName>
   cascade: NativeCensusCascade
 }
 
@@ -2690,7 +2691,6 @@ fn native_census_cause_groups_add_file_refusal(
       head_reason: v2.compiler.native_test_vocabulary.native_test_file_refusal_head_reason(fr: refusal),
       at: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_link(fr: refusal).at,
       occurrence: std.optional.optional_absent(),
-      declarer: std.optional.optional_absent(),
       cascade: NativeCensusCascadeRoot {
         closure_fan_out: native_census_closure_fan_out(index: closure, root: refusal),
         resolve_refused_importers: std.optional.optional_absent()
@@ -2714,7 +2714,6 @@ fn native_census_cause_groups_add_residual(
       head_reason: row.chain.head.reason,
       at: row.at,
       occurrence: census_occurrence_from_locus(at: v2.std.diagnostic.diagnostics_fatal(d: row.chain).at),
-      declarer: native_census_correction_declarer(c: v2.std.diagnostic.diagnostics_fatal(d: row.chain).correction),
       cascade: cascade
     }
   )
@@ -2737,7 +2736,6 @@ fn native_census_cause_groups_add_cascade_member(
       head_reason: head_reason,
       at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
       occurrence: std.optional.optional_absent(),
-      declarer: std.optional.optional_absent(),
       cascade: NativeCensusCascadeMemberOf { root: root, root_reason: root_reason }
     }
   )
@@ -3014,7 +3012,6 @@ fn native_census_infer_member(
       head_reason: chain.head.reason,
       at: native_census_locate_fatal(chain: chain, path: entry.path, positions: positions),
       occurrence: census_occurrence_from_locus(at: v2.std.diagnostic.diagnostics_fatal(d: chain).at),
-      declarer: native_census_correction_declarer(c: v2.std.diagnostic.diagnostics_fatal(d: chain).correction),
       cascade: cascade
     }
   )
@@ -3261,7 +3258,6 @@ fn native_census_cause_member_read(groups: NativeCensusCauseGroups, member: Nati
         head_reason: member.head_reason,
         at: member.at,
         occurrence: member.occurrence,
-        declarer: member.declarer,
         cascade: NativeCensusCascadeRoot {
           closure_fan_out: fan_out,
           resolve_refused_importers: match groups.importers {

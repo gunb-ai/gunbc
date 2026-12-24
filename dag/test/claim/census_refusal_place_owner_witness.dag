@@ -4,6 +4,10 @@ fn cpo_text() -> String {
   "abc\u{000a}def\u{000a}ghi"
 }
 
+fn cpo_text_b() -> String {
+  "abcdefghijkl\u{000a}m"
+}
+
 fn cpo_scope_a() -> std.content_hash.Fnv1a64Structural {
   std.content_hash.structural_content_hash(digest: "0123456789abcdef")
 }
@@ -58,7 +62,7 @@ fn cpo_positions() -> v2.compiler.source_root_eval.NativeCensusPositionTable {
     ),
     path: ^cpo_b_cu,
     spans: cpo_index_b(),
-    text: cpo_text()
+    text: cpo_text_b()
   )
 }
 
@@ -122,6 +126,39 @@ fn cpo_locate_at(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol, position
 
 fn cpo_locate(node: v2.std.node.Node, path: v2.std.node.Symbol, positions: v2.compiler.source_root_eval.NativeCensusPositionTable) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
   cpo_locate_at(at: v2.std.diagnostic.node_locus(node: node), path: path, positions: positions)
+}
+
+fn cpo_positions_files_without_b() -> v2.compiler.source_root_eval.NativeCensusPositionTable {
+  let read = cpo_positions()
+  v2.compiler.source_root_eval.NativeCensusPositionTable {
+    owners: read.owners,
+    owner_strides: read.owner_strides,
+    last_owned: read.last_owned,
+    files: std.algebra.map_insert(
+      m: std.algebra.empty_map(),
+      key: ^cpo_a_cu,
+      value: v2.compiler.source_root_eval.NativeCensusFileSpans {
+        spans: cpo_index_a(),
+        lines: v2.std.source_position.source_position_index(text: cpo_text())
+      }
+    )
+  }
+}
+
+fn cpo_refusal_at_node(node: v2.std.node.Node, path: v2.std.node.Symbol) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
+  v2.compiler.source_root_eval.native_file_refusal_at(
+    at: v2.std.diagnostic.node_locus(node: node),
+    path: path,
+    spans: cpo_index_a(),
+    lines: v2.std.source_position.source_position_index(text: cpo_text())
+  )
+}
+
+fn cpo_is_line(at: v2.compiler.native_test_vocabulary.FileRefusalAt, line: Int, column: Int) -> Bool {
+  match at {
+    v2.compiler.native_test_vocabulary.FileRefusalAtLine { line: l, byte_column: c } => l == line && c.value == column
+    _ => false
+  }
 }
 
 fn cpo_is_synthetic(at: v2.compiler.native_test_vocabulary.FileRefusalAt) -> Bool {
@@ -202,8 +239,8 @@ test fn foreign_textual_extent_names_that_file_and_line_holds() -> Bool {
       positions: cpo_positions()
     ),
     file: ^cpo_b_cu,
-    line: 2,
-    column: 1
+    line: 1,
+    column: 5
   )
 }
 
@@ -219,8 +256,8 @@ test fn foreign_source_port_extent_names_that_file_and_line_holds() -> Bool {
       positions: cpo_positions()
     ),
     file: ^cpo_b_cu,
-    line: 3,
-    column: 1
+    line: 1,
+    column: 9
   )
 }
 
@@ -241,6 +278,18 @@ test fn projected_claim_from_another_scope_names_it_unowned_holds() -> Bool {
 
 test fn projected_claim_crossing_scopes_names_it_unowned_holds() -> Bool {
   cpo_is_unowned(at: cpo_locate(node: cpo_projected(scope: cpo_scope_b(), cause: 4), path: ^cpo_a_cu, positions: cpo_positions()), value: 4)
+}
+
+test fn projected_claim_through_the_refusal_route_names_it_unowned_holds() -> Bool {
+  cpo_is_unowned(at: cpo_refusal_at_node(node: cpo_projected(scope: cpo_scope_b(), cause: 2), path: ^cpo_a_cu), value: 2)
+}
+
+test fn projected_claim_in_the_consulted_scope_answers_a_line_holds() -> Bool {
+  cpo_is_line(at: cpo_refusal_at_node(node: cpo_projected(scope: cpo_scope_a(), cause: 2), path: ^cpo_a_cu), line: 2, column: 1)
+}
+
+test fn owner_range_with_a_files_map_that_lacks_it_names_the_file_holds() -> Bool {
+  cpo_is_file_not_absorbed(at: cpo_locate(node: cpo_minted(value: 10), path: ^cpo_a_cu, positions: cpo_positions_files_without_b()), file: ^cpo_b_cu)
 }
 
 test fn foreign_whole_file_names_that_file_holds() -> Bool {

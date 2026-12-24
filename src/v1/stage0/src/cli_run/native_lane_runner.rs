@@ -1707,47 +1707,56 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         .get("_variant")
         .and_then(|v| v.as_str())
         .ok_or_else(|| format!("file refusal locus carries no _variant: {at}"))?;
-    let field = |name: &str| {
-        at.get(name)
-            .ok_or_else(|| format!("{variant} carries no {name}: {at}"))
+    // A place is only a place when its parts are the right kinds: a file names a file, a line,
+    // a column and an occurrence number count. A value of another kind is refused by field name
+    // rather than printed as if it located something.
+    let named_file = |name: &str| -> Result<String, String> {
+        let v = at
+            .get(name)
+            .ok_or_else(|| format!("{variant} carries no {name}: {at}"))?;
+        if v.is_str() {
+            Ok(v.to_string())
+        } else {
+            Err(format!("{variant} field {name} is not a file name: {at}"))
+        }
+    };
+    let whole = |name: &str| -> Result<i64, String> {
+        let v = at
+            .get(name)
+            .ok_or_else(|| format!("{variant} carries no {name}: {at}"))?;
+        v.as_i64()
+            .ok_or_else(|| format!("{variant} field {name} is not a whole number: {at}"))
+    };
+    // `byte_column` and `occurrence` are brands, so their number sits in `value`.
+    let branded_whole = |name: &str| -> Result<i64, String> {
+        let v = at
+            .get(name)
+            .ok_or_else(|| format!("{variant} carries no {name}: {at}"))?;
+        v.get("value")
+            .ok_or_else(|| format!("{variant} field {name} carries no value: {at}"))?
+            .as_i64()
+            .ok_or_else(|| format!("{variant} field {name} value is not a whole number: {at}"))
     };
     Ok(match variant {
-        // `byte_column` is the `v2.std.source_position` `SourceByteColumn` brand, so its number is
-        // its `value`; a bare number there is a shape this decoder does not admit.
-        "FileRefusalAtLine" => format!(
-            "{}:{}",
-            field("line")?,
-            field("byte_column")?
-                .get("value")
-                .ok_or_else(|| format!("FileRefusalAtLine byte_column carries no value: {at}"))?
-        ),
+        "FileRefusalAtLine" => format!("{}:{}", whole("line")?, branded_whole("byte_column")?),
         "FileRefusalAtWholeFile" => "<whole-file>".to_string(),
-        "FileRefusalAtOtherFile" => format!("<other-file {}>", field("file")?),
-        "FileRefusalAtInvariant" => format!("<invariant {}>", field("invariant")?),
-        "FileRefusalAtDeclaration" => format!("<declaration {}>", field("declaration")?),
+        "FileRefusalAtOtherFile" => format!("<other-file {}>", named_file("file")?),
+        "FileRefusalAtInvariant" => format!("<invariant {}>", at.get("invariant").ok_or_else(|| format!("{variant} carries no invariant: {at}"))?),
+        "FileRefusalAtDeclaration" => format!("<declaration {}>", at.get("declaration").ok_or_else(|| format!("{variant} carries no declaration: {at}"))?),
         "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
         "FileRefusalAtOtherFileLine" => format!(
             "<other-file {} at {}:{}>",
-            field("file")?,
-            field("line")?,
-            field("byte_column")?
-                .get("value")
-                .ok_or_else(|| format!("FileRefusalAtOtherFileLine byte_column carries no value: {at}"))?
+            named_file("file")?,
+            whole("line")?,
+            branded_whole("byte_column")?
         ),
         "FileRefusalAtOccurrenceSynthetic" => "<occurrence-synthetic>".to_string(),
-        "FileRefusalAtOccurrenceUnowned" => format!(
-            "<occurrence-unowned {}>",
-            field("occurrence")?
-                .get("value")
-                .ok_or_else(|| format!("FileRefusalAtOccurrenceUnowned occurrence carries no value: {at}"))?
-        ),
-        "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", field("file")?),
+        "FileRefusalAtOccurrenceUnowned" => format!("<occurrence-unowned {}>", branded_whole("occurrence")?),
+        "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", named_file("file")?),
         "FileRefusalAtSpanNotRecorded" => format!(
             "<span-not-recorded {} in {}>",
-            field("occurrence")?
-                .get("value")
-                .ok_or_else(|| format!("FileRefusalAtSpanNotRecorded occurrence carries no value: {at}"))?,
-            field("file")?
+            branded_whole("occurrence")?,
+            named_file("file")?
         ),
         other => return Err(format!("unknown file refusal locus variant {other}: {at}")),
     })
@@ -6090,6 +6099,82 @@ mod tests {
         assert!(file_refusal_at_text(&fileless)
             .unwrap_err()
             .contains("carries no file"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_line_that_is_not_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": "7",
+            "byte_column": { "value": 3 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_column_whose_value_is_not_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtLine",
+            "line": 7,
+            "byte_column": { "value": "x" }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field byte_column value is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_file_that_is_not_a_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtOtherFile", "file": false });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field file is not a file name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_other_file_line_without_a_numbered_line() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": null,
+            "byte_column": { "value": 3 }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field line is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_an_unowned_occurrence_without_a_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": { "value": "x" }
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field occurrence value is not a whole number"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_not_absorbed_place_without_a_file_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": 5 });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field file is not a file name"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_refuses_a_span_not_recorded_without_a_recorded_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": 4,
+            "file": "b.dag"
+        });
+        assert!(file_refusal_at_text(&at)
+            .unwrap_err()
+            .contains("field occurrence carries no value"));
     }
 
     /// ACCEPTED FILES' ADVISORIES ARE DECODED BY IDENTITY AND COUNTED. Two accepted files, one
