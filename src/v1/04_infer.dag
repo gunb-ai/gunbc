@@ -14560,14 +14560,11 @@ fn spelled_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.co
     Present { value: spine } => if spine.dotted == "" { own } else { realization_spine_names_into(own: own, name: spine.dotted) }
     Absent => own
   }
+  let decl_module = match n.declaration { Present { value: d } => d.module_path as String  Absent => "" }
+  let decl_name = match n.declaration { Present { value: d } => d.decl_name as String  Absent => "" }
+  let carrier_stamp = decl_module == rest_result_carrier_declaration.module_path as String && decl_name == rest_result_carrier_declaration.decl_name as String
   let own = match n.declaration {
-    Present { value: d } =>
-      let d_module = d.module_path as String
-      let d_decl = d.decl_name as String
-      if d_module == rest_result_carrier_declaration.module_path as String && d_decl == rest_result_carrier_declaration.decl_name as String {        map_insert(own, rest_result_carrier_qualified_name(), true)
-      } else {
-        map_insert(own, d.decl_name, true)
-      }
+    Present { value: d } => if carrier_stamp { map_insert(own, rest_result_carrier_qualified_name(), true) } else { map_insert(own, d.decl_name, true) }
     Absent => own
   }
   let own = if !deep { own } else {
@@ -19557,12 +19554,9 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
     let root_name = root.declaration.decl_name as String
     let names = match map_get(by_module, module_path) { Present { value: ns } => ns  Absent => [] }
     let with_root = list_push(names, root.declaration.decl_name as String)
-    map_insert(by_module, module_path,
-      if root_module == rest_result_carrier_declaration.module_path as String && root_name == rest_result_carrier_declaration.decl_name as String {
-        concat(with_root, root.dependencies)
-      } else {
-        with_root
-      }))
+    let carrier_root = root_module == rest_result_carrier_declaration.module_path as String && root_name == rest_result_carrier_declaration.decl_name as String
+    let root_names = if carrier_root { concat(with_root, root.dependencies) } else { with_root }
+    map_insert(by_module, module_path, root_names))
   let intern_table = seed_kernel_intern_table(intern_table: intern_table)
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module), rm)
