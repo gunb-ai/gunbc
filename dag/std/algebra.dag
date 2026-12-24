@@ -1193,6 +1193,24 @@ fn for_all<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool {
   })
 }
 
+fn for_any<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> Bool {
+  fold_list(xs: xs, empty: false, cons: fn(acc, item) {
+    match acc {
+      true => true
+      false => predicate(item)
+    }
+  })
+}
+
+fn list_filter<T>(xs: FreeMonoid<T>, predicate: fn(T) -> Bool) -> FreeMonoid<T> {
+  fold_list(xs: xs, empty: Empty, cons: fn(acc, item) {
+    match predicate(item) {
+      true => list_push(xs: acc, item: item)
+      false => acc
+    }
+  })
+}
+
 fn contains<T>(xs: FreeMonoid<T>, item: T, eq: fn(T, T) -> Bool) -> Bool {
   xs.any(candidate => eq(candidate, item))
 }

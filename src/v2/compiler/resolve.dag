@@ -2023,17 +2023,26 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.Dec
   }
 }
 
+fn collection_roster_row_names_declaration_being_resolved(ctx: ResolveContext, row: std.decl_ref.DeclarationRef) -> Bool {
+  let path = declaration_ref_path(r: row)
+  match ctx.declaring {
+    DeclaringAt { path: declaring } => declaring == path
+    DeclaringInSpine { path: declaring, body: _ } => declaring == path
+    NotDeclaring => false
+  }
+}
+
 fn collection_roster_rung_row_is_seven(row: std.decl_ref.DeclarationRef) -> Bool {
   if row.module_path != "std.algebra" {
     false
   } else {
-    row.decl_name == "collection_fold_shape"
-      || row.decl_name == "collection_map_shape"
-      || row.decl_name == "collection_all_shape"
-      || row.decl_name == "collection_filter_shape"
-      || row.decl_name == "collection_any_shape"
-      || row.decl_name == "collection_concat_shape"
-      || row.decl_name == "collection_count_shape"
+    row.decl_name == "fold_list"
+      || row.decl_name == "list_map"
+      || row.decl_name == "for_all"
+      || row.decl_name == "list_filter"
+      || row.decl_name == "for_any"
+      || row.decl_name == "list_append"
+      || row.decl_name == "length"
   }
 }
 
@@ -2171,7 +2180,8 @@ fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: v2.std.node.Node, ident
       if ctx.reference_category == std.occurrence_identity.LexicalValueOccurrence {
         match v2.compiler.fold_lowering.collection_roster_primitive_call_row_optional(head: identity) {
           std.optional.Present { value: r } =>
-            if collection_roster_template_visible(ctx: ctx, row: r.row) {
+            if !collection_roster_row_names_declaration_being_resolved(ctx: ctx, row: r.row)
+              && collection_roster_template_visible(ctx: ctx, row: r.row) {
               resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), pending: pending)
             } else {
               resolve_atom_with_primitive_authority(
