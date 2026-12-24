@@ -6009,7 +6009,7 @@ mod tests {
         });
         assert_eq!(
             file_refusal_at_text(&at).expect("renders the owner's line"),
-            "<other-file b.dag at 7:3>"
+            "<other-file \"b.dag\" at 7:3>"
         );
         let bare = serde_json::json!({
             "_variant": "FileRefusalAtOtherFileLine",
@@ -6059,7 +6059,7 @@ mod tests {
         let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag" });
         assert_eq!(
             file_refusal_at_text(&at).expect("names the unread file"),
-            "<file-not-absorbed b.dag>"
+            "<file-not-absorbed \"b.dag\">"
         );
         let nameless = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed" });
         assert!(file_refusal_at_text(&nameless)
