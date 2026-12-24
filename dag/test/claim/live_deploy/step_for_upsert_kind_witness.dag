@@ -1,0 +1,45 @@
+module test.claim.live_deploy.step_for_upsert_kind_witness
+
+
+fn artifact_step(kind: gunbc.live_deploy.spec.UpsertArtifactKind, path: String) -> gunbc.live_deploy.spec.DeploymentStep {
+  gunbc.live_deploy.spec.ArtifactStep { step: gunbc.live_deploy.spec.DeploymentArtifactStep { kind: gunbc.live_deploy.spec.UpsertOwned { kind: kind }, path: path as std.types.NonEmptyStr } }
+}
+
+fn dependency_step() -> gunbc.live_deploy.spec.DeploymentStep {
+  gunbc.live_deploy.spec.Dependency { step: gunbc.live_deploy.spec.DeploymentDependencyStep { kind: gunbc.live_deploy.spec.TailscalePackage, subject: gunbc.live_deploy.spec.EnsuredPackage { package: "tailscale" as std.types.NonEmptyStr } } }
+}
+
+test fn the_first_matching_artifact_step_comes_back() -> Bool {
+  match gunbc.live_deploy.member_observe.find_step_for_upsert_kind(steps: [artifact_step(kind: gunbc.live_deploy.spec.ServeBinary, path: "/first"), artifact_step(kind: gunbc.live_deploy.spec.GunbcSourceTree, path: "/second")], kind: gunbc.live_deploy.spec.ServeBinary) {
+    std.optional.Absent => false
+    std.optional.Present { value: art } => art.path == "/first" as std.types.NonEmptyStr
+  }
+}
+
+test fn a_match_behind_a_dependency_step_comes_back() -> Bool {
+  match gunbc.live_deploy.member_observe.find_step_for_upsert_kind(steps: [dependency_step(), dependency_step(), artifact_step(kind: gunbc.live_deploy.spec.ServeBinary, path: "/behind")], kind: gunbc.live_deploy.spec.ServeBinary) {
+    std.optional.Absent => false
+    std.optional.Present { value: art } => art.path == "/behind" as std.types.NonEmptyStr
+  }
+}
+
+test fn two_steps_of_one_kind_return_the_first_path() -> Bool {
+  match gunbc.live_deploy.member_observe.find_step_for_upsert_kind(steps: [artifact_step(kind: gunbc.live_deploy.spec.BeltEventPathUnit, path: "/one"), artifact_step(kind: gunbc.live_deploy.spec.BeltEventPathUnit, path: "/two")], kind: gunbc.live_deploy.spec.BeltEventPathUnit) {
+    std.optional.Absent => false
+    std.optional.Present { value: art } => art.path == "/one" as std.types.NonEmptyStr
+  }
+}
+
+test fn no_matching_kind_is_absent() -> Bool {
+  match gunbc.live_deploy.member_observe.find_step_for_upsert_kind(steps: [dependency_step(), artifact_step(kind: gunbc.live_deploy.spec.GunbcSourceTree, path: "/only")], kind: gunbc.live_deploy.spec.ServeBinary) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn an_empty_step_list_is_absent() -> Bool {
+  match gunbc.live_deploy.member_observe.find_step_for_upsert_kind(steps: [], kind: gunbc.live_deploy.spec.ServeBinary) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}

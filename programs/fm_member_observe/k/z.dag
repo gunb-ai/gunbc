@@ -1,0 +1,66 @@
+module k.z
+
+
+type UpsertKind = ServeBinary | SourceTree
+
+type ArtStep { kind: UpsertKind, path: String }
+
+type Step = ArtifactStep { step: ArtStep } | Dependency { note: String }
+
+fn old_find(steps: std.types.List<Step>, kind: UpsertKind) -> std.optional.Optional<ArtStep> {
+  match steps {
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: st, tail: rest } => match st {
+      k.z.ArtifactStep { step: art } => if art.kind == kind { std.optional.Present { value: art } } else { old_find(steps: rest, kind: kind) }
+      k.z.Dependency { note: _ } => old_find(steps: rest, kind: kind)
+    }
+  }
+}
+
+fn new_find(steps: std.types.List<Step>, kind: UpsertKind) -> std.optional.Optional<ArtStep> {
+  steps |> flat_map(st => match st {
+    k.z.ArtifactStep { step: art } => if art.kind == kind { [art] } else { [] }
+    k.z.Dependency { note: _ } => []
+  }) |> first
+}
+
+fn art(kind: UpsertKind, path: String) -> Step { k.z.ArtifactStep { step: ArtStep { kind: kind, path: path } } }
+
+fn dep() -> Step { k.z.Dependency { note: "d" } }
+
+fn agree(steps: std.types.List<Step>, kind: UpsertKind) -> Bool {
+  match old_find(steps: steps, kind: kind) {
+    std.optional.Absent => match new_find(steps: steps, kind: kind) { std.optional.Absent => true, std.optional.Present { value: _ } => false }
+    std.optional.Present { value: o } => match new_find(steps: steps, kind: kind) { std.optional.Absent => false, std.optional.Present { value: n } => o.path == n.path && o.kind == n.kind }
+  }
+}
+
+fn first_match_cases() -> Bool {
+  match new_find(steps: [art(kind: k.z.ServeBinary, path: "/first"), art(kind: k.z.SourceTree, path: "/second")], kind: k.z.ServeBinary) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => a.path == "/first"
+  }
+    && match new_find(steps: [dep(), dep(), art(kind: k.z.ServeBinary, path: "/behind")], kind: k.z.ServeBinary) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => a.path == "/behind"
+  }
+    && match new_find(steps: [art(kind: k.z.ServeBinary, path: "/one"), art(kind: k.z.ServeBinary, path: "/two")], kind: k.z.ServeBinary) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => a.path == "/one"
+  }
+    && match new_find(steps: [art(kind: k.z.SourceTree, path: "/only")], kind: k.z.ServeBinary) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+    && match new_find(steps: [], kind: k.z.ServeBinary) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+fn old_and_new_agree() -> Bool {
+  agree(steps: [art(kind: k.z.ServeBinary, path: "/a")], kind: k.z.ServeBinary)
+    && agree(steps: [dep(), art(kind: k.z.ServeBinary, path: "/b"), art(kind: k.z.ServeBinary, path: "/c")], kind: k.z.ServeBinary)
+    && agree(steps: [art(kind: k.z.SourceTree, path: "/x")], kind: k.z.ServeBinary)
+    && agree(steps: [], kind: k.z.ServeBinary)
+}

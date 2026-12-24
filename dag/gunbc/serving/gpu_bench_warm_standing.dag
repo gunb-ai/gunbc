@@ -17,13 +17,9 @@ type WarmRetainedCohort
   | WarmRetainedAbsent { cause: std.types.NonEmptyStr }
 
 fn gpu_bench_mixed_run(records: std.types.List<extdeps.gpu_bench.request_v2.GpuBenchRequestV2>) -> Bool {
-  let first = match records {
-    std.algebra.Empty => std.optional.Absent
-    std.algebra.Cons { head: r, tail: _ } => std.optional.Present { value: r.run }
-  }
-  match first {
+  match records |> first {
     std.optional.Absent => false
-    std.optional.Present { value: run } => any(records, r => r.run != run)
+    std.optional.Present { value: one } => any(records, r => r.run != one.run)
   }
 }
 
@@ -107,17 +103,13 @@ fn gpu_bench_warm_session_outside_prime_cohort(
 }
 
 fn gpu_bench_retained_cohort(records: std.types.List<extdeps.gpu_bench.request_v2.GpuBenchRequestV2>) -> WarmRetainedCohort {
-  let first = match records {
-    std.algebra.Empty => std.optional.Absent
-    std.algebra.Cons { head: r, tail: _ } => std.optional.Present { value: r.retained }
-  }
-  match first {
+  match records |> first {
     std.optional.Absent => WarmRetainedAbsent { cause: "the receipt carries no rows to admit" as std.types.NonEmptyStr }
-    std.optional.Present { value: retained } =>
-      if any(records, r => r.retained != retained) {
-        WarmRetainedInconsistent { retained: retained }
+    std.optional.Present { value: one } =>
+      if any(records, r => r.retained != one.retained) {
+        WarmRetainedInconsistent { retained: one.retained }
       } else {
-        WarmRetained { retained: retained }
+        WarmRetained { retained: one.retained }
       }
   }
 }

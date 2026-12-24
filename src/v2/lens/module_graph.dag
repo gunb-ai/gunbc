@@ -2149,15 +2149,10 @@ fn keyed_provider_demand_fact_row(path: String) -> std.optional.Optional<std.typ
 }
 
 fn keyed_provider_demand_find_row(rows: std.types.List<std.types.List<String>>, path: String) -> std.optional.Optional<std.types.List<String>> {
-  match rows {
-    std.algebra.Empty => std.optional.Absent
-    std.algebra.Cons { head: row, tail: rest } =>
-      match row {
-        std.algebra.Empty => keyed_provider_demand_find_row(rows: rest, path: path)
-        std.algebra.Cons { head: importer, tail: _ } =>
-          if importer == path { std.optional.Present { value: row } } else { keyed_provider_demand_find_row(rows: rest, path: path) }
-      }
-  }
+  rows |> filter(row => match row |> first {
+    std.optional.Present { value: importer } => importer == path
+    std.optional.Absent => false
+  }) |> first
 }
 
 fn demand_owner_edges_for_importer(fact: ModuleDeclarationFact) -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {

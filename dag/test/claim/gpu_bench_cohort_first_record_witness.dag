@@ -1,0 +1,46 @@
+module test.claim.gpu_bench_cohort_first_record_witness
+
+
+fn rec(run: String, retained: std.nat.Nat) -> extdeps.gpu_bench.request_v2.GpuBenchRequestV2 {
+  extdeps.gpu_bench.request_v2.GpuBenchRequestV2 { run: run, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, round: 0, n_active: 0, retained: retained, session: 0, max_tokens: std.measure.token_count(count: 0), prompt_tokens: std.optional.Absent, completion_tokens: std.optional.Absent, status: extdeps.gpu_bench.request_v2.GpuBenchRequestOk }
+}
+
+test fn one_run_is_not_mixed() -> Bool {
+  !gunbc.serving.gpu_bench_warm_standing.gpu_bench_mixed_run(records: [rec(run: "a", retained: 1), rec(run: "a", retained: 2)])
+}
+
+test fn an_odd_run_second_is_mixed() -> Bool {
+  gunbc.serving.gpu_bench_warm_standing.gpu_bench_mixed_run(records: [rec(run: "a", retained: 1), rec(run: "b", retained: 1), rec(run: "a", retained: 1)])
+}
+
+test fn an_odd_run_last_of_three_is_mixed() -> Bool {
+  gunbc.serving.gpu_bench_warm_standing.gpu_bench_mixed_run(records: [rec(run: "a", retained: 1), rec(run: "a", retained: 1), rec(run: "b", retained: 1)])
+}
+
+test fn no_records_is_not_mixed() -> Bool {
+  !gunbc.serving.gpu_bench_warm_standing.gpu_bench_mixed_run(records: [])
+}
+
+test fn two_different_retained_values_refuse_with_the_first_number() -> Bool {
+  match gunbc.serving.gpu_bench_warm_standing.gpu_bench_retained_cohort(records: [rec(run: "a", retained: 7), rec(run: "a", retained: 9)]) {
+    gunbc.serving.gpu_bench_warm_standing.WarmRetainedInconsistent { retained: retained } => retained == 7
+    gunbc.serving.gpu_bench_warm_standing.WarmRetained { retained: _ } => false
+    gunbc.serving.gpu_bench_warm_standing.WarmRetainedAbsent { cause: _ } => false
+  }
+}
+
+test fn equal_retained_values_are_warm_retained() -> Bool {
+  match gunbc.serving.gpu_bench_warm_standing.gpu_bench_retained_cohort(records: [rec(run: "a", retained: 7), rec(run: "b", retained: 7)]) {
+    gunbc.serving.gpu_bench_warm_standing.WarmRetained { retained: retained } => retained == 7
+    gunbc.serving.gpu_bench_warm_standing.WarmRetainedInconsistent { retained: _ } => false
+    gunbc.serving.gpu_bench_warm_standing.WarmRetainedAbsent { cause: _ } => false
+  }
+}
+
+test fn no_records_is_warm_retained_absent() -> Bool {
+  match gunbc.serving.gpu_bench_warm_standing.gpu_bench_retained_cohort(records: []) {
+    gunbc.serving.gpu_bench_warm_standing.WarmRetainedAbsent { cause: cause } => cause == "the receipt carries no rows to admit" as std.types.NonEmptyStr
+    gunbc.serving.gpu_bench_warm_standing.WarmRetained { retained: _ } => false
+    gunbc.serving.gpu_bench_warm_standing.WarmRetainedInconsistent { retained: _ } => false
+  }
+}
