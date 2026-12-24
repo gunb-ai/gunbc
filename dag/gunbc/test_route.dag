@@ -45,10 +45,6 @@ fn test_route(
   env_spells_local: Bool,
   env_places_here: Bool
 ) -> TestRoute {
-  let store_state = match fixture_store {
-    std.optional.Absent => "absent"
-    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" { "blank" } else { "named" }
-  }
   let others = fold(
     operands,
     init: [],
@@ -59,10 +55,13 @@ fn test_route(
     init: [],
     f: (acc, root) => if root.governed { acc } else { append(acc, root.name) }
   )
-  let decided =
-    if store_state == "blank" {
+  let decided = match fixture_store {
+    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" {
       TestRouteRefused { cause: BlankFixtureStore }
-    } else if local || wet || record || store_state == "named" {
+    } else {
+      TestRouteLocal
+    }
+    std.optional.Absent => if local || wet || record {
       TestRouteLocal
     } else if env_spells_local || env_places_here {
       TestRouteLocal
@@ -77,6 +76,7 @@ fn test_route(
     } else {
       TestRouteRemote
     }
+  }
   match host {
     std.optional.Present { value: pin } => match decided {
       TestRouteLocal => TestRouteRefused { cause: HostPinnedWhileLocal { pin: pin } }
