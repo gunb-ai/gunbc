@@ -2006,27 +2006,7 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.Dec
   let path = declaration_ref_path(r: row)
   match v2.std.symbol_index.symbol_index_declaring_path_of(index: ctx.namespace.symbol_index, target: path) {
     v2.std.symbol_index.MentionDeclaringUnique { declaring: declaring } =>
-      if declaring != path {
-        false
-      } else {
-        match v2.std.symbol_index.symbol_index_owning_module_of(index: ctx.namespace.symbol_index, path: path) {
-          std.optional.Present { value: owner } =>
-            if owner != v2.std.qualified_name.qualified_name_init(qn: path) {
-              false
-            } else {
-              match v2.std.symbol_index.symbol_index_entry_at(index: ctx.namespace.symbol_index, qualified_path: path) {
-                std.optional.Present { value: node } =>
-                  match v2.std.symbol_index.symbol_index_candidate_category(index: ctx.namespace.symbol_index, candidate: v2.std.symbol_index.LexicalBindingCandidate { path: path, node: node }) {
-                    std.occurrence_identity.CallableOccurrence => true
-                    std.occurrence_identity.LexicalValueOccurrence => true
-                    _ => false
-                  }
-                std.optional.Absent => false
-              }
-            }
-          std.optional.Absent => false
-        }
-      }
+      declaring == path && v2.std.symbol_index.symbol_index_declares_direct_module_fn_at(index: ctx.namespace.symbol_index, qualified_path: path)
     _ => false
   }
 }
@@ -4161,6 +4141,20 @@ fn resolve_child_edge(
   }
 }
 
+fn resolve_service_status_arms_edge(e: v2.std.node.Edge) -> Bool {
+  match e.label {
+    v2.std.node.Authored { name: name } => name == v2.std.node.symbol_intern_lexeme(lexeme: "<status-arms>")
+    _ => false
+  }
+}
+
+fn resolve_service_mock_arms_edge(e: v2.std.node.Edge) -> Bool {
+  match e.label {
+    v2.std.node.Authored { name: name } => name == v2.std.node.symbol_intern_lexeme(lexeme: "<mock-arms>")
+    _ => false
+  }
+}
+
 fn resolve_labeled_child_edge(ctx: ResolveContext, e: v2.std.node.Edge) -> ResolveNodeWalk {
   if ctx.under_module_root && resolve_preserve_module_root_named_edge(e: e) {
         ResolveWalkAccepted { value: e.target, diagnostics: v2.std.diagnostic.None, bindings: [], dependencies: [] }
@@ -4175,7 +4169,14 @@ fn resolve_labeled_child_edge(ctx: ResolveContext, e: v2.std.node.Edge) -> Resol
       ctx: match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
         v2.std.symbol_index.TypeDeclChildrenTypeOccurrence =>
           resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
-        v2.std.symbol_index.TypeDeclChildrenInherited => child_ctx
+        v2.std.symbol_index.TypeDeclChildrenInherited =>
+          if resolve_service_status_arms_edge(e: e) {
+            resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
+          } else if resolve_service_mock_arms_edge(e: e) {
+            resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence)
+          } else {
+            child_ctx
+          }
       },
       declaring: declaring_edge
     )

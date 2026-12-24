@@ -63,6 +63,27 @@ fn symbol_index_mark_declared_binders(index: v2.std.symbol_index.SymbolIndex, qu
   }
 }
 
+fn fill_target_is_direct_module_fn(target: v2.std.node.Node) -> Bool {
+  if v2.extdeps.languages.dag.service_payload_node_is_marked(node: target) {
+    false
+  } else {
+    match v2.std.type_binder.type_decl_view(target: target) {
+      v2.std.type_binder.GenericTypeDecl { binders: _, member: member } => fill_node_is_arrow(n: member)
+      v2.std.type_binder.PlainTypeDecl { member: _ } => false
+      v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => false
+      v2.std.type_binder.OpaqueTypeDecl { binders: _ } => false
+      v2.std.type_binder.NotATypeDecl => fill_node_is_arrow(n: target)
+    }
+  }
+}
+
+fn fill_node_is_arrow(n: v2.std.node.Node) -> Bool {
+  match n.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
+    _ => false
+  }
+}
+
 fn symbol_index_fill_declared_child(
   index: v2.std.symbol_index.SymbolIndex,
   path: v2.std.qualified_name.QualifiedName,
@@ -87,7 +108,12 @@ fn symbol_index_fill_declared_child(
     target: edge.target
   )
   let with_service = if v2.extdeps.languages.dag.service_payload_node_is_marked(node: edge.target) { v2.std.symbol_index.symbol_index_mark_service_payload(index: with_binding, qualified_path: child_path) } else { with_binding }
-  let with_admission = symbol_index_mark_primitive_contract_if(index: with_service, path: path, child_path: child_path, target: edge.target)
+  let with_direct_fn = if path == module_qn && !v2.extdeps.languages.dag.service_payload_node_is_marked(node: edge.target) && fill_target_is_direct_module_fn(target: edge.target) {
+    v2.std.symbol_index.symbol_index_mark_direct_module_fn(index: with_service, qualified_path: child_path)
+  } else {
+    with_service
+  }
+  let with_admission = symbol_index_mark_primitive_contract_if(index: with_direct_fn, path: path, child_path: child_path, target: edge.target)
   match declared.members {
     std.optional.Present { value: member } =>
       symbol_index_fill_containment_node(

@@ -34,9 +34,12 @@ type SymbolIndex {
   primitive_contracts: std.types.Map<v2.std.qualified_name.QualifiedName, PrimitiveContractDeclared>
   realization_entries: std.types.Map<v2.std.qualified_name.QualifiedName, OperationRealization>
   service_payloads: std.types.Map<v2.std.qualified_name.QualifiedName, ServicePayloadDeclared>
+  direct_module_fns: std.types.Map<v2.std.qualified_name.QualifiedName, DirectModuleFnDeclared>
 }
 
 type ServicePayloadDeclared {}
+
+type DirectModuleFnDeclared {}
 
 type OperationRealization
   = OperationRealizable
@@ -67,7 +70,8 @@ fn empty_symbol_index() -> SymbolIndex {
     module_roots: std.algebra.empty_map(),
     primitive_contracts: std.algebra.empty_map(),
     realization_entries: std.algebra.empty_map(),
-    service_payloads: std.algebra.empty_map()
+    service_payloads: std.algebra.empty_map(),
+    direct_module_fns: std.algebra.empty_map()
   }
 }
 
@@ -128,7 +132,8 @@ fn symbol_index_track_global_bare(
               module_roots: index.module_roots,
               primitive_contracts: index.primitive_contracts,
               realization_entries: index.realization_entries,
-              service_payloads: index.service_payloads
+              service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
             }
           std.optional.Present { value: GlobalBareUnique { node: existing, path: existing_path } } =>
             if existing_path == qualified_path && v2.std.node.node_same_occurrence(a: existing, b: resolved) {
@@ -152,7 +157,8 @@ fn symbol_index_track_global_bare(
                 module_roots: index.module_roots,
                 primitive_contracts: index.primitive_contracts,
                 realization_entries: index.realization_entries,
-                service_payloads: index.service_payloads
+                service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
               }
             }
           std.optional.Absent =>
@@ -172,7 +178,8 @@ fn symbol_index_track_global_bare(
               module_roots: index.module_roots,
               primitive_contracts: index.primitive_contracts,
               realization_entries: index.realization_entries,
-              service_payloads: index.service_payloads
+              service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
             }
         }
         v2.std.diagnostic.Rejected { diagnostics: _ } => index
@@ -204,7 +211,8 @@ fn symbol_index_insert(index: SymbolIndex, qualified_path: v2.std.qualified_name
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
-    service_payloads: index.service_payloads
+    service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
   }
   symbol_index_track_global_bare(
     index: with_entry,
@@ -226,7 +234,8 @@ fn symbol_index_mark_declared_payload(index: SymbolIndex, qualified_path: v2.std
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
-    service_payloads: index.service_payloads
+    service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
   }
 }
 
@@ -247,8 +256,31 @@ fn symbol_index_mark_declared_resource(index: SymbolIndex, qualified_path: v2.st
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
-    service_payloads: index.service_payloads
+    service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
   }
+}
+
+fn symbol_index_mark_direct_module_fn(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
+  SymbolIndex {
+    entries: index.entries,
+    global_bare: index.global_bare,
+    bound_declarings: index.bound_declarings,
+    declared_payloads: index.declared_payloads,
+    renaming_aliases: index.renaming_aliases,
+    declared_type_params: index.declared_type_params,
+    declared_resources: index.declared_resources,
+    namespace_bodies: index.namespace_bodies,
+    module_roots: index.module_roots,
+    primitive_contracts: index.primitive_contracts,
+    realization_entries: index.realization_entries,
+    service_payloads: index.service_payloads,
+    direct_module_fns: std.algebra.map_insert(m: index.direct_module_fns, key: qualified_path, value: DirectModuleFnDeclared {})
+  }
+}
+
+fn symbol_index_declares_direct_module_fn_at(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> Bool {
+  std.algebra.map_contains_key(m: index.direct_module_fns, key: qualified_path)
 }
 
 fn symbol_index_mark_namespace_body(index: SymbolIndex, qualified_path: v2.std.qualified_name.QualifiedName) -> SymbolIndex {
@@ -264,7 +296,8 @@ fn symbol_index_mark_namespace_body(index: SymbolIndex, qualified_path: v2.std.q
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
-    service_payloads: index.service_payloads
+    service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
   }
 }
 
@@ -281,7 +314,8 @@ fn symbol_index_mark_module_root(index: SymbolIndex, qualified_path: v2.std.qual
     module_roots: std.algebra.map_insert(m: index.module_roots, key: qualified_path, value: ModuleRootDeclared {}),
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
-    service_payloads: index.service_payloads
+    service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
   }
 }
 
@@ -340,7 +374,8 @@ fn symbol_index_mark_declared_type_params(index: SymbolIndex, qualified_path: v2
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
-    service_payloads: index.service_payloads
+    service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
   }
 }
 
@@ -428,7 +463,8 @@ fn symbol_index_bind_at(
       module_roots: index.module_roots,
       primitive_contracts: index.primitive_contracts,
       realization_entries: index.realization_entries,
-      service_payloads: index.service_payloads
+      service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
     }
     if std.algebra.is_empty(xs: prior) {
       SymbolIndex {
@@ -443,7 +479,8 @@ fn symbol_index_bind_at(
         module_roots: recorded.module_roots,
         primitive_contracts: recorded.primitive_contracts,
         realization_entries: recorded.realization_entries,
-        service_payloads: recorded.service_payloads
+        service_payloads: recorded.service_payloads,
+        direct_module_fns: recorded.direct_module_fns
       }
     } else {
       recorded
@@ -769,7 +806,8 @@ fn symbol_index_mark_primitive_contract(index: SymbolIndex, qualified_path: v2.s
     module_roots: index.module_roots,
     primitive_contracts: std.algebra.map_insert(m: index.primitive_contracts, key: qualified_path, value: PrimitiveContractDeclared { row: row }),
     realization_entries: index.realization_entries,
-    service_payloads: index.service_payloads
+    service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
   }
 }
 
@@ -797,7 +835,8 @@ fn symbol_index_mark_operation_realization(index: SymbolIndex, qualified_path: v
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: std.algebra.map_insert(m: index.realization_entries, key: qualified_path, value: realization),
-    service_payloads: index.service_payloads
+    service_payloads: index.service_payloads,
+    direct_module_fns: index.direct_module_fns
   }
 }
 
