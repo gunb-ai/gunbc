@@ -56,11 +56,11 @@ fn scm_sv_fixture_envelope() -> gunbc.scm.repository_envelope.RepositoryEnvelope
 }
 
 fn scm_sv_bogus_generation() -> std.content_hash.Fnv1a64Structural {
-  std.content_hash.content_hash_atom(value: "a generation the fixture was never written at" as NonEmptyStr)
+  std.content_hash.content_hash_atom(value: "a generation the fixture was never written at" as std.types.NonEmptyStr)
 }
 
 test fn scm_sv_a_matching_generation_is_admitted() -> Bool {
-  let observed = std.content_hash.content_hash_atom(value: "generation observed at load" as NonEmptyStr)
+  let observed = std.content_hash.content_hash_atom(value: "generation observed at load" as std.types.NonEmptyStr)
   match gunbc.scm.repository_save.admit_repository_generation(
     expected: gunbc.scm.repository_save.GenerationExpected(observed),
     found: Present { value: observed },
@@ -78,7 +78,7 @@ test fn scm_sv_absence_is_admitted_for_an_absent_expectation() -> Bool {
 }
 
 test fn scm_sv_a_vanished_envelope_is_admitted_for_an_observed_expectation() -> Bool {
-  let observed = std.content_hash.content_hash_atom(value: "generation observed at load" as NonEmptyStr)
+  let observed = std.content_hash.content_hash_atom(value: "generation observed at load" as std.types.NonEmptyStr)
   match gunbc.scm.repository_save.admit_repository_generation(expected: gunbc.scm.repository_save.GenerationExpected(observed), found: none) {
     gunbc.scm.repository_save.RepositoryGenerationAdmitted => true
     gunbc.scm.repository_save.RepositoryGenerationStale { expected: _, found: _ } => false
@@ -86,7 +86,7 @@ test fn scm_sv_a_vanished_envelope_is_admitted_for_an_observed_expectation() -> 
 }
 
 test fn scm_sv_an_appeared_envelope_refuses_an_absent_expectation() -> Bool {
-  let on_disk = std.content_hash.content_hash_atom(value: "generation someone else wrote" as NonEmptyStr)
+  let on_disk = std.content_hash.content_hash_atom(value: "generation someone else wrote" as std.types.NonEmptyStr)
   match gunbc.scm.repository_save.admit_repository_generation(expected: gunbc.scm.repository_save.GenerationExpectedAbsent, found: Present { value: on_disk }) {
     gunbc.scm.repository_save.RepositoryGenerationAdmitted => false
     gunbc.scm.repository_save.RepositoryGenerationStale { expected: e, found } =>
