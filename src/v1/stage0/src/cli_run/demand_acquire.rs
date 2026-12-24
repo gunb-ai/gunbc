@@ -714,12 +714,6 @@ fn close_over_layout(
     let mut service_coverage = ServiceCoverageByFile::new();
     for (module, selection) in pending {
         let path = &index[&module].path;
-        let coverage = if selection.whole || selection.service_catalog {
-            ServiceCoverage::Whole
-        } else {
-            ServiceCoverage::Requested(selection.queried_services)
-        };
-        service_coverage.insert(path.clone(), coverage);
         if !selection.whole {
             let parsed = &syntax[path];
             let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
@@ -735,6 +729,44 @@ fn close_over_layout(
                     .map_err(ResolveFailure::Diagnostics)?,
             );
         }
+        let parsed = &syntax[path];
+        let whole = selection.whole || selection.service_catalog;
+        let mut operations = crate::v1_interpreter::DeclaredOperations::new();
+        for name in selection.queried_services {
+            operations.entry(name).or_default();
+        }
+        if whole || !operations.is_empty() {
+            let si = Rc::new(im::hashmap! {parsed.lines.file.clone()=>parsed.lines.clone()});
+            for item in parsed
+                .tree()
+                .map_err(ResolveFailure::Diagnostics)?
+                .children
+                .iter()
+                .filter(|item| {
+                    item.module_item_kind
+                        == crate::v1_std_core::ParsedModuleItemKind::ModuleItemService
+                })
+            {
+                let name = crate::v1_std_core::authored_name_at(si.clone(), item.clone());
+                for service in
+                    std::iter::once(&name).chain((item.name != name).then_some(&item.name))
+                {
+                    if whole || operations.contains_key(service) {
+                        operations.entry(service.clone()).or_default().extend(
+                            item.children.iter().map(|op| {
+                                crate::v1_std_core::authored_name_at(si.clone(), op.clone())
+                            }),
+                        );
+                    }
+                }
+            }
+        }
+        let coverage = if whole {
+            ServiceCoverage::Whole(operations)
+        } else {
+            ServiceCoverage::Requested(operations)
+        };
+        service_coverage.insert(path.clone(), coverage);
     }
     Ok(AcquiredLayoutClosure {
         service_coverage,
@@ -3406,6 +3438,7 @@ mod tests {
 data copy_service: String = "shell.Copy"
 fn main() -> Bool { test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [std.operation_argv.OperationRef { path: concat("dag/extdeps/", "shell.dag"), service: "shell.Move", operation: "File" }]) }
 fn copy() -> Bool { test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: copy_service, operation: "File" }]) }
+fn computed() -> Bool { test.fixture.demanded_scope.frame_operation_reference.a_computed_reference_is_admitted() }
 fn moved() -> Bool { test.fixture.demanded_scope.frame_operation_reference.a_literal_reference_is_admitted() }
 "#,
         );
@@ -3423,7 +3456,14 @@ fn moved() -> Bool { test.fixture.demanded_scope.frame_operation_reference.a_lit
             let session = EntrySession::shared(&acquisition);
             let store = fixture_dir();
             for warm in [false, true] {
-                for names in [&["main"][..], order[0], order[1], &[][..]] {
+                for names in [
+                    &["main"][..],
+                    order[0],
+                    order[1],
+                    &["computed"][..],
+                    &["main", "computed"][..],
+                    &[][..],
+                ] {
                     let loaded = load_program(
                         &session,
                         ProgramEntry::Path(&entry),
@@ -3442,21 +3482,33 @@ fn moved() -> Bool { test.fixture.demanded_scope.frame_operation_reference.a_lit
                     );
                     let (_, ctx) =
                         enter_loaded_program(loaded, &roots, ExecutionMode::Hermetic, None);
-                    let result = evaluate_entry(&ctx, "qp.consumer.main", &[]);
+                    let target = if names == ["computed"] {
+                        "qp.consumer.computed"
+                    } else {
+                        "qp.consumer.main"
+                    };
+                    let result = evaluate_entry(&ctx, target, &[]);
                     if names.is_empty() {
                         assert_eq!(
                             matches!(
                                 ctx.service_coverage.get("dag/extdeps/shell.dag"),
-                                Some(super::ServiceCoverage::Whole)
+                                Some(super::ServiceCoverage::Whole(_))
                             ),
                             with_shell
                         );
+                    } else if names.contains(&"computed") {
+                        assert!(
+                            matches!(ctx.service_coverage.get("dag/extdeps/shell.dag"),Some(super::ServiceCoverage::Requested(requested)) if requested.get("shell.Move").is_some_and(|operations|operations.contains("File")))
+                        );
                     } else if names.contains(&"copy") {
                         assert!(
-                            matches!(ctx.service_coverage.get("dag/extdeps/shell.dag"),Some(super::ServiceCoverage::Requested(requested)) if requested.contains("shell.Copy") && !requested.contains("shell.Move"))
+                            matches!(ctx.service_coverage.get("dag/extdeps/shell.dag"),Some(super::ServiceCoverage::Requested(requested)) if requested.get("shell.Copy").is_some_and(|operations|operations.contains("File")) && !requested.contains_key("shell.Move"))
                         );
                     }
-                    if names.contains(&"moved") || (names.is_empty() && with_shell) {
+                    if names.contains(&"moved")
+                        || names == ["main", "computed"]
+                        || (names.is_empty() && with_shell)
+                    {
                         assert!(
                             matches!(result, Ok(Value::Bool(true))),
                             "{names:?}: {result:?}"

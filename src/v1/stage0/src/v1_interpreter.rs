@@ -8075,10 +8075,13 @@ impl PreparedScopeIndexes {
     }
 }
 
+pub(crate) type DeclaredOperations =
+    std::collections::BTreeMap<String, std::collections::BTreeSet<String>>;
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ServiceCoverage {
-    Whole,
-    Requested(std::collections::BTreeSet<String>),
+    Whole(DeclaredOperations),
+    Requested(DeclaredOperations),
 }
 
 pub(crate) type ServiceCoverageByFile = std::collections::BTreeMap<String, ServiceCoverage>;
@@ -11929,6 +11932,15 @@ fn operation_unloaded_or_undetermined(
     service: &str,
     operation: &str,
 ) -> bool {
+    if let Some(coverage) = ctx.service_coverage.get(path) {
+        let declarations = match coverage {
+            ServiceCoverage::Whole(ops) | ServiceCoverage::Requested(ops) => ops,
+        };
+        return match declarations.get(service) {
+            Some(operations) => operations.contains(operation),
+            None => matches!(coverage, ServiceCoverage::Requested(_)),
+        };
+    }
     let si = &ctx.indexes.source_indices;
     for module in ctx.indexes.modules.iter() {
         if let Some(row) = module.type_env.symbol_index.services.get(service) {
@@ -11941,11 +11953,7 @@ fn operation_unloaded_or_undetermined(
             }
         }
     }
-    match ctx.service_coverage.get(path) {
-        Some(ServiceCoverage::Whole) => false,
-        Some(ServiceCoverage::Requested(names)) => !names.contains(service),
-        None => true,
-    }
+    true
 }
 
 fn op_declared_readonly(op_node: &Rc<Node>, ctx: &InterpContext) -> bool {

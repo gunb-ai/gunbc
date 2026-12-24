@@ -116,16 +116,19 @@ pub struct ResolvedProgramRecord {
 impl SharedCodec for ServiceCoverage {
     fn encode(&self, enc: &mut Encoder) {
         match self {
-            Self::Whole => true.encode(enc),
-            Self::Requested(names) => {
+            Self::Whole(ops) => {
+                true.encode(enc);
+                ops.encode(enc);
+            }
+            Self::Requested(ops) => {
                 false.encode(enc);
-                names.encode(enc);
+                ops.encode(enc);
             }
         }
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(if bool::decode(dec)? {
-            Self::Whole
+            Self::Whole(SharedCodec::decode(dec)?)
         } else {
             Self::Requested(SharedCodec::decode(dec)?)
         })
