@@ -1,0 +1,207 @@
+module v2.test.claim.where_predicate_across_modules
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data wpb_x_q_source: String = "module v2.test.wpb.q\n\nfn wpb_q_ok(value: Int) -> Bool {\n  true\n}\n\nfn wpb_q_at_least(value: Int, min: Int) -> Bool {\n  true\n}\n"
+
+data wpb_x_c1_source: String = "module v2.test.wpb.c1\n\ntype WpbT = Int where wpb_q_ok\n\nfn wpb_f() -> Int {\n  1\n}\n"
+
+data wpb_x_c2_source: String = "module v2.test.wpb.c2\n\ntype WpbT = Int where wpb_q_at_least(min: 0)\n\nfn wpb_f() -> Int {\n  1\n}\n"
+
+data wpb_x_c3_source: String = "module v2.test.wpb.c3\n\ntype WpbT = Int where brand(\"T\")\n\nfn wpb_f() -> Int {\n  1\n}\n"
+
+data wpb_x_c3b_source: String = "module v2.test.wpb.c3b\n\ntype WpbT = Int where brnad(\"x\")\n\nfn wpb_f() -> Int {\n  1\n}\n"
+
+data wpb_x_c4_source: String = "module v2.test.wpb.c4\n\ntype WpbT = Int where v2.test.wpb.q.wpb_q_ok\n\nfn wpb_f() -> Int {\n  1\n}\n"
+
+data wpb_x_c5_source: String = "module v2.test.wpb.c5\n\ntype WpbT = Int where v2.test.wpb.q.wpb_q_at_least(min: 0)\n\nfn wpb_f() -> Int {\n  1\n}\n"
+
+data wpb_x_c6_five_source: String = "module v2.test.wpb.c6five\n\nfn wpb_at_least(value: Int, min: Int) -> Bool {\n  value >= min\n}\n\ntype WpbT = Int where wpb_at_least(min: 3)\n\nfn wpb_take(v: WpbT) -> Bool {\n  true\n}\n\ndata wpb_arg: Bool = wpb_take(5)\n"
+
+data wpb_x_c6_one_source: String = "module v2.test.wpb.c6one\n\nfn wpb_at_least(value: Int, min: Int) -> Bool {\n  value >= min\n}\n\ntype WpbT = Int where wpb_at_least(min: 3)\n\nfn wpb_take(v: WpbT) -> Bool {\n  true\n}\n\ndata wpb_arg: Bool = wpb_take(1)\n"
+
+data wpb_x_ctl_five_source: String = "module v2.test.wpb.ctlfive\n\nfn wpb_ge_three(value: Int) -> Bool {\n  value >= 3\n}\n\ntype WpbT = Int where wpb_ge_three\n\nfn wpb_take(v: WpbT) -> Bool {\n  true\n}\n\ndata wpb_arg: Bool = wpb_take(5)\n"
+
+data wpb_x_ctl_one_source: String = "module v2.test.wpb.ctlfiveone\n\nfn wpb_ge_three(value: Int) -> Bool {\n  value >= 3\n}\n\ntype WpbT = Int where wpb_ge_three\n\nfn wpb_take(v: WpbT) -> Bool {\n  true\n}\n\ndata wpb_arg: Bool = wpb_take(1)\n"
+
+fn wpb_x_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
+    compilation_unit: unit,
+    source_root: v2.std.cross_tree.import_model.DagTree
+  }
+}
+
+data wpb_x_ingest: v2.compiler.source_authority.SourceRootIngest = [
+  wpb_x_read(source: wpb_x_q_source, id: ^wpb_x_q_read, unit: ^wpb_x_q_cu, path: "src/v2/test/fixture/wpb/q.dag"),
+  wpb_x_read(source: wpb_x_c1_source, id: ^wpb_x_c1_read, unit: ^wpb_x_c1_cu, path: "src/v2/test/fixture/wpb/c1.dag"),
+  wpb_x_read(source: wpb_x_c2_source, id: ^wpb_x_c2_read, unit: ^wpb_x_c2_cu, path: "src/v2/test/fixture/wpb/c2.dag"),
+  wpb_x_read(source: wpb_x_c3_source, id: ^wpb_x_c3_read, unit: ^wpb_x_c3_cu, path: "src/v2/test/fixture/wpb/c3.dag"),
+  wpb_x_read(source: wpb_x_c3b_source, id: ^wpb_x_c3b_read, unit: ^wpb_x_c3b_cu, path: "src/v2/test/fixture/wpb/c3b.dag"),
+  wpb_x_read(source: wpb_x_c4_source, id: ^wpb_x_c4_read, unit: ^wpb_x_c4_cu, path: "src/v2/test/fixture/wpb/c4.dag"),
+  wpb_x_read(source: wpb_x_c5_source, id: ^wpb_x_c5_read, unit: ^wpb_x_c5_cu, path: "src/v2/test/fixture/wpb/c5.dag"),
+  wpb_x_read(source: wpb_x_c6_five_source, id: ^wpb_x_c6_five_read, unit: ^wpb_x_c6_five_cu, path: "src/v2/test/fixture/wpb/c6five.dag"),
+  wpb_x_read(source: wpb_x_c6_one_source, id: ^wpb_x_c6_one_read, unit: ^wpb_x_c6_one_cu, path: "src/v2/test/fixture/wpb/c6one.dag"),
+  wpb_x_read(source: wpb_x_ctl_five_source, id: ^wpb_x_ctl_five_read, unit: ^wpb_x_ctl_five_cu, path: "src/v2/test/fixture/wpb/ctlfive.dag"),
+  wpb_x_read(source: wpb_x_ctl_one_source, id: ^wpb_x_ctl_one_read, unit: ^wpb_x_ctl_one_cu, path: "src/v2/test/fixture/wpb/ctlone.dag")
+]
+
+fn wpb_x_resolve(subject: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  match v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: wpb_x_ingest, lm: v2.extdeps.languages.dag.dag_language_model()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      v2.compiler.name_resolve.resolve_in_context(
+        context: v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: roots, index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy()),
+        admission: v2.compiler.name_resolve.Admission {
+          subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: subject) },
+          imports: std.algebra.Empty
+        }
+      ).resolved
+  }
+}
+
+fn wpb_outcome_refuses_other_than(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) != reason
+  }
+}
+
+fn wpb_outcome_fatal_reason_name(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> String {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "accepted"
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+  }
+}
+
+fn wpb_x_discharge(subject: String) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  match wpb_x_resolve(subject: subject) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: r) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => std.optional.optional_present(value: v2.compiler.refinement_discharge.discharge_refinement_obligations(t: t))
+      }
+  }
+}
+
+fn wpb_x_discharge_admits(subject: String) -> Bool {
+  match wpb_x_discharge(subject: subject) {
+    std.optional.Absent => false
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: _ } } => true
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: _ } } => false
+  }
+}
+
+fn wpb_x_discharge_refused_with(subject: String, reason: v2.std.node.Symbol) -> Bool {
+  match wpb_x_discharge(subject: subject) {
+    std.optional.Absent => false
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: _ } } => false
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: d } } => d.head.reason == reason
+  }
+}
+
+fn wpb_x_refused_after_resolve(subject: String) -> Bool {
+  match wpb_x_resolve(subject: subject) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: r) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
+        v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+          match v2.compiler.refinement_discharge.discharge_refinement_obligations(t: t) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => true
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+          }
+      }
+  }
+}
+
+fn wpb_x_resolve_verdict(subject: String) -> String {
+  wpb_outcome_fatal_reason_name(o: wpb_x_resolve(subject: subject))
+}
+
+fn wpb_x_discharge_verdict(subject: String) -> String {
+  match wpb_x_discharge(subject: subject) {
+    std.optional.Absent => "refused-before-discharge"
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: _ } } => "admitted"
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: d } } => v2.std.node.symbol_lexeme(sym: d.head.reason)
+  }
+}
+
+fn wpb_answer_case_one() -> String {
+  wpb_x_resolve_verdict(subject: "v2.test.wpb.c1")
+}
+
+fn wpb_answer_case_two() -> String {
+  wpb_x_resolve_verdict(subject: "v2.test.wpb.c2")
+}
+
+fn wpb_answer_case_three() -> String {
+  wpb_x_resolve_verdict(subject: "v2.test.wpb.c3")
+}
+
+fn wpb_answer_case_three_control() -> String {
+  wpb_x_resolve_verdict(subject: "v2.test.wpb.c3b")
+}
+
+fn wpb_answer_case_four() -> String {
+  wpb_x_resolve_verdict(subject: "v2.test.wpb.c4")
+}
+
+fn wpb_answer_case_five() -> String {
+  wpb_x_resolve_verdict(subject: "v2.test.wpb.c5")
+}
+
+fn wpb_answer_case_six_five() -> String {
+  wpb_x_discharge_verdict(subject: "v2.test.wpb.c6five")
+}
+
+fn wpb_answer_case_six_one() -> String {
+  wpb_x_discharge_verdict(subject: "v2.test.wpb.c6one")
+}
+
+fn wpb_answer_control_five() -> String {
+  wpb_x_discharge_verdict(subject: "v2.test.wpb.ctlfive")
+}
+
+fn wpb_answer_control_one() -> String {
+  wpb_x_discharge_verdict(subject: "v2.test.wpb.ctlfiveone")
+}
+
+test fn wpb_cross_module_bare_predicate_refuses() -> Bool {
+  wpb_outcome_refuses_with(o: wpb_x_resolve(subject: "v2.test.wpb.c1"), reason: ^resolve_reason_where_predicate_unbound)
+}
+
+test fn wpb_cross_module_bare_labelled_predicate_refuses() -> Bool {
+  wpb_outcome_refuses_with(o: wpb_x_resolve(subject: "v2.test.wpb.c2"), reason: ^resolve_reason_where_predicate_unbound)
+}
+
+test fn wpb_unknown_marker_word_refuses() -> Bool {
+  wpb_outcome_refuses_with(o: wpb_x_resolve(subject: "v2.test.wpb.c3b"), reason: ^resolve_reason_where_predicate_unbound)
+}
+
+test fn wpb_full_name_predicate_refuses_before_resolve() -> Bool {
+  wpb_outcome_refuses_other_than(o: wpb_x_resolve(subject: "v2.test.wpb.c4"), reason: ^resolve_reason_where_predicate_unbound)
+}
+
+test fn wpb_full_name_labelled_predicate_refuses_before_resolve() -> Bool {
+  wpb_outcome_refuses_other_than(o: wpb_x_resolve(subject: "v2.test.wpb.c5"), reason: ^resolve_reason_where_predicate_unbound)
+}
+
+test fn wpb_labelled_predicate_literal_above_bound_refuses() -> Bool {
+  wpb_x_refused_after_resolve(subject: "v2.test.wpb.c6five")
+}
+
+test fn wpb_labelled_predicate_literal_below_bound_refuses() -> Bool {
+  wpb_x_refused_after_resolve(subject: "v2.test.wpb.c6one")
+}
+
+test fn wpb_control_no_argument_literal_above_bound_admits() -> Bool {
+  wpb_x_discharge_admits(subject: "v2.test.wpb.ctlfive")
+}
+
+test fn wpb_control_no_argument_literal_below_bound_refuses() -> Bool {
+  wpb_x_discharge_refused_with(subject: "v2.test.wpb.ctlfiveone", reason: ^refinement_predicate_violated)
+}
