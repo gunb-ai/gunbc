@@ -123,6 +123,17 @@ fn tpp_pair(owner_path: String, owner_source: String, use_source: String) -> gun
   )
 }
 
+fn tpp_triple(owner_path: String, owner_source: String, middle_path: String, middle_source: String, use_path: String, use_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(concat("tpp/", concat(owner_path, ".dag")), owner_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(concat("tpp/", concat(middle_path, ".dag")), middle_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(concat("tpp/", concat(use_path, ".dag")), use_source)
+    ],
+    concat("tpp/", concat(use_path, ".dag"))
+  )
+}
+
 fn tpp_refused_at(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
     gunbc.instruments.multi_module_compile_fixture.row_census(
@@ -328,45 +339,45 @@ test fn a_module_that_declares_a_service_and_never_names_it_where_a_type_is_expe
 }
 
 test fn a_parameterless_function_in_a_return_annotation_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_return_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_return_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_parameterless_function_in_a_body_let_annotation_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_body_let_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_body_let_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_parameterless_function_in_a_record_field_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_record_field_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_record_field_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_parameterless_function_in_a_variant_payload_field_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_variant_field_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_variant_field_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_parameterless_function_in_an_inline_record_field_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_inline_record_field_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_inline_record_field_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_parameterless_function_as_a_type_argument_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_type_argument_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_type_argument_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_parameterless_function_as_a_callable_result_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_callable_result_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_callable_result_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_parameterless_function_as_the_right_hand_side_of_an_alias_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_alias_rhs_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_alias_rhs_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_record_literal_headed_by_a_parameterless_function_is_refused_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_record_literal_head_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_record_literal_head_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_parameterless_function_named_at_three_sites_is_refused_three_times() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_three_sites_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 3)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn0_three_sites_source), subject: "tpp.fn0.Thing", k: 3)
 }
 
 test fn a_record_field_naming_a_parameterless_function_refuses_once_when_its_record_is_used_from_another_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refusal_at(fixture: tpp_triple(owner_path: "fn0", owner_source: tpp_fn_no_param_source, middle_path: "use_mod", middle_source: tpp_fn0_two_rounds_owner_source, use_path: "second", use_source: tpp_fn0_two_rounds_user_source), name: "tpp.fn0.Thing", class_name: "DeclarationIsNotAType", count: 1)
+  tpp_not_a_type_at(fixture: tpp_triple(owner_path: "fn0", owner_source: tpp_fn_no_param_source, middle_path: "use_mod", middle_source: tpp_fn0_two_rounds_owner_source, use_path: "second", use_source: tpp_fn0_two_rounds_user_source), subject: "tpp.fn0.Thing", k: 1)
 }
