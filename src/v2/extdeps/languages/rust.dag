@@ -2440,6 +2440,29 @@ fn rust_semantic_decl_binding_spelling_rows() -> std.types.List<v2.std.node.Node
   ]
 }
 
+fn rust_string_literal_escape_pairs() -> std.types.List<v2.std.compilers.target_model.EmitSpellingEscape> {
+  spelling_escape_pairs_from(extdeps.languages.string_literal.cooked_string_literal_escape_pairs)
+}
+
+fn spelling_escape_pairs_from(pairs: std.types.List<extdeps.languages.string_literal.StringEscapePair>) -> std.types.List<v2.std.compilers.target_model.EmitSpellingEscape> {
+  match pairs {
+    std.algebra.Empty => std.algebra.Empty
+    std.algebra.Cons { head: h, tail: t } => std.algebra.Cons {
+      head: v2.std.compilers.target_model.EmitSpellingEscape { from: std.coercion.unicode_scalar_unfold(s: h.from), to: std.coercion.unicode_scalar_unfold(s: h.to) },
+      tail: spelling_escape_pairs_from(t)
+    }
+  }
+}
+
+fn rust_string_literal_emit_spelling_quote() -> v2.std.compilers.target_model.TokenClassEmitTransform {
+  v2.std.compilers.target_model.EmitSpellingQuote {
+    prefix: "",
+    open: "\"",
+    close: "\"",
+    escapes: rust_string_literal_escape_pairs()
+  }
+}
+
 fn rust_semantic_decl_serialize_profile_bundle_node() -> v2.std.node.Node {
   v2.std.compilers.semantic_decl_emission.semantic_decl_serialize_profile_bundle(
     lex_rows: rust_semantic_decl_lex_rows(),
@@ -2447,16 +2470,7 @@ fn rust_semantic_decl_serialize_profile_bundle_node() -> v2.std.node.Node {
     emit_transform_rows: [
       v2.std.compilers.semantic_decl_emission.TargetSemanticDeclEmitTransformRow {
         token_class: ^rust_token_str_lit,
-        transform: v2.std.compilers.target_model.EmitSpellingQuote {
-        prefix: "",
-        open: "\"",
-        close: "\"",
-          escapes: [
-            v2.std.compilers.target_model.EmitSpellingEscape { from: "\\", to: "\\\\" },
-            v2.std.compilers.target_model.EmitSpellingEscape { from: "\"", to: "\\\"" },
-            v2.std.compilers.target_model.EmitSpellingEscape { from: "\r", to: "\\r" }
-          ]
-        }
+        transform: rust_string_literal_emit_spelling_quote()
       }
     ]
   )

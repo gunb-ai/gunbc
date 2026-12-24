@@ -23,3 +23,42 @@ test fn witness_fixtures_route_escapes_tab() -> Bool {
 test fn witness_fixtures_route_escapes_nul() -> Bool {
   v2.extdeps.languages.rust_fixtures.rust_string_literal_spelling(spelling: "a\x00b") == "\"a\\x00b\""
 }
+
+data mixed_rule_subject: String = "a\\b\"c\nd\re\tf\x00g"
+
+data mixed_rule_body: String = "a\\\\b\\\"c\\nd\\re\\tf\\x00g"
+
+data mixed_rule_quoted: String = "\"a\\\\b\\\"c\\nd\\re\\tf\\x00g\""
+
+test fn witness_decl_route_row_escapes_carriage_return() -> Bool {
+  match v2.extdeps.languages.rust.rust_string_literal_emit_spelling_quote() {
+    v2.std.compilers.target_model.EmitSpellingQuote { prefix: p, open: o, close: c, escapes: es } =>
+      v2.std.compilers.target_model.apply_emit_spelling_quote(prefix: p, open: o, close: c, escapes: es, spelling: "a\rb") == "\"a\\rb\""
+    _ => false
+  }
+}
+
+test fn witness_decl_route_row_escapes_newline() -> Bool {
+  match v2.extdeps.languages.rust.rust_string_literal_emit_spelling_quote() {
+    v2.std.compilers.target_model.EmitSpellingQuote { prefix: p, open: o, close: c, escapes: es } =>
+      v2.std.compilers.target_model.apply_emit_spelling_quote(prefix: p, open: o, close: c, escapes: es, spelling: "a\nb") == "\"a\\nb\""
+    _ => false
+  }
+}
+
+test fn witness_decl_route_row_escapes_nul() -> Bool {
+  match v2.extdeps.languages.rust.rust_string_literal_emit_spelling_quote() {
+    v2.std.compilers.target_model.EmitSpellingQuote { prefix: p, open: o, close: c, escapes: es } =>
+      v2.std.compilers.target_model.apply_emit_spelling_quote(prefix: p, open: o, close: c, escapes: es, spelling: "a\x00b") == "\"a\\x00b\""
+    _ => false
+  }
+}
+
+test fn witness_both_routes_agree_with_shared_rule() -> Bool {
+  extdeps.languages.string_literal.escape_cooked_string_literal_body(s: mixed_rule_subject) == mixed_rule_body
+    && match v2.extdeps.languages.rust.rust_string_literal_emit_spelling_quote() {
+      v2.std.compilers.target_model.EmitSpellingQuote { prefix: p, open: o, close: c, escapes: es } =>
+        v2.std.compilers.target_model.apply_emit_spelling_quote(prefix: p, open: o, close: c, escapes: es, spelling: mixed_rule_subject) == mixed_rule_quoted
+      _ => false
+    }
+}
