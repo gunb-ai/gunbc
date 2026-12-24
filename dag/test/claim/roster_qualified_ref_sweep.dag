@@ -515,3 +515,48 @@ test fn n7_qualify_type_generic_std_refuses_holds() -> Bool {
         lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
   }
 }
+
+test fn n7_qualify_type_value_free_site_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-value-free-site-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/value-site")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  probe(xs, List)\n}\n",
+        needle: "qualify-type-free-site spelling=List position=value",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_pattern_free_site_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-pattern-free-site-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/pattern-site")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  match xs {\n    List { value: v } => v\n    _ => 0\n  }\n}\n",
+        needle: "qualify-type-free-site spelling=List position=pattern",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_binder_nonroot_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-binder-nonroot-rewrites",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/nonroot-binder")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn probe_all<types>(xs: List<String>) -> Int {\n  probe(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn probe_all<types>(xs: std.types.List<String>) -> Int {\n  probe(xs)\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}

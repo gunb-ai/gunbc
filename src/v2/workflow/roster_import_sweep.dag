@@ -121,6 +121,7 @@ type RosterRefusalReason
   | RefusalQualifyKernelUnlisted { spelling: String }
   | RefusalQualifyKernelAmbiguous { spelling: String, candidate_count: Int }
   | RefusalQualifyKernelHomeMismatch { spelling: String, home: String }
+  | RefusalQualifyTypeFreeSite { spelling: String, position: String }
   | RefusalCompanionTagUndecided { call: String, tag: String }
   | RefusalEditsOverlap { start: Int, end: Int, reach: Int }
   | RefusalEditsCoincide { at: Int }
@@ -207,6 +208,7 @@ fn roster_refusal_text(reason: RosterRefusalReason) -> String {
     RefusalQualifyKernelUnlisted { spelling: s } => "qualify-kernel-unlisted spelling=" + s
     RefusalQualifyKernelAmbiguous { spelling: s, candidate_count: n } => "qualify-kernel-ambiguous spelling=" + s + " candidates=" + std.integer.int_to_decimal_string(value: n)
     RefusalQualifyKernelHomeMismatch { spelling: s, home: h } => "qualify-kernel-home-mismatch spelling=" + s + " home=" + h
+    RefusalQualifyTypeFreeSite { spelling: s, position: p } => "qualify-type-free-site spelling=" + s + " position=" + p
   }
 }
 
@@ -1589,23 +1591,27 @@ fn roster_rows_label_plan(sites: std.algebra.FreeMonoid<v2.compiler.reference_si
               }
             }
           QualifyType {} =>
-            match roster_kernel_home_refusal(row: row) {
-              std.optional.Present { value: kernel_reason } => LabelsRenameRefused { reason: kernel_reason }
-              std.optional.Absent =>
-                match roster_namespace_shadow_refusal(parse_root: normalized_root, row: row) {
+            match roster_kernel_type_target_checked(row: row) {
+              KernelTargetRefused { reason: kernel_reason } => LabelsRenameRefused { reason: kernel_reason }
+              KernelTargetOk { target: to } =>
+                match roster_namespace_shadow_refusal(parse_root: normalized_root, row: row, target: to) {
                   std.optional.Present { value: shadow_reason } => LabelsRenameRefused { reason: shadow_reason }
                   std.optional.Absent =>
                     match roster_qualify_unclassified_refusal(sites: sites, sides: sides, imported: imported, row: row) {
                       std.optional.Present { value: unclassified_reason } => LabelsRenameRefused { reason: unclassified_reason }
                       std.optional.Absent =>
-                        match roster_type_head_edits(sites: sites, sides: sides, row: row, imported: imported, text: text, spans: spans) {
-                          LabelsSelected { edits: more } =>
-                            match roster_qualify_binding_refusal(edits: more, row: row, text: text, prepared: prepared, lex: lex) {
-                              std.optional.Present { value: reason } => LabelsRenameRefused { reason: reason }
-                              std.optional.Absent => LabelsSelected { edits: std.algebra.list_append(left: es, right: more) }
+                        match roster_type_free_other_position_refusal(sites: sites, row: row, imported: imported) {
+                          std.optional.Present { value: free_site_reason } => LabelsRenameRefused { reason: free_site_reason }
+                          std.optional.Absent =>
+                            match roster_type_head_edits(sites: sites, sides: sides, row: row, to: to, imported: imported, text: text, spans: spans) {
+                              LabelsSelected { edits: more } =>
+                                match roster_qualify_binding_refusal(edits: more, row: row, text: text, prepared: prepared, lex: lex) {
+                                  std.optional.Present { value: reason } => LabelsRenameRefused { reason: reason }
+                                  std.optional.Absent => LabelsSelected { edits: std.algebra.list_append(left: es, right: more) }
+                                }
+                              LabelsAmbiguous => LabelsAmbiguous
+                              other => other
                             }
-                          LabelsAmbiguous => LabelsAmbiguous
-                          other => other
                         }
                     }
                 }
@@ -5198,7 +5204,10 @@ fn roster_qualify_control_rows() -> std.types.List<RosterHeadRow> {
 
 fn roster_qualified_spelling(row: RosterHeadRow) -> String {
   match row.head {
-    QualifyType {} => roster_kernel_type_target(row: row)
+    QualifyType {} => match roster_kernel_type_target_checked(row: row) {
+      KernelTargetOk { target: t } => t
+      KernelTargetRefused { reason: _ } => ""
+    }
     KeepHead => roster_qn_text(qn: row.home) + "." + row.import_name
     RenameHead { to: t, positional: _, appended: _ } => roster_qn_text(qn: row.home) + "." + t
     QualifyHead { to: _, positional: _, appended: _ } => roster_qn_text(qn: row.home) + "." + row.import_name
@@ -5218,7 +5227,10 @@ fn roster_qualified_appended_arg(table: std.types.List<RosterHeadRow>, arg: Rost
   match split(s: arg.text, delimiter: "(") {
     std.algebra.Cons { head: callee, tail: rest } =>
       match roster_first_row_for_call(table: table, call: callee) {
-        std.optional.Present { value: r } => RosterAppendedArg { label: arg.label, text: roster_qualified_spelling(row: r) + "(" + roster_join(xs: rest, sep: "(") }
+        std.optional.Present { value: r } => match r.head {
+          QualifyType {} => arg
+          _ => RosterAppendedArg { label: arg.label, text: roster_qualified_spelling(row: r) + "(" + roster_join(xs: rest, sep: "(") }
+        }
         std.optional.Absent => arg
       }
     std.algebra.Empty => arg
@@ -5545,38 +5557,27 @@ fn roster_qualify_introduced_paths(row: RosterHeadRow) -> std.types.List<String>
   })
 }
 
-fn roster_kernel_home(row: RosterHeadRow) -> std.kernel_spelling.KernelDeclarationHome {
-  match std.kernel_spelling.kernel_spelling_admission_optional(name: row.call) {
-    std.optional.Absent => std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: row.call }
-    std.optional.Present { value: kernel } => std.kernel_spelling.kernel_declaration_home(kernel: kernel)
-  }
-}
+type RosterKernelTargetCheck
+  = KernelTargetOk { target: String }
+  | KernelTargetRefused { reason: RosterRefusalReason }
 
-fn roster_kernel_home_refusal(row: RosterHeadRow) -> std.optional.Optional<RosterRefusalReason> {
+fn roster_kernel_type_target_checked(row: RosterHeadRow) -> RosterKernelTargetCheck {
   match std.kernel_spelling.kernel_spelling_admission_optional(name: row.call) {
-    std.optional.Absent => std.optional.Present { value: RefusalQualifyKernelUnlisted { spelling: row.call } }
+    std.optional.Absent => KernelTargetRefused { reason: RefusalQualifyKernelUnlisted { spelling: row.call } }
     std.optional.Present { value: kernel } =>
       let home_text = roster_qn_text(qn: row.home)
       let home_seen = std.algebra.fold_list(xs: kernel.declarations, empty: false, cons: fn(acc, d) {
         acc || (d.module_path as String) == home_text
       })
       if !home_seen {
-        std.optional.Present { value: RefusalQualifyKernelHomeMismatch { spelling: row.call, home: home_text } }
+        KernelTargetRefused { reason: RefusalQualifyKernelHomeMismatch { spelling: row.call, home: home_text } }
       } else {
         match std.kernel_spelling.kernel_declaration_home(kernel: kernel) {
-          std.kernel_spelling.KernelDeclarationHomeDeclared { spelling: _, declaration: _ } => std.optional.Absent
-          std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: sp } => std.optional.Present { value: RefusalQualifyKernelUnlisted { spelling: sp } }
-          std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: sp, candidate_count: n } => std.optional.Present { value: RefusalQualifyKernelAmbiguous { spelling: sp, candidate_count: n } }
+          std.kernel_spelling.KernelDeclarationHomeDeclared { spelling: _, declaration: d } => KernelTargetOk { target: (d.module_path as String) + "." + (d.decl_name as String) }
+          std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: sp } => KernelTargetRefused { reason: RefusalQualifyKernelUnlisted { spelling: sp } }
+          std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: sp, candidate_count: n } => KernelTargetRefused { reason: RefusalQualifyKernelAmbiguous { spelling: sp, candidate_count: n } }
         }
       }
-  }
-}
-
-fn roster_kernel_type_target(row: RosterHeadRow) -> String {
-  match roster_kernel_home(row: row) {
-    std.kernel_spelling.KernelDeclarationHomeDeclared { spelling: _, declaration: d } => (d.module_path as String) + "." + (d.decl_name as String)
-    std.kernel_spelling.KernelDeclarationHomeUnlisted { spelling: s } => s
-    std.kernel_spelling.KernelDeclarationHomeAmbiguous { spelling: s, candidate_count: _ } => s
   }
 }
 
@@ -5606,13 +5607,58 @@ fn roster_type_param_binder_names(parse_root: v2.std.node.Node) -> std.types.Lis
   })
 }
 
-fn roster_namespace_shadow_refusal(parse_root: v2.std.node.Node, row: RosterHeadRow) -> std.optional.Optional<RosterRefusalReason> {
-  let target = roster_kernel_type_target(row: row)
-  let bounded = "." + target + "."
+fn roster_namespace_shadow_refusal(parse_root: v2.std.node.Node, row: RosterHeadRow, target: String) -> std.optional.Optional<RosterRefusalReason> {
+  let first_segment = match std.algebra.list_head(xs: split(s: target, delimiter: ".")) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => target
+  }
   std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: parse_root), empty: std.optional.Absent, cons: fn(acc, name) {
     match acc {
       std.optional.Present { value: _ } => acc
-      std.optional.Absent => if std.algebra.string_contains(s: bounded, pattern: "." + name + ".") { std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "namespace" } } } else { std.optional.Absent }
+      std.optional.Absent => if name == first_segment { std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "namespace" } } } else { std.optional.Absent }
+    }
+  })
+}
+
+fn roster_type_site_head_free(st: v2.compiler.reference_site_collector.ScopedReferenceSite, imported_from_home: Bool) -> Bool {
+  match st.head {
+    v2.compiler.reference_site_collector.HeadLexicallyUnbound => true
+    v2.compiler.reference_site_collector.HeadBindingUndecided => imported_from_home
+    v2.compiler.reference_site_collector.HeadBoundAtRootValue => false
+    v2.compiler.reference_site_collector.HeadBoundAtRootConstructor => false
+    v2.compiler.reference_site_collector.HeadBoundInFrame => false
+  }
+}
+
+fn roster_type_free_site_position(st: v2.compiler.reference_site_collector.ScopedReferenceSite) -> std.optional.Optional<String> {
+  match st.position {
+    std.occurrence_identity.ValuePosition => std.optional.Present { value: "value" }
+    std.occurrence_identity.PatternTagPosition => std.optional.Present { value: "pattern" }
+    std.occurrence_identity.LabelPosition => std.optional.Absent
+    std.occurrence_identity.TypeAnnotationPosition => std.optional.Absent
+    std.occurrence_identity.ReturnPosition => std.optional.Absent
+  }
+}
+
+fn roster_type_free_other_position_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, row: RosterHeadRow, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
+  let imported_from_home = roster_symbol_imported(imported: imported, row: row)
+  std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if !roster_spelling_is(qn: st.site.spelling, call: row.call) {
+          std.optional.Absent
+        } else {
+          match roster_type_free_site_position(st: st) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: position } =>
+              if roster_type_site_head_free(st: st, imported_from_home: imported_from_home) {
+                std.optional.Present { value: RefusalQualifyTypeFreeSite { spelling: row.call, position: position } }
+              } else {
+                std.optional.Absent
+              }
+          }
+        }
     }
   })
 }
@@ -5644,9 +5690,8 @@ fn roster_edit_start_present(xs: std.types.List<Int>, at: Int) -> Bool {
   std.algebra.fold_list(xs: xs, empty: false, cons: fn(hit, x) { hit || x == at })
 }
 
-fn roster_type_head_edits(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, row: RosterHeadRow, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, text: std.optional.Optional<String>, spans: v2.std.provenance.SpanIndex) -> RosterLabelPlan {
+fn roster_type_head_edits(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, row: RosterHeadRow, to: String, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, text: std.optional.Optional<String>, spans: v2.std.provenance.SpanIndex) -> RosterLabelPlan {
   let imported_from_home = roster_symbol_imported(imported: imported, row: row)
-  let to = roster_kernel_type_target(row: row)
   std.algebra.fold_list(xs: sites, empty: LabelsSelected { edits: [] }, cons: fn(acc, st) {
     match acc {
       LabelsAmbiguous => LabelsAmbiguous
