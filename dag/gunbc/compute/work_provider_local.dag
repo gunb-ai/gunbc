@@ -7,7 +7,7 @@ fn compute_reserve_termed(instance: gunbc.roadmap.roadmap_dashboard_instance.Hos
       if !gunbc.compute.compute_seat_term.compute_seat_term_open_at(expires_at: term_expires_at, now: now) {
         gunbc.compute.host_capacity.ComputeReservationRefused { detail: join(["the work deadline of the producer's term, which expires at ", to_string(value: term_expires_at), ", has passed (now ", to_string(value: now), "), so no seat is taken for it"], "") }
       } else {
-        gunbc.compute.host_capacity.compute_reserve(instance: instance, reference: reference, term: TermUntil { expires_at: term_expires_at }, request: request)
+        gunbc.compute.host_capacity.compute_reserve(instance: instance, reference: reference, term: gunbc.compute.host_capacity.TermUntil { expires_at: term_expires_at }, request: request)
       }
   }
 }
@@ -1059,7 +1059,7 @@ fn compute_seat_stop_record(instance: gunbc.roadmap.roadmap_dashboard_instance.H
   }
 }
 
-fn compute_seat_stop_record_from_listing(identity_hex: String, reference: String, listing: SpoolListing) -> SeatStopRecord {
+fn compute_seat_stop_record_from_listing(identity_hex: String, reference: String, listing: gunbc.spool_queue.SpoolListing) -> SeatStopRecord {
   let named = gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_matching_worded(
     matches: s => match s {
       gunbc.roadmap.roadmap_attempt_exit_spool.ComputeEntrySubject { identity, attempt, invocation_id: _ } =>
@@ -1092,7 +1092,7 @@ fn compute_seat_stop_record_from_listing(identity_hex: String, reference: String
   }
 }
 
-fn seat_stop_record_of(observation: AttemptExitRecordObservation) -> SeatStopRecord {
+fn seat_stop_record_of(observation: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordObservation) -> SeatStopRecord {
   match observation {
     gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordFound { record } =>
       SeatStopRecordFound { invocation_id: record.invocation_id, end: seat_stop_record_end_wire(end: record.end) }
