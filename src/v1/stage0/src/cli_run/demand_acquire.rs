@@ -2595,6 +2595,46 @@ mod tests {
     }
 
     #[test]
+    fn selected_and_full_graphs_evaluate_the_same_reached_declarations() {
+        let (dir, root, entry) = qualified_fixture(
+            "consumer",
+            "fn main() -> Bool { qp.lib.twice(x: qp.lib.base) == 6 }\n\nfn unused() -> Int { 0 }\n",
+        );
+        let roots = [root];
+        let (full, full_lines) = resolve_entry_graph_demand_acquired(&roots, &entry).unwrap();
+        let (selected, selected_lines) =
+            super::resolve_entry_graph_demand_acquired_scoped(&roots, &entry, &["main".into()])
+                .unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        let item = |graph: &v1_compiler_compile::ResolvedGraph, owner: &str, name: &str| {
+            graph
+                .modules
+                .iter()
+                .find(|m| m.type_env.module_path == owner)
+                .and_then(|m| m.items.iter().find(|item| item.name == name))
+                .cloned()
+        };
+        for (owner, name) in [
+            ("qp.consumer", "main"),
+            ("qp.lib", "twice"),
+            ("qp.lib", "base"),
+        ] {
+            let expected = item(&full, owner, name).unwrap();
+            let actual = item(&selected, owner, name).unwrap();
+            assert_eq!(
+                actual.type_annotation, expected.type_annotation,
+                "{owner}.{name}"
+            );
+            assert_eq!(actual.inferred, expected.inferred, "{owner}.{name}");
+        }
+        assert!(item(&full, "qp.consumer", "unused").is_some());
+        assert!(item(&selected, "qp.consumer", "unused").is_none());
+        let expected = main_value(&full, full_lines);
+        assert_eq!(expected, "Bool(true)");
+        assert_eq!(main_value(&selected, selected_lines), expected);
+    }
+
+    #[test]
     fn a_qualified_reference_acquires_its_module_from_every_position() {
         let rows = [
             ("call_and_value", "fn main() -> Bool { qp.lib.twice(x: qp.lib.base) == 6 }\n"),
