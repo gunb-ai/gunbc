@@ -1,0 +1,288 @@
+module extdeps.boards.jwipc_p10dre_n4i
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "jwipc.cn/productinfo236.html"
+  }
+}
+
+data jwipc_p10dre_n4i_spec_sheet_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.jwipc.cn/upload/download/2025-11/690d85ef67977.pdf"
+  }
+}
+
+data jwipc_support_download_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "jwipc.cn/upload/download/2026-12/6b0e6adca2ad8.pdf"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.boards.jwipc_p10dre_n4i",
+      decl_name: "jwipc_p10dre_n4i_catalog",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [jwipc_p10dre_n4i_spec_sheet_authority, jwipc_support_download_authority]
+}
+
+data jwipc_p10dre_n4i_manual_held: extdeps.boards.types.HeldManualRevision = extdeps.boards.types.HeldManualRevision {
+  title: std.optional.Present { value: "P10DRE-N4I V0.2 user manual (Chinese)" },
+  version_label: "1.0",
+  published_label: "2020-08-11",
+  page_count: 98,
+  sha256_hex: std.optional.Present { value: "c6ebb48d8be8ba013bf34b3406c1f9b8818e5772fbd7fa31ba9c436c1796755e" },
+  authority: jwipc_support_download_authority,
+}
+
+data jwipc_p10dre_n4i_board_authority: extdeps.board_authority.BoardAuthorityRef = extdeps.board_authority.BoardAuthorityRef {
+  subject: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.boards.jwipc_p10dre_n4i",
+    decl_name: "jwipc_p10dre_n4i_catalog",
+    field: std.decl_ref.WholeDeclaration
+  }
+}
+
+data jwipc_p10dre_n4i_catalog: extdeps.boards.types.BaseboardCatalogRow = extdeps.boards.types.BaseboardCatalogRow {
+  model: jwipc_p10dre_n4i_board_authority,
+  model_label: "JWIPC P10DRE-N4I",
+  vendor: extdeps.vendor.jwipc.jwipc,
+  bmc_firmware: extdeps.bmc.endpoint.AmiMegaRac,
+  onboard_ethernet_ports: extdeps.boards.types.PortRowsNotRead { obligation: "the manual (p.2) states two i210 1 GbE and two i225 2.5 GbE ports, the spec sheet states four 1 GbE ports, and neither pairs LAN1 to LAN4 with a controller or a disable switch: read the controllers in band on a held board" },
+}
+
+data jwipc_p10dre_n4i_bmc_chip: extdeps.bmc.aspeed_ast2500.AspeedAst2500CatalogRow = extdeps.bmc.aspeed_ast2500.aspeed_ast2500_catalog
+
+type P10dreProcessorSocket = Cpu1Socket | Cpu2Socket
+
+data jwipc_p10dre_n4i_processor_sockets: std.types.List<P10dreProcessorSocket> = [Cpu1Socket, Cpu2Socket]
+
+type P10drePcieSlot {
+  designator: std.types.NonEmptyStr
+  lanes: std.nat.Nat
+  processor: P10dreProcessorSocket
+}
+
+data jwipc_p10dre_n4i_pcie_slots: std.types.List<P10drePcieSlot> = [
+  P10drePcieSlot { designator: "SLOT1", lanes: 8, processor: Cpu1Socket },
+  P10drePcieSlot { designator: "SLOT2", lanes: 16, processor: Cpu1Socket },
+  P10drePcieSlot { designator: "SLOT3", lanes: 8, processor: Cpu1Socket },
+  P10drePcieSlot { designator: "SLOT4", lanes: 16, processor: Cpu2Socket },
+  P10drePcieSlot { designator: "SLOT5", lanes: 8, processor: Cpu2Socket },
+  P10drePcieSlot { designator: "SLOT6", lanes: 16, processor: Cpu2Socket },
+]
+
+fn jwipc_p10dre_n4i_slots_served(fitted: std.types.List<P10dreProcessorSocket>, lanes: std.nat.Nat) -> std.types.List<P10drePcieSlot> {
+  filter(jwipc_p10dre_n4i_pcie_slots, s => s.lanes == lanes && any(fitted, p => p == s.processor))
+}
+
+type P10dreJumperSetting = JumperOpen | JumperClosed | PinsOneTwo | PinsTwoThree
+
+type P10dreJumperEffect
+  = ManagementControllerRuns
+  | ManagementControllerDisabled
+  | OnboardVgaDisabled
+  | OnboardVgaRuns
+  | NoPowerOnWithoutProcessor
+  | PowerOnWithoutProcessor
+  | ManagementEngineDisabled
+  | ManagementEngineEnabled
+  | CmosKept
+  | CmosCleared
+  | ChassisCoverReadOpen
+  | ChassisCoverReadClosed
+  | ManagementEngineNormal
+  | ManagementEngineForceUpdate
+  | HdmPasswordKept
+  | HdmPasswordCleared
+  | SetupPasswordKept
+  | SetupPasswordCleared
+
+type P10dreJumperRow {
+  designator: std.types.NonEmptyStr
+  setting: P10dreJumperSetting
+  effect: P10dreJumperEffect
+}
+
+data jwipc_p10dre_n4i_jumpers: std.types.List<P10dreJumperRow> = [
+  P10dreJumperRow { designator: "JPB1", setting: JumperOpen, effect: ManagementControllerRuns },
+  P10dreJumperRow { designator: "JPB1", setting: JumperClosed, effect: ManagementControllerDisabled },
+  P10dreJumperRow { designator: "JPG1", setting: JumperOpen, effect: OnboardVgaDisabled },
+  P10dreJumperRow { designator: "JPG1", setting: JumperClosed, effect: OnboardVgaRuns },
+  P10dreJumperRow { designator: "J2", setting: JumperOpen, effect: NoPowerOnWithoutProcessor },
+  P10dreJumperRow { designator: "J2", setting: JumperClosed, effect: PowerOnWithoutProcessor },
+  P10dreJumperRow { designator: "JME", setting: JumperOpen, effect: ManagementEngineDisabled },
+  P10dreJumperRow { designator: "JME", setting: JumperClosed, effect: ManagementEngineEnabled },
+  P10dreJumperRow { designator: "JBT1", setting: PinsOneTwo, effect: CmosKept },
+  P10dreJumperRow { designator: "JBT1", setting: PinsTwoThree, effect: CmosCleared },
+  P10dreJumperRow { designator: "JL1", setting: JumperOpen, effect: ChassisCoverReadOpen },
+  P10dreJumperRow { designator: "JL1", setting: JumperClosed, effect: ChassisCoverReadClosed },
+  P10dreJumperRow { designator: "JPME1", setting: PinsOneTwo, effect: ManagementEngineNormal },
+  P10dreJumperRow { designator: "JPME1", setting: PinsTwoThree, effect: ManagementEngineForceUpdate },
+  P10dreJumperRow { designator: "JPME2", setting: PinsOneTwo, effect: ManagementEngineNormal },
+  P10dreJumperRow { designator: "JPME2", setting: PinsTwoThree, effect: ManagementEngineForceUpdate },
+  P10dreJumperRow { designator: "JHDM", setting: PinsOneTwo, effect: HdmPasswordKept },
+  P10dreJumperRow { designator: "JHDM", setting: PinsTwoThree, effect: HdmPasswordCleared },
+  P10dreJumperRow { designator: "JCP", setting: JumperOpen, effect: SetupPasswordKept },
+  P10dreJumperRow { designator: "JCP", setting: JumperClosed, effect: SetupPasswordCleared },
+]
+
+fn jwipc_p10dre_n4i_jumper_for(effect: P10dreJumperEffect) -> std.list.SoleMatch<P10dreJumperRow> {
+  std.list.sole_where(xs: jwipc_p10dre_n4i_jumpers, keep: r => r.effect == effect)
+}
+
+fn p10dre_jumper_setting_label(setting: P10dreJumperSetting) -> std.types.NonEmptyStr {
+  match setting {
+    JumperOpen => "open"
+    JumperClosed => "closed"
+    PinsOneTwo => "pins 1-2"
+    PinsTwoThree => "pins 2-3"
+  }
+}
+
+fn jwipc_p10dre_n4i_jumper_switch(off_effect: P10dreJumperEffect) -> extdeps.boards.types.BoardFunctionSwitch {
+  match jwipc_p10dre_n4i_jumper_for(effect: off_effect) {
+    std.list.SoleMatchOne { value: r } => extdeps.boards.types.JumperSwitch { designator: r.designator, off_position: p10dre_jumper_setting_label(setting: r.setting), citation: "manual p.18" }
+    std.list.SoleMatchNone => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+    std.list.SoleMatchRepeated { occurrences: _ } => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+  }
+}
+
+type P10dreHeldBmcReleaseNote {
+  newest_release: extdeps.firmware.types.FirmwareSemanticVersion
+  sha256_hex: std.types.NonEmptyStr
+  authority: extdeps.external_authority.ExternalAuthority
+}
+
+data jwipc_p10dre_n4i_bmc_release_note_held: P10dreHeldBmcReleaseNote = P10dreHeldBmcReleaseNote {
+  newest_release: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 36, patch: 1),
+  sha256_hex: "98b674c7a0e4a89ca6464d45bea492943b8a307121f691fe9f624a8ed319676e",
+  authority: jwipc_support_download_authority,
+}
+
+type P10dreBmcLoginReset {
+  effect: P10dreJumperEffect
+  added_in: extdeps.firmware.types.FirmwareSemanticVersion
+  login: std.credentials.FactoryLogin
+  source: P10dreHeldBmcReleaseNote
+}
+
+data jwipc_p10dre_n4i_bmc_login_reset: P10dreBmcLoginReset = P10dreBmcLoginReset {
+  effect: HdmPasswordCleared,
+  added_in: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 8, patch: 0),
+  login: std.credentials.FactoryLogin { username: "admin", published_password: "admin" },
+  source: jwipc_p10dre_n4i_bmc_release_note_held,
+}
+
+type P10dreBmcLoginResetRoute
+  = LoginResetByJumper { jumper: P10dreJumperRow, login: std.credentials.FactoryLogin }
+  | LoginResetNotInRelease { running: extdeps.firmware.types.FirmwareSemanticVersion, added_in: extdeps.firmware.types.FirmwareSemanticVersion }
+  | LoginResetJumperNotListed { effect: P10dreJumperEffect }
+  | LoginResetJumperRepeated { effect: P10dreJumperEffect, occurrences: Int }
+
+fn jwipc_p10dre_n4i_bmc_login_reset_route(running: extdeps.firmware.types.FirmwareSemanticVersion) -> P10dreBmcLoginResetRoute {
+  let reset = jwipc_p10dre_n4i_bmc_login_reset
+  if extdeps.firmware.types.firmware_semantic_version_at_least(observed: running, minimum: reset.added_in) {
+    match jwipc_p10dre_n4i_jumper_for(effect: reset.effect) {
+      std.list.SoleMatchOne { value: j } => LoginResetByJumper { jumper: j, login: reset.login }
+      std.list.SoleMatchNone => LoginResetJumperNotListed { effect: reset.effect }
+      std.list.SoleMatchRepeated { occurrences: n } => LoginResetJumperRepeated { effect: reset.effect, occurrences: n }
+    }
+  } else {
+    LoginResetNotInRelease { running: running, added_in: reset.added_in }
+  }
+}
+
+fn jwipc_p10dre_n4i_function_switch(f: extdeps.boards.types.BoardFunction) -> extdeps.boards.types.BoardFunctionSwitch {
+  match f {
+    extdeps.boards.types.BmcManagementFunction => jwipc_p10dre_n4i_jumper_switch(off_effect: ManagementControllerDisabled)
+    extdeps.boards.types.BmcGraphicsController => jwipc_p10dre_n4i_jumper_switch(off_effect: OnboardVgaDisabled)
+    extdeps.boards.types.PcieErrorFirmwareFirstHandling => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+    extdeps.boards.types.OnboardEthernetPort { port: p } => match jwipc_p10dre_n4i_catalog.onboard_ethernet_ports {
+      extdeps.boards.types.PortRowsNotRead { obligation: _ } => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+      extdeps.boards.types.PortRowsStated { rows: xs } => match std.list.sole_where(xs: xs, keep: r => r.designator == p.designator) {
+        std.list.SoleMatchOne { value: r } => r.switch
+        std.list.SoleMatchNone => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+        std.list.SoleMatchRepeated { occurrences: _ } => extdeps.boards.types.SwitchNotStated { coarser: std.optional.Absent }
+      }
+    }
+  }
+}
+
+type P10drePowerSignal
+  = PowerOk
+  | PowerOnActiveLow
+  | StandbyFiveVolt
+  | TwelveVolt
+  | FiveVolt
+  | ThreeVoltThree
+  | MinusTwelveVolt
+  | PowerGround
+  | PowerNotConnected
+
+type P10drePowerPin {
+  connector: std.types.NonEmptyStr
+  pin: std.nat.Nat
+  signal: P10drePowerSignal
+}
+
+data jwipc_p10dre_n4i_power_pins: std.types.List<P10drePowerPin> = [
+  P10drePowerPin { connector: "JPWR3", pin: 1, signal: ThreeVoltThree },
+  P10drePowerPin { connector: "JPWR3", pin: 2, signal: ThreeVoltThree },
+  P10drePowerPin { connector: "JPWR3", pin: 3, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR3", pin: 4, signal: FiveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 5, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR3", pin: 6, signal: FiveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 7, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR3", pin: 8, signal: PowerOk },
+  P10drePowerPin { connector: "JPWR3", pin: 9, signal: StandbyFiveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 10, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 11, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 12, signal: ThreeVoltThree },
+  P10drePowerPin { connector: "JPWR3", pin: 13, signal: ThreeVoltThree },
+  P10drePowerPin { connector: "JPWR3", pin: 14, signal: MinusTwelveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 15, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR3", pin: 16, signal: PowerOnActiveLow },
+  P10drePowerPin { connector: "JPWR3", pin: 17, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR3", pin: 18, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR3", pin: 19, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR3", pin: 20, signal: PowerNotConnected },
+  P10drePowerPin { connector: "JPWR3", pin: 21, signal: FiveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 22, signal: FiveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 23, signal: FiveVolt },
+  P10drePowerPin { connector: "JPWR3", pin: 24, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR1", pin: 1, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR1", pin: 2, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR1", pin: 3, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR1", pin: 4, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR1", pin: 5, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR1", pin: 6, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR1", pin: 7, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR1", pin: 8, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR2", pin: 1, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR2", pin: 2, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR2", pin: 3, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR2", pin: 4, signal: PowerGround },
+  P10drePowerPin { connector: "JPWR2", pin: 5, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR2", pin: 6, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR2", pin: 7, signal: TwelveVolt },
+  P10drePowerPin { connector: "JPWR2", pin: 8, signal: TwelveVolt },
+]
+
+fn jwipc_p10dre_n4i_pins_carrying(connector: std.types.NonEmptyStr, signal: P10drePowerSignal) -> std.types.List<std.nat.Nat> {
+  jwipc_p10dre_n4i_power_pins
+    |> filter(p => (p.connector == connector) && (p.signal == signal))
+    |> map(p => p.pin)
+}
+
+data jwipc_p10dre_n4i_extents_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the spec sheet states 12.01 x 13.08 in and the manual (p.3) states 15.12 x 13.2 in: measure a held board before a chassis or standoff uses either",
+}
