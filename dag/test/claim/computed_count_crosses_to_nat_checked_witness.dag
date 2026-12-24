@@ -26,3 +26,64 @@ test fn a_whole_reported_capture_extent_keeps_both_counts() -> Bool {
     _ => false
   }
 }
+
+fn witness_room() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 7731) }
+
+fn witness_p2(x: Int, y: Int) -> std.affine_space.Point2 { std.affine_space.point2(frame: witness_room(), x: x, y: y) }
+
+test fn a_millisecond_limit_converts_to_nanoseconds_without_an_integer_leg() -> Bool {
+  std.measure.nanosecond_count(n: std.evaluation_budget.evaluation_limit_nanos(limit: std.measure.PositiveMillisecondValue { count: std.measure.PositiveMeasureSuccessor { predecessor: 6 } })) == 7000000
+}
+
+test fn a_reversed_rectangle_extent_is_refused_as_an_axis_extent() -> Bool {
+  match std.orthogonal_geometry.axis_aligned_rectangle2(min: witness_p2(x: 0, y: 0), max: witness_p2(x: 0 - 10, y: 800)) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: std.orthogonal_geometry.ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } } => true
+    _ => false
+  }
+}
+
+test fn a_zero_vcpu_guest_is_refused_at_the_cardinality_test() -> Bool {
+  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 0, mem_size_mib: 1024 }) {
+    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("vCPU count that is zero or negative")
+    _ => false
+  }
+}
+
+test fn a_negative_memory_guest_is_refused_at_the_magnitude_test() -> Bool {
+  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 2, mem_size_mib: 0 - 1 }) {
+    gunbc.runner.runner_microvm.GuestResourcesInvalid { cause: c } => c.contains("memory size that is zero or negative")
+    _ => false
+  }
+}
+
+test fn a_whole_guest_keeps_its_thread_count_and_memory_bytes() -> Bool {
+  match gunbc.runner.runner_microvm.guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: 2, mem_size_mib: 1024 }) {
+    gunbc.runner.runner_microvm.GuestResourcesValidated { memory: m, vcpus: v } =>
+      std.measure.hardware_thread_count_value(t: v) == 2 && std.measure.byte_size_count(b: m.bytes) == 1073741824
+    _ => false
+  }
+}
+
+test fn a_pre_epoch_smi_timestamp_has_no_microsecond_reading() -> Bool {
+  match extdeps.nvidia.system_management_interface.nvidia_smi_utc_timestamp_micros(raw: "12/31/1969 23:59:59.000") {
+    std.optional.Absent => true
+    _ => false
+  }
+}
+
+test fn the_l2_capacity_sums_the_roster_in_naturals() -> Bool {
+  std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_requirement())
+    == std.nat.nat_mul(a: std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_disk_guard_contract.required_free_per_replica), b: 2)
+}
+
+test fn the_step_timeout_still_ceils_the_same_seconds_to_minutes() -> Bool {
+  let minutes = std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.fleet.printer_operator_approval.printer_approval_step_timeout_minutes()))
+  let need = std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_pre_decision_allowance))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_window()))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_operator_approval_poll_cadence))
+      * std.integer.nat_to_int(n: gunbc.auth.approval_gate.approval_poll_overrun_ticks)
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_post_decision_allowance))
+    + std.integer.nat_to_int(n: std.measure.second_count(s: gunbc.fleet.printer_operator_approval.printer_approval_step_margin))
+    + 59
+  minutes * 60 >= need && (minutes - 1) * 60 < need
+}
