@@ -67,8 +67,6 @@ type RoadmapAcceptanceReceiptsProjection
   = RoadmapAcceptanceReceiptsProjected { receipts: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt> }
   | RoadmapAcceptanceReceiptsProjectionRefused { detail: String }
 
-data acceptance_history_replay_refused_detail: String = "acceptance history replay refused: an event did not apply to the replayed state, so no live receipt set can be derived from this history"
-
 type RoadmapAuthorityCarrierRender {
   history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad,
   retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities
@@ -107,10 +105,7 @@ fn roadmap_retired_identities_of_read(read: gunbc.roadmap.roadmap_event_carrier.
 fn roadmap_acceptance_receipts(history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad) -> RoadmapAcceptanceReceiptsProjection {
   match history {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: replayed } =>
-      match replayed {
-        std.optional.Present { value: state } => RoadmapAcceptanceReceiptsProjected { receipts: state.live }
-        std.optional.Absent => RoadmapAcceptanceReceiptsProjectionRefused { detail: acceptance_history_replay_refused_detail }
-      }
+      RoadmapAcceptanceReceiptsProjected { receipts: replayed.live }
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
       RoadmapAcceptanceReceiptsProjectionRefused { detail: detail }
   }
@@ -480,12 +475,16 @@ fn roadmap_authority_refusal_document(detail: String) -> gunbc.roadmap.roadmap_d
   }
 }
 
-fn roadmap_authority() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
-  match roadmap_authority_projection(render: roadmap_authority_carrier_render()) {
+fn roadmap_authority_document_over(render: RoadmapAuthorityCarrierRender) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  match roadmap_authority_projection(render: render) {
     RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } => doc
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       roadmap_authority_refusal_document(detail: detail)
   }
+}
+
+fn roadmap_authority() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  roadmap_authority_document_over(render: roadmap_authority_carrier_render())
 }
 
 fn authored_merged_prs() -> List<Int> { [] }
@@ -547,32 +546,27 @@ fn frontier_sets_projection(history: gunbc.roadmap.roadmap_acceptance_history_ca
             detail: join(["remains-superseded-revocation-on-ambiguous-declared-node:", identity as String], ""),
           }
         gunbc.roadmap.roadmap_model.RemainsSupersededRevocationsJoined =>
-          match replayed {
-            std.optional.Absent =>
-              FrontierSetsProjectionRefused { detail: "acceptance-history-unreplayable" }
-            std.optional.Present { value: state } =>
-              match gunbc.roadmap.roadmap_model.live_receipts_join_declared_nodes(receipts: state.live, nodes: declared_roadmap_nodes(), retired: retired) {
-                gunbc.roadmap.roadmap_model.LiveReceiptJoinsRetiredNode { identity: identity } =>
-                  FrontierSetsProjectionRefused {
-                    detail: join(["live-receipt-on-retired-node:", identity as String], ""),
-                  }
-                gunbc.roadmap.roadmap_model.LiveReceiptJoinsUndeclaredNode { identity: identity } =>
-                  FrontierSetsProjectionRefused {
-                    detail: join(["live-receipt-on-undeclared-node:", identity as String], ""),
-                  }
-                gunbc.roadmap.roadmap_model.LiveReceiptJoinsAmbiguousDeclaredNode { identity: identity } =>
-                  FrontierSetsProjectionRefused {
-                    detail: join(["live-receipt-on-ambiguous-declared-node:", identity as String], ""),
-                  }
-                gunbc.roadmap.roadmap_model.LiveReceiptsJoinDeclared { mismatched: mismatched } =>
-                  FrontierSetsProjected {
-                    accepted: accepted_node_ids_from_receipts(receipts: state.live),
-                    withheld: gunbc.roadmap.roadmap_model.roadmap_node_ids_of_identities(
-                      nodes: declared_roadmap_nodes(),
-                      identities: gunbc.roadmap.roadmap_model.identities_held_off_active_frontier(history: events, retired: retired),
-                    ),
-                    receipt_mismatched: gunbc.roadmap.roadmap_model.roadmap_node_ids_of_identities(nodes: declared_roadmap_nodes(), identities: mismatched),
-                  }
+          match gunbc.roadmap.roadmap_model.live_receipts_join_declared_nodes(receipts: replayed.live, nodes: declared_roadmap_nodes(), retired: retired) {
+            gunbc.roadmap.roadmap_model.LiveReceiptJoinsRetiredNode { identity: identity } =>
+              FrontierSetsProjectionRefused {
+                detail: join(["live-receipt-on-retired-node:", identity as String], ""),
+              }
+            gunbc.roadmap.roadmap_model.LiveReceiptJoinsUndeclaredNode { identity: identity } =>
+              FrontierSetsProjectionRefused {
+                detail: join(["live-receipt-on-undeclared-node:", identity as String], ""),
+              }
+            gunbc.roadmap.roadmap_model.LiveReceiptJoinsAmbiguousDeclaredNode { identity: identity } =>
+              FrontierSetsProjectionRefused {
+                detail: join(["live-receipt-on-ambiguous-declared-node:", identity as String], ""),
+              }
+            gunbc.roadmap.roadmap_model.LiveReceiptsJoinDeclared { mismatched: mismatched } =>
+              FrontierSetsProjected {
+                accepted: accepted_node_ids_from_receipts(receipts: replayed.live),
+                withheld: gunbc.roadmap.roadmap_model.roadmap_node_ids_of_identities(
+                  nodes: declared_roadmap_nodes(),
+                  identities: gunbc.roadmap.roadmap_model.identities_held_off_active_frontier(history: events, retired: retired),
+                ),
+                receipt_mismatched: gunbc.roadmap.roadmap_model.roadmap_node_ids_of_identities(nodes: declared_roadmap_nodes(), identities: mismatched),
               }
           }
       }

@@ -1,0 +1,47 @@
+module test.claim.roadmap.tmp_single_read_probe
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data subject_node_id: std.types.NonEmptyStr = "namespace-occurrence-transport"
+
+data retired_node_id: std.types.NonEmptyStr = "roadmap-authority-reads-its-carrier-once"
+
+fn w() -> Bool {
+  match gunbc.roadmap.roadmap_authority.frontier_sets_projection(
+    history: test.claim.roadmap.roadmap_authority_single_read_witness.loaded(events: [], replayed: test.claim.roadmap.roadmap_authority_single_read_witness.replay_state_holding([])),
+    retired: test.claim.roadmap.roadmap_authority_single_read_witness.no_retired()) {
+    gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: accepted, withheld: _, receipt_mismatched: _ } => count(accepted) > 0
+  }
+}
+
+test fn probe_frontier_fixture_only() -> Bool {
+  w()
+}
+
+test fn probe_frontier_over_plan() -> Bool {
+  match gunbc.roadmap.roadmap_authority.frontier_sets_projection(
+    history: test.claim.roadmap.roadmap_authority_single_read_witness.loaded(
+      events: [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: test.claim.roadmap.roadmap_authority_single_read_witness.receipt_for(id: subject_node_id) }],
+      replayed: test.claim.roadmap.roadmap_authority_single_read_witness.replay_state_holding([test.claim.roadmap.roadmap_authority_single_read_witness.receipt_for(id: subject_node_id)])),
+    retired: test.claim.roadmap.roadmap_authority_single_read_witness.retired_as([test.claim.roadmap.roadmap_authority_single_read_witness.identity_of(id: retired_node_id)])) {
+    gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
+      count(accepted) > 0 && count(withheld) == 1
+  }
+}
+
+test fn probe_authority_projection() -> Bool {
+  match gunbc.roadmap.roadmap_authority.roadmap_authority_projection(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: test.claim.roadmap.roadmap_authority_single_read_witness.one_read())) {
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
+      count(accepted) == 1 && count(withheld) == 1 && count(doc.sections) == 1
+  }
+}
+
+test fn probe_retired_read_never_reads() -> Bool {
+  match gunbc.roadmap.roadmap_authority.roadmap_retired_identities_of_read(read: test.claim.roadmap.roadmap_authority_single_read_witness.one_read()) {
+    gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: identities } => count(identities) == 1
+  }
+}

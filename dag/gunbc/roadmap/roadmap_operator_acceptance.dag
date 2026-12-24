@@ -172,7 +172,7 @@ fn roadmap_operator_acceptance_history_of_read(read: gunbc.roadmap.roadmap_event
     gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
       OperatorAcceptanceHistoryRefused { detail: d } => gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d }
       OperatorAcceptanceHistoryLoaded { events: events, replayed: replayed, rows: _ } =>
-        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: std.optional.Present { value: replayed } }
+        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: replayed }
     }
   }
 }
@@ -584,10 +584,7 @@ fn roadmap_operator_node_closed(identity: gunbc.planning.piece.MintedIdentity, h
   match history {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d } => ClosedStatusUnreadable { reason: d as std.types.NonEmptyStr }
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: replayed } =>
-      match replayed {
-        std.optional.Absent => ClosedStatusUnreadable { reason: "acceptance history does not replay" as std.types.NonEmptyStr }
-        std.optional.Present { value: state } => if roadmap_operator_node_has_live_receipt(replayed: state, identity: identity) { AcceptanceFound } else { AcceptanceAbsent }
-      }
+      if roadmap_operator_node_has_live_receipt(replayed: replayed, identity: identity) { AcceptanceFound } else { AcceptanceAbsent }
   }
 }
 

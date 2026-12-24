@@ -5,13 +5,18 @@ type RoadmapAcceptanceEventHistoryParse
   = RoadmapAcceptanceEventHistoryParsed { events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> }
   | RoadmapAcceptanceEventHistoryParseRefused { detail: String }
 
+data acceptance_history_replay_refused_detail: String = "acceptance history replay refused: an event did not apply to the replayed state, so no live receipt set can be derived from this history"
+
 type RoadmapAcceptanceEventHistoryLoad
   = RoadmapAcceptanceEventHistoryLoaded {
       events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
-      replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState?
+      replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState
     }
   | RoadmapAcceptanceEventHistoryLoadRefused { detail: String }
 
 fn roadmap_acceptance_event_history_loaded(events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> RoadmapAcceptanceEventHistoryLoad {
-  RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: gunbc.roadmap.roadmap_model.replay_acceptance_history(events: events) }
+  match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: events) {
+    std.optional.Present { value: replayed } => RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: replayed }
+    std.optional.Absent => RoadmapAcceptanceEventHistoryLoadRefused { detail: acceptance_history_replay_refused_detail }
+  }
 }
