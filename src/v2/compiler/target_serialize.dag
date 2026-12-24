@@ -578,7 +578,16 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
             arrow: arrow,
             body: body,
             canonical_op: canonical_op,
-            target: target
+            target: target,
+            source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+            handle_transform: fn(a, b, t) {
+              translate_project_transform_in_arrow_scope(
+                arrow: a,
+                body: b,
+                target: t,
+                resolved_declarations: resolved_declarations
+              )
+            }
           )
 
         v2.std.diagnostic.Rejected { diagnostics: _ } =>
@@ -602,7 +611,7 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
       match v2.std.qualified_name.declaration_reference_path_optional(node: operator_child) {
         std.optional.Absent =>
           v2.std.diagnostic.outcome_rejected(
-            d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child)
+            d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_conj_callee_not_a_callable, node: operator_child)
           )
         std.optional.Present { value: _ } =>
           v2.std.diagnostic.bind_outcome(
@@ -629,10 +638,10 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
             }
           )
       }
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
-    v2.std.node.ComputationNode { behavior: _ } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_disj_callee_not_a_callable, node: operator_child))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_arrow_callee_not_a_callable, node: operator_child))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_instantiation_callee_not_a_callable, node: operator_child))
+    v2.std.node.ComputationNode { behavior: _ } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_computation_callee_not_a_callable, node: operator_child))
   }
 }
 
@@ -651,7 +660,16 @@ fn translate_project_transform_in_arrow_scope(
             arrow: arrow,
             body: body,
             canonical_op: canonical_op,
-            target: target
+            target: target,
+            source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+            handle_transform: fn(a, b, t) {
+              translate_project_transform_in_arrow_scope(
+                arrow: a,
+                body: b,
+                target: t,
+                resolved_declarations: resolved_declarations
+              )
+            }
           )
 
         v2.std.diagnostic.Rejected { diagnostics: _ } =>
