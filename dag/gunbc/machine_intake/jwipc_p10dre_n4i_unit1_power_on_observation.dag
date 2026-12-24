@@ -37,8 +37,13 @@ fn installed_image_is(installed: InstalledCpldImage, image: extdeps.boards.jwipc
   installed.version == image.image
 }
 
-fn image_changes_not_installed(installed: InstalledCpldImage, image: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldImage) -> std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldChange> {
-  if installed_image_is(installed: installed, image: image) { [] } else { image.changes }
+type CpldChangeStanding
+  = ChangeIncluded { change: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldChange }
+  | ChangeNotEstablished { change: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldChange }
+
+fn cpld_change_standings(installed: InstalledCpldImage, image: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldImage) -> std.types.List<CpldChangeStanding> {
+  let same = installed_image_is(installed: installed, image: image)
+  map(image.changes, c => if same { ChangeIncluded { change: c } } else { ChangeNotEstablished { change: c } })
 }
 
 data p10dre_unit1_installed_bmc: extdeps.firmware.types.FirmwareSemanticVersion = extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 18, patch: 1)
@@ -442,18 +447,48 @@ fn zero_supplies_left_unexplained(window: FilmedWindow) -> std.types.List<Proces
   })
 }
 
+type FilmOrderScan { previous: FrameBracket?, in_order: Bool }
+
+fn bracket_is_not_before(later: FrameBracket, earlier: FrameBracket) -> Bool {
+  (std.measure.millisecond_count(m: earlier.last_without) <= std.measure.millisecond_count(m: later.last_without))
+    && (std.measure.millisecond_count(m: earlier.first_with) <= std.measure.millisecond_count(m: later.first_with))
+}
+
+fn brackets_are_in_order(brackets: std.types.List<FrameBracket>) -> Bool {
+  fold(brackets, init: FilmOrderScan { previous: std.optional.Absent, in_order: true }, f: fn(scan, b) {
+    FilmOrderScan {
+      previous: std.optional.Present { value: b },
+      in_order: scan.in_order && match scan.previous {
+        std.optional.Absent => true
+        std.optional.Present { value: p } => bracket_is_not_before(later: b, earlier: p)
+      },
+    }
+  }).in_order
+}
+
 type LedCapture {
   installed: InstalledCpldImage
   observed_positions: std.types.List<std.nat.Nat>
+  in_order: Bool
   patterns: std.types.List<std.types.List<std.nat.Nat>>
 }
 
 fn filmed_start_capture(start: FilmedStart) -> LedCapture {
-  LedCapture { installed: start.installed, observed_positions: p10dre_unit1_filmed_positions, patterns: filmed_patterns(start: start) }
+  LedCapture {
+    installed: start.installed,
+    observed_positions: p10dre_unit1_filmed_positions,
+    in_order: brackets_are_in_order(brackets: map(start.changes, c => c.seen)),
+    patterns: filmed_patterns(start: start),
+  }
 }
 
 fn filmed_window_capture(window: FilmedWindow) -> LedCapture {
-  LedCapture { installed: window.installed, observed_positions: window.observed_positions, patterns: map(window.samples, s => s.lit) }
+  LedCapture {
+    installed: window.installed,
+    observed_positions: window.observed_positions,
+    in_order: brackets_are_in_order(brackets: map(window.samples, s => FrameBracket { last_without: s.at, first_with: s.at })),
+    patterns: map(window.samples, s => s.lit),
+  }
 }
 
 fn p10dre_unit1_led_captures() -> std.types.List<LedCapture> {
@@ -464,69 +499,83 @@ fn p10dre_unit1_led_captures() -> std.types.List<LedCapture> {
   ]
 }
 
-fn captured_step(capture: LedCapture, image: std.types.NonEmptyStr, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>, lit: std.types.List<std.nat.Nat>) -> extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep? {
-  extdeps.boards.jwipc_p10dre_n4i_cpld.debug_led_step(
-    tables: tables,
-    reading: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedReading { image: image, observed_positions: capture.observed_positions, lit: lit },
-  )
-}
+type CapturedPattern { lit: std.types.List<std.nat.Nat>, step: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep? }
 
-fn patterns_without_a_step(capture: LedCapture, image: std.types.NonEmptyStr, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> std.types.List<std.types.List<std.nat.Nat>> {
-  filter(capture.patterns, lit => match captured_step(capture: capture, image: image, tables: tables, lit: lit) {
-    std.optional.Present { value: _ } => false
-    std.optional.Absent => true
-  })
+fn captured_patterns(capture: LedCapture, image: std.types.NonEmptyStr, book: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeBook) -> std.types.List<CapturedPattern> {
+  match extdeps.boards.jwipc_p10dre_n4i_cpld.debug_led_table_for(book: book, image: image, observed_positions: capture.observed_positions) {
+    std.optional.Absent => map(capture.patterns, lit => CapturedPattern { lit: lit, step: std.optional.Absent })
+    std.optional.Present { value: t } => map(capture.patterns, lit => CapturedPattern {
+      lit: lit,
+      step: extdeps.boards.jwipc_p10dre_n4i_cpld.debug_led_step_in(table: t, observed_positions: capture.observed_positions, lit: lit),
+    })
+  }
 }
 
 type LedCodeBasis = InstalledImageCodes | ReferenceImageCodes
 
+type FaultAppearance
+  = FaultAlreadyDisplayed
+  | FaultSeenAfter { step: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep }
+
 type FaultReading
-  = PatternsWithoutACode { image: std.types.NonEmptyStr, basis: LedCodeBasis, patterns: std.types.List<std.types.List<std.nat.Nat>> }
-  | DisplayedFaults { image: std.types.NonEmptyStr, basis: LedCodeBasis, steps_before: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep> }
+  = NoPatternsFilmed { image: std.types.NonEmptyStr, basis: LedCodeBasis }
+  | PatternsOutOfOrder { image: std.types.NonEmptyStr, basis: LedCodeBasis }
+  | PatternsWithoutACode { image: std.types.NonEmptyStr, basis: LedCodeBasis, patterns: std.types.List<std.types.List<std.nat.Nat>> }
+  | DisplayedFaults { image: std.types.NonEmptyStr, basis: LedCodeBasis, faults: std.types.List<FaultAppearance> }
 
 type DisplayedFaultScan {
   previous: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep?
-  steps_before: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep>
+  faults: std.types.List<FaultAppearance>
 }
 
-fn steps_before_fault(previous: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep?) -> std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep> {
+fn fault_appearances(previous: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep?) -> std.types.List<FaultAppearance> {
   match previous {
-    std.optional.Absent => []
+    std.optional.Absent => [FaultAlreadyDisplayed]
     std.optional.Present { value: p } => match p {
       extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultRecorded => []
-      _ => [p]
+      _ => [FaultSeenAfter { step: p }]
     }
   }
 }
 
 fn after_displayed_step(scan: DisplayedFaultScan, step: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep?) -> DisplayedFaultScan {
   match step {
-    std.optional.Absent => DisplayedFaultScan { previous: std.optional.Absent, steps_before: scan.steps_before }
+    std.optional.Absent => DisplayedFaultScan { previous: std.optional.Absent, faults: scan.faults }
     std.optional.Present { value: x } => match x {
-      extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultRecorded => DisplayedFaultScan { previous: step, steps_before: concat(scan.steps_before, steps_before_fault(previous: scan.previous)) }
-      _ => DisplayedFaultScan { previous: step, steps_before: scan.steps_before }
+      extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultRecorded => DisplayedFaultScan { previous: step, faults: concat(scan.faults, fault_appearances(previous: scan.previous)) }
+      _ => DisplayedFaultScan { previous: step, faults: scan.faults }
     }
   }
 }
 
-fn fault_reading(capture: LedCapture, image: std.types.NonEmptyStr, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> FaultReading {
+fn fault_reading(capture: LedCapture, image: std.types.NonEmptyStr, book: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeBook) -> FaultReading {
   let basis = if capture.installed.version == image { InstalledImageCodes } else { ReferenceImageCodes }
-  let missing = patterns_without_a_step(capture: capture, image: image, tables: tables)
-  if count(missing) > 0 {
-    PatternsWithoutACode { image: image, basis: basis, patterns: missing }
+  if count(capture.patterns) == 0 {
+    NoPatternsFilmed { image: image, basis: basis }
+  } else if !capture.in_order {
+    PatternsOutOfOrder { image: image, basis: basis }
   } else {
-    DisplayedFaults {
-      image: image,
-      basis: basis,
-      steps_before: fold(capture.patterns, init: DisplayedFaultScan { previous: std.optional.Absent, steps_before: [] }, f: fn(scan, lit) {
-        after_displayed_step(scan: scan, step: captured_step(capture: capture, image: image, tables: tables, lit: lit))
-      }).steps_before,
+    let seen = captured_patterns(capture: capture, image: image, book: book)
+    let missing = filter(seen, s => match s.step {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
+    })
+    if count(missing) > 0 {
+      PatternsWithoutACode { image: image, basis: basis, patterns: map(missing, m => m.lit) }
+    } else {
+      DisplayedFaults {
+        image: image,
+        basis: basis,
+        faults: fold(seen, init: DisplayedFaultScan { previous: std.optional.Absent, faults: [] }, f: fn(scan, s) {
+          after_displayed_step(scan: scan, step: s.step)
+        }).faults,
+      }
     }
   }
 }
 
-fn installed_fault_reading(capture: LedCapture, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> FaultReading {
-  fault_reading(capture: capture, image: capture.installed.version, tables: tables)
+fn installed_fault_reading(capture: LedCapture, book: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeBook) -> FaultReading {
+  fault_reading(capture: capture, image: capture.installed.version, book: book)
 }
 
 fn first_seen(start: FilmedStart, lit: std.types.List<std.nat.Nat>) -> FrameBracket? {
@@ -584,21 +633,44 @@ data p10dre_unit1_filmed_step_standing: extdeps.external_authority.CitedFigureSt
 data p10dre_unit1_healthy_no_processor_start_request: std.types.NonEmptyStr = "a processor regulator must stay off while its socket is empty, so the no-processor window cannot test one: ask JWIPC support which sequence and final LED pattern a healthy board shows with J2 closed and both sockets empty"
 
 fn no_processor_start_requests(window: FilmedWindow) -> std.types.List<std.types.NonEmptyStr> {
-  if (window.jumper_effect == extdeps.boards.jwipc_p10dre_n4i.PowerOnWithoutProcessor) && !any(window.supplies, o => window_can_test_supply(window: window, observed: o)) {
+  if (window.jumper_effect == extdeps.boards.jwipc_p10dre_n4i.PowerOnWithoutProcessor) && (count(window.processors_fitted) == 0) {
     [p10dre_unit1_healthy_no_processor_start_request]
   } else {
     []
   }
 }
 
-data p10dre_unit1_cpld_applicability_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "the V10 package lists two changes and does not name the images that need them: ask JWIPC support whether P10DRE08 has either fault and whether it may be updated straight to V10",
+data p10dre_unit1_cpld_change_request: std.types.NonEmptyStr = "the V10 package lists two changes and does not name the images that need them: ask JWIPC support whether P10DRE08 has either fault and whether it may be updated straight to V10"
+
+fn cpld_change_requests(standings: std.types.List<CpldChangeStanding>) -> std.types.List<std.types.NonEmptyStr> {
+  if any(standings, s => match s {
+    ChangeNotEstablished { change: _ } => true
+    ChangeIncluded { change: _ } => false
+  }) {
+    [p10dre_unit1_cpld_change_request]
+  } else {
+    []
+  }
 }
 
-fn debug_led_code_requests(captures: std.types.List<LedCapture>, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> std.types.List<std.types.NonEmptyStr> {
-  if all(captures, c => match installed_fault_reading(capture: c, tables: tables) {
-    DisplayedFaults { image: _, basis: _, steps_before: _ } => true
+data p10dre_unit1_third_lan: extdeps.boards.jwipc_p10dre_n4i.P10dreLanController? = std.optional.Absent
+
+data p10dre_unit1_spec_sheet_request: std.types.NonEmptyStr = "JWIPC publishes two versions of this board: read whether LAN3 is an i210 or an i225 to tell which one this unit is"
+
+fn spec_sheet_requests(third_lan: extdeps.boards.jwipc_p10dre_n4i.P10dreLanController?) -> std.types.List<std.types.NonEmptyStr> {
+  if count(extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_spec_sheets_matching(third_lan: third_lan)) == 1 {
+    []
+  } else {
+    [p10dre_unit1_spec_sheet_request]
+  }
+}
+
+fn debug_led_code_requests(captures: std.types.List<LedCapture>, book: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeBook) -> std.types.List<std.types.NonEmptyStr> {
+  if (count(captures) > 0) && all(captures, c => match installed_fault_reading(capture: c, book: book) {
+    DisplayedFaults { image: _, basis: _, faults: _ } => true
     PatternsWithoutACode { image: _, basis: _, patterns: _ } => false
+    PatternsOutOfOrder { image: _, basis: _ } => false
+    NoPatternsFilmed { image: _, basis: _ } => false
   }) {
     []
   } else {
@@ -621,11 +693,16 @@ fn p10dre_unit1_owed_readings() -> std.types.List<std.types.NonEmptyStr> {
       p10dre_unit1_filmed_step_standing,
       extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_extents_standing,
       p10dre_unit1_tested_fit_standing,
-      p10dre_unit1_cpld_applicability_standing,
     ],
     init: concat(
-      debug_led_code_requests(captures: p10dre_unit1_led_captures(), tables: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_tables),
-      concat(status_lamp_requests(lamp: p10dre_unit1_status_lamp), no_processor_start_requests(window: p10dre_unit1_no_processor_window)),
+      concat(
+        debug_led_code_requests(captures: p10dre_unit1_led_captures(), book: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_book),
+        cpld_change_requests(standings: cpld_change_standings(installed: p10dre_unit1_installed_cpld, image: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10)),
+      ),
+      concat(
+        concat(status_lamp_requests(lamp: p10dre_unit1_status_lamp), spec_sheet_requests(third_lan: p10dre_unit1_third_lan)),
+        no_processor_start_requests(window: p10dre_unit1_no_processor_window),
+      ),
     ),
     f: fn(acc, s) {
       match extdeps.external_authority.cited_figure_read_obligation(standing: s) {
