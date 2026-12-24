@@ -42,12 +42,16 @@ fn admits_rows(name: String, source: String) -> gunbc.instruments.multi_module_c
   ])
 }
 
-fn refuses_function_value_rows(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn refuses_only_with_rows(source: String, diagnostic_class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityOnFunctionMember"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityOnFunctionMember"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking())
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes([diagnostic_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking())
   ])
+}
+
+fn refuses_function_value_rows(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_only_with_rows(source: source, diagnostic_class: "EqualityOnFunctionMember")
 }
 
 fn blind_generic_rows(name: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -129,8 +133,8 @@ test fn a_map_whose_key_needs_a_plan_and_whose_value_is_a_parameter_admits_with_
   blind_generic_rows(name: "eq_probe_map_key_needs_a_plan", source: case_map_key_needs_a_plan_source)
 }
 
-test fn a_set_member_beside_a_member_that_needs_a_plan_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  blind_generic_rows(name: "eq_probe_set_beside_planned_member", source: case_set_member_beside_a_planned_member_source)
+test fn a_generic_record_whose_member_needs_a_plan_refuses_as_unjudgeable() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_only_with_rows(source: case_set_member_beside_a_planned_member_source, diagnostic_class: "EqualityMemberUnjudgeable")
 }
 
 data case_parameter_named_like_a_refused_route_source: String = "module eq_probe_parameter_named_edge\nfn same<Edge>(left: Edge, right: Edge) -> Bool {\n  left == right\n}\n"
