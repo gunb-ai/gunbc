@@ -1,0 +1,102 @@
+module test.claim.transport_placeholder_input_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn tp_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: std.algebra.Empty)
+}
+
+fn tp_string(value: String) -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_string_literal_node(value: value, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+}
+
+fn tp_named(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
+}
+
+fn tp_positional(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
+}
+
+fn tp_conj(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children)
+}
+
+fn tp_list(elements: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.list_introduction.lower_list_introduction(elements: elements, source: tp_atom(id: ^argv_source))
+}
+
+fn tp_op(input: v2.std.node.Symbol) -> v2.std.node.Node {
+  tp_conj(children: [tp_positional(target: tp_conj(children: [tp_named(name: input, target: tp_atom(id: ^String))]))])
+}
+
+fn tp_cause_tag(c: std.operation_argv.ArgvRefusalCause) -> String {
+  match c {
+    std.operation_argv.OperationNotFound => "OperationNotFound"
+    std.operation_argv.ArgvEmpty => "ArgvEmpty"
+    std.operation_argv.UndeclaredInputBound { name: n } => concat("UndeclaredInputBound:", n)
+    std.operation_argv.DuplicateInputBinding { name: _ } => "DuplicateInputBinding"
+    std.operation_argv.DeclaredInputUnbound { name: _ } => "DeclaredInputUnbound"
+    std.operation_argv.ExecutablePositionNotLiteral { detail: _ } => "ExecutablePositionNotLiteral"
+    std.operation_argv.TokenListInStringPosition { name: _ } => "TokenListInStringPosition"
+    std.operation_argv.ArgvExpressionUnsupported { detail: _ } => "ArgvExpressionUnsupported"
+    std.operation_argv.BindingMalformed { detail: _ } => "BindingMalformed"
+  }
+}
+
+fn tp_refusal_names(r: v2.compiler.service_realization.RealizationRefusal, expected: String) -> Bool {
+  r.reason == ^service_realization_argv_refused
+    && match r.argv {
+      std.optional.Present { value: c } => tp_cause_tag(c: c) == expected
+      std.optional.Absent => false
+    }
+}
+
+test fn an_argv_placeholder_naming_no_input_refuses_by_name_holds() -> Bool {
+  match v2.compiler.service_realization.shell_argv_cause(inputs: [^pool], argv: tp_list(elements: [tp_string(value: "git"), tp_string(value: "rm"), tp_atom(id: ^pol)])) {
+    std.optional.Present { value: c } => tp_cause_tag(c: c) == "UndeclaredInputBound:pol"
+    std.optional.Absent => false
+  }
+}
+
+test fn an_argv_placeholder_naming_its_own_input_binds_holds() -> Bool {
+  match v2.compiler.service_realization.shell_argv_cause(inputs: [^pool], argv: tp_list(elements: [tp_string(value: "git"), tp_string(value: "rm"), tp_atom(id: ^pool)])) {
+    std.optional.Absent => true
+    std.optional.Present { value: c } => false
+  }
+}
+
+test fn a_transport_string_field_placeholder_refuses_by_name_holds() -> Bool {
+  match v2.compiler.service_realization.transport_string_field_refusal(op: tp_op(input: ^pool), value: tp_atom(id: ^pol)) {
+    std.optional.Present { value: r } => tp_refusal_names(r: r, expected: "UndeclaredInputBound:pol")
+    std.optional.Absent => false
+  }
+}
+
+test fn a_transport_string_field_placeholder_naming_its_input_binds_holds() -> Bool {
+  match v2.compiler.service_realization.transport_string_field_refusal(op: tp_op(input: ^pool), value: tp_atom(id: ^pool)) {
+    std.optional.Absent => true
+    std.optional.Present { value: r } => false
+  }
+}
+
+test fn a_rest_path_placeholder_naming_no_input_refuses_by_name_holds() -> Bool {
+  match v2.compiler.service_realization.rest_path_template_cause(inputs: [^pool], text: "/stage/{pol}/x") {
+    std.optional.Present { value: c } => tp_cause_tag(c: c) == "UndeclaredInputBound:pol"
+    std.optional.Absent => false
+  }
+}
+
+test fn a_rest_path_placeholder_naming_its_own_input_binds_holds() -> Bool {
+  match v2.compiler.service_realization.rest_path_template_cause(inputs: [^pool], text: "/stage/{pool}/x") {
+    std.optional.Absent => true
+    std.optional.Present { value: c } => false
+  }
+}
+
+test fn an_argv_placeholder_naming_a_sibling_input_refuses_holds() -> Bool {
+  match v2.compiler.service_realization.shell_argv_cause(inputs: [^other], argv: tp_list(elements: [tp_string(value: "git"), tp_atom(id: ^pool)])) {
+    std.optional.Present { value: c } => tp_cause_tag(c: c) == "UndeclaredInputBound:pool"
+    std.optional.Absent => false
+  }
+}
