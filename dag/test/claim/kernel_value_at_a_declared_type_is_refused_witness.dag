@@ -57,6 +57,19 @@ fn owner_wrap() -> String {
   "module k.a\n\ntype Wrap { n: Int }\n"
 }
 
+
+fn m3_list(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = FreeMonoid<T>\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/a.dag", content: "module k.a\n\ntype Row { code: Int }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "k/z.dag", content: entry)
+    ],
+    entry: "k/z.dag"
+  )
+}
+
 fn m2_std(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
@@ -252,3 +265,27 @@ test data home_std_bool_field_compiles: gunbc.instruments.multi_module_compile_f
 
 test data home_std_bool_let_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m2_std(entry: "module k.z\nfn b(s: Bool) -> Int { let q: std.types.Bool = s\n 0 }\n"))
+
+test data list_param_full_at_named_list_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b(xs: std.types.List<Int>) -> Int { w(xs: xs) }\n"), rendered_path: "k/z.dag")
+
+test data list_param_right_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b(xs: std.types.List<k.a.Row>) -> Int { w(xs: xs) }\n"))
+
+test data list_param_import_control_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: m3_list(entry: "module k.z\nimport k.a { Row }\nfn w(xs: std.types.List<Row>) -> Int { 1 }\nfn b(xs: std.types.List<Int>) -> Int { w(xs: xs) }\n"), rendered_path: "k/z.dag")
+
+test data list_literal_one_full_at_named_list_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b() -> Int { w(xs: [1]) }\n"), rendered_path: "k/z.dag")
+
+test data list_literal_one_right_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b() -> Int { w(xs: [k.a.Row { code: 1 }]) }\n"))
+
+test data list_literal_n_full_at_named_list_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b(n: Int) -> Int { w(xs: [n]) }\n"), rendered_path: "k/z.dag")
+
+test data list_literal_n_right_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: m3_list(entry: "module k.z\nfn w(xs: std.types.List<k.a.Row>) -> Int { 1 }\nfn b(r: k.a.Row) -> Int { w(xs: [r]) }\n"))
+
+test data list_literal_import_control_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: m3_list(entry: "module k.z\nimport k.a { Row }\nfn w(xs: std.types.List<Row>) -> Int { 1 }\nfn b() -> Int { w(xs: [1]) }\n"), rendered_path: "k/z.dag")
