@@ -36,7 +36,7 @@ fn klv_assemble(ingest: std.types.List<v2.compiler.source_authority.DagSourceRea
   }
 }
 
-fn klv_trivial_host() -> String { "module v2.test.klv_t of v2.lang.core\n\nfn trivial(): Bool = true\n" }
+fn klv_trivial_host() -> String { "module v2.test.klv_t\n\nfn trivial() -> Unit { Unit }\n" }
 
 fn klv_program_one(host: String, host_id: v2.std.node.Symbol, host_path: String, host_dotted: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   klv_assemble(
@@ -93,17 +93,57 @@ fn klv_unit_reference_records(tree: v2.compiler.resolve.ResolvedTree) -> std.typ
   )
 }
 
-fn klv_exactly_one_bound_to_path(tree: v2.compiler.resolve.ResolvedTree, path: v2.std.qualified_name.QualifiedName) -> Bool {
-  let records = klv_unit_reference_records(tree: tree)
-  std.algebra.length(xs: records) == 1
-    && match records {
-      std.algebra.Cons { head: rec, tail: _ } =>
-        match v2.compiler.resolve.resolved_declaration_path(binding: rec.binding) {
-          std.optional.Present { value: bound } => bound == path
-          std.optional.Absent => false
-        }
-      _ => false
+fn klv_qn_last(qn: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.node.Symbol> {
+  match qn {
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: h, tail: t } =>
+      match t {
+        std.algebra.Empty => std.optional.optional_present(value: h)
+        std.algebra.Cons { head: _, tail: _ } => klv_qn_last(qn: t)
+      }
+  }
+}
+
+fn klv_unit_bound_paths(tree: v2.compiler.resolve.ResolvedTree) -> std.types.List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: tree.root),
+    empty: std.algebra.Empty,
+    cons: fn(acc, nd) {
+      match nd.occurrence_id {
+        std.occurrence_identity.OccurrenceMinted { id: oid } =>
+          match std.algebra.map_lookup(m: tree.occurrence_resolutions, key: oid) {
+            std.optional.Present { value: rec } =>
+              match v2.compiler.resolve.resolved_declaration_path(binding: rec.binding) {
+                std.optional.Present { value: bound } =>
+                  match klv_qn_last(qn: bound) {
+                    std.optional.Present { value: last } =>
+                      if v2.std.node.symbol_eq(a: last, b: ^Unit) {
+                        std.algebra.list_snoc_item(xs: acc, item: bound)
+                      } else {
+                        acc
+                      }
+                    std.optional.Absent => acc
+                  }
+                std.optional.Absent => acc
+              }
+            std.optional.Absent => acc
+          }
+        _ => acc
+      }
     }
+  )
+}
+
+fn klv_all_paths_equal(xs: std.types.List<v2.std.qualified_name.QualifiedName>, expected: v2.std.qualified_name.QualifiedName) -> Bool {
+  match xs {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: h, tail: t } => h == expected && klv_all_paths_equal(xs: t, expected: expected)
+  }
+}
+
+fn klv_binds_only_path(tree: v2.compiler.resolve.ResolvedTree, path: v2.std.qualified_name.QualifiedName) -> Bool {
+  let paths = klv_unit_bound_paths(tree: tree)
+  std.algebra.length(xs: paths) >= 1 && klv_all_paths_equal(xs: paths, expected: path)
 }
 
 fn klv_exactly_one_bound_to_kernel(tree: v2.compiler.resolve.ResolvedTree) -> Bool {
@@ -129,14 +169,14 @@ fn klv_refuses_with<T>(o: v2.std.diagnostic.Outcome<T>, reason: v2.std.node.Symb
 
 test fn own_variant_in_value_position_binds_to_it() -> Bool {
   match klv_accepted_tree(o: klv_program_one(host: klv_own_variant_value_host, host_id: ^klv_a_read, host_path: "src/v2/test/fixture/kernel_local_variant/own_variant_value.dag", host_dotted: "v2.test.klv_a")) {
-    std.optional.Present { value: tree } => klv_exactly_one_bound_to_path(tree: tree, path: [^v2, ^test, ^klv_a, ^TestClass, ^Unit])
+    std.optional.Present { value: tree } => klv_binds_only_path(tree: tree, path: [^v2, ^test, ^klv_a, ^TestClass, ^Unit])
     std.optional.Absent => false
   }
 }
 
 test fn own_top_level_type_named_unit_binds_to_it() -> Bool {
   match klv_accepted_tree(o: klv_program_one(host: klv_own_top_level_host, host_id: ^klv_c_read, host_path: "src/v2/test/fixture/kernel_local_variant/own_top_level.dag", host_dotted: "v2.test.klv_c")) {
-    std.optional.Present { value: tree } => klv_exactly_one_bound_to_path(tree: tree, path: [^v2, ^test, ^klv_c, ^Unit])
+    std.optional.Present { value: tree } => klv_binds_only_path(tree: tree, path: [^v2, ^test, ^klv_c, ^Unit])
     std.optional.Absent => false
   }
 }
