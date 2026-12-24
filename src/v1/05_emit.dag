@@ -2819,12 +2819,8 @@ fn non_alias_declaration_edge(n: v1.std.core.Node, d: std.decl_ref.DeclarationRe
   match from_resolver {
     Present { value: next } => Present { value: next }
     Absent =>
-      match v1.compiler.infer_env.declaration_binding_of_ref(d: d, env: env) {
-        Present { value: b } =>
-          match b.alias_rhs {
-            Present { value: rhs } => if edge_moves_past(next: rhs, d: d, env: env) { Present { value: rhs } } else { none }
-            Absent => if edge_moves_past(next: b.resolved, d: d, env: env) { Present { value: b.resolved } } else { none }
-          }
+      match v1.compiler.infer_env.alias_body_of_reference(item_ref: d, env: env) {
+        Present { value: rhs } => if edge_moves_past(next: rhs, d: d, env: env) { Present { value: rhs } } else { none }
         Absent => none
       }
   }
