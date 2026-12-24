@@ -5515,53 +5515,54 @@ fn roster_qualify_binding_refusal(edits: std.types.List<RosterLabelEdit>, row: R
       if std.algebra.is_empty(xs: edits) {
         std.optional.Absent
       } else {
-      match roster_label_splices(before: base, edits: edits) {
-        RosterApplyRefused { reason: reason } => std.optional.Present { value: reason }
-        RosterApplyWritten { content: applied } =>
-          match v2.compiler.tokenize.tokenize_prepared(text: applied, file: v2.std.node.symbol_intern_lexeme(lexeme: "control/qualify.dag"), prepared: lex) {
-            v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalTokenizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
-            v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
-              match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: prepared) {
-                v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalParseRefused { diagnostic: roster_stage_diagnostic(d: d) } }
-                v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
-                  match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
-                    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalNormalizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
-                    v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
-                      let collected = v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: scoped.tree.root, imported: std.algebra.list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding }))
-                      if !std.algebra.is_empty(xs: collected.unreadable_roots) {
-                        std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "unreadable-roots" } }
-                      } else {
-                        let sites = collected.sites
-                        let qualified = roster_qualified_spelling(row: row)
-                        let paths = roster_qualify_introduced_paths(row: row)
-                        let qualified_sites = std.algebra.fold_list(xs: sites, empty: 0, cons: fn(n, st) { if v2.std.qualified_name.qualified_name_to_dotted_string(qn: st.site.spelling) == qualified { n + 1 } else { n } })
-                        if qualified_sites == 0 {
-                          std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "no-qualified-site" } }
+        match roster_label_splices(before: base, edits: edits) {
+          RosterApplyRefused { reason: reason } => std.optional.Present { value: reason }
+          RosterApplyWritten { content: applied } =>
+            match v2.compiler.tokenize.tokenize_prepared(text: applied, file: v2.std.node.symbol_intern_lexeme(lexeme: "control/qualify.dag"), prepared: lex) {
+              v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalTokenizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
+              v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+                match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: prepared) {
+                  v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalParseRefused { diagnostic: roster_stage_diagnostic(d: d) } }
+                  v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+                    match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
+                      v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.Present { value: RefusalNormalizeRefused { diagnostic: roster_stage_diagnostic(d: d) } }
+                      v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
+                        let collected = v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(root: scoped.tree.root, imported: std.algebra.list_map(xs: scoped.tree.import_bindings, f: fn(b) { b.binding }))
+                        if !std.algebra.is_empty(xs: collected.unreadable_roots) {
+                          std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "unreadable-roots" } }
                         } else {
-                          std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
-                            match acc {
-                              std.optional.Present { value: _ } => acc
-                              std.optional.Absent =>
-                                let spelling = v2.std.qualified_name.qualified_name_to_dotted_string(qn: st.site.spelling)
-                                let introduced = std.algebra.fold_list(xs: paths, empty: false, cons: fn(seen, p) { seen || spelling == p })
-                                if !introduced {
-                                  std.optional.Absent
-                                } else {
-                                  match st.head {
-                                    v2.compiler.reference_site_collector.HeadLexicallyUnbound => std.optional.Absent
-                                    v2.compiler.reference_site_collector.HeadBoundInFrame => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "frame" } }
-                                    v2.compiler.reference_site_collector.HeadBoundAtRootValue => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "root-value" } }
-                                    v2.compiler.reference_site_collector.HeadBoundAtRootConstructor => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "root-constructor" } }
-                                    v2.compiler.reference_site_collector.HeadBindingUndecided => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "undecided" } }
+                          let sites = collected.sites
+                          let qualified = roster_qualified_spelling(row: row)
+                          let paths = roster_qualify_introduced_paths(row: row)
+                          let qualified_sites = std.algebra.fold_list(xs: sites, empty: 0, cons: fn(n, st) { if v2.std.qualified_name.qualified_name_to_dotted_string(qn: st.site.spelling) == qualified { n + 1 } else { n } })
+                          if qualified_sites == 0 {
+                            std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "no-qualified-site" } }
+                          } else {
+                            std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
+                              match acc {
+                                std.optional.Present { value: _ } => acc
+                                std.optional.Absent =>
+                                  let spelling = v2.std.qualified_name.qualified_name_to_dotted_string(qn: st.site.spelling)
+                                  let introduced = std.algebra.fold_list(xs: paths, empty: false, cons: fn(seen, p) { seen || spelling == p })
+                                  if !introduced {
+                                    std.optional.Absent
+                                  } else {
+                                    match st.head {
+                                      v2.compiler.reference_site_collector.HeadLexicallyUnbound => std.optional.Absent
+                                      v2.compiler.reference_site_collector.HeadBoundInFrame => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "frame" } }
+                                      v2.compiler.reference_site_collector.HeadBoundAtRootValue => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "root-value" } }
+                                      v2.compiler.reference_site_collector.HeadBoundAtRootConstructor => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "root-constructor" } }
+                                      v2.compiler.reference_site_collector.HeadBindingUndecided => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "undecided" } }
+                                    }
                                   }
-                                }
-                            }
-                          })
+                              }
+                            })
+                          }
                         }
-                      }
-                  }
-              }
-          }
+                    }
+                }
+            }
+        }
       }
   }
 }
