@@ -373,12 +373,16 @@ pub fn match_path_template(template: Rc<PathTemplate>, path: String) -> Rc<PathT
 
 pub fn parse_path_template(raw: String) -> Rc<PathTemplateParseResult> {
     {
-        let path_only = match crate::std_algebra::list_head(crate::std_host_text::string_split_on(
-            raw.clone(),
-            "?".to_string(),
-        )) {
-            Some(p) => p.clone(),
-            std::option::Option::None => raw.clone(),
+        let path_only = if !v1_rt::string_contains(&raw, "?".to_string()) {
+            raw.clone()
+        } else {
+            match crate::std_algebra::list_head(crate::std_host_text::string_split_on(
+                raw.clone(),
+                "?".to_string(),
+            )) {
+                Some(p) => p.clone(),
+                std::option::Option::None => raw.clone(),
+            }
         };
         let segments = Rc::new({
             let mut __result = Vec::new();

@@ -44,10 +44,10 @@ fn member_selector_text(f: StateFamily, m: StateFamilyMember) -> String {
   }
 }
 
-fn member_subject(f: StateFamily, m: StateFamilyMember) -> SelectorSubject {
+fn member_subject(f: StateFamily, m: StateFamilyMember) -> extdeps.languages.css.selectors.SelectorSubject {
   match m.binding {
-    RestBinding => ClassSelector { name: f.component_class }
-    StateClassBinding { class_name: _ } => RawSelector { text: member_selector_text(f: f, m: m) }
+    RestBinding => extdeps.languages.css.selectors.ClassSelector { name: f.component_class }
+    StateClassBinding { class_name: _ } => extdeps.languages.css.selectors.RawSelector { text: member_selector_text(f: f, m: m) }
   }
 }
 
@@ -214,5 +214,5 @@ fn family_census_clean(css: String, f: StateFamily, channels: List<ChannelScope>
 
 fn constant_rulings_all_located(channels: List<ChannelScope>) -> Bool {
   all(constant_by_law_rulings(channels: channels), r =>
-    r.module_path.length() > 0 && r.decl_name.length() > 0)
+    string_length(s: r.module_path as String) > 0 && string_length(s: r.decl_name as String) > 0)
 }

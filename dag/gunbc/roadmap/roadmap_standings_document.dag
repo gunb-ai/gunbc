@@ -43,7 +43,7 @@ fn standing_key_under_plan(refusal: String?, log_key: String) -> String {
 fn roadmap_standings_document_rows(declared: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, rows: std.types.List<gunbc.roadmap.roadmap_event_log.NodeStandingRow>, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> std.types.List<RoadmapStandingsDocumentRow> {
   let issued = gunbc.roadmap.roadmap_page.issue_detail_nodes(proj: plan)
   let issues_by_id = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: issued, node: n => n.node as String)
-  let issues_by_identity = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: issued, node: n => n.identity as String)
+  let issues_by_identity: std.types.Map<String, std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>> = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: issued, node: n => n.identity as String)
   let declared_by_id = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: declared, node: n => n.node as String)
   let declared_by_identity = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: declared, node: n => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n) as String)
   let standings_by_identity = gunbc.roadmap.roadmap_observation_index.index_node_rows(rows: rows, node: r => r.identity as String)

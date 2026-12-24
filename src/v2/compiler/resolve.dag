@@ -1661,7 +1661,10 @@ fn kernel_type_spelling_foreign_diagnostic(n: v2.std.node.Node) -> v2.std.diagno
 }
 
 fn namespace_owns_declaration(namespace: Namespace, path: v2.std.qualified_name.QualifiedName) -> Bool {
-  v2.std.qualified_name.qualified_name_init(qn: path) == namespace.declared_in
+  match v2.std.symbol_index.symbol_index_owning_module_of(index: namespace.symbol_index, path: path) {
+    std.optional.Present { value: owner } => owner == namespace.declared_in
+    std.optional.Absent => false
+  }
 }
 
 fn resolve_atom_declared(

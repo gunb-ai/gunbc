@@ -14,12 +14,11 @@ data belt_obligation_receipt_slots: BeltReceiptFileDeclaration = BeltReceiptFile
   suffix: ".json" as std.types.NonEmptyStr,
 }
 
-type BeltProjectsSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode, publication_suffix: std.types.NonEmptyStr }
+type BeltProjectsSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data belt_projects_slots: BeltProjectsSlotsDeclaration = BeltProjectsSlotsDeclaration {
   member: "projects" as std.types.NonEmptyStr,
   mode: gunbc.managed_directory.DirectoryOwnerOnly,
-  publication_suffix: ".publication-receipt.json" as std.types.NonEmptyStr,
 }
 
 fn belt_projects_slots_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.NonEmptyStr {
@@ -63,11 +62,6 @@ type BeltObligationReceiptStore sole_constructor {
   root: std.types.NonEmptyStr
 }
 
-type BeltPublicationReceiptStore sole_constructor {
-  instance: std.types.NonEmptyStr
-  root: std.types.NonEmptyStr
-}
-
 type BeltTickReceiptStoreReading
   = BeltTickReceiptStoreReady { store: BeltTickReceiptStore }
   | BeltTickReceiptStoreUnready { detail: String }
@@ -75,10 +69,6 @@ type BeltTickReceiptStoreReading
 type BeltObligationReceiptStoreReading
   = BeltObligationReceiptStoreReady { store: BeltObligationReceiptStore }
   | BeltObligationReceiptStoreUnready { detail: String }
-
-type BeltPublicationReceiptStoreReading
-  = BeltPublicationReceiptStoreReady { store: BeltPublicationReceiptStore }
-  | BeltPublicationReceiptStoreUnready { detail: String }
 
 fn belt_tick_receipt_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> BeltTickReceiptStoreReading {
   let root = gunbc.host.host_layout.instance_receipts_dir(instance_root: instance.instance_root as String)
@@ -93,14 +83,6 @@ fn belt_obligation_receipt_store(instance: gunbc.roadmap.roadmap_dashboard_insta
   match belt_receipt_root_reading(root: root, what: "the belt obligation receipt store") {
     BeltReceiptRootUnlistable { detail } => BeltObligationReceiptStoreUnready { detail: detail }
     BeltReceiptRootListed => BeltObligationReceiptStoreReady { store: BeltObligationReceiptStore { instance: instance.instance_id, root: root as std.types.NonEmptyStr } }
-  }
-}
-
-fn belt_publication_receipt_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> BeltPublicationReceiptStoreReading {
-  let root = belt_projects_slots_path(instance: instance) as String
-  match belt_receipt_root_reading(root: root, what: "the belt publication receipt store") {
-    BeltReceiptRootUnlistable { detail } => BeltPublicationReceiptStoreUnready { detail: detail }
-    BeltReceiptRootListed => BeltPublicationReceiptStoreReady { store: BeltPublicationReceiptStore { instance: instance.instance_id, root: root as std.types.NonEmptyStr } }
   }
 }
 
@@ -129,13 +111,6 @@ fn belt_obligation_receipt_observe(store: BeltObligationReceiptStore, node_id: g
 
 fn belt_obligation_receipt_put(store: BeltObligationReceiptStore, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, content: String) -> BeltReceiptWrite {
   belt_receipt_write(path: belt_obligation_receipt_entry(store: store, node_id: node_id, attempt_key: attempt_key), content: content)
-}
-
-fn belt_publication_receipt_put(store: BeltPublicationReceiptStore, project_key: String, content: String) -> BeltReceiptWrite {
-  belt_receipt_write(
-    path: join([store.root as String, "/", project_key, belt_projects_slots.publication_suffix as String], ""),
-    content: content,
-  )
 }
 
 fn belt_projects_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
