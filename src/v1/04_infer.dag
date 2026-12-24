@@ -3034,6 +3034,18 @@ fn equality_resolved_declaration_structure(rt: v1.std.core.Node, peeled: v1.std.
   }
 }
 
+fn equality_referenced_declaration_is_marker(n: v1.std.core.Node, scope: InferScope) -> Bool {
+  let source_indices = scope.type_env.source_indices
+  match v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: source_indices, env: scope.type_env) {
+    Present { value: d } =>
+      match v1.compiler.infer_env.declaration_node_of_ref(d: d, env: scope.type_env) {
+        Present { value: owner } => equality_declaration_is_marker(item: owner, source_indices: source_indices)
+        Absent => false
+      }
+    Absent => false
+  }
+}
+
 fn equality_argument_is_enclosing_type_parameter(n: v1.std.core.Node, scope: InferScope) -> Bool {
   name_is_enclosing_declared_type_parameter(name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: n), scope: scope)
 }
@@ -3107,6 +3119,9 @@ fn equality_argument_by_target(n: v1.std.core.Node, scope: InferScope, depth: In
                     } else if is_unit_variant_phantom_argument(n: peeled, scope: scope) {
                       true
                     } else if equality_argument_is_enclosing_type_parameter(n: peeled, scope: scope) {
+                      true
+                    } else if equality_referenced_declaration_is_marker(n: peeled, scope: scope)
+                      && (!equality_reference_applies_arguments(peeled: peeled) || equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1)) {
                       true
                     } else {
                       false
@@ -3300,12 +3315,19 @@ fn equality_admission_refusal_diag(r: EqualityAdmissionRefusal, span: std.types.
 fn equality_operands_never_inhabit_together(left: v1.std.core.Node, right: v1.std.core.Node, scope: InferScope) -> Bool {
   if product_versus_coproduct_head_mismatch(declared: left, produced: right, scope: scope) {
     true
+  } else if equality_coproduct_arguments_conflict_both_ways(left: left, right: right, scope: scope) {
+    true
   } else {
     match nominal_product_inhabitance_refusal(declared: left, produced: right, scope: scope) {
       Present { value: _ } => true
       Absent => false
     }
   }
+}
+
+fn equality_coproduct_arguments_conflict_both_ways(left: v1.std.core.Node, right: v1.std.core.Node, scope: InferScope) -> Bool {
+  nominal_coproduct_applied_argument_conflict(declared: left, produced: right, scope: scope)
+    && nominal_coproduct_applied_argument_conflict(declared: right, produced: left, scope: scope)
 }
 
 type EqualityAdmission {
@@ -4667,8 +4689,8 @@ fn applied_type_arguments_conflict(
   scope: InferScope
 ) -> Bool {
   if declared.connective != v1.std.core.NoConnective || produced.connective != v1.std.core.NoConnective { return false }
-  let declared_args = declared.children
-  let produced_args = produced.children
+  let declared_args = applied_type_arguments_of_side(n: declared, scope: scope)
+  let produced_args = applied_type_arguments_of_side(n: produced, scope: scope)
   if (declared_args |> count) == 0 || (declared_args |> count) != (produced_args |> count) {
     false
   } else {
@@ -4700,29 +4722,249 @@ fn applied_type_arguments_conflict_scan(
   }
 }
 
+fn applied_type_argument_side_is_marker(head: std.decl_ref.DeclarationRef, scope: InferScope) -> Bool {
+  match v1.compiler.infer_env.declaration_node_of_ref(d: head, env: scope.type_env) {
+    Present { value: decl } => equality_declaration_is_marker(item: decl, source_indices: scope.type_env.source_indices)
+    Absent => false
+  }
+}
+
+fn applied_type_argument_head_is_alias_body(head: std.decl_ref.DeclarationRef, scope: InferScope) -> Bool {
+  match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: concat(head.module_path as String, ".", head.decl_name as String)) {
+    Absent => false
+    Present { value: item } =>
+      match item.inferred {
+        Present { value: v1.std.core.Resolved { node: rhs } } =>
+          match rhs.declaration {
+            Present { value: d } => !std.decl_ref.declaration_ref_eq(a: d, b: head)
+            Absent => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: rhs)) != (head.decl_name as String)
+          }
+        _ => false
+      }
+  }
+}
+
+fn applied_type_argument_one_layer_off(n: v1.std.core.Node) -> v1.std.core.Node {
+  if n.return_cardinality == v1.std.core.CardOptional {
+    let peeled = v1.std.core.with_required_cardinality(n: n)
+    match peeled.inferred {
+      Present { value: v1.std.core.Resolved { node: expansion } } =>
+        if expansion.return_cardinality == v1.std.core.CardOptional {
+          with_resolved_type_node(value: peeled, declared: v1.std.core.with_required_cardinality(n: expansion))
+        } else {
+          peeled
+        }
+      _ => peeled
+    }
+  } else {
+    equality_optional_payload(n: n)
+  }
+}
+
+fn applied_type_argument_optional_payload(n: v1.std.core.Node, scope: InferScope) -> v1.std.core.Node? {
+  let source_indices = scope.type_env.source_indices
+  if equality_operand_is_optional(n: n, source_indices: source_indices) || n.return_cardinality == v1.std.core.CardOptional {
+    let inside = v1.compiler.infer_types.child_type_node(ch: n)
+    if inside.return_cardinality == v1.std.core.CardOptional || inside.name == "Optional" || node_is_std_optional(n: inside, scope: scope) {
+      return Present { value: applied_type_argument_one_layer_off(n: inside) }
+    }
+    return Present { value: inside }
+  }
+  let from_settled = match v1.compiler.infer_env.settled_type(n: n, source_indices: source_indices, env: scope.type_env, fuel: 16) {
+    Present { value: settled } =>
+      if v1.compiler.infer_types.declaration_is_std_optional(d: settled.head) {
+        settled.args |> first
+      } else {
+        none
+      }
+    Absent => none
+  }
+  if match from_settled { Present { value: _ } => true Absent => false } { return from_settled }
+  let alias_payload = optional_alias_body_payload(n: n, scope: scope)
+  if match alias_payload { Present { value: _ } => true Absent => false } { return alias_payload }
+  if node_is_std_optional(n: n, scope: scope) { return Present { value: applied_type_argument_one_layer_off(n: n) } }
+  none
+}
+
+fn applied_type_argument_is_optional_argument(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, scope: InferScope) -> Bool {
+  match applied_type_argument_optional_payload(n: n, scope: scope) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn applied_type_argument_optional_inside(arg: v1.std.core.Node, inside: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, scope: InferScope) -> v1.std.core.Node {
+  match applied_type_argument_optional_payload(n: arg, scope: scope) {
+    Present { value: payload } => payload
+    Absent => inside
+  }
+}
+
+fn optional_alias_body_payload(n: v1.std.core.Node, scope: InferScope) -> v1.std.core.Node? {
+  let source_indices = scope.type_env.source_indices
+  match applied_type_argument_judged_head(n: n, scope: scope) {
+    Absent => none
+    Present { value: authored } =>
+      match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: concat(authored.module_path as String, ".", authored.decl_name as String)) {
+        Absent => none
+        Present { value: item } =>
+          if item.connective != v1.std.core.NoConnective || (item.params |> count) > 0 {
+            none
+          } else {
+            match item.inferred {
+              Present { value: v1.std.core.Resolved { node: rhs } } =>
+                if node_is_std_optional(n: rhs, scope: scope) || rhs.return_cardinality == v1.std.core.CardOptional {
+                  match v1.compiler.infer_env.alias_rhs_with_index_identity(
+                    rhs: applied_type_argument_one_layer_off(n: rhs),
+                    owner_module: authored.module_path as String,
+                    env: scope.type_env) {
+                    Present { value: stamped } => Present { value: stamped }
+                    Absent => Present { value: applied_type_argument_one_layer_off(n: rhs) }
+                  }
+                } else {
+                  none
+                }
+              _ => none
+            }
+          }
+      }
+  }
+}
+
+fn applied_type_argument_judged_head(n: v1.std.core.Node, scope: InferScope) -> std.decl_ref.DeclarationRef? {
+  let source_indices = scope.type_env.source_indices
+  match v1.compiler.infer_env.settled_type(n: n, source_indices: source_indices, env: scope.type_env, fuel: 16) {
+    Present { value: settled } => Present { value: settled.head }
+    Absent => v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: source_indices, env: scope.type_env)
+  }
+}
+
+fn has_optional_alias_body(n: v1.std.core.Node, scope: InferScope) -> Bool {
+  match optional_alias_body_payload(n: n, scope: scope) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn applied_marker_arguments_conflict(
+  declared_args: List<v1.std.core.Node>,
+  produced_args: List<v1.std.core.Node>,
+  scope: InferScope
+) -> Bool {
+  if (declared_args |> count) == 0 || (produced_args |> count) == 0 { return false }
+  if (declared_args |> count) != (produced_args |> count) { return true }
+  applied_type_arguments_conflict_scan(declared_args: declared_args, produced_args: produced_args, scope: scope)
+}
+
+fn applied_type_arguments_of_side(n: v1.std.core.Node, scope: InferScope) -> List<v1.std.core.Node> {
+  let source_indices = scope.type_env.source_indices
+  match v1.compiler.infer_env.settled_type(n: n, source_indices: source_indices, env: scope.type_env, fuel: 16) {
+    Present { value: settled } =>
+      match v1.compiler.infer_env.carried_declaration_ref(n: n, source_indices: source_indices, env: scope.type_env) {
+        Present { value: authored } =>
+          if std.decl_ref.declaration_ref_eq(a: authored, b: settled.head) { n.children } else { settled.args }
+        Absent => n.children
+      }
+    Absent => n.children
+  }
+}
+
+fn applied_type_argument_marker_conflict(
+  declared_arg: v1.std.core.Node,
+  produced_arg: v1.std.core.Node,
+  declared: v1.std.core.Node,
+  produced: v1.std.core.Node,
+  scope: InferScope
+) -> Bool? {
+  let env = scope.type_env
+  let source_indices = env.source_indices
+  let declared_optional = applied_type_argument_is_optional_argument(n: declared_arg, source_indices: source_indices, scope: scope)
+  let produced_optional = applied_type_argument_is_optional_argument(n: produced_arg, source_indices: source_indices, scope: scope)
+  let declared_inside = applied_type_argument_optional_inside(arg: declared_arg, inside: declared, source_indices: source_indices, scope: scope)
+  let produced_inside = applied_type_argument_optional_inside(arg: produced_arg, inside: produced, source_indices: source_indices, scope: scope)
+  if applied_type_argument_is_optional_argument(n: declared_inside, source_indices: source_indices, scope: scope)
+    || applied_type_argument_is_optional_argument(n: produced_inside, source_indices: source_indices, scope: scope)
+    || applied_type_argument_is_undetermined_argument(n: declared_inside, scope: scope)
+    || applied_type_argument_is_undetermined_argument(n: produced_inside, scope: scope) {
+    none
+  } else {
+    match v1.compiler.infer_env.settled_type(n: declared_inside, source_indices: source_indices, env: env, fuel: 16) {
+      Present { value: d_settled } =>
+        if std.decl_ref.declaration_ref_is_type_parameter(ref: d_settled.head) {
+          none
+        } else {
+          match v1.compiler.infer_env.settled_type(n: produced_inside, source_indices: source_indices, env: env, fuel: 16) {
+            Present { value: p_settled } =>
+              if std.decl_ref.declaration_ref_is_type_parameter(ref: p_settled.head) {
+                none
+              } else if applied_type_argument_head_is_alias_body(head: d_settled.head, scope: scope)
+                || applied_type_argument_head_is_alias_body(head: p_settled.head, scope: scope) {
+                Absent
+              } else if applied_type_argument_side_is_marker(head: d_settled.head, scope: scope)
+                || applied_type_argument_side_is_marker(head: p_settled.head, scope: scope) {
+                Present { value: declared_optional != produced_optional
+                  || !std.decl_ref.declaration_ref_eq(a: d_settled.head, b: p_settled.head)
+                  || applied_marker_arguments_conflict(declared_args: d_settled.args, produced_args: p_settled.args, scope: scope) }
+              } else {
+                none
+              }
+            Absent => applied_type_argument_kernel_marker_conflict(declared: declared_inside, produced: produced_inside, scope: scope)
+          }
+        }
+      Absent => applied_type_argument_kernel_marker_conflict(declared: declared_inside, produced: produced_inside, scope: scope)
+    }
+  }
+}
+
+fn applied_type_argument_is_undetermined_argument(n: v1.std.core.Node, scope: InferScope) -> Bool {
+  let leaf = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: n))
+  leaf == "Unit" && v1.std.core.resolved_reference_is_kernel_name(node: n, name: leaf)
+}
+
+fn applied_type_argument_kernel_marker_conflict(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool? {
+  let source_indices = scope.type_env.source_indices
+  let declared_leaf = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: declared))
+  let produced_leaf = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: produced))
+  let declared_kernel = std.types.is_kernel_type(name: declared_leaf)
+    && v1.std.core.resolved_reference_is_kernel_name(node: declared, name: declared_leaf)
+  let produced_kernel = std.types.is_kernel_type(name: produced_leaf)
+    && v1.std.core.resolved_reference_is_kernel_name(node: produced, name: produced_leaf)
+  if (declared_kernel && equality_referenced_declaration_is_marker(n: produced, scope: scope))
+    || (produced_kernel && equality_referenced_declaration_is_marker(n: declared, scope: scope)) {
+    Present { value: true }
+  } else {
+    none
+  }
+}
+
 fn applied_type_argument_conflicts(
   declared_arg: v1.std.core.Node,
   produced_arg: v1.std.core.Node,
   scope: InferScope
 ) -> Bool {
   let source_indices = scope.type_env.source_indices
-  if declared_arg.return_cardinality == v1.std.core.CardOptional || produced_arg.return_cardinality == v1.std.core.CardOptional
-    || applied_type_argument_is_nested_application(n: declared_arg, scope: scope)
-    || applied_type_argument_is_nested_application(n: produced_arg, scope: scope)
-    || v1.compiler.infer_types.type_node_is_callable(n: declared_arg) || v1.compiler.infer_types.type_node_is_callable(n: produced_arg) {
-    false
-  } else {
-    let d = v1.compiler.infer_types.child_type_node(ch: declared_arg)
-    let p = v1.compiler.infer_types.child_type_node(ch: produced_arg)
-    let d_name = v1.std.core.authored_name_at(source_indices: source_indices, node: d)
-    let p_name = v1.std.core.authored_name_at(source_indices: source_indices, node: p)
-    if applied_type_argument_identity_known(name: d_name, scope: scope) == false
-      || applied_type_argument_identity_known(name: p_name, scope: scope) == false {
-      false
-    } else {
-      nominal_product_heads_agree(
-        declared: d, produced: p, declared_name: d_name, produced_name: p_name, scope: scope) == false
-    }
+  let d = v1.compiler.infer_types.child_type_node(ch: declared_arg)
+  let p = v1.compiler.infer_types.child_type_node(ch: produced_arg)
+  match applied_type_argument_marker_conflict(
+    declared_arg: declared_arg, produced_arg: produced_arg, declared: d, produced: p, scope: scope) {
+    Present { value: marker_conflict } => marker_conflict
+    Absent =>
+      if declared_arg.return_cardinality == v1.std.core.CardOptional || produced_arg.return_cardinality == v1.std.core.CardOptional
+        || applied_type_argument_is_nested_application(n: declared_arg, scope: scope)
+        || applied_type_argument_is_nested_application(n: produced_arg, scope: scope)
+        || v1.compiler.infer_types.type_node_is_callable(n: declared_arg) || v1.compiler.infer_types.type_node_is_callable(n: produced_arg) {
+        false
+      } else {
+        let d_name = v1.std.core.authored_name_at(source_indices: source_indices, node: d)
+        let p_name = v1.std.core.authored_name_at(source_indices: source_indices, node: p)
+        if applied_type_argument_identity_known(name: d_name, scope: scope) == false
+          || applied_type_argument_identity_known(name: p_name, scope: scope) == false {
+          false
+        } else {
+          nominal_product_heads_agree(
+            declared: d, produced: p, declared_name: d_name, produced_name: p_name, scope: scope) == false
+        }
+      }
   }
 }
 
