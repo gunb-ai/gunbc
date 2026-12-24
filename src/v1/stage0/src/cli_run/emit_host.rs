@@ -1789,6 +1789,8 @@ mod closure_parse_once_controls {
 
     const PARSE_ERROR_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument }\nfn broken(a: Argument) -> Bool {\n  argument_is_acyclic(a)\n";
 
+    const THREE_ERRORS_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument, argument_is_acyclic }\nfn one(a: Argument) -> Bool {\n  no_such_function_anywhere(a)\n}\nfn two(a: Argument) -> Int {\n  a\n}\nfn three() -> Bool {\n  argument_is_acyclic(0)\n}\n";
+
     const CROSSING_MEMBER: &str = "module efr_member\nimport v2.std.text { string_is_empty }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n";
 
     fn census_fixed_point(content: &str) -> Rc<v1_compiler_compile::ResolvedPipelineResult> {
@@ -1800,14 +1802,20 @@ mod closure_parse_once_controls {
 
     fn rows_of(
         result: &v1_compiler_compile::ResolvedPipelineResult,
-    ) -> Vec<(String, String, String)> {
+    ) -> Vec<(String, String, String, Option<(String, String)>, bool)> {
         result
             .diagnostics
             .iter()
             .map(|d| {
-                let (diagnostic_class, subject_name, _) =
+                let (diagnostic_class, subject_name, pair) =
                     super::super::compile_clean::compile_clean_diagnostic_histogram_key(d);
-                (diagnostic_class, subject_name, d.module_name.clone())
+                (
+                    diagnostic_class,
+                    subject_name,
+                    d.module_name.clone(),
+                    pair.map(|(expected, got)| (expected.to_string(), got.to_string())),
+                    crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()),
+                )
             })
             .collect()
     }
@@ -1877,6 +1885,7 @@ mod closure_parse_once_controls {
             ("clean member", CLEAN_MEMBER),
             ("real error in the fixture file", REAL_ERROR_MEMBER),
             ("parse error in the fixture file", PARSE_ERROR_MEMBER),
+            ("three errors in the fixture file", THREE_ERRORS_MEMBER),
         ] {
             let pool = fixture_acquisition().expect("fixture acquisition");
             let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, content, &pool)
