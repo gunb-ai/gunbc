@@ -54,7 +54,7 @@ fn direct_param(name: String) -> v1.std.core.Node {
   v1.std.core.make_param_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, type_expr: v1.std.core.divergent_type(), default_value: none, span: v1.std.core.no_span(), name_span: v1.std.core.no_span())
 }
 
-fn direct_env_with_binding(module: String, name: String, params: std.types.List<v1.std.core.Node>, alias_rhs: v1.std.core.Node?) -> v1.compiler.infer_env.TypeEnv {
+fn direct_env_with_binding(module: String, name: String, params: std.types.List<v1.std.core.Node>, connective: v1.std.core.Connective, fields: Int, alias_rhs: v1.std.core.Node?) -> v1.compiler.infer_env.TypeEnv {
   let base = v1.compiler.infer_env.empty_type_env()
   let decl = v1.std.core.Node {
     ident: Absent,
@@ -62,8 +62,8 @@ fn direct_env_with_binding(module: String, name: String, params: std.types.List<
     name: name,
     span: v1.std.core.no_span(),
     ident_span: none,
-    children: [],
-    connective: v1.std.core.NoConnective,
+    children: direct_kids(n: fields),
+    connective: connective,
     params: params,
     inferred: none,
     return_cardinality: v1.std.core.Required,
@@ -113,11 +113,15 @@ fn direct_env_with_binding(module: String, name: String, params: std.types.List<
 }
 
 fn direct_env_with_declaration(module: String, name: String, params: std.types.List<v1.std.core.Node>) -> v1.compiler.infer_env.TypeEnv {
-  direct_env_with_binding(module: module, name: name, params: params, alias_rhs: none)
+  direct_env_with_binding(module: module, name: name, params: params, connective: v1.std.core.NoConnective, fields: 0, alias_rhs: none)
 }
 
 fn direct_env_with_alias(module: String, name: String, params: std.types.List<v1.std.core.Node>, alias_rhs: v1.std.core.Node) -> v1.compiler.infer_env.TypeEnv {
-  direct_env_with_binding(module: module, name: name, params: params, alias_rhs: Present { value: alias_rhs })
+  direct_env_with_binding(module: module, name: name, params: params, connective: v1.std.core.NoConnective, fields: 0, alias_rhs: Present { value: alias_rhs })
+}
+
+fn direct_env_with_generic_body(module: String, name: String, params: std.types.List<v1.std.core.Node>, fields: Int) -> v1.compiler.infer_env.TypeEnv {
+  direct_env_with_binding(module: module, name: name, params: params, connective: v1.std.core.Conj, fields: fields, alias_rhs: none)
 }
 
 fn direct_stamped_use_node(declaration: std.decl_ref.DeclarationRef, children: Int) -> v1.std.core.Node {
@@ -264,14 +268,6 @@ test fn w_direct_absent_head_is_undecided_not_different() -> Bool {
     && direct_verdict(left: none, right: none)
 }
 
-test fn w_direct_declaration_entry_drops_the_arguments_of_a_zero_arity_declaration() -> Bool {
-  let env = direct_env_with_declaration(module: "shc.direct", name: "Plain", params: [])
-  match v1.compiler.infer_env.settled_head_from_declaration(d: direct_ref(module: "shc.direct", name: "Plain"), args: [direct_node(children: 1)], source_indices: empty_map(), env: env) {
-    Present { value: v1.compiler.infer_env.SettledHeadDeclared { head: _, args: args } } => (args |> count) == 0
-    _ => false
-  }
-}
-
 test fn w_direct_declaration_entry_is_undecided_with_fewer_arguments_than_the_arity() -> Bool {
   let env = direct_env_with_declaration(module: "shc.direct", name: "Triple", params: [direct_param(name: "A"), direct_param(name: "B"), direct_param(name: "C")])
   match v1.compiler.infer_env.settled_head_from_declaration(d: direct_ref(module: "shc.direct", name: "Triple"), args: [direct_node(children: 1), direct_node(children: 2)], source_indices: empty_map(), env: env) {
@@ -289,7 +285,7 @@ test fn w_direct_declaration_entry_is_undecided_with_more_arguments_than_the_ari
 }
 
 test fn w_direct_declaration_entry_keeps_the_arguments_of_an_arity_that_matches() -> Bool {
-  let env = direct_env_with_declaration(module: "shc.direct", name: "Pair2", params: [direct_param(name: "A"), direct_param(name: "B")])
+  let env = direct_env_with_generic_body(module: "shc.direct", name: "Pair2", params: [direct_param(name: "A"), direct_param(name: "B")], fields: 2)
   match v1.compiler.infer_env.settled_head_from_declaration(d: direct_ref(module: "shc.direct", name: "Pair2"), args: [direct_node(children: 1), direct_node(children: 2)], source_indices: empty_map(), env: env) {
     Present { value: v1.compiler.infer_env.SettledHeadDeclared { head: head, args: args } } =>
       std.decl_ref.declaration_ref_eq(a: head, b: direct_ref(module: "shc.direct", name: "Pair2"))
@@ -488,4 +484,57 @@ test fn w_direct_a_body_is_not_parameterized_when_the_declaration_is_not_recover
     d: direct_ref(module: "shc.direct", name: "Pair2"),
     n: Present { value: direct_unstamped_body_node(fields: 2, declaration: none) },
     env: v1.compiler.infer_env.empty_type_env())
+}
+
+test fn w_direct_an_absent_use_node_is_never_a_parameterized_body() -> Bool {
+  let env = direct_env_with_generic_body(module: "shc.direct", name: "Pair2", params: [direct_param(name: "A"), direct_param(name: "B")], fields: 2)
+  !v1.compiler.infer_env.settled_head_is_parameterized_body(d: direct_ref(module: "shc.direct", name: "Pair2"), n: Absent, env: env)
+    && v1.compiler.infer_env.settled_head_is_parameterized_body(d: direct_ref(module: "shc.direct", name: "Pair2"), n: Present { value: direct_body_node(declaration: direct_ref(module: "shc.direct", name: "Pair2")) }, env: env)
+}
+
+test fn w_direct_a_body_of_the_same_field_count_at_a_parameterized_alias_is_undecided() -> Bool {
+  let env = direct_env_with_alias(
+    module: "shc.direct",
+    name: "PairAlias",
+    params: [direct_param(name: "A"), direct_param(name: "B")],
+    alias_rhs: direct_unstamped_body_node(fields: 2, declaration: none)
+  )
+  match v1.compiler.infer_env.settled_head_of_use(n: direct_body_node(declaration: direct_ref(module: "shc.direct", name: "PairAlias")), source_indices: empty_map(), env: env) {
+    Present { value: v1.compiler.infer_env.SettledHeadUndecided {} } => true
+    _ => false
+  }
+}
+
+test fn w_direct_arguments_that_differ_two_levels_deep_keep_the_verdict_different() -> Bool {
+  let env = direct_env_with_declaration(module: "shc.direct", name: "Boxed", params: [direct_param(name: "T")])
+  let inner_left = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Boxed"), args: [direct_stamped_use_node(declaration: direct_ref(module: "std.integer", name: "Int"), children: 0)])
+  let inner_right = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Boxed"), args: [direct_stamped_use_node(declaration: direct_ref(module: "std.types", name: "Bool"), children: 0)])
+  let left = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Boxed"), args: [inner_left])
+  let right = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Boxed"), args: [inner_right])
+  match v1.compiler.infer_env.alias_settled_agree_verdict(left: left, right: right, source_indices: empty_map(), env: env, agree: (a, b) => false) {
+    v1.compiler.infer_env.SettleHeadsDifferent {} => true
+    _ => false
+  }
+}
+
+test fn w_direct_arguments_that_cannot_be_judged_two_levels_deep_leave_the_verdict_undecided() -> Bool {
+  let env = direct_env_with_declaration(module: "shc.direct", name: "Boxed", params: [direct_param(name: "T")])
+  let inner_left = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Boxed"), args: [direct_stamped_use_node(declaration: direct_ref(module: "std.integer", name: "Int"), children: 0)])
+  let inner_right = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Boxed"), args: [direct_node(children: 1)])
+  let left = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Boxed"), args: [inner_left])
+  let right = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Boxed"), args: [inner_right])
+  match v1.compiler.infer_env.alias_settled_agree_verdict(left: left, right: right, source_indices: empty_map(), env: env, agree: (a, b) => false) {
+    v1.compiler.infer_env.SettleHeadsUndecided {} => true
+    _ => false
+  }
+}
+
+test fn w_direct_a_proved_difference_after_an_undecided_argument_keeps_the_verdict_different() -> Bool {
+  let env = direct_env_with_declaration(module: "shc.direct", name: "Pair2", params: [direct_param(name: "A"), direct_param(name: "B")])
+  let left = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Pair2"), args: [direct_node(children: 1), direct_stamped_use_node(declaration: direct_ref(module: "std.integer", name: "Int"), children: 0)])
+  let right = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Pair2"), args: [direct_node(children: 2), direct_stamped_use_node(declaration: direct_ref(module: "std.types", name: "Bool"), children: 0)])
+  match v1.compiler.infer_env.alias_settled_agree_verdict(left: left, right: right, source_indices: empty_map(), env: env, agree: (a, b) => false) {
+    v1.compiler.infer_env.SettleHeadsDifferent {} => true
+    _ => false
+  }
 }

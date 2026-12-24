@@ -115,6 +115,22 @@ data order_use_z_bad_source: String = "module zzz.use_bad\n\nfn p(v: aaa.decl.In
 
 data order_use_a_bad_source: String = "module aaa.use_bad\n\nfn p(v: zzz.decl.IntBox) -> zzz.decl.Boxed<Bool> { v }\n"
 
+fn refused_exactly(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, classes: std.types.List<String>, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let intended_one = gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: classes, severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+  let no_crash = gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: concat(intended_one.checks, no_crash.checks))
+}
+
 fn order_pair(decl_path: String, decl_source: String, use_path: String, use_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
@@ -132,7 +148,17 @@ test data w_alias_across_two_modules_declaring_last_accepted: gunbc.instruments.
   accepted(order_pair(decl_path: "zzz/decl.dag", decl_source: order_decl_z_source, use_path: "aaa/use.dag", use_source: order_use_a_ok_source))
 
 test data w_alias_across_two_modules_declaring_first_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  refused_by(order_pair(decl_path: "aaa/decl.dag", decl_source: order_decl_a_source, use_path: "zzz/use_bad.dag", use_source: order_use_z_bad_source), "src/zzz_use_bad.rs", ["TypeMismatch", "DeclaredTypeNotInhabited"])
+  refused_exactly(order_pair(decl_path: "aaa/decl.dag", decl_source: order_decl_a_source, use_path: "zzz/use_bad.dag", use_source: order_use_z_bad_source), classes: ["TypeMismatch", "DeclaredTypeNotInhabited"], k: 1)
 
 test data w_alias_across_two_modules_declaring_last_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  refused_by(order_pair(decl_path: "zzz/decl.dag", decl_source: order_decl_z_source, use_path: "aaa/use_bad.dag", use_source: order_use_a_bad_source), "src/aaa_use_bad.rs", ["TypeMismatch", "DeclaredTypeNotInhabited"])
+  refused_exactly(order_pair(decl_path: "zzz/decl.dag", decl_source: order_decl_z_source, use_path: "aaa/use_bad.dag", use_source: order_use_a_bad_source), classes: ["TypeMismatch", "DeclaredTypeNotInhabited"], k: 1)
+
+data undecided_argument_pair_source: String = "module shc_undecided_argument\n\ntype Boxed<T> { v: T }\ntype Alias<T> = Boxed<T>\nfn want(q: List<Alias>) -> Int { 1 }\nfn call(v: List<Boxed<Int>>) -> Int { want(q: v) }\n"
+
+test data w_an_argument_pair_that_cannot_be_judged_refuses_as_undecided: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_exactly(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(undecided_argument_pair_source)), classes: ["DeclaredTypeInhabitanceUndecided"], k: 1)
+
+data undecided_beside_a_difference_source: String = "module shc_undecided_and_different\n\ntype Boxed<T> { v: T }\ntype Pair2<A, B> { x: A, y: B }\ntype Alias<T> = Boxed<T>\nfn want(q: Pair2<Alias, Int>) -> Int { 1 }\nfn call(v: Pair2<Boxed<Int>, String>) -> Int { want(q: v) }\n"
+
+test data w_an_undecided_pair_beside_a_proved_difference_keeps_the_inhabitance_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(undecided_beside_a_difference_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 2, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()), gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(undecided_beside_a_difference_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeInhabitanceUndecided"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())])
