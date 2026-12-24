@@ -266,12 +266,7 @@ fn http_ingress_plan_from(b: HttpIngressBinding, declared: std.types.List<String
               } else {
                 HttpIngressFactsRefused { reason: "handler declares `peer_user`, but only a unix-socket listener attests a peer" }
               }
-            IngressFactProbeInstanceRoot =>
-              if http_ingress_binds_probe_root(b: b) {
-                http_ingress_plan_from(b: b, declared: rest, acc: acc |> list_push(f))
-              } else {
-                HttpIngressFactsRefused { reason: "handler declares `probe_instance_root`, but this boot bound no probe instance root; the production admit never carries one" }
-              }
+            IngressFactProbeInstanceRoot => http_ingress_plan_from(b: b, declared: rest, acc: acc |> list_push(f))
             _ => http_ingress_plan_from(b: b, declared: rest, acc: acc |> list_push(f))
           }
       }
