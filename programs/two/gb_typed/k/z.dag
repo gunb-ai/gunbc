@@ -1,0 +1,14 @@
+module k.z
+
+type Rec { run: Int, name: String }
+type Bx = None0 | One { r: Rec }
+fn t(b: Bx, records: std.types.List<Rec>) -> Bool {
+  let first = match b {
+    None0 => std.optional.Absent
+    One { r: r } => std.optional.Present { value: r.run }
+  }
+  match first {
+    std.optional.Absent => false
+    std.optional.Present { value: run } => any(records, q => q.run != run)
+  }
+}
