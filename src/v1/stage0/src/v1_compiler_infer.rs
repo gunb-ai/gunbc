@@ -4841,9 +4841,10 @@ pub fn kernel_value_declared_type_mismatch_bounded(
                             if crate::std_types::is_kernel_type(formal_name.clone()) {
                                 break true;
                             } else {
-                                match crate::v1_compiler_infer_env::lookup_type_by_name(
-                                    type_env.clone(),
+                                match formal_declared_structure(
+                                    formal_base.clone(),
                                     formal_name.clone(),
+                                    type_env.clone(),
                                 ) {
                                     Some(decl) => {
                                         let decl_is_refinement_over_actual =
@@ -4902,6 +4903,67 @@ pub fn kernel_value_declared_type_mismatch_bounded(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn formal_declared_structure(
+    formal_base: Rc<Node>,
+    formal_name: String,
+    type_env: Rc<TypeEnv>,
+) -> Option<Rc<Node>> {
+    match resolved_structure_of(formal_base, 0) {
+        Some(structure) => Some(structure.clone()),
+        std::option::Option::None => {
+            crate::v1_compiler_infer_env::lookup_type_by_name(type_env, formal_name)
+        }
+    }
+}
+
+pub fn resolved_structure_of(
+    mut __tco_loop_n: Rc<Node>,
+    mut __tco_loop_depth: i64,
+) -> Option<Rc<Node>> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut n = __tco_loop_n;
+            #[allow(unused_mut)]
+            let mut depth = __tco_loop_depth;
+            if (depth.clone() >= 16) {
+                break std::option::Option::None;
+            } else {
+                if is_where_refinement_type(n.clone()) {
+                    break std::option::Option::None;
+                } else {
+                    if (((n.connective.clone() == Connective::Conj)
+                        || (n.connective.clone() == Connective::Disj))
+                        && ((n.children.clone().len() as i64) > 0))
+                    {
+                        break Some(n.clone());
+                    } else {
+                        if (n.connective.clone() == Connective::NoConnective) {
+                            match n.inferred.clone().as_deref().cloned() {
+                                Some(crate::v1_std_core::InferredNode::Resolved {
+                                    node: target,
+                                    ..
+                                }) => {
+                                    let __tco_0 = target.clone();
+                                    let __tco_1 = v1_rt::int_add(depth, 1);
+                                    __tco_loop_n = __tco_0;
+                                    __tco_loop_depth = __tco_1;
+                                    continue;
+                                }
+                                _ => {
+                                    break std::option::Option::None;
+                                }
+                            }
+                        } else {
+                            break std::option::Option::None;
                         }
                     }
                 }
@@ -9346,7 +9408,10 @@ pub fn structured_value_at_kernel_scalar_declared_type(
                                         if (crate::v1_compiler_type_head_exposure::type_head_exposure_is_product(produced_exposure.clone()) || crate::v1_compiler_type_head_exposure::type_head_exposure_is_coproduct(produced_exposure.clone())) {
                                             true
                                         } else {
-                                            ((nominal_product_head_name(produced.clone(), scope.clone()) != "".to_string()) || (nominal_coproduct_head_name(produced.clone(), scope.clone()) != "".to_string()))
+                                            (((nominal_product_head_name(produced.clone(), scope.clone()) != "".to_string()) || (nominal_coproduct_head_name(produced.clone(), scope.clone()) != "".to_string())) || ((!nominal_head_excluded(produced.clone(), source_indices.clone()) && !text_representations_unjudged(crate::v1_compiler_infer_env::text_representation_by_identity(declared.clone(), scope.type_env.clone()), crate::v1_compiler_infer_env::text_representation_by_identity(produced.clone(), scope.type_env.clone()))) && match resolved_structure_of(produced.clone(), 0) {
+    Some(structure) => !nominal_head_excluded(structure.clone(), source_indices.clone()),
+    std::option::Option::None => false,
+}))
                                         }
                                     }
                                 }
@@ -9719,11 +9784,13 @@ pub fn nominal_product_head_name_if_declared_product(
     }
 }
 
-pub fn nominal_coproduct_head_name(n: Rc<Node>, scope: Rc<InferScope>) -> String {
+pub fn nominal_head_excluded(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
     {
-        let source_indices = scope.type_env.source_indices.clone();
         let name = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
-        if (((((((name.clone() == "".to_string())
+        (((((((name.clone() == "".to_string())
             || (n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional))
             || crate::v1_compiler_infer_types::type_node_is_callable(n.clone()))
             || crate::std_types::is_kernel_type(name.clone()))
@@ -9737,7 +9804,14 @@ pub fn nominal_coproduct_head_name(n: Rc<Node>, scope: Rc<InferScope>) -> String
                 n.clone(),
                 source_indices.clone(),
             ))
-        {
+    }
+}
+
+pub fn nominal_coproduct_head_name(n: Rc<Node>, scope: Rc<InferScope>) -> String {
+    {
+        let source_indices = scope.type_env.source_indices.clone();
+        let name = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        if nominal_head_excluded(n.clone(), source_indices.clone()) {
             "".to_string()
         } else {
             match (*expected_type_head_exposure(n.clone(), scope.clone())).clone() {
@@ -12745,6 +12819,13 @@ pub fn argument_text_representation(value: Rc<Node>, type_env: Rc<TypeEnv>) -> T
     )
 }
 
+pub fn text_representations_unjudged(a: TextRepresentation, b: TextRepresentation) -> bool {
+    ((crate::v1_compiler_infer_env::text_representation_is_text_arm(a.clone())
+        && crate::v1_compiler_infer_env::text_representation_is_unidentified(b.clone()))
+        || (crate::v1_compiler_infer_env::text_representation_is_text_arm(b.clone())
+            && crate::v1_compiler_infer_env::text_representation_is_unidentified(a.clone())))
+}
+
 pub fn text_unjudged_advisories(
     a: TextRepresentation,
     b: TextRepresentation,
@@ -12752,11 +12833,7 @@ pub fn text_unjudged_advisories(
     span: Rc<SourceSpan>,
     module_name: String,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    if ((crate::v1_compiler_infer_env::text_representation_is_text_arm(a.clone())
-        && crate::v1_compiler_infer_env::text_representation_is_unidentified(b.clone()))
-        || (crate::v1_compiler_infer_env::text_representation_is_text_arm(b.clone())
-            && crate::v1_compiler_infer_env::text_representation_is_unidentified(a.clone())))
-    {
+    if text_representations_unjudged(a, b) {
         Rc::new(vec![crate::v1_std_core::make_error_node(
             Rc::new(
                 CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary {
@@ -30480,6 +30557,7 @@ pub fn realization_enforcing(realization: Rc<Realization>) -> bool {
 }
 
 pub fn realization_edges(
+    module_node: Rc<Node>,
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<RealizationEdge>>> {
@@ -30516,7 +30594,7 @@ pub fn realization_edges(
                 },
             ),
             v1_rt::concat(
-                realization_row_edges(n.clone(), source_indices.clone()),
+                realization_row_edges(module_node, n.clone(), source_indices.clone()),
                 realization_provider_row_edges(n.clone(), source_indices.clone()),
             ),
         )
@@ -30524,6 +30602,7 @@ pub fn realization_edges(
 }
 
 pub fn realization_row_edges(
+    module_node: Rc<Node>,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<RealizationEdge>>> {
@@ -30571,7 +30650,7 @@ pub fn realization_row_edges(
             }
         };
         v1_rt::concat(
-            runtime_key_reader_row_edges(item.clone(), source_indices.clone()),
+            runtime_key_reader_row_edges(module_node, item.clone(), source_indices.clone()),
             if (reader.clone() == "".to_string()) {
                 Rc::new(vec![])
             } else {
@@ -30723,21 +30802,163 @@ pub enum AcquisitionRead {
     },
 }
 
+pub fn acquisition_type_matches(
+    module_node: Rc<Node>,
+    site: Rc<Node>,
+    home: String,
+    leaf: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let spelling = crate::v1_std_core::authored_name_at(source_indices.clone(), site.clone());
+        if (spelling.clone()
+            == v1_rt::concat(v1_rt::concat(home.clone(), ".".to_string()), leaf.clone()))
+        {
+            true
+        } else {
+            if (spelling.clone() != leaf.clone()) {
+                false
+            } else {
+                {
+                    let owner = crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        module_node.clone(),
+                    );
+                    let local = {
+                        let mut __found = false;
+                        for item in module_node.children.clone().iter().cloned() {
+                            if ((item.module_item_kind.clone()
+                                == ParsedModuleItemKind::ModuleItemTypeDeclaration)
+                                && (crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    item.clone(),
+                                ) == leaf.clone()))
+                            {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    };
+                    let imports = crate::v1_std_core::module_imports(module_node.clone());
+                    let named = Rc::new({
+                        let mut __result = Vec::new();
+                        for imp in imports.iter().cloned() {
+                            if {
+                                let mut __found = false;
+                                for name in crate::v1_std_core::import_specific_names_at(
+                                    imp.clone(),
+                                    source_indices.clone(),
+                                )
+                                .iter()
+                                .cloned()
+                                {
+                                    if (name.clone() == leaf.clone()) {
+                                        __found = true;
+                                        break;
+                                    }
+                                }
+                                __found
+                            } {
+                                __result.push(imp);
+                            }
+                        }
+                        __result
+                    });
+                    if (owner.clone() == home.clone()) {
+                        true
+                    } else {
+                        if local.clone() {
+                            false
+                        } else {
+                            if ((named.clone().len() as i64) > 0) {
+                                {
+                                    let mut __all = true;
+                                    for imp in named.iter().cloned() {
+                                        if !(import_module_path_at(
+                                            imp.clone(),
+                                            source_indices.clone(),
+                                        ) == home.clone())
+                                        {
+                                            __all = false;
+                                            break;
+                                        }
+                                    }
+                                    __all
+                                }
+                            } else {
+                                (((v1_rt::starts_with(
+                                    owner.clone(),
+                                    v1_rt::concat(home.clone(), ".".to_string()),
+                                ) || {
+                                    let mut __found = false;
+                                    for imp in imports.iter().cloned() {
+                                        if (crate::v1_std_core::import_is_all(imp.clone())
+                                            && (import_module_path_at(
+                                                imp.clone(),
+                                                source_indices.clone(),
+                                            ) == home.clone()))
+                                        {
+                                            __found = true;
+                                            break;
+                                        }
+                                    }
+                                    __found
+                                }) || ((home.clone() == "std.types".to_string())
+                                    && (leaf.clone() == "List".to_string())))
+                                    || (((home.clone() == "std.operation_argv".to_string())
+                                        && (leaf.clone() == "OperationRef".to_string()))
+                                        && {
+                                            let mut __all = true;
+                                            for field in Rc::new(vec![
+                                                "path".to_string(),
+                                                "service".to_string(),
+                                                "operation".to_string(),
+                                            ])
+                                            .iter()
+                                            .cloned()
+                                            {
+                                                if !(realization_record_field_value(
+                                                    site.clone(),
+                                                    field.clone(),
+                                                    source_indices.clone(),
+                                                ) != std::option::Option::None)
+                                                {
+                                                    __all = false;
+                                                    break;
+                                                }
+                                            }
+                                            __all
+                                        }))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn service_mock_binding(
+    module_node: Rc<Node>,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     ((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
         && match item.type_annotation.clone() {
             std::option::Option::None => false,
-            Some(annotation) => {
-                (crate::v1_std_core::authored_name_at(source_indices, annotation.clone())
-                    == "std.hermetic_replay.ServiceMockCatalog".to_string())
-            }
+            Some(annotation) => acquisition_type_matches(
+                module_node,
+                annotation.clone(),
+                "std.hermetic_replay".to_string(),
+                "ServiceMockCatalog".to_string(),
+                source_indices,
+            ),
         })
 }
 
 pub fn published_mock_catalog(
+    module_node: Rc<Node>,
     item: Rc<Node>,
     member: Rc<DeclarationRef>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -30746,23 +30967,23 @@ pub fn published_mock_catalog(
         && match item.type_annotation.clone() {
             std::option::Option::None => false,
             Some(annotation) => {
-                let outer = crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
+                ((acquisition_type_matches(
+                    module_node.clone(),
                     annotation.clone(),
-                );
-                ((((outer.clone() == "List".to_string())
-                    || (outer.clone() == "std.types.List".to_string()))
-                    && ((annotation.children.clone().len() as i64) == 1))
+                    "std.types".to_string(),
+                    "List".to_string(),
+                    source_indices.clone(),
+                ) && ((annotation.children.clone().len() as i64) == 1))
                     && {
                         let mut __found = false;
                         for element in annotation.children.clone().iter().cloned() {
-                            if (crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
+                            if acquisition_type_matches(
+                                module_node.clone(),
                                 element.clone(),
-                            ) == v1_rt::concat(
-                                v1_rt::concat(member.module_path.clone(), ".".to_string()),
+                                member.module_path.clone(),
                                 member.decl_name.clone(),
-                            )) {
+                                source_indices.clone(),
+                            ) {
                                 __found = true;
                                 break;
                             }
@@ -30784,6 +31005,7 @@ pub fn interpreter_service_matches(
 
 pub fn acquisition_runtime_root(
     owner: String,
+    module_node: Rc<Node>,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
@@ -30825,6 +31047,7 @@ pub fn acquisition_runtime_root(
                             member: member,
                             ..
                         } => published_mock_catalog(
+                            module_node.clone(),
                             item.clone(),
                             member.clone(),
                             source_indices.clone(),
@@ -30850,6 +31073,7 @@ pub fn acquisition_operation_string(
     literal: Rc<Node>,
     field_name: String,
     local_items: Rc<Vec<Rc<Node>>>,
+    free_positions: Rc<Vec<i64>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match realization_record_field_value(literal, field_name, source_indices.clone()) {
@@ -30861,11 +31085,21 @@ pub fn acquisition_operation_string(
                 let key =
                     crate::v1_std_core::expr_var_name_at(field.clone(), source_indices.clone());
                 match crate::std_algebra::list_find_first(local_items, |item| {
-                    ((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
+                    (((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
                         && (crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
                             item.clone(),
                         ) == key.clone()))
+                        && {
+                            let mut __found = false;
+                            for position in free_positions.iter().cloned() {
+                                if (position.clone() == field.span.start.clone()) {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        })
                 }) {
                     std::option::Option::None => std::option::Option::None,
                     Some(data_item) => match data_item.body.clone() {
@@ -30884,12 +31118,14 @@ pub fn acquisition_operation_string(
 pub fn acquisition_operation_read(
     literal: Rc<Node>,
     local_items: Rc<Vec<Rc<Node>>>,
+    free_positions: Rc<Vec<i64>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<AcquisitionRead>>> {
     match acquisition_operation_string(
         literal.clone(),
         "path".to_string(),
         local_items.clone(),
+        free_positions.clone(),
         source_indices.clone(),
     ) {
         std::option::Option::None => Rc::new(vec![]),
@@ -30899,6 +31135,7 @@ pub fn acquisition_operation_read(
                 literal.clone(),
                 "service".to_string(),
                 local_items.clone(),
+                free_positions.clone(),
                 source_indices.clone(),
             ),
             position: literal.span.start.clone(),
@@ -31041,7 +31278,8 @@ pub fn acquisition_interpreter_services(
 pub fn acquisition_implicit_reads(
     owner: String,
     item: Rc<Node>,
-    local_items: Rc<Vec<Rc<Node>>>,
+    module_node: Rc<Node>,
+    free_positions: Rc<Vec<i64>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<AcquisitionRead>>> {
     Rc::new({
@@ -31101,6 +31339,7 @@ pub fn acquisition_implicit_reads(
                     } => Rc::new({
                         let mut __result = Vec::new();
                         for literal in operation_reference_literals(
+                            module_node.clone(),
                             item.clone(),
                             source_indices.clone(),
                             Rc::new(vec![]),
@@ -31111,7 +31350,8 @@ pub fn acquisition_implicit_reads(
                             __result.extend(
                                 (*acquisition_operation_read(
                                     literal.clone(),
-                                    local_items.clone(),
+                                    module_node.children.clone(),
+                                    free_positions.clone(),
                                     source_indices.clone(),
                                 ))
                                 .iter()
@@ -31376,13 +31616,16 @@ pub fn runtime_key_reader_seed_names(
                         .iter()
                         .cloned()
                         .fold(names, |a: Rc<Vec<String>>, item: Rc<Node>| {
-                            if (service_mock_binding(item.clone(), source_indices.clone())
-                                || published_mock_catalog(
-                                    item.clone(),
-                                    member.clone(),
-                                    source_indices.clone(),
-                                ))
-                            {
+                            if (service_mock_binding(
+                                m.module.clone(),
+                                item.clone(),
+                                source_indices.clone(),
+                            ) || published_mock_catalog(
+                                m.module.clone(),
+                                item.clone(),
+                                member.clone(),
+                                source_indices.clone(),
+                            )) {
                                 v1_rt::rc_list_push(
                                     a,
                                     v1_rt::concat(
@@ -31410,6 +31653,7 @@ pub fn runtime_key_reader_seed_names(
 }
 
 pub fn runtime_key_reader_row_edges(
+    module_node: Rc<Node>,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<RealizationEdge>>> {
@@ -31466,31 +31710,34 @@ pub fn runtime_key_reader_row_edges(
             }
             crate::v1_compiler_infer::RuntimeKeyReader::OperationReference {
                 name: name, ..
-            } => {
-                operation_reference_literals(item.clone(), source_indices.clone(), Rc::new(vec![]))
-                    .iter()
-                    .cloned()
-                    .fold(
-                        acc.clone(),
-                        |a: Rc<Vec<Rc<RealizationEdge>>>, literal: Rc<Node>| {
-                            match realization_record_string_field(
-                                literal.clone(),
-                                "service".to_string(),
-                                source_indices.clone(),
-                            ) {
-                                Some(service) => v1_rt::rc_list_push(
-                                    a.clone(),
-                                    Rc::new(RealizationEdge {
-                                        reader: name.clone(),
-                                        name: service.clone(),
-                                        span: literal.span.clone(),
-                                    }),
-                                ),
-                                std::option::Option::None => a.clone(),
-                            }
-                        },
-                    )
-            }
+            } => operation_reference_literals(
+                module_node.clone(),
+                item.clone(),
+                source_indices.clone(),
+                Rc::new(vec![]),
+            )
+            .iter()
+            .cloned()
+            .fold(
+                acc.clone(),
+                |a: Rc<Vec<Rc<RealizationEdge>>>, literal: Rc<Node>| {
+                    match realization_record_string_field(
+                        literal.clone(),
+                        "service".to_string(),
+                        source_indices.clone(),
+                    ) {
+                        Some(service) => v1_rt::rc_list_push(
+                            a.clone(),
+                            Rc::new(RealizationEdge {
+                                reader: name.clone(),
+                                name: service.clone(),
+                                span: literal.span.clone(),
+                            }),
+                        ),
+                        std::option::Option::None => a.clone(),
+                    }
+                },
+            ),
             crate::v1_compiler_infer::RuntimeKeyReader::RoutedEquality { name: name, .. } => {
                 match equality_read_for_declaration(item.clone(), source_indices.clone()) {
                     Some(target) => v1_rt::rc_list_push(
@@ -31516,15 +31763,21 @@ pub fn runtime_key_reader_row_edges(
 }
 
 pub fn operation_reference_literals(
+    module_node: Rc<Node>,
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     acc: Rc<Vec<Rc<Node>>>,
 ) -> Rc<Vec<Rc<Node>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let spelled = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
         let own = match (*n.expr_data.clone()).clone() {
             crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                if (spelled.clone() == "std.operation_argv.OperationRef".to_string()) {
+                if acquisition_type_matches(
+                    module_node.clone(),
+                    n.clone(),
+                    "std.operation_argv".to_string(),
+                    "OperationRef".to_string(),
+                    source_indices.clone(),
+                ) {
                     v1_rt::rc_list_push(acc.clone(), n.clone())
                 } else {
                     acc.clone()
@@ -31535,37 +31788,72 @@ pub fn operation_reference_literals(
         let own = n.children.clone().iter().cloned().fold(
             own.clone(),
             |a: Rc<Vec<Rc<Node>>>, c: Rc<crate::v1_std_core::Node>| {
-                operation_reference_literals(c.clone(), source_indices.clone(), a)
+                operation_reference_literals(
+                    module_node.clone(),
+                    c.clone(),
+                    source_indices.clone(),
+                    a,
+                )
             },
         );
         let own = n.params.clone().iter().cloned().fold(
             own.clone(),
             |a: Rc<Vec<Rc<Node>>>, c: Rc<crate::v1_std_core::Node>| {
-                operation_reference_literals(c.clone(), source_indices.clone(), a)
+                operation_reference_literals(
+                    module_node.clone(),
+                    c.clone(),
+                    source_indices.clone(),
+                    a,
+                )
             },
         );
         let own = n.properties.clone().iter().cloned().fold(
             own.clone(),
             |a: Rc<Vec<Rc<Node>>>, c: Rc<crate::v1_std_core::Node>| {
-                operation_reference_literals(c.clone(), source_indices.clone(), a)
+                operation_reference_literals(
+                    module_node.clone(),
+                    c.clone(),
+                    source_indices.clone(),
+                    a,
+                )
             },
         );
         let own = n.uses.clone().iter().cloned().fold(
             own.clone(),
             |a: Rc<Vec<Rc<Node>>>, c: Rc<crate::v1_std_core::Node>| {
-                operation_reference_literals(c.clone(), source_indices.clone(), a)
+                operation_reference_literals(
+                    module_node.clone(),
+                    c.clone(),
+                    source_indices.clone(),
+                    a,
+                )
             },
         );
         let own = match n.transport.clone() {
-            Some(t) => operation_reference_literals(t.clone(), source_indices.clone(), own.clone()),
+            Some(t) => operation_reference_literals(
+                module_node.clone(),
+                t.clone(),
+                source_indices.clone(),
+                own.clone(),
+            ),
             std::option::Option::None => own.clone(),
         };
         let own = match n.type_annotation.clone() {
-            Some(t) => operation_reference_literals(t.clone(), source_indices.clone(), own.clone()),
+            Some(t) => operation_reference_literals(
+                module_node.clone(),
+                t.clone(),
+                source_indices.clone(),
+                own.clone(),
+            ),
             std::option::Option::None => own.clone(),
         };
         match n.body.clone() {
-            Some(b) => operation_reference_literals(b.clone(), source_indices.clone(), own.clone()),
+            Some(b) => operation_reference_literals(
+                module_node.clone(),
+                b.clone(),
+                source_indices.clone(),
+                own.clone(),
+            ),
             std::option::Option::None => own.clone(),
         }
     })
@@ -32195,6 +32483,7 @@ pub fn realization_provider_row_edges(
 }
 
 pub fn realization_row_names(
+    module_node: Rc<Node>,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
@@ -32203,7 +32492,7 @@ pub fn realization_row_names(
         v1_rt::concat(
             Rc::new({
                 let mut __result = Vec::new();
-                for e in realization_row_edges(item.clone(), source_indices.clone())
+                for e in realization_row_edges(module_node, item.clone(), source_indices.clone())
                     .iter()
                     .cloned()
                 {
@@ -32259,6 +32548,12 @@ pub fn realization_read_names(
     )))
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DemandDeclaration {
+    pub module_node: Rc<crate::v1_std_core::Node>,
+    pub item: Rc<crate::v1_std_core::Node>,
+}
+
 pub fn realization_names(
     modules: Rc<Vec<Rc<ResolvedModule>>>,
     seeds: Rc<Vec<String>>,
@@ -32299,7 +32594,10 @@ pub fn realization_names(
                                             Some(l) => l.clone(),
                                             std::option::Option::None => Rc::new(vec![]),
                                         },
-                                        item.clone(),
+                                        Rc::new(DemandDeclaration {
+                                            module_node: m.module.clone(),
+                                            item: item.clone(),
+                                        }),
                                     ),
                                 )
                             })
@@ -32684,9 +32982,21 @@ pub fn demanded_declaration_names(
             let mut __result = Vec::new();
             for m in modules.iter().cloned() {
                 __result.extend(
-                    (*crate::v1_std_core::module_items(m.module.clone()))
-                        .iter()
-                        .cloned(),
+                    (*Rc::new({
+                        let mut __result = Vec::new();
+                        for item in crate::v1_std_core::module_items(m.module.clone())
+                            .iter()
+                            .cloned()
+                        {
+                            __result.push(Rc::new(DemandDeclaration {
+                                module_node: m.module.clone(),
+                                item: item.clone(),
+                            }));
+                        }
+                        __result
+                    }))
+                    .iter()
+                    .cloned(),
                 );
             }
             __result
@@ -32699,12 +33009,12 @@ pub fn demanded_declaration_names(
         );
         let fn_index = items.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
-            |idx: _, item: Rc<Node>| {
-                if declares_function_body(item.clone()) {
+            |idx: _, item: Rc<DemandDeclaration>| {
+                if declares_function_body(item.item.clone()) {
                     {
                         let nm = crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
-                            item.clone(),
+                            item.item.clone(),
                         );
                         v1_rt::rc_map_insert(
                             idx.clone(),
@@ -32728,8 +33038,8 @@ pub fn demanded_declaration_names(
                 demanded: seeded.clone(),
                 fresh: Rc::new(v1_rt::map_keys(&seeded)),
             }),
-            |w: Rc<DemandWave>, item: Rc<Node>| {
-                if declares_function_body(item.clone()) {
+            |w: Rc<DemandWave>, item: Rc<DemandDeclaration>| {
+                if declares_function_body(item.item.clone()) {
                     w
                 } else {
                     demand_wave_add(w, item.clone(), source_indices.clone())
@@ -32744,10 +33054,10 @@ pub fn demanded_declaration_names(
 
 pub fn demand_wave_add(
     w: Rc<DemandWave>,
-    item: Rc<Node>,
+    item: Rc<DemandDeclaration>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<DemandWave> {
-    realization_row_names(item, source_indices)
+    realization_row_names(item.module_node.clone(), item.item.clone(), source_indices)
         .iter()
         .cloned()
         .fold(w.clone(), |acc: Rc<DemandWave>, nm: String| {
@@ -32764,7 +33074,7 @@ pub fn demand_wave_add(
 
 pub fn demand_wave_loop(
     mut __tco_loop_w: Rc<DemandWave>,
-    mut __tco_loop_fn_index: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
+    mut __tco_loop_fn_index: Rc<HashMap<String, Rc<Vec<Rc<DemandDeclaration>>>>>,
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<DemandWave> {
     {
@@ -32790,9 +33100,12 @@ pub fn demand_wave_loop(
                         }
                         .iter()
                         .cloned()
-                        .fold(acc, |a2: Rc<DemandWave>, item: Rc<Node>| {
-                            demand_wave_add(a2, item.clone(), source_indices.clone())
-                        })
+                        .fold(
+                            acc,
+                            |a2: Rc<DemandWave>, item: Rc<DemandDeclaration>| {
+                                demand_wave_add(a2, item.clone(), source_indices.clone())
+                            },
+                        )
                     },
                 );
                 {
@@ -44361,7 +44674,14 @@ pub fn typecheck_module_demanded(
                 .iter()
                 .cloned()
                 .fold(Rc::new(vec![]), |acc: _, item: Rc<Node>| {
-                    v1_rt::concat(acc, realization_edges(item.clone(), source_indices.clone()))
+                    v1_rt::concat(
+                        acc,
+                        realization_edges(
+                            resolved.module.clone(),
+                            item.clone(),
+                            source_indices.clone(),
+                        ),
+                    )
                 });
         let typed_edges =
             typed_items
@@ -46000,7 +46320,7 @@ if already_typed.clone() {
                     } else {
                         Rc::new({ let mut __result = Vec::new(); for item in Rc::new({ let mut __result = Vec::new(); for item in crate::v1_std_core::module_items(rm.module.clone()).iter().cloned() { if (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()) == name.clone()) { __result.push(item); } } __result }).iter().cloned() { __result.push(Rc::new(GeneratedDeclarationRoot {
     declaration: target.clone(),
-    dependencies: Rc::new({ let mut __result = Vec::new(); for n in realization_row_names(item.clone(), source_indices.clone()).iter().cloned() { if (n.clone() != name.clone()) { __result.push(n); } } __result }),
+    dependencies: Rc::new({ let mut __result = Vec::new(); for n in realization_row_names(rm.module.clone(), item.clone(), source_indices.clone()).iter().cloned() { if (n.clone() != name.clone()) { __result.push(n); } } __result }),
 })); } __result })
                     }
 },

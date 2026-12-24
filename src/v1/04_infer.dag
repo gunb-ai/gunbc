@@ -2554,7 +2554,7 @@ fn kernel_value_declared_type_mismatch_bounded(
         if std.types.is_kernel_type(name: formal_name) {
           true
         } else {
-          match v1.compiler.infer_env.lookup_type_by_name(env: type_env, name: formal_name) {
+          match formal_declared_structure(formal_base: formal_base, formal_name: formal_name, type_env: type_env) {
             Present { value: decl } =>
               let decl_is_refinement_over_actual = decl.connective == v1.std.core.Conj && (decl.children |> count) == 1
                 && (decl.type_annotation != none
@@ -2580,6 +2580,30 @@ fn kernel_value_declared_type_mismatch_bounded(
         }
       }
     }
+  }
+}
+
+fn formal_declared_structure(formal_base: v1.std.core.Node, formal_name: String, type_env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
+  match resolved_structure_of(n: formal_base, depth: 0) {
+    Present { value: structure } => Present { value: structure }
+    Absent => v1.compiler.infer_env.lookup_type_by_name(env: type_env, name: formal_name)
+  }
+}
+
+fn resolved_structure_of(n: v1.std.core.Node, depth: Int) -> v1.std.core.Node? {
+  if depth >= 16 {
+    none
+  } else if is_where_refinement_type(ty: n) {
+    none
+  } else if (n.connective == v1.std.core.Conj || n.connective == v1.std.core.Disj) && (n.children |> count) > 0 {
+    Present { value: n }
+  } else if n.connective == v1.std.core.NoConnective {
+    match n.inferred {
+      Present { value: v1.std.core.Resolved { node: target } } => resolved_structure_of(n: target, depth: depth + 1)
+      _ => none
+    }
+  } else {
+    none
   }
 }
 
@@ -4328,6 +4352,14 @@ fn structured_value_at_kernel_scalar_declared_type(
   } else {
     nominal_product_head_name(n: produced, scope: scope) != ""
       || nominal_coproduct_head_name(n: produced, scope: scope) != ""
+      || (!nominal_head_excluded(n: produced, source_indices: source_indices)
+        && !text_representations_unjudged(
+          a: v1.compiler.infer_env.text_representation_by_identity(n: declared, env: scope.type_env),
+          b: v1.compiler.infer_env.text_representation_by_identity(n: produced, env: scope.type_env))
+        && (match resolved_structure_of(n: produced, depth: 0) {
+          Present { value: structure } => !nominal_head_excluded(n: structure, source_indices: source_indices)
+          Absent => false
+        }))
   }
 }
 
@@ -4499,14 +4531,19 @@ fn nominal_product_head_name_if_declared_product(name: String, scope: InferScope
   }
 }
 
-fn nominal_coproduct_head_name(n: v1.std.core.Node, scope: InferScope) -> String {
-  let source_indices = scope.type_env.source_indices
+fn nominal_head_excluded(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
-  if name == "" || n.return_cardinality == v1.std.core.CardOptional || v1.compiler.infer_types.type_node_is_callable(n: n)
+  name == "" || n.return_cardinality == v1.std.core.CardOptional || v1.compiler.infer_types.type_node_is_callable(n: n)
     || std.types.is_kernel_type(name: name)
     || v1.std.core.qualified_last_segment(name: name) == "Optional"
     || v1.compiler.infer_types.node_is_element_collection(n: n, source_indices: source_indices)
-    || v1.compiler.infer_types.node_is_keyed_collection(n: n, source_indices: source_indices) {
+    || v1.compiler.infer_types.node_is_keyed_collection(n: n, source_indices: source_indices)
+}
+
+fn nominal_coproduct_head_name(n: v1.std.core.Node, scope: InferScope) -> String {
+  let source_indices = scope.type_env.source_indices
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+  if nominal_head_excluded(n: n, source_indices: source_indices) {
     ""
   } else {
     match expected_type_head_exposure(formal: n, scope: scope) {
@@ -6057,9 +6094,13 @@ fn argument_text_representation(value: v1.std.core.Node, type_env: v1.compiler.i
 }
 
 
+fn text_representations_unjudged(a: std.coercion.TextRepresentation, b: std.coercion.TextRepresentation) -> Bool {
+  (v1.compiler.infer_env.text_representation_is_text_arm(r: a) && v1.compiler.infer_env.text_representation_is_unidentified(r: b))
+    || (v1.compiler.infer_env.text_representation_is_text_arm(r: b) && v1.compiler.infer_env.text_representation_is_unidentified(r: a))
+}
+
 fn text_unjudged_advisories(a: std.coercion.TextRepresentation, b: std.coercion.TextRepresentation, position: String, span: std.types.SourceSpan, module_name: String) -> List<v1.std.core.ErrorNode> {
-  if (v1.compiler.infer_env.text_representation_is_text_arm(r: a) && v1.compiler.infer_env.text_representation_is_unidentified(r: b))
-    || (v1.compiler.infer_env.text_representation_is_text_arm(r: b) && v1.compiler.infer_env.text_representation_is_unidentified(r: a)) {
+  if text_representations_unjudged(a: a, b: b) {
     [v1.std.core.make_error_node(diagnostic: v1.std.core.TextRepresentationUnidentifiedAtBoundary { position: position, span: span }, module_name: module_name)]
   } else { [] }
 }
@@ -14764,15 +14805,15 @@ fn spelled_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.co
 }
 
 fn demanded_declaration_names(modules: List<v1.compiler.resolve.ResolvedModule>, seeds: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
-  let items = flat_map(modules, m => v1.std.core.module_items(n: m.module))
+  let items = flat_map(modules, m => map(v1.std.core.module_items(n: m.module), item => DemandDeclaration { module_node: m.module, item: item }))
   let seeded = fold(seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
   let fn_index = fold(items, init: empty_map(), f: (idx, item) =>
-    if declares_function_body(item: item) {
-      let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
+    if declares_function_body(item: item.item) {
+      let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: item.item)
       map_insert(idx, nm, list_push(match map_get(idx, nm) { Present { value: l } => l  Absent => [] }, item))
     } else { idx })
   let first = fold(items, init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, item) =>
-    if declares_function_body(item: item) { w } else { demand_wave_add(w: w, item: item, source_indices: source_indices) })
+    if declares_function_body(item: item.item) { w } else { demand_wave_add(w: w, item: item, source_indices: source_indices) })
   demand_wave_loop(w: first, fn_index: fn_index, source_indices: source_indices).demanded
 }
 
