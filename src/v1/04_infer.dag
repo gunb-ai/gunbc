@@ -1309,7 +1309,8 @@ fn call_admission_visit(
           }
         _ => AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: child_diags }
       }
-    v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding } } =>
+    v1.std.core.ExprVar { binding_kind: std.optional.Present { value: bk } } =>
+      if bk == v1.std.core.FunctionValueBinding {
       let declared_identity = if (v1.std.core.module_path_segments(path: n.name) |> count) > 1 { n.name } else { concat(scope.module_name, ".", n.name) }
       let owner = v1.compiler.infer_env.qualified_all_but_last(name: declared_identity)
       let decl = match v1.std.core.module_path_segments(path: declared_identity) |> last { std.optional.Present { value: l } => l std.optional.Absent => declared_identity }
@@ -1333,6 +1334,8 @@ fn call_admission_visit(
             std.optional.Absent =>
               AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: child_diags }
           }
+      } else {
+        AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: child_diags }
       }
     _ => AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: child_diags }
   }
