@@ -263,8 +263,8 @@ test fn bph_row_as_data_fn_typed_refuses_unbound() -> Bool {
   bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_algebra_concat_row_is_data_fn_typed), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
 }
 
-test fn bph_refused_roster_declaration_goes_before_primitive_contract() -> Bool {
-  bph_refused_with(subject_src: bph_subject_plain, peers: [ bph_contract_peer(contract_src: bph_algebra_concat_row_is_record_type), bph_contract_peer(contract_src: bph_contract_base) ], reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+test fn bph_refused_roster_declaration_falls_back_to_primitive_contract() -> Bool {
+  bph_admits(subject_src: bph_subject_plain, peers: [ bph_contract_peer(contract_src: bph_algebra_concat_row_is_record_type), bph_contract_peer(contract_src: bph_contract_base) ]) && bph_head_is_roster_row(head: ^concat)
 }
 
 data bph_subject_service_exit_payload_concat: String = "module p\n\nfn use(a: String) -> Int {\n  0\n}\n\nservice Probe {\n  operation Read {\n    input {}\n    output { stdout: String from \"stdout\" }\n    transport shell { argv: [\"true\"] }\n    exit {\n      0 => concat\n    }\n  }\n}\n"

@@ -4142,16 +4142,16 @@ fn resolve_child_edge(
 }
 
 fn resolve_service_status_arms_edge(e: v2.std.node.Edge) -> Bool {
-  match e.label {
-    v2.std.node.Authored { name: name } => name == v2.std.service_realization_labels.realization_status_arms_label()
-    _ => false
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: e.target) {
+    std.optional.Present { value: id } => id == ^dag_surface_exit_block || id == ^dag_surface_response_block
+    std.optional.Absent => false
   }
 }
 
 fn resolve_service_mock_arms_edge(e: v2.std.node.Edge) -> Bool {
-  match e.label {
-    v2.std.node.Authored { name: name } => name == v2.std.service_realization_labels.realization_mock_arms_label()
-    _ => false
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: e.target) {
+    std.optional.Present { value: id } => id == ^dag_surface_mock_response_block
+    std.optional.Absent => false
   }
 }
 
@@ -4166,17 +4166,16 @@ fn resolve_labeled_child_edge(ctx: ResolveContext, e: v2.std.node.Edge) -> Resol
     }
     let declaring_edge = resolve_declaring_across_named_edge(declaring: ctx.declaring, e: e)
     let type_ctx = resolve_ctx_with_declaring(
-      ctx: match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
-        v2.std.symbol_index.TypeDeclChildrenTypeOccurrence =>
-          resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
-        v2.std.symbol_index.TypeDeclChildrenInherited =>
-          if resolve_service_status_arms_edge(e: e) {
+      ctx: if resolve_service_mock_arms_edge(e: e) {
+        resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence)
+      } else if resolve_service_status_arms_edge(e: e) {
+        resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
+      } else {
+        match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
+          v2.std.symbol_index.TypeDeclChildrenTypeOccurrence =>
             resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
-          } else if resolve_service_mock_arms_edge(e: e) {
-            resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence)
-          } else {
-            child_ctx
-          }
+          v2.std.symbol_index.TypeDeclChildrenInherited => child_ctx
+        }
       },
       declaring: declaring_edge
     )
