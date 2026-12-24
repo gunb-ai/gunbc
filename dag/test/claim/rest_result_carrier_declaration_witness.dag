@@ -3,12 +3,24 @@ module test.claim.rest_result_carrier_declaration_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data qualified_arms_source: String = "module rest_carrier_probe.qualified\n\nservice test.RestCarrierQualified \{\n  config \{ endpoint: \"https://192.0.2.1\" \}\n\n  operation ReadKey \{\n    output \{\n      data: String from \"data\"\n    \}\n    readonly\n    transport rest \{ method: extdeps.ietf.http_semantics.GET, path: \"/v1/key\" \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  match test.RestCarrierQualified.ReadKey() \{\n    extdeps.transports.rest.RestAnswered \{ answer: _ \} => true\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n"
+data carrier_home_source: String = "module extdeps.transports.rest\ntype RestResult<Body> = RestAnswered \{ answer: Body \} | RestRefused \{ refusal: String \}\n"
 
-data homonym_carrier_source: String = "module rest_carrier_probe.homonym\n\ntype RestResult<B> = LocalAnswered \{ body: B \} | LocalRefused\n\nservice test.RestCarrierHomonym \{\n  config \{ endpoint: \"https://192.0.2.1\" \}\n\n  operation ReadKey \{\n    output \{\n      data: String from \"data\"\n    \}\n    readonly\n    transport rest \{ method: extdeps.ietf.http_semantics.GET, path: \"/v1/key\" \}\n  \}\n\}\n\nfn local_is_answered(r: rest_carrier_probe.homonym.RestResult<String>) -> Bool \{\n  match r \{\n    rest_carrier_probe.homonym.LocalAnswered \{ body: _ \} => true\n    rest_carrier_probe.homonym.LocalRefused => false\n  \}\n\}\n\nfn probe() -> Bool \{\n  match test.RestCarrierHomonym.ReadKey() \{\n    extdeps.transports.rest.RestAnswered \{ answer: _ \} => true\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n"
+data qualified_arms_source: String = "module rcdw.qualified\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  match Fetcher.Get() \{\n    extdeps.transports.rest.RestAnswered \{ answer: _ \} => true\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n"
+
+data homonym_carrier_source: String = "module rcdw.homonym\ntype RestResult<B> = LocalAnswered \{ body: B \} | LocalRefused\n\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn local_is_answered(r: rcdw.homonym.RestResult<Bool>) -> Bool \{\n  match r \{\n    rcdw.homonym.LocalAnswered \{ body: _ \} => true\n    rcdw.homonym.LocalRefused => false\n  \}\n\}\n\nfn probe() -> Bool \{\n  match Fetcher.Get() \{\n    extdeps.transports.rest.RestAnswered \{ answer: _ \} => true\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n"
+
+fn carrier_fixture(entry_path: String, entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: carrier_home_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: entry_path, content: entry_source)
+    ],
+    entry: entry_path
+  )
+}
 
 test data a_rest_call_resolves_its_carrier_with_no_carrier_import: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(qualified_arms_source)))
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: carrier_fixture(entry_path: "rcdw/qualified.dag", entry_source: qualified_arms_source))
 
 test data a_rest_call_resolves_its_carrier_past_a_homonym_in_scope: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_carrier_source)))
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: carrier_fixture(entry_path: "rcdw/homonym.dag", entry_source: homonym_carrier_source))

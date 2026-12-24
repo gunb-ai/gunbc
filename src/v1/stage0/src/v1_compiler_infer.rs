@@ -14977,20 +14977,23 @@ pub fn build_params_scope(scope: Rc<InferScope>, params: Rc<Vec<Rc<Node>>>) -> R
     }
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct RestCarrierDeclaration {
-    pub home_module: String,
-    pub type_name: String,
-}
-
-pub fn rest_result_carrier_declaration() -> Rc<RestCarrierDeclaration> {
+pub fn rest_result_carrier_declaration() -> Rc<DeclarationRef> {
     thread_local! {
-        static CACHED: Rc<RestCarrierDeclaration> = {
-            serde_json::from_str("{\"home_module\": \"extdeps.transports.rest\", \"type_name\": \"RestResult\"}")
-                .expect("valid data definition")
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("extdeps.transports.rest".to_string(), "RestResult".to_string())
         };
     }
-    CACHED.with(|c: &Rc<RestCarrierDeclaration>| c.clone())
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn rest_result_carrier_qualified_name() -> String {
+    v1_rt::concat(
+        rest_result_carrier_declaration().module_path.clone(),
+        v1_rt::concat(
+            ".".to_string(),
+            rest_result_carrier_declaration().decl_name.clone(),
+        ),
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -15008,7 +15011,7 @@ pub fn rest_operation_result_type(
         Some(body) => {
             if resolution.rest_operation.clone() {
                 {
-                    let carrier_name = rest_result_carrier_declaration().type_name.clone();
+                    let carrier_name = rest_result_carrier_qualified_name();
                     let carrier = Rc::new(crate::v1_std_core::Node {
                         ident: std::option::Option::None,
                         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -15030,55 +15033,39 @@ pub fn rest_operation_result_type(
                         match_pattern: std::option::Option::None,
                         module_item_kind: ParsedModuleItemKind::NotAModuleItem,
                         declaration_marker: DeclarationMarker::Unmarked,
-                        declaration: std::option::Option::None,
+                        declaration: Some(rest_result_carrier_declaration()),
                         expr_data: Rc::new(ExprData::NoExprData),
                     });
-                    let decl = crate::v1_compiler_infer_resolve::resolve_generic_use_decl(
+                    let carrier_decl = crate::v1_compiler_infer_env::declaration_node_of_ref(
+                        rest_result_carrier_declaration(),
                         scope.type_env.clone(),
-                        carrier.clone(),
                     );
-                    match decl.params.clone().first().cloned() {
-                        Some(body_slot) => Rc::new(RestOperationResultType {
-                            resolved_result: Some(
-                                crate::v1_compiler_infer_resolve::generic_declaration_application(
-                                    carrier.clone(),
-                                    decl.clone(),
-                                    carrier_name.clone(),
-                                    Rc::new(vec![body.clone()]),
-                                    v1_rt::rc_map_insert(
-                                        v1_rt::rc_empty_map::<String, Rc<Node>>(),
-                                        crate::v1_std_core::authored_name_at(
-                                            scope.type_env.source_indices.clone(),
-                                            body_slot.clone(),
-                                        ),
-                                        body.clone(),
-                                    ),
-                                    scope.type_env.clone(),
-                                ),
-                            ),
-                            diagnostics: Rc::new(vec![]),
-                        }),
-                        std::option::Option::None => Rc::new(RestOperationResultType {
-                            resolved_result: std::option::Option::None,
-                            diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(
-                                Rc::new(CompilerDiagnostic::UnresolvedType {
-                                    name: v1_rt::concat(
-                                        rest_result_carrier_declaration().home_module.clone(),
-                                        v1_rt::concat(
-                                            " ".to_string(),
-                                            v1_rt::concat(
-                                                carrier_name.clone(),
-                                                " (import it where a rest operation is called)"
-                                                    .to_string(),
-                                            ),
-                                        ),
-                                    ),
-                                    span: site.clone(),
-                                }),
-                                scope.module_name.clone(),
-                            )]),
-                        }),
-                    }
+                    let body_slot = match carrier_decl.clone() {
+                        Some(decl) => decl.params.clone().first().cloned(),
+                        std::option::Option::None => std::option::Option::None,
+                    };
+                    match carrier_decl.clone() {
+    Some(decl) => match body_slot.clone() {
+    Some(slot) => Rc::new(RestOperationResultType {
+    resolved_result: Some(crate::v1_compiler_infer_resolve::generic_declaration_application(carrier, decl.clone(), carrier_name.clone(), Rc::new(vec![body.clone()]), v1_rt::rc_map_insert(v1_rt::rc_empty_map::<String, Rc<Node>>(), crate::v1_std_core::authored_name_at(scope.type_env.source_indices.clone(), slot.clone()), body.clone()), scope.type_env.clone())),
+    diagnostics: Rc::new(vec![]),
+}),
+    std::option::Option::None => Rc::new(RestOperationResultType {
+    resolved_result: std::option::Option::None,
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::UnresolvedType {
+    name: v1_rt::concat(carrier_name.clone(), " (the rest result carrier declares no body type parameter)".to_string()),
+    span: site.clone(),
+}), scope.module_name.clone())]),
+}),
+},
+    std::option::Option::None => Rc::new(RestOperationResultType {
+    resolved_result: std::option::Option::None,
+    diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::UnresolvedType {
+    name: v1_rt::concat(carrier_name.clone(), " (the rest result carrier is not declared in this program's closure)".to_string()),
+    span: site.clone(),
+}), scope.module_name.clone())]),
+}),
+}
                 }
             } else {
                 Rc::new(RestOperationResultType {
@@ -19392,12 +19379,21 @@ Rc::new(InferResult {
                             result_ty: rt.clone(),
                             kernel_diags: rest_result.diagnostics.clone(),
                         }),
-                        std::option::Option::None => method_pipe_map_keys_values_fallback(
-                            recv_rt.clone(),
-                            method_name.clone(),
-                            scope.clone(),
-                            span.clone(),
-                        ),
+                        std::option::Option::None => {
+                            if ((rest_result.diagnostics.clone().len() as i64) > 0) {
+                                Rc::new(MethodPipeFallback {
+                                    result_ty: crate::v1_std_core::error_type(),
+                                    kernel_diags: rest_result.diagnostics.clone(),
+                                })
+                            } else {
+                                method_pipe_map_keys_values_fallback(
+                                    recv_rt.clone(),
+                                    method_name.clone(),
+                                    scope.clone(),
+                                    span.clone(),
+                                )
+                            }
+                        }
                     };
                     let base_result_type = pipe_fb.result_ty.clone();
                     let method_tv_mc = if (method_resolution.semantics.clone()
@@ -30748,7 +30744,7 @@ pub fn runtime_key_reader_seed_names(
                 if graph_has_rest_service(modules.clone(), source_indices.clone()) {
                     v1_rt::concat(
                         acc.clone(),
-                        Rc::new(vec![rest_result_carrier_declaration().type_name.clone()]),
+                        Rc::new(vec![rest_result_carrier_qualified_name()]),
                     )
                 } else {
                     acc.clone()
@@ -30808,7 +30804,7 @@ pub fn runtime_key_reader_row_edges(
                         acc.clone(),
                         Rc::new(RealizationEdge {
                             reader: name.clone(),
-                            name: rest_result_carrier_declaration().type_name.clone(),
+                            name: rest_result_carrier_qualified_name(),
                             span: item.span.clone(),
                         }),
                     )

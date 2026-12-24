@@ -6396,21 +6396,28 @@ pub fn target_realizes_rest_result(target: RenderTarget) -> bool {
 }
 
 pub fn rest_result_not_realized_fact(target: RenderTarget) -> String {
-    v1_rt::concat(v1_rt::concat("the ".to_string(), render_target_name(target)), " target has no realization of extdeps.transports.rest RestResult: a rest operation's answered and refused arms are lowered only by the rust renderer".to_string())
+    v1_rt::concat(v1_rt::concat("the ".to_string(), render_target_name(target)), v1_rt::concat(" target has no realization of ".to_string(), v1_rt::concat(crate::v1_compiler_infer::rest_result_carrier_qualified_name(), ": a rest operation's answered and refused arms are lowered only by the rust renderer".to_string())))
 }
 
 pub fn rest_result_module_in_closure(typed: Rc<ResolvedGraph>) -> bool {
     {
-        let mut __found = false;
-        for tm in typed.modules.clone().iter().cloned() {
-            if (crate::v1_compiler_infer_env::authored_name(tm.type_env.clone(), tm.module.clone())
-                == "extdeps.transports.rest".to_string())
-            {
-                __found = true;
-                break;
+        let home = crate::v1_compiler_infer::rest_result_carrier_declaration()
+            .module_path
+            .clone();
+        {
+            let mut __found = false;
+            for tm in typed.modules.clone().iter().cloned() {
+                if (crate::v1_compiler_infer_env::authored_name(
+                    tm.type_env.clone(),
+                    tm.module.clone(),
+                ) == home.clone())
+                {
+                    __found = true;
+                    break;
+                }
             }
+            __found
         }
-        __found
     }
 }
 
@@ -6422,7 +6429,7 @@ pub fn rest_emission_refusal_fact(
         Some(rest_result_not_realized_fact(target.clone()))
     } else {
         if !result_module_in_closure.clone() {
-            Some("extdeps.transports.rest is not in the emitted closure, so the operation's RestResult has no emitted declaration: import RestResult from extdeps.transports.rest in the module that declares this service".to_string())
+            Some(v1_rt::concat(crate::v1_compiler_infer::rest_result_carrier_qualified_name(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module".to_string()))
         } else {
             std::option::Option::None
         }
