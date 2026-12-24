@@ -450,14 +450,9 @@ test fn w_direct_an_application_at_a_declaration_without_parameters_is_undecided
   }
 }
 
-test fn w_direct_an_alias_that_points_at_itself_runs_out_undecided() -> Bool {
-  let env = direct_env_with_alias(
-    module: "shc.direct",
-    name: "Loop",
-    params: [],
-    alias_rhs: direct_stamped_use_node(declaration: direct_ref(module: "shc.direct", name: "Loop"), children: 0)
-  )
-  match v1.compiler.infer_env.settled_head_from_declaration(d: direct_ref(module: "shc.direct", name: "Loop"), args: [], source_indices: empty_map(), env: env) {
+test fn w_direct_a_circle_over_two_alias_names_runs_out_undecided() -> Bool {
+  let env = direct_alias_circle_env()
+  match v1.compiler.infer_env.settled_head_from_declaration(d: direct_ref(module: "shc.direct", name: "LoopA"), args: [], source_indices: empty_map(), env: env) {
     Present { value: v1.compiler.infer_env.SettledHeadUndecided {} } => true
     _ => false
   }
@@ -913,11 +908,88 @@ test fn w_direct_one_side_written_out_and_the_other_through_fifteen_alias_steps_
 
 fn direct_self_named_alias_env() -> v1.compiler.infer_env.TypeEnv {
   direct_env_with_bindings(module: "shc.direct", bindings: [
+    direct_item_binding(name: "Hard", params: [], body: direct_named_leaf_node(name: "Hard")),
+    direct_item_binding(name: "Stub", params: [], body: direct_named_leaf_node(name: "Stub"))
+  ])
+}
+
+fn direct_self_named_binding_alias_env() -> v1.compiler.infer_env.TypeEnv {
+  direct_env_with_bindings(module: "shc.direct", bindings: [
     direct_binding(name: "Hard", params: [], connective: v1.std.core.NoConnective, fields: 0, inferred: none,
       alias_rhs: Present { value: direct_stamped_use_node(declaration: direct_ref(module: "shc.direct", name: "Hard"), children: 0) }),
     direct_binding(name: "Stub", params: [], connective: v1.std.core.NoConnective, fields: 0, inferred: none,
       alias_rhs: Present { value: direct_stamped_use_node(declaration: direct_ref(module: "shc.direct", name: "Stub"), children: 0) })
   ])
+}
+
+fn direct_alias_circle_env() -> v1.compiler.infer_env.TypeEnv {
+  direct_env_with_bindings(module: "shc.direct", bindings: [
+    direct_item_binding(name: "LoopA", params: [], body: direct_named_leaf_node(name: "LoopB")),
+    direct_item_binding(name: "LoopB", params: [], body: direct_named_leaf_node(name: "LoopA"))
+  ])
+}
+
+fn direct_named_leaf_node(name: String) -> v1.std.core.Node {
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: name,
+    span: v1.std.core.no_span(),
+    ident_span: Present { value: v1.std.core.kernel_span(name: name) },
+    children: [],
+    connective: v1.std.core.NoConnective,
+    params: [],
+    inferred: none,
+    return_cardinality: v1.std.core.Required,
+    uses: [],
+    body: none,
+    transport: none,
+    properties: [],
+    type_annotation: none,
+    is_self_recursive: false,
+    has_non_tail_self_call: false,
+    match_pattern: none,
+    module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: none,
+    expr_data: v1.std.core.NoExprData
+  }
+}
+
+fn direct_item_with_body_node(name: String, params: std.types.List<v1.std.core.Node>, body: v1.std.core.Node) -> v1.std.core.Node {
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: name,
+    span: v1.std.core.no_span(),
+    ident_span: Present { value: v1.std.core.kernel_span(name: name) },
+    children: [],
+    connective: v1.std.core.NoConnective,
+    params: params,
+    inferred: Present { value: v1.std.core.Resolved { node: body } },
+    return_cardinality: v1.std.core.Required,
+    uses: [],
+    body: none,
+    transport: none,
+    properties: [],
+    type_annotation: none,
+    is_self_recursive: false,
+    has_non_tail_self_call: false,
+    match_pattern: none,
+    module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: none,
+    expr_data: v1.std.core.NoExprData
+  }
+}
+
+fn direct_item_binding(name: String, params: std.types.List<v1.std.core.Node>, body: v1.std.core.Node) -> v1.compiler.infer_env.TypeBinding {
+  v1.compiler.infer_env.TypeBinding {
+    name: name,
+    resolved: direct_item_with_body_node(name: name, params: params, body: body),
+    provenance: std.induction.SubValueUnknown,
+    alias_rhs: none
+  }
 }
 
 fn direct_self_named_use(name: String) -> v1.std.core.Node {
@@ -937,6 +1009,15 @@ test fn w_direct_two_types_that_name_themselves_are_different() -> Bool {
   let env = direct_self_named_alias_env()
   match v1.compiler.infer_env.alias_settled_agree_verdict(left: direct_self_named_use(name: "Hard"), right: direct_self_named_use(name: "Stub"), source_indices: empty_map(), env: env, agree: (a, b, fuel) => direct_production_verdict(left: a, right: b, env: env, fuel: fuel), fuel: 16) {
     v1.compiler.infer_env.SettleHeadsDifferent {} => true
+    _ => false
+  }
+}
+
+test fn w_direct_a_type_that_names_itself_in_its_binding_body_is_the_same_as_itself() -> Bool {
+  let env = direct_self_named_binding_alias_env()
+  let hard = direct_self_named_use(name: "Hard")
+  match v1.compiler.infer_env.alias_settled_agree_verdict(left: hard, right: hard, source_indices: empty_map(), env: env, agree: (a, b, fuel) => direct_production_verdict(left: a, right: b, env: env, fuel: fuel), fuel: 16) {
+    v1.compiler.infer_env.SettleHeadsSame { argument_pairs: _ } => true
     _ => false
   }
 }
