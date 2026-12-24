@@ -6,6 +6,7 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  RunnerFixtureManifest,
   cmp_at_least,
   inline_fixture_module,
   measure_occurrences,
@@ -24,37 +25,33 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data control_source: String = "module probe_qualification_delivery_control\nimport std.types { Bool }\nimport gunbc.runner.runner_jit_perform { BoundJitCredential, JitCredentialDelivery, JitCredentialBoundToAttempt, jit_credential_delivered, receive_jit_mint }\nimport gunbc.github_effect_perform { jit_mint_performance_of_generate }\nimport gunbc.runner.runner_qualification_dispatch { CollectedQualificationRun }\nfn delivered(d: JitCredentialDelivery) -> Bool { jit_credential_delivered(delivery: d) }\n"
 
-data control_fixture_row: CompileFixtureRow =
+data control_fixture: RunnerFixtureManifest =
   single_module_fixture(source: inline_fixture_module(content: control_source))
 
-fn probe_fixture_row(name: String) -> CompileFixtureRow {
-  single_module_fixture(
-    source: tree_file_fixture_module(
-      read_from: concat(concat("dag/test/probe/", name), ".dag")
-    )
-  )
+fn probe_fixture(read_from: String) -> RunnerFixtureManifest {
+  single_module_fixture(source: tree_file_fixture_module(read_from: read_from))
 }
 
 test data a_source_that_only_names_the_carrier_forges_nothing: CompileFixtureRow =
   rows_all(rows: [
     row_located_blocking_eq(
-      fixture: control_fixture_row,
+      fixture: control_fixture,
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "BoundJitCredential",
       k: 0),
     row_blocking_classes_eq(
-      fixture: control_fixture_row,
+      fixture: control_fixture,
       classes: ["SoleConstructorViolation"],
       k: 0),
     row_blocking_classes_eq(
-      fixture: control_fixture_row,
+      fixture: control_fixture,
       classes: ["ConstructorCallAdmissionRefused"],
       k: 0),
   ])
 
 test fn a_rewrap_through_receive_jit_mint_refuses_at_its_admission() -> CompileFixtureRow {
   row_blocking_classes_at_least(
-    fixture: probe_fixture_row(name: "qualification_receive_jit_mint_rewrap_probe"),
+    fixture: probe_fixture(read_from: "dag/test/probe/qualification_receive_jit_mint_rewrap_probe.dag"),
     classes: ["ConstructorCallAdmissionRefused"],
     k: 1,
   )
@@ -62,7 +59,7 @@ test fn a_rewrap_through_receive_jit_mint_refuses_at_its_admission() -> CompileF
 
 test fn a_supplied_generate_answer_refuses_outside_the_perform_function() -> CompileFixtureRow {
   row_blocking_classes_at_least(
-    fixture: probe_fixture_row(name: "qualification_generate_answer_rewrap_probe"),
+    fixture: probe_fixture(read_from: "dag/test/probe/qualification_generate_answer_rewrap_probe.dag"),
     classes: ["ConstructorCallAdmissionRefused"],
     k: 1,
   )
@@ -70,7 +67,7 @@ test fn a_supplied_generate_answer_refuses_outside_the_perform_function() -> Com
 
 test fn a_collection_minted_outside_the_token_join_refuses_at_the_sealed_carrier() -> CompileFixtureRow {
   row_count(
-    fixture: probe_fixture_row(name: "qualification_collection_relabel_probe"),
+    fixture: probe_fixture(read_from: "dag/test/probe/qualification_collection_relabel_probe.dag"),
     selector: selector_located(
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "CollectedQualificationRun",
@@ -84,7 +81,7 @@ test fn a_collection_minted_outside_the_token_join_refuses_at_the_sealed_carrier
 
 test fn a_rewrapped_delivery_refuses_at_the_sealed_carrier() -> CompileFixtureRow {
   row_count(
-    fixture: probe_fixture_row(name: "qualification_delivery_rewrap_probe"),
+    fixture: probe_fixture(read_from: "dag/test/probe/qualification_delivery_rewrap_probe.dag"),
     selector: selector_located(
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "BoundJitCredential",

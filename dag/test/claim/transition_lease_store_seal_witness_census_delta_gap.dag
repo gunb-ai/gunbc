@@ -2,10 +2,6 @@ module test.claim.transition_lease_store_seal_witness_census_delta_gap
 
 import std.types { Bool, Int, String }
 
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict, deleted_callable_route_is_gone }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
-
 import test.claim.transition_lease_store_seal_witness {
   authored_acquired_outcome_route_source,
   authored_create_outcome_source,
@@ -19,57 +15,57 @@ import test.claim.transition_lease_store_seal_witness {
   store_beside_context_acquire_source
 }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn seal_violations(source: String, subject: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  gunbc.compile_census_probe.blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
 
-fn blocking_delta(hostile: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: closure_baseline_source), holds: holds)
+fn blocking_delta(hostile: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_delta_verdict(red: gunbc.compile_census_probe.total_blocking_census(source: hostile), control: gunbc.compile_census_probe.total_blocking_census(source: closure_baseline_source), holds: holds)
 }
 
-fn laundering_route_is_gone(source: String, deleted_callable: String) -> ProcessExit {
-  deleted_callable_route_is_gone(source: source, baseline: closure_outcomes_baseline_source, deleted_callable: deleted_callable)
+fn laundering_route_is_gone(source: String, deleted_callable: String) -> std.process.ProcessExit {
+  gunbc.compile_census_probe.deleted_callable_route_is_gone(source: source, baseline: closure_outcomes_baseline_source, deleted_callable: deleted_callable)
 }
 
-test fn no_acquire_takes_a_lease_store_beside_its_context() -> ProcessExit {
-  census_exit(blocking_delta(hostile: store_beside_context_acquire_source, holds: fn(n) { n >= 1 }))
+test fn no_acquire_takes_a_lease_store_beside_its_context() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: store_beside_context_acquire_source, holds: fn(n) { n >= 1 }))
 }
 
-test fn no_guard_is_minted_from_an_authored_create_outcome() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(
-      census: blocking_subject_census(source: authored_create_outcome_source, wanted_class: "MissingExport", wanted_subject: "lease_acquisition_from_create"),
+test fn no_guard_is_minted_from_an_authored_create_outcome() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.blocking_subject_census(source: authored_create_outcome_source, wanted_class: "MissingExport", wanted_subject: "lease_acquisition_from_create"),
       holds: fn(n) { n == 1 },
     ),
     blocking_delta(hostile: authored_create_outcome_source, holds: fn(n) { n >= 1 }),
   ])
 }
 
-test fn no_outcome_can_be_folded_into_a_held_lease() -> ProcessExit {
+test fn no_outcome_can_be_folded_into_a_held_lease() -> std.process.ProcessExit {
   laundering_route_is_gone(source: authored_acquired_outcome_route_source, deleted_callable: "transition_lease_acquire_of")
 }
 
-test fn no_outcome_from_another_store_can_be_rebound() -> ProcessExit {
+test fn no_outcome_from_another_store_can_be_rebound() -> std.process.ProcessExit {
   laundering_route_is_gone(source: foreign_outcome_rebind_route_source, deleted_callable: "transition_lease_acquire_of")
 }
 
-test fn no_outcome_can_be_folded_into_a_guard() -> ProcessExit {
+test fn no_outcome_can_be_folded_into_a_guard() -> std.process.ProcessExit {
   laundering_route_is_gone(source: authored_lease_acquired_guard_route_source, deleted_callable: "lease_acquisition_of")
 }
 
-test fn no_root_taking_acquire_resolves() -> ProcessExit {
-  census_exit(blocking_delta(hostile: root_taking_acquire_source, holds: fn(n) { n >= 1 }))
+test fn no_root_taking_acquire_resolves() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: root_taking_acquire_source, holds: fn(n) { n >= 1 }))
 }
 
-test fn a_root_is_readable_through_a_lease_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: root_out_of_store_source, holds: fn(n) { n <= 0 }))
+test fn a_root_is_readable_through_a_lease_store_today() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: root_out_of_store_source, holds: fn(n) { n <= 0 }))
 }
 
-test fn the_lawful_lease_mint_route_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_lease_mint_route_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: lawful_mint_route_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionLeaseStore"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionGuard"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionContext"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionLeaseStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionGuard"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionContext"), holds: fn(n) { n == 0 }),
   ])
 }

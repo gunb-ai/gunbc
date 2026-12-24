@@ -2,7 +2,7 @@ module test.claim.transition_lease_store_seal_witness
 
 import std.types { Bool, Int, String }
 import std.process { ProcessExit }
-import gunbc.instruments.multi_module_compile_fixture { single_module_fixture, inline_fixture_module, CompileFixtureRow }
+import gunbc.instruments.multi_module_compile_fixture { single_module_fixture, inline_fixture_module, CompileFixtureRow, RunnerFixtureManifest }
 import gunbc.instruments.multi_module_compile_fixture { row_located_blocking_eq }
 
 fn probe_importing(name: String, extra: String, body: String) -> String {
@@ -40,8 +40,8 @@ fn probe_outcomes(name: String, body: String) -> String {
   probe_outcomes_over(name: name, lease_store_extra: "", transition_extra: "", body: body)
 }
 
-fn scs_fixture(content: String) -> CompileFixtureRow {
-  single_module_fixture(fixture: inline_fixture_module(content: content))
+fn scs_fixture(content: String) -> RunnerFixtureManifest {
+  single_module_fixture(source: inline_fixture_module(content: content))
 }
 
 data closure_baseline_source: String = probe(name: "probe_transition_lease_closure_baseline", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
@@ -73,81 +73,57 @@ data lawful_mint_route_source: String = probe(name: "probe_transition_lease_lawf
 
 
 test fn a_forged_lease_store_literal_is_refused_at_compile() -> CompileFixtureRow {
-  let result = row_located_blocking_eq(
+  row_located_blocking_eq(
     fixture: scs_fixture(content: forged_store_literal_source),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "TransitionLeaseStore",
     k: 1
   )
-
-  expect_eq(actual: result.exit_code, expected: 0)
-  expect_eq(actual: result.row_count, expected: 1)
-  result
 }
 
 test fn a_forged_lease_store_cast_is_refused_at_compile() -> CompileFixtureRow {
-  let result = row_located_blocking_eq(
+  row_located_blocking_eq(
     fixture: scs_fixture(content: forged_store_cast_source),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "TransitionLeaseStore",
     k: 1
   )
-
-  expect_eq(actual: result.exit_code, expected: 0)
-  expect_eq(actual: result.row_count, expected: 1)
-  result
 }
 
 test fn a_lease_store_over_a_literal_path_is_refused_at_compile() -> CompileFixtureRow {
-  let result = row_located_blocking_eq(
+  row_located_blocking_eq(
     fixture: scs_fixture(content: literal_path_store_source),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "TransitionLeaseStore",
     k: 1
   )
-
-  expect_eq(actual: result.exit_code, expected: 0)
-  expect_eq(actual: result.row_count, expected: 1)
-  result
 }
 
 test fn a_held_lease_without_an_acquire_is_refused_at_compile() -> CompileFixtureRow {
-  let result = row_located_blocking_eq(
+  row_located_blocking_eq(
     fixture: scs_fixture(content: forged_held_source),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "TransitionLeaseHeld",
     k: 1
   )
-
-  expect_eq(actual: result.exit_code, expected: 0)
-  expect_eq(actual: result.row_count, expected: 1)
-  result
 }
 
 test fn a_guard_without_a_held_lease_is_refused_at_compile() -> CompileFixtureRow {
-  let result = row_located_blocking_eq(
+  row_located_blocking_eq(
     fixture: scs_fixture(content: forged_guard_source),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "TransitionGuard",
     k: 1
   )
-
-  expect_eq(actual: result.exit_code, expected: 0)
-  expect_eq(actual: result.row_count, expected: 1)
-  result
 }
 
 test fn a_guard_carrying_another_instances_hold_is_refused_at_compile() -> CompileFixtureRow {
-  let result = row_located_blocking_eq(
+  row_located_blocking_eq(
     fixture: scs_fixture(content: crossed_hold_guard_source),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "TransitionGuard",
     k: 1
   )
-
-  expect_eq(actual: result.exit_code, expected: 0)
-  expect_eq(actual: result.row_count, expected: 1)
-  result
 }
 
 data authored_acquired_outcome_route_source: String = probe_outcomes_over(name: "probe_transition_lease_authored_acquired_outcome", lease_store_extra: ", transition_lease_acquire_of", transition_extra: "", body: "fn f(s: TransitionLeaseStore, k: DurableHoldSlotKey, o: DurableHoldOwnerRef, g: CasGeneration) -> TransitionLeaseAcquire {\n  transition_lease_acquire_of(store: s, outcome: FileHoldAcquired { slot_key: k, owner: o, generation: g })\n}\n")
