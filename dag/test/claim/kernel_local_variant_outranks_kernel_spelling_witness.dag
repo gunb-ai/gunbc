@@ -112,29 +112,10 @@ fn klv_exactly_one_bound_to_kernel(tree: v2.compiler.resolve.ResolvedTree) -> Bo
     }
 }
 
-fn klv_exactly_one_and_not_bound_to_prefix(tree: v2.compiler.resolve.ResolvedTree, prefix: v2.std.qualified_name.QualifiedName) -> Bool {
-  let records = klv_unit_reference_records(tree: tree)
-  std.algebra.length(xs: records) == 1
-    && match records {
-      std.algebra.Cons { head: rec, tail: _ } =>
-        match v2.compiler.resolve.resolved_declaration_path(binding: rec.binding) {
-          std.optional.Present { value: bound } =>
-            std.algebra.length(xs: prefix) > std.algebra.length(xs: bound)
-              || !klv_prefix_matches(candidate: bound, prefix: prefix, index: 0)
-          std.optional.Absent => true
-        }
-      _ => false
-    }
-}
-
-fn klv_prefix_matches(candidate: v2.std.qualified_name.QualifiedName, prefix: v2.std.qualified_name.QualifiedName, index: Int) -> Bool {
-  match std.algebra.list_at_optional(xs: prefix, index: index) {
-    std.optional.Absent => true
-    std.optional.Present { value: want } =>
-      match std.algebra.list_at_optional(xs: candidate, index: index) {
-        std.optional.Absent => false
-        std.optional.Present { value: have } => v2.std.node.symbol_eq(a: have, b: want) && klv_prefix_matches(candidate: candidate, prefix: prefix, index: index + 1)
-      }
+fn klv_refuses_with<T>(o: v2.std.diagnostic.Outcome<T>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
@@ -154,16 +135,22 @@ test fn own_top_level_type_named_unit_binds_to_it() -> Bool {
 
 test fn another_modules_variant_unit_is_not_taken_as_own() -> Bool {
   match klv_accepted_tree(o: klv_program_two(first: klv_foreign_variant_provider, first_id: ^klv_d2_read, second: klv_foreign_variant_host, second_id: ^klv_d3_read, second_path: "src/v2/test/fixture/kernel_local_variant/foreign_variant.dag")) {
-    std.optional.Present { value: tree } =>
-      klv_exactly_one_bound_to_kernel(tree: tree)
-        && klv_exactly_one_and_not_bound_to_prefix(tree: tree, prefix: [^v2, ^test, ^klv_d2])
+    std.optional.Present { value: tree } => klv_exactly_one_bound_to_kernel(tree: tree)
     std.optional.Absent => false
   }
 }
 
-test fn bare_unit_in_type_position_beside_own_variant_stays_kernels() -> Bool {
-  match klv_accepted_tree(o: klv_program_one(host: klv_type_position_host, host_id: ^klv_e_read, host_path: "src/v2/test/fixture/kernel_local_variant/type_position.dag")) {
-    std.optional.Present { value: tree } => klv_exactly_one_bound_to_kernel(tree: tree)
-    std.optional.Absent => false
+test fn bare_unit_in_type_position_beside_own_variant_refuses_by_category() -> Bool {
+  klv_refuses_with(o: klv_program_one(host: klv_type_position_host, host_id: ^klv_e_read, host_path: "src/v2/test/fixture/kernel_local_variant/type_position.dag"), reason: ^resolve_reason_reference_category_mismatch)
+}
+
+test fn a_truly_foreign_kernel_spelling_path_still_refuses() -> Bool {
+  match v2.compiler.resolve.resolve_kernel_type_reading(identity: ^Unit, path: [^v2, ^test, ^other, ^Unit], declared_here: false) {
+    v2.compiler.resolve.KernelSpellingForeignDeclaration =>
+      match v2.compiler.resolve.resolve_kernel_type_reading(identity: ^Unit, path: [^v2, ^test, ^other, ^Unit], declared_here: true) {
+        v2.compiler.resolve.NotAKernelTypeReading => true
+        _ => false
+      }
+    _ => false
   }
 }
