@@ -1704,6 +1704,28 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         "FileRefusalAtInvariant" => format!("<invariant {}>", field("invariant")?),
         "FileRefusalAtDeclaration" => format!("<declaration {}>", field("declaration")?),
         "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
+        "FileRefusalAtOtherFileLine" => format!(
+            "<other-file {} at {}:{}>",
+            field("file")?,
+            field("line")?,
+            field("byte_column")?
+                .get("value")
+                .ok_or_else(|| format!("FileRefusalAtOtherFileLine byte_column carries no value: {at}"))?
+        ),
+        "FileRefusalAtOccurrenceSynthetic" => "<occurrence-synthetic>".to_string(),
+        "FileRefusalAtOccurrenceUnowned" => format!(
+            "<occurrence-unowned {}>",
+            field("occurrence")?
+                .get("value")
+                .ok_or_else(|| format!("FileRefusalAtOccurrenceUnowned occurrence carries no value: {at}"))?
+        ),
+        "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", field("file")?),
+        "FileRefusalAtSpanNotRecorded" => format!(
+            "<span-not-recorded {}>",
+            field("occurrence")?
+                .get("value")
+                .ok_or_else(|| format!("FileRefusalAtSpanNotRecorded occurrence carries no value: {at}"))?
+        ),
         other => return Err(format!("unknown file refusal locus variant {other}: {at}")),
     })
 }
@@ -5953,6 +5975,90 @@ mod tests {
         assert!(cause.contains("carries no head"), "got: {cause}");
         // An arm the vocabulary does not declare is a decoder refusal, never a blank position.
         assert!(file_refusal_at_text(&serde_json::json!({"_variant": "Somewhere"})).is_err());
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_other_file_line_with_its_column() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": 7,
+            "byte_column": { "value": 3 }
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the owner's line"),
+            "<other-file b.dag at 7:3>"
+        );
+        let bare = serde_json::json!({
+            "_variant": "FileRefusalAtOtherFileLine",
+            "file": "b.dag",
+            "line": 7,
+            "byte_column": 3
+        });
+        assert!(file_refusal_at_text(&bare)
+            .unwrap_err()
+            .contains("byte_column carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_synthetic_occurrence_and_refuses_a_nearer_name() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtOccurrenceSynthetic" });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("renders the synthetic answer"),
+            "<occurrence-synthetic>"
+        );
+        let near = serde_json::json!({ "_variant": "FileRefusalAtSynthetic" });
+        assert!(file_refusal_at_text(&near)
+            .unwrap_err()
+            .contains("unknown file refusal locus variant"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_unowned_occurrence_by_its_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": { "value": 7 }
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the occurrence"),
+            "<occurrence-unowned 7>"
+        );
+        let unbranded = serde_json::json!({
+            "_variant": "FileRefusalAtOccurrenceUnowned",
+            "occurrence": 7
+        });
+        assert!(file_refusal_at_text(&unbranded)
+            .unwrap_err()
+            .contains("occurrence carries no value"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_file_not_absorbed_and_refuses_without_its_file() {
+        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag" });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the unread file"),
+            "<file-not-absorbed b.dag>"
+        );
+        let nameless = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed" });
+        assert!(file_refusal_at_text(&nameless)
+            .unwrap_err()
+            .contains("carries no file"));
+    }
+
+    #[test]
+    fn file_refusal_at_text_renders_span_not_recorded_by_its_number() {
+        let at = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": { "value": 4 }
+        });
+        assert_eq!(
+            file_refusal_at_text(&at).expect("names the unrecorded span's occurrence"),
+            "<span-not-recorded 4>"
+        );
+        let nameless = serde_json::json!({ "_variant": "FileRefusalAtSpanNotRecorded" });
+        assert!(file_refusal_at_text(&nameless)
+            .unwrap_err()
+            .contains("carries no occurrence"));
     }
 
     /// ACCEPTED FILES' ADVISORIES ARE DECODED BY IDENTITY AND COUNTED. Two accepted files, one
