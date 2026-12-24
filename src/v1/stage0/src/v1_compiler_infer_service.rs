@@ -9,7 +9,7 @@ use self::ServiceEndpointSupply::*;
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 pub use crate::std_types::SourceSpan;
-pub use crate::v1_compiler_infer_items::{ItemInfo, TypedModule};
+pub use crate::v1_compiler_infer_items::{ItemInfo, ReachedResource, TypedModule};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CallSemantics::*;
@@ -426,6 +426,43 @@ pub fn build_module_callees(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Vec<Rc<Modu
     })
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ResourceAccum {
+    pub seen: Rc<HashMap<String, bool>>,
+    pub result: Rc<Vec<Rc<crate::v1_compiler_infer_items::ReachedResource>>>,
+}
+
+pub fn merge_reached_resources(
+    existing: Rc<Vec<Rc<ReachedResource>>>,
+    extra: Rc<Vec<Rc<ReachedResource>>>,
+) -> Rc<Vec<Rc<ReachedResource>>> {
+    {
+        let seeded = Rc::new(ResourceAccum {
+            seen: existing.iter().cloned().fold(
+                v1_rt::rc_empty_map::<String, bool>(),
+                |seen: Rc<HashMap<String, bool>>, e: Rc<ReachedResource>| {
+                    v1_rt::rc_map_insert(seen, e.key.clone(), true)
+                },
+            ),
+            result: existing.clone(),
+        });
+        let merged = extra.iter().cloned().fold(
+            seeded.clone(),
+            |acc: Rc<ResourceAccum>, e: Rc<ReachedResource>| {
+                if crate::v1_compiler_infer_types::emit_map_has(acc.seen.clone(), e.key.clone()) {
+                    acc.clone()
+                } else {
+                    Rc::new(ResourceAccum {
+                        seen: v1_rt::rc_map_insert(acc.seen.clone(), e.key.clone(), true),
+                        result: v1_rt::rc_list_push(acc.result.clone(), e.clone()),
+                    })
+                }
+            },
+        );
+        merged.result.clone()
+    }
+}
+
 pub fn expand_transitive_services_once(
     module_callees: Rc<Vec<Rc<ModuleCallees>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -450,6 +487,16 @@ let extra = Rc::new({ let mut __result = Vec::new(); for edge in called.iter().c
     crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
 }).iter().cloned()); } __result });
+let extra_resources = Rc::new({ let mut __result = Vec::new(); for edge in called.iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
+    crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, .. } => match v1_rt::map_get(&reg2, crate::v1_std_core::callable_identity(callee_identity.clone())) {
+    Some(callee_info) => callee_info.reached_resources.clone(),
+    std::option::Option::None => Rc::new(vec![]),
+},
+    crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
+}).iter().cloned()); } __result });
 let seeded = Rc::new(UniqueAccum {
     seen: info.service_names.clone().iter().cloned().fold(v1_rt::rc_empty_map::<String, bool>(), |seen: Rc<HashMap<String, bool>>, svc: String| v1_rt::rc_map_insert(seen, svc.clone(), true)),
     result: info.service_names.clone(),
@@ -462,7 +509,8 @@ let merged = extra.iter().cloned().fold(seeded.clone(), |acc: Rc<UniqueAccum>, s
     result: v1_rt::rc_list_push(acc.result.clone(), svc.clone()),
 })
                     }).result.clone();
-let same_count = ((merged.clone().len() as i64) == (info.service_names.clone().len() as i64));
+let merged_resources = merge_reached_resources(info.reached_resources.clone(), extra_resources.clone());
+let same_count = (((merged.clone().len() as i64) == (info.service_names.clone().len() as i64)) && ((merged_resources.clone().len() as i64) == (info.reached_resources.clone().len() as i64)));
 if same_count.clone() {
                         reg2.clone()
                     } else {
@@ -472,6 +520,7 @@ if same_count.clone() {
     kind: info.kind.clone(),
     service_names: merged.clone(),
     resource_requirements: info.resource_requirements.clone(),
+    reached_resources: merged_resources.clone(),
     params: info.params.clone(),
     is_self_recursive: info.is_self_recursive.clone(),
     has_non_tail_self_call: info.has_non_tail_self_call.clone(),
@@ -491,6 +540,18 @@ pub fn total_service_count(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
         .cloned()
         .fold(0, |acc: i64, info: Rc<ItemInfo>| {
             v1_rt::int_add(acc, (info.service_names.clone().len() as i64))
+        })
+}
+
+pub fn total_effect_count(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
+    Rc::new(v1_rt::map_values(&registry))
+        .iter()
+        .cloned()
+        .fold(0, |acc: i64, info: Rc<ItemInfo>| {
+            v1_rt::int_add(
+                v1_rt::int_add(acc, (info.service_names.clone().len() as i64)),
+                (info.reached_resources.clone().len() as i64),
+            )
         })
 }
 
@@ -611,11 +672,11 @@ pub fn expand_transitive_services_loop(
             let mut remaining_passes = __tco_loop_remaining_passes;
             #[allow(unused_mut)]
             let mut before = __tco_loop_before;
-            let next = expand_transitive_services_once(module_callees.clone(), registry.clone());
-            let after = total_service_count(next.clone());
+            let next = expand_transitive_services_once(module_callees.clone(), registry);
+            let after = total_effect_count(next.clone());
             if (before.clone() == after.clone()) {
                 break Rc::new(ServiceEffectAnalysis::EffectsComplete {
-                    registry: registry.clone(),
+                    registry: next.clone(),
                 });
             } else {
                 if (remaining_passes.clone() <= 1) {
@@ -648,25 +709,17 @@ pub fn expand_transitive_services_loop(
 pub fn expansion_pass_bound(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
     {
         let item_count = (Rc::new(v1_rt::map_keys(&registry)).len() as i64);
-        let distinct_service_keys = Rc::new(v1_rt::map_keys(&registry)).iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |acc: Rc<HashMap<String, bool>>, key: String| match v1_rt::map_get(
-                &registry,
-                key.clone(),
-            ) {
-                Some(info) => info.service_names.clone().iter().cloned().fold(
-                    acc.clone(),
-                    |inner: Rc<HashMap<String, bool>>, svc: String| {
-                        v1_rt::rc_map_insert(inner, svc.clone(), true)
-                    },
-                ),
-                std::option::Option::None => acc.clone(),
-            },
-        );
+        let distinct_effect_keys = Rc::new(v1_rt::map_keys(&registry)).iter().cloned().fold(v1_rt::rc_empty_map::<String, bool>(), |acc: Rc<HashMap<String, bool>>, key: String| match v1_rt::map_get(&registry, key.clone()) {
+    Some(info) => {
+            let with_services = info.service_names.clone().iter().cloned().fold(acc.clone(), |inner: Rc<HashMap<String, bool>>, svc: String| v1_rt::rc_map_insert(inner, svc.clone(), true));
+info.reached_resources.clone().iter().cloned().fold(with_services.clone(), |inner: Rc<HashMap<String, bool>>, e: Rc<crate::v1_compiler_infer_items::ReachedResource>| v1_rt::rc_map_insert(inner, v1_rt::concat("r:".to_string(), e.key.clone()), true))
+},
+    std::option::Option::None => acc.clone(),
+});
         v1_rt::int_add(
             v1_rt::int_mul(
                 item_count.clone(),
-                (Rc::new(v1_rt::map_keys(&distinct_service_keys)).len() as i64),
+                (Rc::new(v1_rt::map_keys(&distinct_effect_keys)).len() as i64),
             ),
             1,
         )
@@ -687,7 +740,7 @@ pub fn expand_transitive_services(
             module_callees.clone(),
             registry.clone(),
             expansion_pass_bound(registry.clone()),
-            total_service_count(registry.clone()),
+            total_effect_count(registry.clone()),
         );
         match (*closed.clone()).clone() {
             crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete {

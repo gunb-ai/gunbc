@@ -1,0 +1,50 @@
+module gunbc.integration_concern.the_interpreter_answers_demand_purity_from_declared_clauses_while_the_effect_join_holds_the_analysis
+
+
+data the_interpreter_answers_demand_purity_from_declared_clauses_while_the_effect_join_holds_the_analysis: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "the_interpreter_answers_demand_purity_from_declared_clauses_while_the_effect_join_holds_the_analysis",
+  kind: gunbc.integration_concern.SuspectedFork {
+    authorities: gunbc.integration_concern.DistinctAuthorities {
+      first: std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "demand_share_reach"),
+      second: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "expand_transitive_services"),
+      rest: [
+        std.decl_ref.decl_ref(module_path: "std.demand_occurrence", decl_name: "PurityEvidence"),
+        std.decl_ref.decl_ref(module_path: "v1.compiler.infer_items", decl_name: "ItemInfo"),
+      ],
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "demand_share_reach"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "std.demand_occurrence", decl_name: "PurityEvidence"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "expand_transitive_services_once"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer_items", decl_name: "reached_resources_declared_frontier_trigger"),
+    ],
+  },
+  question: "Which authority answers whether a repeated direct call is effect-free enough to share? The interpreter's demand_share_reach walk answers it from the parsed declaration's uses and effects clauses, so a function with no uses clause is answered pure however deep a resource its callees reach; the compiler's effect join answers the same question from the analysed row, whose status is EffectsComplete or EffectsIncomplete and whose reached_resources carries the transitive reach. Can the sharing decision read the analysed row, so a helper that reaches a resource through a callee is not shared as pure and a caller whose callee is a callable value is never shared?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "460fdda6f4780a30d21a2ca0b460a9b7c7be172e",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "demand_share_reach") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "expand_transitive_services_once") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "std.demand_occurrence", decl_name: "PurityEvidence") },
+        ],
+      },
+      account: "Read at 460fdda6f4780a30d21a2ca0b460a9b7c7be172e. The interpreter's sharing walk takes its purity answer from the parsed declaration: src/v1/stage0/src/v1_interpreter.rs:13691 returns pure when fn_node.uses.is_empty() and :6878 treats a non-empty uses clause as the effect witness, so the answer is the declared syntax, never the analysed row. The same revision's expand_transitive_services_once copies each item's resource_requirements unchanged, so a resource a callee reaches is absent from the helper's row and the two authorities disagree exactly on the helper. std.demand_occurrence PurityEvidence is the typed answer the sharing decision carries, and it is the named consumer of the reach the effect join now publishes. No misshare was witnessed: the fork is in the two answers, not in an observed wrong memo.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.ExistingHome { model: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_service", decl_name: "expand_transitive_services") },
+    preserve: [
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "v1_interpreter", decl_name: "demand_share_reach"),
+        control: std.optional.Absent,
+        statement: "the interpreter keeps answering demand sharing from the declared clauses while the reach field has no reader, so this row records the fork and changes no interpreter behaviour",
+      },
+    ],
+    next: gunbc.guarantee_stall.climbs_when(capability: "the sharing decision reads the analysed row's status and reached_resources instead of the declared clauses, an undetermined caller never shares, and the closure this adds to the interpreter's subject is admitted within its time and memory budgets"),
+  },
+}

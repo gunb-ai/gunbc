@@ -14,6 +14,7 @@ fn info(name: String, services: std.types.List<String>) -> v1.compiler.infer_ite
     kind: v1.compiler.infer_items.FnItem,
     service_names: services,
     resource_requirements: [],
+    reached_resources: [],
     params: [],
     is_self_recursive: false,
     has_non_tail_self_call: false
@@ -136,4 +137,242 @@ test fn two_pass_budget_reports_the_last_pass_delta_not_the_total() -> Bool {
 test fn three_pass_budget_is_enough_and_completes() -> Bool {
   let r = run(rows: chain_rows(), items: chain_items(), passes: 3)
   is_complete(r) && services_in(analysis: r, name: "a") == ["S"]
+}
+
+fn ident_in(module: String, name: String) -> v1.std.core.DeclaredCallableIdentity {
+  v1.std.core.DeclaredCallableIdentity { owner_module_path: module, decl_name: name }
+}
+
+fn resource_node(name: String) -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: v1.std.core.no_span(), ident_span: v1.std.core.no_span(), children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+}
+
+fn requirement(binding: String, resource: String) -> v1.compiler.infer_items.ResourceRequirement {
+  v1.compiler.infer_items.ResourceRequirement { binding_name: binding, resource: resource_node(name: resource) }
+}
+
+fn row(module: String, name: String, services: std.types.List<String>, resources: std.types.List<v1.compiler.infer_items.ResourceRequirement>) -> v1.compiler.infer_items.ItemInfo {
+  v1.compiler.infer_items.ItemInfo {
+    name: name,
+    module_name: module,
+    kind: v1.compiler.infer_items.FnItem,
+    service_names: services,
+    resource_requirements: resources,
+    reached_resources: v1.compiler.infer_items.reached_resources_of(requirements: resources, owner_module: module),
+    params: [],
+    is_self_recursive: false,
+    has_non_tail_self_call: false
+  }
+}
+
+fn registry_keyed(rows: std.types.List<v1.compiler.infer_items.ItemInfo>) -> Map<String, v1.compiler.infer_items.ItemInfo> {
+  rows |> fold(init: empty_map(), f: (acc, r) =>
+    map_insert(acc, v1.std.core.callable_identity(id: ident_in(module: r.module_name, name: r.name)), r)
+  )
+}
+
+fn callees(module: String, name: String, edges: std.types.List<v1.compiler.infer_service.CalleeEdge>) -> v1.compiler.infer_service.ItemCallees {
+  v1.compiler.infer_service.ItemCallees { item_identity: ident_in(module: module, name: name), has_body: true, called: edges }
+}
+
+fn resolved_edge(module: String, name: String) -> v1.compiler.infer_service.CalleeEdge {
+  v1.compiler.infer_service.ResolvedCallee { identity: ident_in(module: module, name: name), call_site: v1.std.core.no_span() }
+}
+
+fn analysis_registry(analysis: v1.compiler.infer_service.ServiceEffectAnalysis) -> Map<String, v1.compiler.infer_items.ItemInfo> {
+  match analysis {
+    v1.compiler.infer_service.EffectsComplete { registry: r } => r
+    v1.compiler.infer_service.EffectsIncomplete { partial: p, causes: _ } => p
+  }
+}
+
+fn reached_names_in(analysis: v1.compiler.infer_service.ServiceEffectAnalysis, module: String, name: String) -> std.types.List<String> {
+  match map_get(analysis_registry(analysis: analysis), v1.std.core.callable_identity(id: ident_in(module: module, name: name))) {
+    Present { value: r } => r.reached_resources |> map(e => e.requirement.resource.name)
+    Absent => ["<absent>"]
+  }
+}
+
+fn declared_names_in(analysis: v1.compiler.infer_service.ServiceEffectAnalysis, module: String, name: String) -> std.types.List<String> {
+  match map_get(analysis_registry(analysis: analysis), v1.std.core.callable_identity(id: ident_in(module: module, name: name))) {
+    Present { value: r } => r.resource_requirements |> map(rr => rr.resource.name)
+    Absent => ["<absent>"]
+  }
+}
+
+fn service_names_in(analysis: v1.compiler.infer_service.ServiceEffectAnalysis, module: String, name: String) -> std.types.List<String> {
+  match map_get(analysis_registry(analysis: analysis), v1.std.core.callable_identity(id: ident_in(module: module, name: name))) {
+    Present { value: r } => r.service_names
+    Absent => ["<absent>"]
+  }
+}
+
+fn run_rows(rows: std.types.List<v1.compiler.infer_items.ItemInfo>, items: std.types.List<v1.compiler.infer_service.ItemCallees>, passes: Int) -> v1.compiler.infer_service.ServiceEffectAnalysis {
+  let reg = registry_keyed(rows: rows)
+  v1.compiler.infer_service.expand_transitive_services_loop(
+    module_callees: [v1.compiler.infer_service.ModuleCallees { items: items }],
+    registry: reg,
+    remaining_passes: passes,
+    before: v1.compiler.infer_service.total_service_count(registry: reg)
+  )
+}
+
+fn clock_chain_rows() -> std.types.List<v1.compiler.infer_items.ItemInfo> {
+  [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.mid", name: "f1", services: [], resources: []),
+    row(module: "specimen.leaf", name: "f2", services: [], resources: [requirement(binding: "clk", resource: "specimen.Clock")]),
+  ]
+}
+
+fn clock_chain_items() -> std.types.List<v1.compiler.infer_service.ItemCallees> {
+  [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.mid", name: "f1")]),
+    callees(module: "specimen.mid", name: "f1", edges: [resolved_edge(module: "specimen.leaf", name: "f2")]),
+    callees(module: "specimen.leaf", name: "f2", edges: []),
+  ]
+}
+
+test fn resource_reaches_the_top_through_one_helper_across_modules() -> Bool {
+  let r = run_rows(rows: clock_chain_rows(), items: clock_chain_items(), passes: 10)
+  is_complete(r)
+    && reached_names_in(analysis: r, module: "specimen.mid", name: "f1") == ["specimen.Clock"]
+    && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Clock"]
+}
+
+test fn resource_reaches_the_top_through_two_helpers_across_modules() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.mid1", name: "f1", services: [], resources: []),
+    row(module: "specimen.mid2", name: "f2", services: [], resources: []),
+    row(module: "specimen.leaf", name: "f3", services: [], resources: [requirement(binding: "clk", resource: "specimen.Clock")]),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.mid1", name: "f1")]),
+    callees(module: "specimen.mid1", name: "f1", edges: [resolved_edge(module: "specimen.mid2", name: "f2")]),
+    callees(module: "specimen.mid2", name: "f2", edges: [resolved_edge(module: "specimen.leaf", name: "f3")]),
+    callees(module: "specimen.leaf", name: "f3", edges: []),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r)
+    && reached_names_in(analysis: r, module: "specimen.mid2", name: "f2") == ["specimen.Clock"]
+    && reached_names_in(analysis: r, module: "specimen.mid1", name: "f1") == ["specimen.Clock"]
+    && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Clock"]
+}
+
+test fn a_helper_declaring_the_same_resource_gains_no_second_requirement() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: [requirement(binding: "clk", resource: "specimen.Clock")]),
+    row(module: "specimen.leaf", name: "f1", services: [], resources: [requirement(binding: "clk", resource: "specimen.Clock")]),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.leaf", name: "f1")]),
+    callees(module: "specimen.leaf", name: "f1", edges: []),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r) && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.Clock"]
+}
+
+test fn an_effect_free_chain_stays_complete_with_no_effects() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.mid", name: "f1", services: [], resources: []),
+    row(module: "specimen.leaf", name: "f2", services: [], resources: []),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.mid", name: "f1")]),
+    callees(module: "specimen.mid", name: "f1", edges: [resolved_edge(module: "specimen.leaf", name: "f2")]),
+    callees(module: "specimen.leaf", name: "f2", edges: []),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r) && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == [] && service_names_in(analysis: r, module: "specimen.top", name: "f0") == []
+}
+
+fn call_site_marker() -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "specimen/callsite.dag", start: 41, end: 57 }
+}
+
+fn causes_of(items: std.types.List<v1.compiler.infer_service.ItemCallees>, rows: std.types.List<v1.compiler.infer_items.ItemInfo>) -> std.types.List<v1.compiler.infer_service.EffectIncompleteness> {
+  v1.compiler.infer_service.unjoinable_callee_edges(
+    module_callees: [v1.compiler.infer_service.ModuleCallees { items: items }],
+    registry: registry_keyed(rows: rows)
+  )
+}
+
+test fn a_function_value_call_records_the_caller_undetermined_at_its_call_site() -> Bool {
+  let rows = [row(module: "specimen.top", name: "f0", services: [], resources: [])]
+  let items = [callees(module: "specimen.top", name: "f0", edges: [v1.compiler.infer_service.FunctionValueCallee { call_site: call_site_marker() }])]
+  let causes = causes_of(items: items, rows: rows)
+  match causes |> first {
+    Present { value: c } =>
+      match c {
+        v1.compiler.infer_service.FunctionValueEffectsUnresolved { caller: caller, call_site: site } =>
+          causes |> count == 1 && caller.owner_module_path == "specimen.top" && caller.decl_name == "f0" && site.file == "specimen/callsite.dag" && site.start == 41
+        _ => false
+      }
+    Absent => false
+  }
+}
+
+test fn a_parameter_call_records_the_caller_undetermined_naming_the_binding() -> Bool {
+  let rows = [row(module: "specimen.top", name: "f0", services: [], resources: [])]
+  let items = [callees(module: "specimen.top", name: "f0", edges: [v1.compiler.infer_service.LocalBindingCallee { name: "handler", call_site: call_site_marker() }])]
+  let causes = causes_of(items: items, rows: rows)
+  match causes |> first {
+    Present { value: c } =>
+      match c {
+        v1.compiler.infer_service.LocalBindingEffectsUnresolved { caller: caller, name: n, call_site: site } =>
+          causes |> count == 1 && caller.decl_name == "f0" && n == "handler" && site.start == 41
+        _ => false
+      }
+    Absent => false
+  }
+}
+
+test fn a_callable_call_row_is_a_lower_bound_not_proof_of_purity() -> Bool {
+  let rows = [row(module: "specimen.top", name: "f0", services: [], resources: [])]
+  let items = [callees(module: "specimen.top", name: "f0", edges: [v1.compiler.infer_service.FunctionValueCallee { call_site: call_site_marker() }])]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  reached_names_in(analysis: r, module: "specimen.top", name: "f0") == []
+    && service_names_in(analysis: r, module: "specimen.top", name: "f0") == []
+    && causes_of(items: items, rows: rows) |> count == 1
+}
+
+test fn a_reached_resource_stays_out_of_the_declared_field() -> Bool {
+  let r = run_rows(rows: clock_chain_rows(), items: clock_chain_items(), passes: 10)
+  is_complete(r)
+    && declared_names_in(analysis: r, module: "specimen.top", name: "f0") == []
+    && declared_names_in(analysis: r, module: "specimen.mid", name: "f1") == []
+    && declared_names_in(analysis: r, module: "specimen.leaf", name: "f2") == ["specimen.Clock"]
+    && reached_names_in(analysis: r, module: "specimen.leaf", name: "f2") == ["specimen.Clock"]
+}
+
+test fn two_same_named_resources_in_different_modules_both_reach_the_caller() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.left", name: "f1", services: [], resources: [requirement(binding: "clk", resource: "specimen.left.Clock")]),
+    row(module: "specimen.right", name: "f2", services: [], resources: [requirement(binding: "clk", resource: "specimen.right.Clock")]),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.left", name: "f1"), resolved_edge(module: "specimen.right", name: "f2")]),
+    callees(module: "specimen.left", name: "f1", edges: []),
+    callees(module: "specimen.right", name: "f2", edges: []),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r) && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["specimen.left.Clock", "specimen.right.Clock"]
+}
+
+test fn two_bare_named_resources_from_different_modules_are_not_merged() -> Bool {
+  let rows = [
+    row(module: "specimen.top", name: "f0", services: [], resources: []),
+    row(module: "specimen.left", name: "f1", services: [], resources: [requirement(binding: "clk", resource: "Clock")]),
+    row(module: "specimen.right", name: "f2", services: [], resources: [requirement(binding: "clk", resource: "Clock")]),
+  ]
+  let items = [
+    callees(module: "specimen.top", name: "f0", edges: [resolved_edge(module: "specimen.left", name: "f1"), resolved_edge(module: "specimen.right", name: "f2")]),
+    callees(module: "specimen.left", name: "f1", edges: []),
+    callees(module: "specimen.right", name: "f2", edges: []),
+  ]
+  let r = run_rows(rows: rows, items: items, passes: 10)
+  is_complete(r) && reached_names_in(analysis: r, module: "specimen.top", name: "f0") == ["Clock", "Clock"]
 }

@@ -37639,6 +37639,10 @@ pub fn build_item_info(
                         )
                     },
                     resource_requirements: requirements.clone(),
+                    reached_resources: crate::v1_compiler_infer_items::reached_resources_of(
+                        requirements.clone(),
+                        module_name.clone(),
+                    ),
                     params: item.params.clone(),
                     is_self_recursive: if (item.body.clone() == std::option::Option::None) {
                         false
@@ -37667,6 +37671,10 @@ pub fn build_item_info(
                 kind: kind.clone(),
                 service_names: Rc::new(vec![]),
                 resource_requirements: requirements.clone(),
+                reached_resources: crate::v1_compiler_infer_items::reached_resources_of(
+                    requirements.clone(),
+                    module_name.clone(),
+                ),
                 params: item.params.clone(),
                 is_self_recursive: false,
                 has_non_tail_self_call: false,

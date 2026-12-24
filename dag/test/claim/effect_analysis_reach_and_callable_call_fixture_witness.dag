@@ -1,0 +1,75 @@
+module test.claim.effect_analysis_reach_and_callable_call_fixture_witness
+
+
+data undeclared_reach_std_resources_source: String = "module std.resources\nresource Clock {\n  kind: Observation\n  mode: Read\n  acquire {}\n  release {}\n}\n"
+
+data undeclared_reach_leaf_source: String = "module setsw.reachleaf\nfn reach_leaf(tag: String) -> String\n  uses clk: std.resources.Clock\n{ tag }\n"
+
+data undeclared_reach_mid_source: String = "module setsw.reachmid\nimport setsw.reachleaf { reach_leaf }\nfn reach_mid(tag: String) -> String { reach_leaf(tag: tag) }\n"
+
+data undeclared_reach_top_source: String = "module setsw.reachtop\nimport setsw.reachmid { reach_mid }\nfn reach_top(tag: String) -> String { reach_mid(tag: tag) }\n"
+
+data callable_call_source: String = "module setsw.callable\nfn apply_handler(handler: fn(String) -> String, tag: String) -> String { handler(tag) }\nfn shout(tag: String) -> String { tag }\nfn callable_top(tag: String) -> String { apply_handler(handler: shout, tag: tag) }\n"
+
+fn undeclared_reach_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/resources.dag", undeclared_reach_std_resources_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/reachleaf.dag", undeclared_reach_leaf_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/reachmid.dag", undeclared_reach_mid_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/reachtop.dag", undeclared_reach_top_source),
+    ],
+    "setsw/reachtop.dag"
+  )
+}
+
+fn callable_call_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/callable.dag", callable_call_source)],
+    "setsw/callable.dag"
+  )
+}
+
+test fn an_undeclared_resource_reach_through_a_helper_is_located_at_the_helper_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: [
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+      fixture: undeclared_reach_manifest(),
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
+        emitted_file: "src/setsw_reachmid.rs",
+        includes: ["call to reach_leaf requires resource clk that the calling declaration does not establish"],
+        excludes: []
+      )
+    ),
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+      fixture: undeclared_reach_manifest(),
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
+        emitted_file: "src/setsw_reachtop.rs",
+        includes: ["reach_mid(tag)"],
+        excludes: ["requires resource clk"]
+      )
+    ),
+  ])
+}
+
+test fn a_callable_valued_call_emits_without_refusing() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    callable_call_manifest(),
+    "src/setsw_callable.rs",
+    ["fn apply_handler(", "fn callable_top("],
+    ["compile_error!"]
+  )
+}
+
+test fn a_callable_valued_call_records_an_incomplete_effect_summary() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: callable_call_manifest(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
+      diagnostic_class: "EffectSummaryIncompleteAtFunctionValue",
+      subject_name: "setsw.callable.apply_handler",
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}

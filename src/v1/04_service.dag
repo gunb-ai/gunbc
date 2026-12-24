@@ -170,6 +170,23 @@ fn build_module_callees(modules: List<v1.compiler.infer_items.TypedModule>) -> L
   )
 }
 
+type ResourceAccum {
+  seen: Map<String, Bool>
+  result: List<v1.compiler.infer_items.ReachedResource>
+}
+
+fn merge_reached_resources(existing: List<v1.compiler.infer_items.ReachedResource>, extra: List<v1.compiler.infer_items.ReachedResource>) -> List<v1.compiler.infer_items.ReachedResource> {
+  let seeded = ResourceAccum {
+    seen: existing |> fold(init: empty_map(), f: (seen, e) => map_insert(seen, e.key, true)),
+    result: existing
+  }
+  let merged = extra |> fold(init: seeded, f: (acc, e) =>
+    if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: e.key) { acc }
+    else { ResourceAccum { seen: map_insert(acc.seen, e.key, true), result: list_push(acc.result, e) } }
+  )
+  merged.result
+}
+
 fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Map<String, v1.compiler.infer_items.ItemInfo> {
   module_callees |> fold(init: registry, f: (reg, m) =>
     m.items |> fold(init: reg, f: (reg2, entry) =>
@@ -193,6 +210,19 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
               UnresolvedCallee { spelling: _, call_site: _ } => []
             }
           )
+          let extra_resources = called |> flat_map(edge =>
+            match edge {
+              ResolvedCallee { identity: callee_identity, call_site: _ } =>
+                match map_get(reg2, v1.std.core.callable_identity(id: callee_identity)) {
+                  Present { value: callee_info } => callee_info.reached_resources
+                  Absent => []
+                }
+              PrimitiveCallee => []
+              FunctionValueCallee { call_site: _ } => []
+              LocalBindingCallee { name: _, call_site: _ } => []
+              UnresolvedCallee { spelling: _, call_site: _ } => []
+            }
+          )
           let seeded = UniqueAccum {
             seen: info.service_names |> fold(init: empty_map(), f: (seen, svc) => map_insert(seen, svc, true)),
             result: info.service_names
@@ -201,7 +231,8 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
             if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: svc) { acc }
             else { UniqueAccum { seen: map_insert(acc.seen, svc, true), result: list_push(acc.result, svc) } }
           )).result
-          let same_count = merged |> count == info.service_names |> count
+          let merged_resources = merge_reached_resources(existing: info.reached_resources, extra: extra_resources)
+          let same_count = merged |> count == info.service_names |> count && merged_resources |> count == info.reached_resources |> count
           if same_count { reg2 }
           else {
             map_insert(reg2, v1.std.core.callable_identity(id: item_identity), v1.compiler.infer_items.ItemInfo {
@@ -210,6 +241,7 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
               kind: info.kind,
               service_names: merged,
               resource_requirements: info.resource_requirements,
+              reached_resources: merged_resources,
               params: info.params,
               is_self_recursive: info.is_self_recursive,
               has_non_tail_self_call: info.has_non_tail_self_call
@@ -223,6 +255,10 @@ fn expand_transitive_services_once(module_callees: List<ModuleCallees>, registry
 
 fn total_service_count(registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Int {
   map_values(registry) |> fold(init: 0, f: (acc, info) => acc + info.service_names |> count)
+}
+
+fn total_effect_count(registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Int {
+  map_values(registry) |> fold(init: 0, f: (acc, info) => acc + (info.service_names |> count) + (info.reached_resources |> count))
 }
 
 type ServiceEffectAnalysis
@@ -282,9 +318,9 @@ fn unjoinable_callee_edges(module_callees: List<ModuleCallees>, registry: Map<St
 
 fn expand_transitive_services_loop(module_callees: List<ModuleCallees>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, remaining_passes: Int, before: Int) -> ServiceEffectAnalysis {
   let next = expand_transitive_services_once(module_callees: module_callees, registry: registry)
-  let after = total_service_count(registry: next)
+  let after = total_effect_count(registry: next)
   if before == after {
-    EffectsComplete { registry: registry }
+    EffectsComplete { registry: next }
   } else if remaining_passes <= 1 {
     EffectsIncomplete {
       partial: next,
@@ -297,14 +333,15 @@ fn expand_transitive_services_loop(module_callees: List<ModuleCallees>, registry
 
 fn expansion_pass_bound(registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Int {
   let item_count = registry |> map_keys |> count
-  let distinct_service_keys = registry |> map_keys |> fold(init: empty_map(), f: (acc, key) =>
+  let distinct_effect_keys = registry |> map_keys |> fold(init: empty_map(), f: (acc, key) =>
     match map_get(registry, key) {
       Present { value: info } =>
-        info.service_names |> fold(init: acc, f: (inner, svc) => map_insert(inner, svc, true))
+        let with_services = info.service_names |> fold(init: acc, f: (inner, svc) => map_insert(inner, svc, true))
+        info.reached_resources |> fold(init: with_services, f: (inner, e) => map_insert(inner, concat("r:", e.key), true))
       Absent => acc
     }
   )
-  item_count * (distinct_service_keys |> map_keys |> count) + 1
+  item_count * (distinct_effect_keys |> map_keys |> count) + 1
 }
 
 fn expand_transitive_services(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> ServiceEffectAnalysis {
@@ -313,7 +350,7 @@ fn expand_transitive_services(modules: List<v1.compiler.infer_items.TypedModule>
     unresolved_callee_edges(module_callees: module_callees),
     unjoinable_callee_edges(module_callees: module_callees, registry: registry)
   )
-  let closed = expand_transitive_services_loop(module_callees: module_callees, registry: registry, remaining_passes: expansion_pass_bound(registry: registry), before: total_service_count(registry: registry))
+  let closed = expand_transitive_services_loop(module_callees: module_callees, registry: registry, remaining_passes: expansion_pass_bound(registry: registry), before: total_effect_count(registry: registry))
   match closed {
     EffectsComplete { registry: closed_registry } =>
       if unresolved |> count == 0 { EffectsComplete { registry: closed_registry } }

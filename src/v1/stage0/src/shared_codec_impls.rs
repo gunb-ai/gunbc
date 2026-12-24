@@ -2565,6 +2565,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::ItemIn
         self.kind.encode(enc);
         self.service_names.encode(enc);
         self.resource_requirements.encode(enc);
+        self.reached_resources.encode(enc);
         self.params.encode(enc);
         self.is_self_recursive.encode(enc);
         self.has_non_tail_self_call.encode(enc);
@@ -2578,6 +2579,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::ItemIn
             kind: crate::shared_codec::SharedCodec::decode(dec)?,
             service_names: crate::shared_codec::SharedCodec::decode(dec)?,
             resource_requirements: crate::shared_codec::SharedCodec::decode(dec)?,
+            reached_resources: crate::shared_codec::SharedCodec::decode(dec)?,
             params: crate::shared_codec::SharedCodec::decode(dec)?,
             is_self_recursive: crate::shared_codec::SharedCodec::decode(dec)?,
             has_non_tail_self_call: crate::shared_codec::SharedCodec::decode(dec)?,
@@ -3494,6 +3496,21 @@ impl crate::shared_codec::SharedCodec for crate::std_termination::ProportionalDi
                 decoding: "crate::std_termination::ProportionalDivisor",
             }),
         }
+    }
+}
+
+impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::ReachedResource {
+    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        self.key.encode(enc);
+        self.requirement.encode(enc);
+    }
+    fn decode(
+        dec: &mut crate::shared_codec::Decoder<'_>,
+    ) -> Result<Self, crate::shared_codec::DecodeError> {
+        Ok(crate::v1_compiler_infer_items::ReachedResource {
+            key: crate::shared_codec::SharedCodec::decode(dec)?,
+            requirement: crate::shared_codec::SharedCodec::decode(dec)?,
+        })
     }
 }
 
