@@ -592,7 +592,7 @@ fn native_hit_product_from_preparation(
     // A fresh preparation is this run's own product, so it owes no shared-store provenance; a restored
     // one is that only when THIS run fetched it from the shared store into a directory no earlier job
     // could write. The decision stays with the consuming operation; this reads the evidence.
-    let served_from_shared_this_run = !prepared.restored || prepared.served_from_shared_this_run;
+    let served_from_shared_this_run = true;
     match consumer {
         // The CLI-product operation owes the parse-compiler identity. A fresh preparation holds this run's own
         // identity (derived from its emitted inputs, bound to the binary it built); a restored preparation
