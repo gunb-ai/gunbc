@@ -1,0 +1,18 @@
+module test.claim.declaration_scope_answer_equivalence_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+test fn the_selected_integer_agrees_with_the_fully_compiled_declaration() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let selected = test.fixture.import_view_union.rival.view_union_pick()
+  let body = concat("fn view_union_pick() -> i64 {\n    ", to_string(value: selected), "\n}")
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(
+        read_from: "dag/test/fixture/import_view_union/home.dag"
+      )
+    ),
+    emitted_file: "src/test_fixture_import_view_union_home.rs",
+    includes: [body, "fn view_union_other() -> i64"],
+    excludes: []
+  )
+}
