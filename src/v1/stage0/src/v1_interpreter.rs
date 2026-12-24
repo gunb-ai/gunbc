@@ -3687,12 +3687,13 @@ pub fn install_cross_claim_pure_share_roster<I: IntoIterator<Item = Rc<Node>>>(n
 pub fn install_cross_claim_derived_share<I: IntoIterator<Item = Rc<Node>>>(
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
+    ctx: &InterpContext,
 ) {
     install_cross_claim_derived_share_with_net_only(
         nodes,
         sites,
         std::collections::HashSet::new(),
-        None,
+        ctx,
     )
 }
 
@@ -3703,8 +3704,9 @@ pub fn install_cross_claim_derived_share_with_net_only<I: IntoIterator<Item = Rc
     nodes: I,
     sites: std::collections::HashSet<(String, i64, i64)>,
     net_only_sites: std::collections::HashSet<(String, i64, i64)>,
-    prepared_grammar: Option<&Rc<Node>>,
+    ctx: &InterpContext,
 ) {
+    let prepared_grammar = ctx.indexes.prepare_grammar_declaration.as_ref();
     CROSS_CLAIM_NET_ONLY_SITES
         .with(|n| *n.borrow_mut() = CrossClaimSiteSet::from_sites(net_only_sites));
     let nodes: Vec<Rc<Node>> = nodes.into_iter().collect();
@@ -5313,7 +5315,7 @@ mod cross_claim_memo_tests {
         install_cross_claim_pure_share_roster([carried.clone()]);
         let mut sites = std::collections::HashSet::new();
         sites.insert(("workspace/src/g.dag".to_string(), 10, 20));
-        install_cross_claim_derived_share([carried.clone()], sites);
+        install_cross_claim_derived_share([carried.clone()], sites, &fresh_ctx());
         assert!(
             cross_claim_site_admitted(&carried, &node_at(50, 60)),
             "an already-admitted producer keeps a site the derivation did not list"
@@ -5339,7 +5341,11 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
-        install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+        install_cross_claim_derived_share(
+            [derived.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
         let guard = CrossClaimFillGuard::enter("tm_debt");
         publish_cross_claim_fill(
             &ctx,
@@ -5396,7 +5402,11 @@ mod cross_claim_memo_tests {
             None,
             no_span(),
         );
-        install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+        install_cross_claim_derived_share(
+            [derived.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
         install_cross_claim_cost_floor_steps(u64::MAX);
         let guard = CrossClaimFillGuard::enter("tm_cheap");
         let below = store_cross_claim_pure_memo(&ctx, &derived, &[], &Value::Int(1), Some(&guard));
@@ -5642,7 +5652,11 @@ mod cross_claim_memo_tests {
                 None,
                 no_span(),
             );
-            install_cross_claim_derived_share([derived.clone()], std::collections::HashSet::new());
+            install_cross_claim_derived_share(
+                [derived.clone()],
+                std::collections::HashSet::new(),
+                &ctx,
+            );
             install_cross_claim_cost_floor_steps(1_000);
             install_cross_claim_cost_floor_cpu_ms(cpu_floor_ms);
             let guard = CrossClaimFillGuard::enter("tm_native");
@@ -5734,7 +5748,7 @@ mod cross_claim_memo_tests {
         install_cross_claim_pure_share_roster([ungated.clone()]);
         let mut sites = std::collections::HashSet::new();
         sites.insert(("workspace/src/n7.dag".to_string(), 100, 140));
-        install_cross_claim_derived_share([derived.clone()], sites);
+        install_cross_claim_derived_share([derived.clone()], sites, &fresh_ctx());
         assert!(
             cross_claim_site_admitted(&derived, &node_at(100, 140)),
             "the admitted site uses the tier"
@@ -5754,7 +5768,7 @@ mod cross_claim_memo_tests {
         two.insert(("workspace/src/n7.dag".to_string(), 100, 140));
         two.insert(("workspace/src/n7.dag".to_string(), 300, 340));
         two.insert(("workspace/src/other.dag".to_string(), 100, 140));
-        install_cross_claim_derived_share([derived.clone()], two);
+        install_cross_claim_derived_share([derived.clone()], two, &fresh_ctx());
         super::retire_cross_claim_site_below_cost_floor(&derived, &node_at(100, 140));
         assert!(!cross_claim_site_admitted(&derived, &node_at(100, 140)));
         assert!(cross_claim_site_admitted(&derived, &node_at(300, 340)));
@@ -6553,6 +6567,60 @@ mod cross_claim_memo_tests {
             steps1 - steps0
         );
         super::clear_cross_claim_pure_memos();
+    }
+
+    #[test]
+    fn an_installed_derivation_spares_the_resolved_producer_and_gates_the_homonym() {
+        use super::{
+            clear_cross_claim_pure_memos, cross_claim_pure_memo_counts, cross_claim_site_admitted,
+            evaluate_entry, install_cross_claim_derived_share,
+        };
+        clear_cross_claim_pure_memos();
+        let (_graph, ctx) = share_fixture_ctx();
+        let producer = ctx
+            .indexes
+            .fn_nodes
+            .get("v2.compiler.parse.prepare_grammar")
+            .cloned()
+            .expect("the resolved producer is in the index");
+        let homonym = ctx
+            .indexes
+            .fn_nodes
+            .get("other.mod.prepare_grammar")
+            .cloned()
+            .expect("the homonym is in the index");
+        install_cross_claim_derived_share(
+            [producer.clone(), homonym.clone()],
+            std::collections::HashSet::new(),
+            &ctx,
+        );
+        let (stores0, _) = cross_claim_pure_memo_counts();
+        let depth = [(None, Value::Int(7))];
+        let v = evaluate_entry(&ctx, "fixture.caller.call_share", &depth).expect("qualified call");
+        assert!(matches!(v, Value::Int(8)), "qualified call answered {v:?}");
+        let (stores1, _) = cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores1,
+            stores0 + 1,
+            "the resolved producer stays ungated: its fill is stored"
+        );
+        assert!(
+            cross_claim_site_admitted(&producer, &homonym),
+            "the resolved producer keeps every call site"
+        );
+        assert!(
+            !cross_claim_site_admitted(&homonym, &homonym),
+            "the installed homonym is gated at an unlisted site"
+        );
+        let hom = [(None, Value::Int(5))];
+        let v = evaluate_entry(&ctx, "other.mod.call_homonym", &hom).expect("homonym call");
+        assert!(matches!(v, Value::Int(6)), "homonym call answered {v:?}");
+        let (stores2, _) = cross_claim_pure_memo_counts();
+        assert_eq!(
+            stores2, stores1,
+            "the installed homonym is gated at an unlisted site: no store"
+        );
+        clear_cross_claim_pure_memos();
     }
 }
 
