@@ -1831,19 +1831,27 @@ fn rust_string_policy_for_naming(naming: v1.std.core.Node, source_indices: Map<S
   }
 }
 
+fn rust_serde_tag_attr_for(tag_field: String, rename_all: String?) -> String {
+  let tag_part = concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), "")
+  match rename_all {
+    Present { value: style } => concat(tag_part, ", rename_all = \"", style, "\")]")
+    Absent => concat(tag_part, ")]")
+  }
+}
+
 fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
   let naming_name = v1.std.core.authored_name_at(source_indices: source_indices, node: naming)
   if naming_name == "AsAuthored" {
-    rust_serde_policy_with_tag(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy_with_tag(enum_attr: rust_serde_tag_attr_for(tag_field: tag_field, rename_all: none), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "SnakeCase" {
-    rust_serde_policy_with_tag(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ", rename_all = \"snake_case\")]"), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy_with_tag(enum_attr: rust_serde_tag_attr_for(tag_field: tag_field, rename_all: Present { value: "snake_case" }), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "ScreamingSnakeCase" {
-    rust_serde_policy_with_tag(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ", rename_all = \"SCREAMING_SNAKE_CASE\")]"), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy_with_tag(enum_attr: rust_serde_tag_attr_for(tag_field: tag_field, rename_all: Present { value: "SCREAMING_SNAKE_CASE" }), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "StripPrefixAndSnakeCase" {
     match required_literal_string_policy_field(record: naming, field_name: "prefix", source_indices: source_indices) {
       Present { value: prefix } =>
         rust_serde_policy_with_tag(
-          enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
+          enum_attr: rust_serde_tag_attr_for(tag_field: tag_field, rename_all: none),
           tag: tag_field,
           rename_prefix: Present { value: prefix },
           rename_suffix: none,
@@ -1855,7 +1863,7 @@ fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, 
     match required_literal_string_policy_field(record: naming, field_name: "suffix", source_indices: source_indices) {
       Present { value: suffix } =>
         rust_serde_policy_with_tag(
-          enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
+          enum_attr: rust_serde_tag_attr_for(tag_field: tag_field, rename_all: none),
           tag: tag_field,
           rename_prefix: none,
           rename_suffix: Present { value: suffix },
@@ -1869,7 +1877,7 @@ fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, 
         match required_literal_string_policy_field(record: naming, field_name: "suffix", source_indices: source_indices) {
           Present { value: suffix } =>
             rust_serde_policy_with_tag(
-              enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
+              enum_attr: rust_serde_tag_attr_for(tag_field: tag_field, rename_all: none),
               tag: tag_field,
               rename_prefix: Present { value: prefix },
               rename_suffix: Present { value: suffix },
@@ -16326,14 +16334,14 @@ fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.No
         v1.std.core.ExprVar { binding_kind: _ } =>
           concat("let request = client.", http_method, "(&url)\n    .header(", v1.compiler.emit.emit_string_literal(s: "Authorization", suffix: ""), ", ", v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [v1.compiler.emit.FormatText { text: "Bearer " }, v1.compiler.emit.FormatArg { arg_expr: token_param }]), ");")
         v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-          let header_name = match auth.children |> first {
+          match auth.children |> first {
             Present { value: arg_node } => match v1.std.core.arg_value(n: arg_node).expr_data {
-              v1.std.core.ExprLiteral { value: LitStr { value: s } } => s
-              _ => emit_rust_item_refusal(item_text: v1.std.core.authored_name_at(source_indices: source_indices, node: auth), reason: "service auth header name must be a string literal; refusing to use generated code as a header name")
+              v1.std.core.ExprLiteral { value: LitStr { value: s } } =>
+                concat("let request = client.", http_method, "(&url)\n    .header(", v1.compiler.emit.emit_string_literal(s: s, suffix: ""), ", ", token_param, ");")
+              _ => concat(emit_rust_item_refusal(item_text: v1.std.core.authored_name_at(source_indices: source_indices, node: auth), reason: "service auth header name must be a string literal; refusing to use generated code as a header name"), " let request = client.", http_method, "(&url);")
             }
-            Absent => "x-api-key"
+            Absent => concat("let request = client.", http_method, "(&url)\n    .header(", v1.compiler.emit.emit_string_literal(s: "x-api-key", suffix: ""), ", ", token_param, ");")
           }
-          concat("let request = client.", http_method, "(&url)\n    .header(", v1.compiler.emit.emit_string_literal(s: header_name, suffix: ""), ", ", token_param, ");")
         _ =>
 
           concat("compile_error!(\"unrecognized auth scheme expression shape\"); let request = client.", http_method, "(&url);")

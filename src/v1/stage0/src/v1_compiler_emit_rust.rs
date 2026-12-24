@@ -4623,6 +4623,22 @@ pub fn rust_string_policy_for_naming(
     }
 }
 
+pub fn rust_serde_tag_attr_for(tag_field: String, rename_all: Option<String>) -> String {
+    let tag_part = v1_rt::concat(
+        "#[serde(tag = ".to_string(),
+        crate::v1_compiler_emit::emit_string_literal(tag_field.clone(), "".to_string()),
+    );
+    match rename_all.clone() {
+        std::option::Option::Some(style) => {
+            let quoted = v1_rt::concat("\"".to_string(), style.clone());
+            let tail = v1_rt::concat(quoted, "\")]".to_string());
+            let mid = v1_rt::concat(tag_part.clone(), ", rename_all = ".to_string());
+            v1_rt::concat(mid, tail)
+        }
+        std::option::Option::None => v1_rt::concat(tag_part.clone(), ")]".to_string()),
+    }
+}
+
 pub fn rust_internal_policy_for_naming(
     tag_field: String,
     naming: Rc<Node>,
@@ -4633,16 +4649,7 @@ pub fn rust_internal_policy_for_naming(
             crate::v1_std_core::authored_name_at(source_indices.clone(), naming.clone());
         if (naming_name.clone() == "AsAuthored".to_string()) {
             rust_serde_policy_with_tag(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "#[serde(tag = ".to_string(),
-                        crate::v1_compiler_emit::emit_string_literal(
-                            tag_field.clone(),
-                            "".to_string(),
-                        ),
-                    ),
-                    ")]".to_string(),
-                ),
+                rust_serde_tag_attr_for(tag_field.clone(), std::option::Option::None),
                 tag_field.clone(),
                 std::option::Option::None,
                 std::option::Option::None,
@@ -4651,15 +4658,9 @@ pub fn rust_internal_policy_for_naming(
         } else {
             if (naming_name.clone() == "SnakeCase".to_string()) {
                 rust_serde_policy_with_tag(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "#[serde(tag = ".to_string(),
-                            crate::v1_compiler_emit::emit_string_literal(
-                                tag_field.clone(),
-                                "".to_string(),
-                            ),
-                        ),
-                        ", rename_all = \"snake_case\")]".to_string(),
+                    rust_serde_tag_attr_for(
+                        tag_field.clone(),
+                        std::option::Option::Some("snake_case".to_string()),
                     ),
                     tag_field.clone(),
                     std::option::Option::None,
@@ -4669,15 +4670,9 @@ pub fn rust_internal_policy_for_naming(
             } else {
                 if (naming_name.clone() == "ScreamingSnakeCase".to_string()) {
                     rust_serde_policy_with_tag(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "#[serde(tag = ".to_string(),
-                                crate::v1_compiler_emit::emit_string_literal(
-                                    tag_field.clone(),
-                                    "".to_string(),
-                                ),
-                            ),
-                            ", rename_all = \"SCREAMING_SNAKE_CASE\")]".to_string(),
+                        rust_serde_tag_attr_for(
+                            tag_field.clone(),
+                            std::option::Option::Some("SCREAMING_SNAKE_CASE".to_string()),
                         ),
                         tag_field.clone(),
                         std::option::Option::None,
@@ -4692,15 +4687,9 @@ pub fn rust_internal_policy_for_naming(
                             source_indices.clone(),
                         ) {
                             Some(prefix) => rust_serde_policy_with_tag(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "#[serde(tag = ".to_string(),
-                                        crate::v1_compiler_emit::emit_string_literal(
-                                            tag_field.clone(),
-                                            "".to_string(),
-                                        ),
-                                    ),
-                                    ")]".to_string(),
+                                rust_serde_tag_attr_for(
+                                    tag_field.clone(),
+                                    std::option::Option::None,
                                 ),
                                 tag_field.clone(),
                                 Some(prefix.clone()),
@@ -4719,15 +4708,9 @@ pub fn rust_internal_policy_for_naming(
                                 source_indices.clone(),
                             ) {
                                 Some(suffix) => rust_serde_policy_with_tag(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            "#[serde(tag = ".to_string(),
-                                            crate::v1_compiler_emit::emit_string_literal(
-                                                tag_field.clone(),
-                                                "".to_string(),
-                                            ),
-                                        ),
-                                        ")]".to_string(),
+                                    rust_serde_tag_attr_for(
+                                        tag_field.clone(),
+                                        std::option::Option::None,
                                     ),
                                     tag_field.clone(),
                                     std::option::Option::None,
@@ -4743,7 +4726,7 @@ pub fn rust_internal_policy_for_naming(
                             {
                                 match required_literal_string_policy_field(naming.clone(), "prefix".to_string(), source_indices.clone()) {
     Some(prefix) => match required_literal_string_policy_field(naming.clone(), "suffix".to_string(), source_indices.clone()) {
-    Some(suffix) => rust_serde_policy_with_tag(v1_rt::concat(v1_rt::concat("#[serde(tag = ".to_string(), crate::v1_compiler_emit::emit_string_literal(tag_field.clone(), "".to_string())), ")]".to_string()), tag_field.clone(), Some(prefix.clone()), Some(suffix.clone()), Some("StripAffixAndSnakeCase".to_string())),
+    Some(suffix) => rust_serde_policy_with_tag(rust_serde_tag_attr_for(tag_field.clone(), std::option::Option::None), tag_field.clone(), Some(prefix.clone()), Some(suffix.clone()), Some("StripAffixAndSnakeCase".to_string())),
     std::option::Option::None => rust_serde_error_policy("StripPrefixSuffixAndSnakeCase requires a literal suffix".to_string()),
 },
     std::option::Option::None => rust_serde_error_policy("StripPrefixSuffixAndSnakeCase requires a literal prefix".to_string()),
@@ -46359,14 +46342,21 @@ pub fn emit_rest_auth_line(
                 match (*auth.expr_data.clone()).clone() {
     crate::v1_std_core::ExprData::ExprVar { binding_kind: _, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let request = client.".to_string(), http_method.clone()), "(&url)\n    .header(".to_string()), crate::v1_compiler_emit::emit_string_literal("Authorization".to_string(), "".to_string())), ", ".to_string()), crate::v1_compiler_emit::emit_format_expression(RenderTarget::Rust, Rc::new(vec![Rc::new(crate::v1_compiler_emit::FormatPart::FormatText { text: "Bearer ".to_string() }), Rc::new(crate::v1_compiler_emit::FormatPart::FormatArg { arg_expr: token_param.clone() })]))), ");".to_string()),
     crate::v1_std_core::ExprData::ExprCall { .. } => {
-                let header_name = match auth.children.clone().first().cloned() {
+                let auth_header_line = |name_expr: String, tok: String| {
+                    let l1 = v1_rt::concat("let request = client.".to_string(), http_method.clone());
+                    let l2 = v1_rt::concat(l1, "(&url)\n    .header(".to_string());
+                    let l3 = v1_rt::concat(l2, name_expr);
+                    let l4 = v1_rt::concat(l3, ", ".to_string());
+                    let l5 = v1_rt::concat(l4, tok);
+                    v1_rt::concat(l5, ");".to_string())
+                };
+                match auth.children.clone().first().cloned() {
     Some(arg_node) => match (*crate::v1_std_core::arg_value(arg_node.clone()).expr_data.clone()).clone() {
-    crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; s.clone() },
-    _ => emit_rust_item_refusal(crate::v1_std_core::authored_name_at(source_indices.clone(), auth.clone()), "service auth header name must be a string literal; refusing to use generated code as a header name".to_string()),
+    crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; auth_header_line(crate::v1_compiler_emit::emit_string_literal(s.clone(), "".to_string()), token_param.clone()) },
+    _ => { let refusal = emit_rust_item_refusal(crate::v1_std_core::authored_name_at(source_indices.clone(), auth.clone()), "service auth header name must be a string literal; refusing to use generated code as a header name".to_string()); let l1 = v1_rt::concat(refusal, " let request = client.".to_string()); let l2 = v1_rt::concat(l1, http_method.clone()); v1_rt::concat(l2, "(&url);".to_string()) },
 },
-    std::option::Option::None => "x-api-key".to_string(),
-};
-v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let request = client.".to_string(), http_method.clone()), "(&url)\n    .header(".to_string()), crate::v1_compiler_emit::emit_string_literal(header_name.clone(), "".to_string())), ", ".to_string()), token_param.clone()), ");".to_string())
+    std::option::Option::None => auth_header_line(crate::v1_compiler_emit::emit_string_literal("x-api-key".to_string(), "".to_string()), token_param.clone()),
+}
 },
     _ => v1_rt::concat(v1_rt::concat("compile_error!(\"unrecognized auth scheme expression shape\"); let request = client.".to_string(), http_method.clone()), "(&url);".to_string()),
 }

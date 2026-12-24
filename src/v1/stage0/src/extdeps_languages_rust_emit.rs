@@ -362,7 +362,7 @@ pub fn rust_serde_tag_field() -> String {
 pub fn rust_serde_tag() -> String {
     thread_local! {
         static CACHED: String = {
-            "#[serde(tag = \"_variant\")]".to_string()
+            v1_rt::concat(v1_rt::concat("#[serde(tag = \"".to_string(), rust_serde_tag_field()), "\")]".to_string())
         };
     }
     CACHED.with(|c: &String| c.clone())
