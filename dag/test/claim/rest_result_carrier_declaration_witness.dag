@@ -147,3 +147,62 @@ test data a_rest_call_without_the_carrier_blames_no_receiver: gunbc.instruments.
     gunbc.instruments.multi_module_compile_fixture.subject_contains("receiver"),
     0
   )
+
+fn owner_span() -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "<kernel:RestResult>", start: 0, end: 10 }
+}
+
+fn owner_param_node() -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Body", span: owner_span(), ident_span: Present { value: owner_span() }, children: [], params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, connective: v1.std.core.NoConnective, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+}
+
+fn owner_carrier_decl() -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "RestResult", span: owner_span(), ident_span: Present { value: owner_span() }, children: [], params: [owner_param_node()], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, connective: v1.std.core.Disj, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.ModuleItemTypeDeclaration, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+}
+
+fn owner_env(declaring_module: String?) -> v1.compiler.infer_env.TypeEnv {
+  let e = v1.compiler.infer_env.empty_type_env()
+  let fm = match declaring_module {
+    Present { value: m } => map_insert(empty_map(), "<kernel:RestResult>", m)
+    Absent => empty_map()
+  }
+  v1.compiler.infer_env.TypeEnv {
+    module_path: "test.rcdw.owner", bindings: e.bindings, str_bindings: e.str_bindings,
+    ancestry_str_bindings: e.ancestry_str_bindings, parents: e.parents,
+    recursive_types: e.recursive_types, recursive_type_set: e.recursive_type_set,
+    inductive_fields: e.inductive_fields, source_indices: e.source_indices,
+    intern_table: e.intern_table, source_visible_names: e.source_visible_names,
+    authored_import_names: e.authored_import_names,
+    symbol_index: v1.compiler.infer_env.SymbolIndex {
+      entries: e.symbol_index.entries, global_bare: e.symbol_index.global_bare,
+      services: e.symbol_index.services, transparent_alias_rep: e.symbol_index.transparent_alias_rep,
+      alias_cycles: e.symbol_index.alias_cycles, type_head_exposures: e.symbol_index.type_head_exposures,
+      file_modules: fm, module_named_imports: e.symbol_index.module_named_imports,
+      module_imports: e.symbol_index.module_imports
+    },
+    unit_variant_index: e.unit_variant_index, unit_variant_index_observed: e.unit_variant_index_observed,
+    equality_by_target: e.equality_by_target
+  }
+}
+
+fn owner_condition_free_copy(decl: v1.std.core.Node) -> Bool {
+  decl.name == "RestResult"
+    && decl.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
+    && decl.connective == v1.std.core.Disj
+    && (decl.params |> count) == 1
+}
+
+test fn the_owner_condition_accepts_the_declaring_module() -> Bool {
+  v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: owner_carrier_decl(), env: owner_env(declaring_module: Present { value: "extdeps.transports.rest" })) == true
+    && owner_condition_free_copy(decl: owner_carrier_decl()) == true
+}
+
+test fn the_owner_condition_refuses_a_foreign_declaring_module() -> Bool {
+  v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: owner_carrier_decl(), env: owner_env(declaring_module: Present { value: "a.dag" })) == false
+    && owner_condition_free_copy(decl: owner_carrier_decl()) == true
+}
+
+test fn the_owner_condition_refuses_an_absent_file_modules_entry() -> Bool {
+  v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: owner_carrier_decl(), env: owner_env(declaring_module: Absent)) == false
+    && owner_condition_free_copy(decl: owner_carrier_decl()) == true
+}
