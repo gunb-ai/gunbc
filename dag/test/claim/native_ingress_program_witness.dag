@@ -108,14 +108,14 @@ test fn a_pure_handler_whose_startup_alone_demands_an_admitted_effect_is_admitte
 }
 
 test fn a_program_reference_to_an_undeclared_descriptor_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: "", driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "the program reference names nipw.serve.program, which is not declared"
+  nipw_provider_unavailable(fixture: nipw_run(entry_source: nipw_with(descriptor: "", driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
+    subject: "nipw.serve.program"
   )
 }
 
-test fn a_program_reference_to_a_module_outside_the_closure_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_ref(module_path: "nipw.elsewhere", decl_name: "program"), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "whose module nipw.elsewhere is not in the emitted closure"
+test fn a_program_reference_to_a_module_outside_the_source_pool_refuses_at_closure_acquisition() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  nipw_provider_unavailable(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_ref(module_path: "nipw.elsewhere", decl_name: "program"), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
+    subject: "nipw.elsewhere.program"
   )
 }
 
@@ -225,5 +225,51 @@ test fn a_program_reference_built_from_a_homonym_of_declaration_ref_refuses() ->
   nipw_refused_naming(fixture: nipw_run_with_compiler_entry(entry_source: nipw_qualified_source(driver_program: homonym), compiler_entry: nipw_homonym_ref_entry_source,
     peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/lookalike.dag", content: nipw_homonym_ref_source)]),
     subject: "the program reference is not a std.decl_ref DeclarationRef literal"
+  )
+}
+
+fn nipw_provider_unavailable(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("GeneratedProviderUnavailable"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: subject), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
+  )
+}
+
+data nipw_handlers_source: String = "module nipw.handlers\nfn handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: String) -> extdeps.http.server.ServeWireResponse \{\n  extdeps.http.server.ServeWireResponse \{ status: 200, body: path \}\n\}\n"
+
+fn nipw_handlers_peer() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
+  gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/handlers.dag", content: nipw_handlers_source)
+}
+
+fn nipw_descriptor_module_source(handler_module: String) -> String {
+  concat("module nipw.program\n",
+  concat("data program: std.compiler_entry.NativeIngressProgram = std.compiler_entry.NativeIngressProgram \{\n  binding: ", concat(nipw_qualified_ref(module_path: "nipw.program", decl_name: "ingress"),
+  concat(",\n  handler: ", concat(nipw_qualified_ref(module_path: handler_module, decl_name: "handle"),
+  concat(",\n  startup: std.optional.Absent,\n\}\n",
+  "fn ingress(handler: String, listener: String, cpu_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission \{\n  gunbc.http_ingress.HttpIngressRefused \{ reason: listener \}\n\}\n"))))))
+}
+
+data nipw_reference_only_entry_source: String = "module nipw.serve\ndata compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeIngressDriver \{ program: std.decl_ref.DeclarationRef \{ module_path: \"nipw.program\", decl_name: \"program\", field: std.decl_ref.WholeDeclaration \} \}\n"
+
+test fn descriptor_and_handler_modules_named_only_by_declaration_refs_join_the_closure() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  nipw_admitted(fixture: nipw_run(entry_source: nipw_reference_only_entry_source,
+    peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/program.dag", content: nipw_descriptor_module_source(handler_module: "nipw.handlers")), nipw_handlers_peer()]))
+}
+
+test fn a_handler_reference_whose_module_is_outside_the_source_pool_refuses_at_closure_acquisition() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  nipw_provider_unavailable(fixture: nipw_run(entry_source: nipw_reference_only_entry_source,
+    peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/program.dag", content: nipw_descriptor_module_source(handler_module: "nipw.absent_handlers"))]),
+    subject: "nipw.absent_handlers.handle"
+  )
+}
+
+test fn a_handler_reference_to_a_declaration_its_module_lacks_refuses_at_closure_acquisition() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let program = gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/program.dag", content: nipw_descriptor_module_source(handler_module: "nipw.handlers"))
+  let handlers = gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/handlers.dag", content: "module nipw.handlers\nfn unrelated() -> String \{\n  \"unrelated\"\n\}\n")
+  nipw_provider_unavailable(fixture: nipw_run(entry_source: nipw_reference_only_entry_source, peers: [program, handlers]),
+    subject: "nipw.handlers.handle"
   )
 }
