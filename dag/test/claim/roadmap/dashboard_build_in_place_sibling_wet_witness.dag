@@ -44,6 +44,10 @@ fn sh_text(script: String, arg: String) -> String {
   }
 }
 
+fn staging_residue_listing(receipt: String) -> String {
+  sh_text(script: "ls -1A \"$(dirname \"$1\")\"", arg: receipt)
+}
+
 fn sha256_first(path: String) -> String {
   sh_text(script: "sha256sum \"$1\" | awk '\{print $1}'", arg: path)
 }
@@ -548,7 +552,7 @@ test fn the_publish_step_refuses_a_destination_entry_on_its_fixed_path_guard() -
     installed: standing_sum,
   )
   let no_staging_residue = !std.algebra.string_contains(
-    s: sh_text(script: "ls -1A \"$(dirname \"$1\")\"", arg: receipt),
+    s: staging_residue_listing(receipt: receipt),
     pattern: ".gunbc-create-",
   )
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
@@ -602,7 +606,7 @@ test fn the_create_new_publish_refuses_an_entry_at_the_destination_and_writes_th
   )
   let entry_behind_it_untouched = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sentinel).content == sentinel_bytes
   let no_staging_residue = !std.algebra.string_contains(
-    s: sh_text(script: "ls -1A \"$(dirname \"$1\")\"", arg: receipt),
+    s: staging_residue_listing(receipt: receipt),
     pattern: ".gunbc-create-",
   )
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
@@ -1022,7 +1026,7 @@ test fn the_staging_residue_check_sees_a_hidden_create_file() -> Bool {
   let setup = bip_prepare(instance, root, build)
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: "a-standing-receipt").success
     && sh_ok(script: "touch \"$(dirname \"$1\")/.gunbc-create-x\"", arg: receipt)
-  let listing = sh_text(script: "ls -1A \"$(dirname \"$1\")\"", arg: receipt)
+  let listing = staging_residue_listing(receipt: receipt)
   let residue_visible = std.algebra.string_contains(s: listing, pattern: ".gunbc-create-x")
   let no_staging_residue = !std.algebra.string_contains(s: listing, pattern: ".gunbc-create-")
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
