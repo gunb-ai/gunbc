@@ -357,43 +357,6 @@ fn source_refs_from_declared_minted(
   )
 }
 
-fn observe_declared_paths(
-  declared: std.types.List<ModuleDeclarationFact>,
-  pool_roots: std.types.List<String>
-) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>> {
-  std.algebra.fold_list(
-    xs: declared,
-    empty: v2.std.diagnostic.outcome_accepted(value: no_observed_reads),
-    cons: fn(acc, fact) {
-      v2.std.diagnostic.bind_outcome(
-        o: acc,
-        f: fn(observed) {
-          if observation_path_already_present(xs: observed, path: fact.path) {
-            v2.std.diagnostic.outcome_accepted(value: observed)
-          } else {
-            v2.std.diagnostic.bind_outcome(
-              o: source_root_of_declared_path(path: fact.path, pool_roots: pool_roots),
-              f: fn(tree) {
-                v2.std.diagnostic.bind_outcome(
-                  o: v2.compiler.source_authority_read.observe_source_file(
-                    path: fact.path,
-                    source_root: tree
-                  ),
-                  f: fn(observation) {
-                    v2.std.diagnostic.outcome_accepted(
-                      value: std.algebra.list_snoc_item(xs: observed, item: observation)
-                    )
-                  }
-                )
-              }
-            )
-          }
-        }
-      )
-    }
-  )
-}
-
 fn observation_path_already_present(xs: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>, path: String) -> Bool {
   std.algebra.fold_list(
     xs: xs,
@@ -1449,22 +1412,6 @@ fn located_import_demands_minted(
   )
 }
 
-fn located_import_demands_from_observations(
-  observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
-) -> v2.std.diagnostic.Outcome<std.types.List<String>> {
-  let ingest = std.algebra.fold_list(
-    xs: observations,
-    empty: std.algebra.Empty,
-    cons: fn(acc, observation) { std.algebra.list_snoc_item(xs: acc, item: observation.witness) }
-  )
-  v2.std.diagnostic.bind_outcome(
-    o: v2.compiler.program_assembly.located_module_roots_from_source_root_ingest(ingest: ingest, lm: v2.extdeps.languages.dag.dag_language_model()),
-    f: fn(located) {
-      v2.std.diagnostic.outcome_accepted(value: located_import_demands_from_located(located: located))
-    }
-  )
-}
-
 fn demanded_refs_are_readable(refs: std.types.List<v2.compiler.source_authority.SourceRef>) -> Bool {
   std.algebra.fold_list(
     xs: refs,
@@ -1562,22 +1509,17 @@ fn closure_step_for_module_observed(
       closure_step_unresolved(module_name: module_name)
     v2.compiler.source_authority.ModuleFileDerived { file: f } => {
       let path = v2.cli.repository_layout.repository_path_of_module_file(file: f)
-      match v2.compiler.program_assembly.dag_prepared_grammar() {
+      match v2.compiler.source_authority_read.observe_source_file(path: path, source_root: f.tree) {
         v2.std.diagnostic.Rejected { diagnostics: _ } =>
-      closure_step_unresolved(module_name: module_name)
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-          match v2.compiler.source_authority_read.observe_source_file(path: path, source_root: f.tree) {
-            v2.std.diagnostic.Rejected { diagnostics: _ } =>
-      closure_step_unresolved(module_name: module_name)
-            v2.std.diagnostic.Accepted { value: read_once, diagnostics: _ } =>
-              closure_step_for_module_text(
-                path: path,
-                module_name: module_name,
-                text: read_once.witness.source.carried,
-                is_importer: std.algebra.contains(xs: importer_names, item: module_name, eq: v2.std.text.string_eq),
-                pool_roots: pool_roots
-              )
-          }
+          closure_step_unresolved(module_name: module_name)
+        v2.std.diagnostic.Accepted { value: read_once, diagnostics: _ } =>
+          closure_step_for_module_text(
+            path: path,
+            module_name: module_name,
+            text: read_once.witness.source.carried,
+            is_importer: std.algebra.contains(xs: importer_names, item: module_name, eq: v2.std.text.string_eq),
+            pool_roots: pool_roots
+          )
       }
     }
   }
@@ -2041,32 +1983,17 @@ fn closure_step_for_module_text(
                   text: text
                 )
               }
-              if is_importer {
-                match observations_located_trees(observations: [observation]) {
-                  v2.std.diagnostic.Accepted { value: located_trees, diagnostics: _ } =>
-                    ClosureStep {
-                      reached: located_import_demands_from_located(located: located_trees),
-                      unresolved: no_module_names,
-                      unreadable: no_module_names,
-                      facts: facts,
-                      observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
-                    }
-                  v2.std.diagnostic.Rejected { diagnostics: _ } =>
-                    closure_step_unresolved(module_name: module_name)
-                }
-              } else {
-                match observations_located_trees(observations: [observation]) {
-                  v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
-                    ClosureStep {
-                      reached: no_module_names,
-                      unresolved: no_module_names,
-                      unreadable: no_module_names,
-                      facts: facts,
-                      observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
-                    }
-                  v2.std.diagnostic.Rejected { diagnostics: _ } =>
-                    closure_step_unresolved(module_name: module_name)
-                }
+              match observations_located_trees(observations: [observation]) {
+                v2.std.diagnostic.Accepted { value: located_trees, diagnostics: _ } =>
+                  ClosureStep {
+                    reached: if is_importer { located_import_demands_from_located(located: located_trees) } else { no_module_names },
+                    unresolved: no_module_names,
+                    unreadable: no_module_names,
+                    facts: facts,
+                    observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
+                  }
+                v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                  closure_step_unresolved(module_name: module_name)
               }
             }
           }
