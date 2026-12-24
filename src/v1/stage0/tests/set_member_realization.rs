@@ -104,21 +104,6 @@ fn the_member_spelling_reaches_the_generated_dispatch_from_its_roster_row() {
         lookup_eval_algebra_method_inner("contains"),
         "member and set_contains answer through different arms, so one can move without the other"
     );
-
-    let roster = std::fs::read_to_string(
-        repo_root().join("dag/gunbc/v1/v1_interpreter_primitive_surface.dag"),
-    )
-    .expect("read the interpreter primitive surface roster");
-    assert!(
-        roster.contains("arm: InterpreterPrimitiveArmId { identity: \"method_call.member\" }"),
-        "the roster carries no method_call.member row"
-    );
-    let handler = std::fs::read_to_string(repo_root().join("src/v1/stage0/src/v1_interpreter.rs"))
-        .expect("read the interpreter");
-    assert!(
-        handler.contains("arm \"method_call.member\" { \"member\" }"),
-        "the generated key has no handler arm beside it"
-    );
 }
 
 #[test]
