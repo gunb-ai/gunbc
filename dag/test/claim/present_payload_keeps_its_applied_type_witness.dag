@@ -4,9 +4,18 @@ fn single_module(source: String) -> gunbc.instruments.multi_module_compile_fixtu
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
+data ppk_std_algebra_source: String = "module std.algebra\n\ntype FreeMonoid<A> = Empty | Cons { head: A, tail: FreeMonoid<A> }\n\ntype FinitelySupportedFunction<K, V> {\n  support: List<K>\n}\n"
+
+data ppk_std_types_source: String = "module std.types\n\ntype List<element> = std.algebra.FreeMonoid<element>\n\ntype Map<key, value> = std.algebra.FinitelySupportedFunction<key, value>\n"
+
+data ppk_std_optional_source: String = "module std.optional\n\ntype Optional<T> = Present { value: T } | Absent\n"
+
 fn with_declaring_module(decl_path: String, decl_source: String, user_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: ppk_std_algebra_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: ppk_std_types_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/optional.dag", content: ppk_std_optional_source),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: decl_path, content: decl_source),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_pkg/puser.dag", content: user_source)
     ],
