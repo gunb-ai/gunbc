@@ -1684,6 +1684,10 @@ type RestrictedClaimUnknownOutcomeLine {
   line: String
 }
 
+fn restricted_claim_unknown_word_refusal(u: RestrictedClaimUnknownOutcomeLine) -> String {
+  join(["label ", u.label, " answered with unknown outcome word: ", u.word, " in line: ", u.line], "")
+}
+
 type RestrictedClaimBodyReadings {
   located: std.types.List<RestrictedClaimVerdict>
   unknown: std.types.List<RestrictedClaimUnknownOutcomeLine>
@@ -1696,7 +1700,7 @@ fn restricted_claim_body_readings(body: String) -> RestrictedClaimBodyReadings {
     match gunbc.target_invocation.claim_route_line_reading(line: l) {
       gunbc.target_invocation.ClaimRouteNotVerdictLine => acc
       gunbc.target_invocation.ClaimRouteUnknownOutcomeWord { label, word } => RestrictedClaimBodyReadings { located: acc.located, unknown: append(acc.unknown, items: [RestrictedClaimUnknownOutcomeLine { label: label, word: word, line: l }]) }
-      gunbc.target_invocation.ClaimRouteLocated { line, label, verdict, outcome } => RestrictedClaimBodyReadings { located: append(acc.located, items: [RestrictedClaimVerdict { label: label, verdict: verdict, outcome: std.optional.Present { value: outcome }, eval_step_standing: restricted_claim_line_standing(verdict: verdict, line: line), line: line }]), unknown: acc.unknown }
+      gunbc.target_invocation.ClaimRouteLocated { line: v } => RestrictedClaimBodyReadings { located: append(acc.located, items: [RestrictedClaimVerdict { label: v.label, verdict: v.verdict, outcome: std.optional.Present { value: v.outcome }, eval_step_standing: restricted_claim_line_standing(verdict: v.verdict, line: l), line: l }]), unknown: acc.unknown }
     }
   )
 }
@@ -1733,7 +1737,7 @@ fn restricted_claim_run_outcomes(members: std.types.List<RestrictedClaimRunMembe
       std.optional.Present { value: stray } => RestrictedClaimRunNoResult { exit_status: exit_status, reason: concat("a located line answers a label the request did not derive: ", stray.label) }
       std.optional.Absent =>
       match unknown |> filter(u => !any(labels, w => w == u.label)) |> first {
-        std.optional.Present { value: stray } => RestrictedClaimRunNoResult { exit_status: exit_status, reason: join(["a line answers a label the request did not derive with an unknown outcome word: ", stray.label, " / ", stray.word, " / ", stray.line], "") }
+        std.optional.Present { value: stray } => RestrictedClaimRunNoResult { exit_status: exit_status, reason: concat(restricted_claim_unknown_word_refusal(u: stray), ", a label the request did not derive") }
         std.optional.Absent => {
           let lines = split(s: body, delimiter: "\n")
           let reports = extdeps.tools.gnu_time.gnu_time_verbose_reports(text: body)
@@ -1772,7 +1776,7 @@ fn restricted_claim_module_reading(member: RestrictedClaimRunMember, located: st
         std.optional.Absent =>
           if count(verdicts) == 0 {
             match unknowns |> first {
-              std.optional.Present { value: u } => RestrictedClaimModuleUnread { reason: join(["label ", u.label, " answered with unknown outcome word: ", u.word, " in line: ", u.line], "") }
+              std.optional.Present { value: u } => RestrictedClaimModuleUnread { reason: restricted_claim_unknown_word_refusal(u: u) }
               std.optional.Absent =>
                 if r.exit_status == gunbc.invocation_termination.invocation_exit_status(t: gunbc.invocation_termination.InvocationRefused) {
                   restricted_claim_module_refused_reading(member: member, exited_zero: false, cause: gunbc.compute.work_request.ClaimModuleMadeNoObservation { entry: member.entry, exit_status: r.exit_status, output: restricted_claim_module_output(member: member, lines: lines) })
@@ -1783,7 +1787,7 @@ fn restricted_claim_module_reading(member: RestrictedClaimRunMember, located: st
           } else {
             match member.labels |> filter(w => count(verdicts |> filter(v => v.label == w)) != 1 || count(unknowns |> filter(u => u.label == w)) > 0) |> first {
               std.optional.Present { value: w } => match unknowns |> filter(u => u.label == w) |> first {
-                std.optional.Present { value: u } => RestrictedClaimModuleUnread { reason: join(["label ", w, " answered with unknown outcome word: ", u.word, " in line: ", u.line], "") }
+                std.optional.Present { value: u } => RestrictedClaimModuleUnread { reason: restricted_claim_unknown_word_refusal(u: u) }
                 std.optional.Absent => RestrictedClaimModuleUnread { reason: concat("a requested label is not answered by exactly one located line: ", w) }
               }
               std.optional.Absent => {
@@ -1851,13 +1855,13 @@ fn restricted_claim_run_cut_short(members: std.types.List<RestrictedClaimRunMemb
       std.optional.Present { value: stray } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat("a located line answers a label the request did not derive: ", stray.label) }
       std.optional.Absent =>
         match unknown |> filter(u => !any(labels, w => w == u.label)) |> first {
-          std.optional.Present { value: stray } => RestrictedClaimRunCutShortUnread { ending: ending, reason: join(["a line answers a label the request did not derive with an unknown outcome word: ", stray.label, " / ", stray.word, " / ", stray.line], "") }
+          std.optional.Present { value: stray } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat(restricted_claim_unknown_word_refusal(u: stray), ", a label the request did not derive") }
           std.optional.Absent =>
             match located |> filter(v => any(after, m => any(m.labels, w => w == v.label))) |> first {
               std.optional.Present { value: early } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat("a located line answers a module that never started: ", early.label) }
               std.optional.Absent =>
                 match unknown |> filter(u => any(after, m => any(m.labels, w => w == u.label))) |> first {
-                  std.optional.Present { value: early } => RestrictedClaimRunCutShortUnread { ending: ending, reason: join(["a line answers a module that never started with an unknown outcome word: ", early.label, " / ", early.word, " / ", early.line], "") }
+                  std.optional.Present { value: early } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat(restricted_claim_unknown_word_refusal(u: early), ", a module that never started") }
                   std.optional.Absent =>
                     match restricted_claim_module_unread_reasons(readings: finished_readings) |> first {
                       std.optional.Present { value: reason } => RestrictedClaimRunCutShortUnread { ending: ending, reason: concat("a module that ran to its end is not read: ", reason) }
