@@ -1,0 +1,68 @@
+diff --git a/dag/gunbc/live_deploy/member_observe.dag b/dag/gunbc/live_deploy/member_observe.dag
+index 75d24c49485..8b4c1aec46c 100644
+--- a/dag/gunbc/live_deploy/member_observe.dag
++++ b/dag/gunbc/live_deploy/member_observe.dag
+@@ -540,14 +540,11 @@ fn deployment_step_for_upsert_kind(spec: gunbc.live_deploy.spec.DeploymentSpec,
+ }
+ 
+ fn find_step_for_upsert_kind(steps: std.types.List<gunbc.live_deploy.spec.DeploymentStep>, kind: gunbc.live_deploy.spec.UpsertArtifactKind) -> std.optional.Optional<gunbc.live_deploy.spec.DeploymentArtifactStep> {
+-  match steps {
+-    std.algebra.Empty => std.optional.Absent
+-    std.algebra.Cons { head: st, tail: rest } => match st {
+-      gunbc.live_deploy.spec.ArtifactStep { step: art } =>
+-        if art.kind == (gunbc.live_deploy.spec.UpsertOwned { kind: kind }) { std.optional.Present { value: art } } else { find_step_for_upsert_kind(steps: rest, kind: kind) }
+-      gunbc.live_deploy.spec.Dependency { step: _ } => find_step_for_upsert_kind(steps: rest, kind: kind)
+-    }
+-  }
++  steps |> flat_map(st => match st {
++    gunbc.live_deploy.spec.ArtifactStep { step: art } =>
++      if art.kind == (gunbc.live_deploy.spec.UpsertOwned { kind: kind }) { [art] } else { [] }
++    gunbc.live_deploy.spec.Dependency { step: _ } => []
++  }) |> first
+ }
+ 
+ fn deployment_instance_row(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.optional.Optional<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {
+diff --git a/src/v2/lens/module_graph.dag b/src/v2/lens/module_graph.dag
+index 029eee29bed..7f126e06bf3 100644
+--- a/src/v2/lens/module_graph.dag
++++ b/src/v2/lens/module_graph.dag
+@@ -2126,15 +2126,10 @@ fn keyed_import_fact_row(path: String) -> std.optional.Optional<std.types.List<S
+ }
+ 
+ fn keyed_import_find_row(rows: std.types.List<std.types.List<String>>, path: String) -> std.optional.Optional<std.types.List<String>> {
+-  match rows {
+-    std.algebra.Empty => std.optional.Absent
+-    std.algebra.Cons { head: row, tail: rest } =>
+-      match row {
+-        std.algebra.Empty => keyed_import_find_row(rows: rest, path: path)
+-        std.algebra.Cons { head: importer, tail: _ } =>
+-          if importer == path { std.optional.Present { value: row } } else { keyed_import_find_row(rows: rest, path: path) }
+-      }
+-  }
++  rows |> filter(row => match row |> first {
++    std.optional.Present { value: importer } => importer == path
++    std.optional.Absent => false
++  }) |> first
+ }
+ 
+ fn running_program_provider_demand_facts() -> std.types.List<std.types.List<String>> {
+@@ -2149,15 +2144,10 @@ fn keyed_provider_demand_fact_row(path: String) -> std.optional.Optional<std.typ
+ }
+ 
+ fn keyed_provider_demand_find_row(rows: std.types.List<std.types.List<String>>, path: String) -> std.optional.Optional<std.types.List<String>> {
+-  match rows {
+-    std.algebra.Empty => std.optional.Absent
+-    std.algebra.Cons { head: row, tail: rest } =>
+-      match row {
+-        std.algebra.Empty => keyed_provider_demand_find_row(rows: rest, path: path)
+-        std.algebra.Cons { head: importer, tail: _ } =>
+-          if importer == path { std.optional.Present { value: row } } else { keyed_provider_demand_find_row(rows: rest, path: path) }
+-      }
+-  }
++  rows |> filter(row => match row |> first {
++    std.optional.Present { value: importer } => importer == path
++    std.optional.Absent => false
++  }) |> first
+ }
+ 
+ fn demand_owner_edges_for_importer(fact: ModuleDeclarationFact) -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
