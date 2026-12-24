@@ -1,0 +1,16 @@
+module test.claim.ns_s2_steps
+
+type Pl = Go { n: Int } | Stop
+type Own { z: Int }
+type Dec<P> = Apply { plan: P } | Skip
+type Cls<P> { decision: Dec<P> }
+type Box<P> { b: P }
+fn own(e: Own) -> Int { e.z }
+fn num(e: Int) -> Int { e }
+fn t(c: Cls<Pl>) -> Int { match c.decision {
+ Apply { plan: p } => match p {
+ Go { n: k } => num(e: k)
+ Stop => 0
+ }
+ Skip => 0
+ } }

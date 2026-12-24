@@ -1,0 +1,13 @@
+module test.claim.lt_mbs_wrong
+
+type Row { a: Int }
+type Choice<T> = Skip | Take { value: T }
+type Bx<T> { v: T }
+fn n(x: Int) -> Int { x }
+fn s(x: String) -> Int { 1 }
+fn one(e: Row) -> Int { e.a }
+type Mb<T> = std.types.List<T>?
+fn t(x: Mb<Row>) -> Int { match x {
+ std.optional.Absent => 0
+ std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + s(x: e))
+ } }

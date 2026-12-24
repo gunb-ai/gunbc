@@ -1,0 +1,16 @@
+module test.claim.lt_fold_skip
+
+type Row { a: Int }
+type Choice<T> = Skip | Take { value: T }
+type Bx<T> { v: T }
+fn n(x: Int) -> Int { x }
+fn s(x: String) -> Int { 1 }
+fn one(e: Row) -> Int { e.a }
+fn t(xs: std.types.List<Int>) -> Int { let r = fold(xs, init: Skip, f: (acc, x) => match acc {
+ Take { value: v } => Take { value: v }
+ Skip => Take { value: x }
+ })
+ match r {
+ Take { value: v } => n(x: v)
+ Skip => 0
+ } }
