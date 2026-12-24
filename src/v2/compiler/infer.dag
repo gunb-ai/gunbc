@@ -10,11 +10,59 @@ type AlgebraRef {
   witness: v2.std.node.Node
 }
 
-fn infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Diagnostic {
+fn infer_grounding_site_symbol(site: v2.compiler.inferred_tree.NotDerivedSite) -> v2.std.node.Symbol {
+  match site {
+    v2.compiler.inferred_tree.BinderTypeNodeUnfacted => ^grounding_site_binder_type_node_unfacted
+    v2.compiler.inferred_tree.BinderTypeUnjudged => ^grounding_site_binder_type_unjudged
+    v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent => ^grounding_site_declaration_wrapper_evidence_edges_absent
+    v2.compiler.inferred_tree.ProductEvidenceEdgesAbsent => ^grounding_site_product_evidence_edges_absent
+    v2.compiler.inferred_tree.LexicalReferenceValued => ^grounding_site_lexical_reference_valued
+    v2.compiler.inferred_tree.LexicalReferenceUntyped => ^grounding_site_lexical_reference_untyped
+    v2.compiler.inferred_tree.LiteralTypeUnknown => ^grounding_site_literal_type_unknown
+    v2.compiler.inferred_tree.RosterMemberTypeAbsent => ^grounding_site_roster_member_type_absent
+    v2.compiler.inferred_tree.ProjectionReceiverUnderived => ^grounding_site_projection_receiver_underived
+    v2.compiler.inferred_tree.ReferenceRejectedGrounding => ^grounding_site_reference_rejected_grounding
+    v2.compiler.inferred_tree.DeclarationReferenceWithoutPath => ^grounding_site_declaration_reference_without_path
+    v2.compiler.inferred_tree.ReferenceLookupMiss => ^grounding_site_reference_lookup_miss
+    v2.compiler.inferred_tree.VariantArmValueNotDerived => ^grounding_site_variant_arm_value_not_derived
+    v2.compiler.inferred_tree.CallableEvidenceAbsent => ^grounding_site_callable_evidence_absent
+    v2.compiler.inferred_tree.MatchFrontier => ^grounding_site_match_frontier
+    v2.compiler.inferred_tree.ComparisonNotDerived => ^grounding_site_comparison_not_derived
+    v2.compiler.inferred_tree.LiteralPayloadMember => ^grounding_site_literal_payload_member
+    v2.compiler.inferred_tree.ConstructFieldsUnbound => ^grounding_site_construct_fields_unbound
+    v2.compiler.inferred_tree.ConstructFormalsAuthored => ^grounding_site_construct_formals_authored
+    v2.compiler.inferred_tree.ConstructTypeAbsent => ^grounding_site_construct_type_absent
+    v2.compiler.inferred_tree.FunctionValueSignatureUndetermined => ^grounding_site_function_value_signature_undetermined
+  }
+}
+
+fn infer_grounding_correction(
+  site: std.optional.Optional<v2.compiler.inferred_tree.NotDerivedSite>,
+  cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>
+) -> v2.std.diagnostic.Correction {
+  match site {
+    std.optional.Absent => v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
+    std.optional.Present { value: s } =>
+      match cause {
+        std.optional.Absent =>
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_absent(), binder: std.optional.optional_absent() } }
+        std.optional.Present { value: v2.compiler.inferred_tree.ObligationsUndecided } =>
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided), binder: std.optional.optional_absent() } }
+        std.optional.Present { value: v2.compiler.inferred_tree.InstanceMissing { binder: b } } =>
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: ^grounding_cause_instance_missing), binder: std.optional.optional_present(value: b) } }
+      }
+  }
+}
+
+fn infer_grounding_not_derived_diagnostic(
+  at: v2.std.diagnostic.Locus,
+  site: std.optional.Optional<v2.compiler.inferred_tree.NotDerivedSite>,
+  cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>
+) -> v2.std.diagnostic.Diagnostic {
   v2.std.diagnostic.Diagnostic {
     reason: ^infer_grounding_not_derived,
     at: at,
-    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+    correction: infer_grounding_correction(site: site, cause: cause)
   }
 }
 
@@ -49,8 +97,8 @@ fn inferred_facts_canonical_admitted(facts: v2.compiler.inferred_tree.InferredFa
 fn inferred_facts_grounding_witness(facts: v2.compiler.inferred_tree.InferredFacts) -> v2.std.witness.Witness<v2.std.constraints.CanonicalGrounding> {
   match facts.grounding {
     v2.compiler.inferred_tree.DerivedGrounding { grounding: g } => v2.std.witness.Holds { value: g }
-    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: _ } =>
-      v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n)) }
+    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: s, cause: c } =>
+      v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n), site: std.optional.optional_present(value: s), cause: c) }
     v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       v2.std.witness.Violates { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
   }
@@ -59,8 +107,8 @@ fn inferred_facts_grounding_witness(facts: v2.compiler.inferred_tree.InferredFac
 fn inferred_facts_resolved_type(facts: v2.compiler.inferred_tree.InferredFacts) -> v2.std.witness.Witness<v2.std.node.Node> {
   match facts.grounding {
     v2.compiler.inferred_tree.DerivedGrounding { grounding: g } => v2.std.witness.Holds { value: g.witness.structural.evidence }
-    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: _ } =>
-      v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n)) }
+    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: s, cause: c } =>
+      v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n), site: std.optional.optional_present(value: s), cause: c) }
     v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       v2.std.witness.Violates { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
   }
@@ -70,8 +118,8 @@ fn inferred_facts_algebra_ref(facts: v2.compiler.inferred_tree.InferredFacts) ->
   match facts.grounding {
     v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
       v2.std.witness.Holds { value: algebra_ref_from_grounding(grounding: g) }
-    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: _ } =>
-      v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n)) }
+    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: s, cause: c } =>
+      v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n), site: std.optional.optional_present(value: s), cause: c) }
     v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       v2.std.witness.Violates { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
   }
@@ -80,8 +128,8 @@ fn inferred_facts_algebra_ref(facts: v2.compiler.inferred_tree.InferredFacts) ->
 fn inferred_facts_canonical_witness(facts: v2.compiler.inferred_tree.InferredFacts) -> v2.std.witness.Witness<v2.std.constraints.CanonicalGroundingWitness> {
   match facts.grounding {
     v2.compiler.inferred_tree.DerivedGrounding { grounding: g } => v2.std.witness.Holds { value: g.witness }
-    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: _ } =>
-      v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n)) }
+    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: s, cause: c } =>
+      v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n), site: std.optional.optional_present(value: s), cause: c) }
     v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       v2.std.witness.Violates { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
   }
@@ -401,7 +449,7 @@ fn inferred_facts_not_derived_fact(
     },
     diagnostics: v2.std.diagnostic.Some {
       diagnostics: v2.std.diagnostic.diagnostics_singleton(
-        d: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: node))
+        d: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: node), site: std.optional.optional_present(value: site), cause: cause)
       )
     }
   }
@@ -1566,7 +1614,7 @@ fn infer_float_literal_home_unruled_diagnostic(at: v2.std.node.Node) -> v2.std.d
 fn infer_binding_value_type_witness(binding: v2.std.node.Symbol, at: v2.std.node.Node) -> v2.std.witness.Witness<v2.std.node.Node> {
   match v2.extdeps.languages.dag.dag_binding_denotation(sym: binding) {
     std.optional.Present { value: t } => v2.std.witness.Holds { value: t }
-    std.optional.Absent => v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: at)) }
+    std.optional.Absent => v2.std.witness.Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: at), site: std.optional.optional_absent(), cause: std.optional.optional_absent()) }
   }
 }
 
@@ -1916,10 +1964,16 @@ fn infer_branch_type_is_bool(type_node: v2.std.node.Node) -> Bool {
   }
 }
 
-fn infer_branch_cond_type_is_bool(cond_target: v2.std.node.Node, cond_facts: v2.compiler.inferred_tree.InferredFacts) -> Bool {
+type InferBranchCondJudgment
+  = CondTypeBool
+  | CondTypeNotBool
+  | CondTypeNeverDerived { diagnostic: v2.std.diagnostic.Diagnostic }
+
+fn infer_branch_cond_judgment(cond_target: v2.std.node.Node, cond_facts: v2.compiler.inferred_tree.InferredFacts) -> InferBranchCondJudgment {
   match infer_branch_operand_resolved_type(node: cond_target, facts: cond_facts) {
-    v2.std.witness.Holds { value: cond_type } => infer_branch_type_is_bool(type_node: cond_type)
-    v2.std.witness.Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: cond_type } =>
+      if infer_branch_type_is_bool(type_node: cond_type) { CondTypeBool } else { CondTypeNotBool }
+    v2.std.witness.Violates { diagnostic: d } => CondTypeNeverDerived { diagnostic: d }
   }
 }
 
@@ -5208,6 +5262,11 @@ fn infer_type_instantiated(t: v2.std.node.Node, instances: std.types.List<v2.std
   )
 }
 
+type InferGenericFormalArgumentJudgment
+  = InferGenericFormalArgumentFactsAbsent
+  | InferGenericFormalArgumentNeverDerived { diagnostic: v2.std.diagnostic.Diagnostic }
+  | InferGenericFormalArgumentDerived { produced: v2.std.node.Node }
+
 fn infer_judge_generic_formal(
   position: v2.std.inhabitance.DeclaredTypePosition,
   application: v2.std.node.Node,
@@ -5220,27 +5279,36 @@ fn infer_judge_generic_formal(
   instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>,
   rigid_binders: std.types.List<v2.std.node.Symbol>,
 ) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.inhabitance.TypeVariableInstance>> {
-  let produced_optional = match lookup_inferred_facts_in_entries(entries: entries, key: arg) {
-    std.optional.Absent => std.optional.optional_absent()
+  let argument_judgment = match lookup_inferred_facts_in_entries(entries: entries, key: arg) {
+    std.optional.Absent => InferGenericFormalArgumentFactsAbsent
     std.optional.Present { value: facts } =>
       match inferred_facts_resolved_type(facts: facts) {
-        v2.std.witness.Violates { diagnostic: _ } => std.optional.optional_absent()
-        v2.std.witness.Holds { value: produced } => std.optional.optional_present(value: produced)
+        v2.std.witness.Violates { diagnostic: d } => InferGenericFormalArgumentNeverDerived { diagnostic: d }
+        v2.std.witness.Holds { value: produced } => InferGenericFormalArgumentDerived { produced: produced }
       }
   }
-  match produced_optional {
-    std.optional.Absent =>
+  match argument_judgment {
+    InferGenericFormalArgumentFactsAbsent =>
       match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
         v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: instances, diagnostics: d }
       }
-    std.optional.Present { value: produced } =>
+    InferGenericFormalArgumentNeverDerived { diagnostic: d } =>
+      match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
+          v2.std.diagnostic.Accepted {
+            value: instances,
+            diagnostics: v2.std.diagnostic.diagnostics_merge(outer: dd, inner: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) })
+          }
+      }
+    InferGenericFormalArgumentDerived { produced: produced } =>
       match infer_match_generic_formal_or_carrier(formal: formal.declared, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings) {
         InferFormalShapeMismatch =>
           v2.std.diagnostic.outcome_rejected(
             v2.std.inhabitance.application_argument_does_not_inhabit_diagnostic(
               obligation: infer_declared_type_obligation(position: position, parameter_identity: formal.parameter_identity, declared: infer_declared_type_denotation(declared: infer_type_instantiated(t: formal.declared, instances: instances)), produced: produced, application: application, type_variables: type_params, declarations: declarations, bindings: bindings),
-              find_witness_reason: ^find_witness_reason_no_candidate
+              find_witness_reason: ^infer_generic_formal_shape_mismatch
             )
           )
         InferFormalMatched { instances: matched } =>
@@ -7766,7 +7834,11 @@ fn infer_branch_condition_refusal(node: v2.std.node.Node, entries: std.types.Map
         match lookup_inferred_facts_in_entries(entries: entries, key: cond_target) {
           std.optional.Absent => std.optional.Present { value: infer_facts_lookup_miss_diagnostic(key: cond_target) }
           std.optional.Present { value: cond_facts } =>
-            if infer_branch_cond_type_is_bool(cond_target: cond_target, cond_facts: cond_facts) { std.optional.Absent } else { std.optional.Present { value: infer_branch_cond_not_bool_diagnostic(node: node) } }
+            match infer_branch_cond_judgment(cond_target: cond_target, cond_facts: cond_facts) {
+              CondTypeBool => std.optional.Absent
+              CondTypeNotBool => std.optional.Present { value: infer_branch_cond_not_bool_diagnostic(node: cond_target) }
+              CondTypeNeverDerived { diagnostic: d } => std.optional.Present { value: d }
+            }
         }
     }
   }
