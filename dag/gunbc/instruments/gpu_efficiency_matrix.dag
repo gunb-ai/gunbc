@@ -1,0 +1,227 @@
+module gunbc.instruments.gpu_efficiency_matrix
+
+fn model(p: gunbc.serving.serving_replica_profile.ServingReplicaProfile) -> String {
+  match p.model {
+    gunbc.serving.serving_replica_profile.LilModel { served_model: name, checkpoint: _, checkpoint_revision: rev, kv_cache_dtype: kv, launch: _, run: _ } => join([name as String, rev as String, kv as String], "/")
+    gunbc.serving.serving_replica_profile.StrataModel { artifact: a, artifact_standing: _, flags: _, flags_standing: _ } => join([a.name as String, a.quantization as String], "/")
+  }
+}
+
+fn mib(bytes: std.measure.ByteSize?) -> String {
+  match bytes {
+    std.optional.Absent => "?"
+    std.optional.Present { value: b } => to_string(std.measure.byte_size_count(b: b) / 1048576)
+  }
+}
+
+fn profile_row(p: gunbc.serving.serving_replica_profile.ServingReplicaProfile) -> String {
+  let charges = gunbc.serving.serving_replica_profile.replica_host_charges(p: p)
+  let turns = match gunbc.serving.serving_replica_profile.replica_concurrent_turns(p: p) {
+    std.optional.Absent => "?"
+    std.optional.Present { value: n } => to_string(n)
+  }
+  join([p.id as String, model(p: p), join(map(p.gpu, g => g.name as String), "+"), to_string(std.measure.token_count_value(t: p.context_window)), turns, mib(bytes: charges.ram), mib(bytes: charges.disk), to_string(count(charges.obligations))], "|")
+}
+
+fn r9700_row(r: gunbc.serving.h11_r9700_strata_bench_receipt.R9700BenchRun) -> String {
+  let cap = match r.cap {
+    gunbc.serving.h11_r9700_strata_bench_receipt.CapReadByOperator { cap: c } => to_string(std.measure.watt_count(w: c))
+    gunbc.serving.h11_r9700_strata_bench_receipt.CapNotRecorded => "?"
+  }
+  let power = match r.power {
+    gunbc.serving.h11_r9700_strata_bench_receipt.ReadingPresent { value: s } => join([to_string(std.measure.watt_count(w: s.busy_power_mean)), to_string(std.measure.watt_count(w: s.power_max)),
+      to_string(s.samples_above_cap), to_string(s.samples), to_string(std.measure.celsius_count(c: s.edge_max)), to_string(std.measure.celsius_count(c: s.junction_max)), to_string(std.measure.celsius_count(c: s.memory_max))], "|")
+    _ => "?|?|?|?|?|?|?"
+  }
+  join([r.run as String, cap, if r.conversation_cache { "on" } else { "off" }, to_string(r.first_turn_agents_answered), to_string(std.measure.milli_tokens_per_second_count(r: r.second_turn_aggregate)), to_string(std.measure.milli_tokens_per_second_count(r: r.third_turn_aggregate)), power], "|")
+}
+
+fn variant(v: gunbc.serving.flash_next_experiment_identity.ServingVariant) -> String {
+  match v {
+    gunbc.serving.flash_next_experiment_identity.Pro6000MaxQNative => "PRO6000-MaxQ/native"
+    gunbc.serving.flash_next_experiment_identity.H200ObservedCurrentStack => "H200/current"
+    gunbc.serving.flash_next_experiment_identity.B200ObservedCurrentStack => "B200/current"
+    gunbc.serving.flash_next_experiment_identity.H200UpstreamV032 => "H200/upstream-v032"
+    gunbc.serving.flash_next_experiment_identity.B200UpstreamV032 => "B200/upstream-v032"
+    gunbc.serving.flash_next_experiment_identity.B200PredictedNativeStack => "B200/predicted"
+  }
+}
+
+fn dtype(c: gunbc.serving.flash_next_quant_matrix.QuantCell) -> String {
+  let weights = match c.weights {
+    gunbc.serving.flash_next_quant_matrix.WeightNvfp4LilQad => "NVFP4"
+    gunbc.serving.flash_next_quant_matrix.WeightFp8Qwen128Blocks => "FP8"
+    gunbc.serving.flash_next_quant_matrix.WeightBf16 => "BF16"
+  }
+  join([weights, if c.kv == gunbc.serving.flash_next_quant_matrix.KvFp8 { "FP8" } else { "BF16" }], "/")
+}
+
+fn quant_row(row: gunbc.serving.flash_next_quant_matrix.QuantMatrixRow) -> String {
+  let status = match row.outcome {
+    gunbc.serving.flash_next_quant_matrix.CellMeasured { weights_bytes: w, kv_bytes: kv, kv_tokens: _, gpu_memory_utilization: _, throughput: readings } =>
+      join(["recorded", mib(bytes: w), mib(bytes: kv), join(map(readings, r => to_string(r.concurrency)), ","), to_string(count(filter(readings, r => gunbc.serving.flash_next_quant_matrix.throughput_scoreable(a: r.admission))))], "|")
+    gunbc.serving.flash_next_quant_matrix.CellRefusedWeightsExceedUsableMemory { weights_bytes: _, usable_bytes: _ } => "weights-exceed-usable-memory|?|?|-|0"
+    gunbc.serving.flash_next_quant_matrix.CellRefusedOther { cause: c } => concat("refused|?|?|-|0|", c as String)
+    gunbc.serving.flash_next_quant_matrix.CellUnobserved { trigger: _ } => "unobserved|?|?|-|0"
+  }
+  join([variant(v: row.variant), dtype(c: row.cell), status], "|")
+}
+
+fn pair_row(row: gunbc.serving.t10_pair_strata_bench_receipt.PairBenchRow) -> String {
+  let name = match row.cards {
+    gunbc.serving.t10_pair_strata_bench_receipt.RtxTwoThousandAdaPair => "2x RTX2000 Ada"
+    gunbc.serving.t10_pair_strata_bench_receipt.NvidiaA2Pair => "2x A2"
+    gunbc.serving.t10_pair_strata_bench_receipt.TeslaT10Pair => "2x T10"
+  }
+  join([name, rate(r: row.c1_aggregate), rate(r: row.c4_aggregate), rate(r: row.c8_aggregate), rate(r: row.long_context_warm_decode)], "|")
+}
+
+fn rate(r: gunbc.serving.t10_pair_strata_bench_receipt.BenchReading<std.measure.MilliTokensPerSecond>) -> String {
+  match r {
+    gunbc.serving.t10_pair_strata_bench_receipt.Read { span: s, precision: p } => join([if p == gunbc.serving.t10_pair_strata_bench_receipt.Approximate { "~" } else { "" }, to_string(std.measure.milli_tokens_per_second_count(r: std.interval.interval_low(interval: s))), "..", to_string(std.measure.milli_tokens_per_second_count(r: std.interval.interval_high(interval: s)))], "")
+    _ => "?"
+  }
+}
+
+fn evidence() -> String {
+  join(["Declared replicas (not live assignments)","replica|artifact|cards|context|turns|host-MiB|disk-MiB|obligations",
+    join(map(gunbc.serving.serving_replica_profile.serving_replica_roster, p => profile_row(p: p)), "\n"),
+    "Strata historical observations (uncited)", "deployment|scope|concurrency|tok/s|window",
+    join(map(gunbc.serving.serving_replica_profile.strata_concurrency_price_observations, o =>
+      join([o.deployment as String, if o.scope == gunbc.serving.serving_replica_profile.PerStream { "stream" } else { "machine" },
+        to_string(std.measure.positive_slot_count_value(slots: o.concurrency)), to_string(std.measure.tokens_per_second_count(r: o.tokens_per_second)), o.window as String], "|")), "\n"),
+    "Flash Next Max-Q prefill", "workload|tok/s",
+    join(map(gunbc.serving.flash_next_maxq_fork_measurements.fork_prefill_readings, o =>
+      join([o.label as String, to_string(std.measure.tokens_per_second_count(r: o.tokens_per_second))], "|")), "\n"),
+    "R9700 Strata historical runs (busy power and turn rates have different windows)",
+    "run|cap-W|cache|first-agents|turn2-mtok/s|turn3-mtok/s|busy-W|peak-W|above|samples|edge-C|junction-C|memory-C",
+    join(map(gunbc.serving.h11_r9700_strata_bench_receipt.h11_r9700_bench_runs, r => r9700_row(r: r)), "\n"),
+    "Historical pairs (mtok/s)","cards|c1|c4|c8|warm-long-decode", join(map(gunbc.serving.t10_pair_strata_bench_receipt.t10_pair_bench_rows, r => pair_row(row: r)), "\n"),
+    "Flash Next quantization evidence","stack|weights/KV|status|weights-MiB|KV-MiB|concurrency|scoreable-levels|reason",
+    join(map(gunbc.serving.flash_next_quant_matrix.flash_next_quant_matrix, r => quant_row(row: r)), "\n")], "\n")
+}
+
+fn field(row: String, key: String) -> String {
+  let xs = split(s: row, delimiter: concat(key, "="))
+  if count(xs) != 2 { "" } else {
+    gunbc.instruments.fleet_gpu_thermal.cell(xs: split(s: gunbc.instruments.fleet_gpu_thermal.cell(xs: xs, i: 1), delimiter: " "), i: 0)
+  }
+}
+
+fn device(row: String) -> gunbc.serving.gpu_efficiency.Device {
+  let pci = gunbc.instruments.fleet_gpu_thermal.cell(xs: split(s: row, delimiter: " "), i: 0)
+  let host = field(row: row, key: "host")
+  let amd = string_contains(s: row, pattern: " AMD-")
+  let name = gunbc.instruments.fleet_gpu_thermal.cell(xs: split(s: row, delimiter: concat(concat("host=", host), " ")), i: 1)
+  let sku = if amd {
+    if string_contains(s: name, pattern: "AMD-1002:7551") && starts_with(s: host, prefix: "dan.") && (pci == "0000:83:00.0" || pci == "0000:c3:00.0") { "R9700" } else { "AMD-unknown" }
+  } else { gunbc.instruments.fleet_gpu_thermal.cell(xs: split(s: name, delimiter: " GPU-"), i: 0) }
+  gunbc.serving.gpu_efficiency.Device { host: host, pci: pci, sku: sku, amd: amd,
+    total_mib: gunbc.instruments.fleet_gpu_thermal.number(s: field(row: row, key: "vram-MiB")), used_mib: gunbc.instruments.fleet_gpu_thermal.number(s: field(row: row, key: "used-MiB")),
+    power: if string_contains(s: row, pattern: "cap-matches") { field(row: row, key: "sweep-W") } else { "" },
+    thermal_hold: !string_contains(s: row, pattern: "below-warning") || string_contains(s: row, pattern: "sweep-blocked-heat") || string_contains(s: row, pattern: "heat-unread") || string_contains(s: row, pattern: "NEAR_LIMIT") || string_contains(s: row, pattern: "LIMIT_REACHED") }
+}
+
+fn replica_recipe(p: gunbc.serving.serving_replica_profile.ServingReplicaProfile) -> gunbc.serving.gpu_efficiency.Recipe {
+  let stack = match p.engine_kind {
+    gunbc.serving.serving_replica_profile.LilVllm => "lil-vLLM"
+    gunbc.serving.serving_replica_profile.StrataEngine => "Strata"
+  }
+  gunbc.serving.gpu_efficiency.Recipe { name: model(p: p), stack: stack, context: std.measure.token_count_value(t: p.context_window), slots: 0, cards: count(p.gpu), cuda_only: stack == "lil-vLLM", weights_mib: 0 }
+}
+
+fn quant_recipe(row: gunbc.serving.flash_next_quant_matrix.QuantMatrixRow) -> gunbc.serving.gpu_efficiency.Recipe {
+  let weight = match row.outcome {
+    gunbc.serving.flash_next_quant_matrix.CellMeasured { weights_bytes: w, kv_bytes: _, kv_tokens: _, gpu_memory_utilization: _, throughput: _ } => gunbc.instruments.fleet_gpu_thermal.number(s: mib(bytes: w))
+    gunbc.serving.flash_next_quant_matrix.CellRefusedWeightsExceedUsableMemory { weights_bytes: w, usable_bytes: _ } => gunbc.instruments.fleet_gpu_thermal.number(s: mib(bytes: std.optional.Present { value: w }))
+    _ => 0
+  }
+  gunbc.serving.gpu_efficiency.Recipe { name: concat("Qwen3.8-Flash-Next/", dtype(c: row.cell)), stack: variant(v: row.variant), context: 0, slots: 0, cards: 1, cuda_only: true, weights_mib: weight }
+}
+
+fn recipes(snapshot: String) -> std.types.List<gunbc.serving.gpu_efficiency.Recipe> {
+  let replicas = fold(gunbc.serving.serving_replica_profile.serving_replica_roster, init: [] as std.types.List<gunbc.serving.gpu_efficiency.Recipe>, f: (acc, p) => {
+    let r = replica_recipe(p: p)
+    if any(acc, a => a == r) { acc } else { concat(acc, [r]) }
+  })
+  let pair = gunbc.serving.strata_ada_pair_cell.srv3_strata_ada_pair_plan
+  let others = [
+    gunbc.serving.gpu_efficiency.Recipe { name: gunbc.instruments.muse_glimmer_t10.model.file, stack: "llama.cpp-b13678-Q4_KV", context: gunbc.instruments.fleet_gpu_thermal.number(s: gunbc.instruments.muse_glimmer_t10.context), slots: 1, cards: 1, cuda_only: true, weights_mib: 0 },
+    gunbc.serving.gpu_efficiency.Recipe { name: gunbc.instruments.muse_glimmer_t10.q4.file, stack: "llama.cpp-b13678-36-layers", context: 4096, slots: 1, cards: 1, cuda_only: true, weights_mib: 0 },
+    gunbc.serving.gpu_efficiency.Recipe { name: gunbc.instruments.qwen4_t10.model, stack: "Strata-sm75-Compact-int8", context: 229376, slots: 2, cards: 1, cuda_only: true, weights_mib: 0 },
+    gunbc.serving.gpu_efficiency.Recipe { name: pair.artifact.name as String, stack: "Strata-Q4-KV-split24", context: std.measure.token_count_value(t: gunbc.serving.strata_ada_pair_cell.srv3_strata_launch_parameters.max_context), slots: std.measure.positive_slot_count_value(slots: pair.engine_flags.parallel), cards: pair.topology.gpus_per_engine, cuda_only: true, weights_mib: 0 }
+  ]
+  concat(concat(replicas, concat(others, live_recipes(snapshot: snapshot))), map(gunbc.serving.flash_next_quant_matrix.flash_next_quant_matrix, row => quant_recipe(row: row)))
+}
+
+fn electrical(host: String, rows: std.types.List<gunbc.fleet.gpu_cap_policy_derivation.DerivedCapRow>) -> String {
+  let endpoints = filter(gunbc.instruments.fleet_gpu_thermal.hosts(), h => h.endpoint == host)
+  let matched = filter(rows, r => any(endpoints, h => product.host_identity.host_identity_eq(a: h.id, b: r.host)))
+  if count(matched) == 0 { "host-budget-unknown" }
+  else if any(matched, r => match r.outcome {
+    gunbc.fleet.gpu_cap_policy_derivation.CapDerived { cap: _, allocation: _ } => false
+    _ => true
+  }) { "host-budget-unresolved" } else { "check-device-allocation" }
+}
+
+fn grid(budgets: std.types.List<gunbc.fleet.gpu_cap_policy_derivation.DerivedCapRow>, devices: std.types.List<gunbc.serving.gpu_efficiency.Device>, configs: std.types.List<gunbc.serving.gpu_efficiency.Recipe>) -> String {
+  let bench = gunbc.serving.serving_benchmark.serving_benchmark_v1
+  let required = gunbc.serving.gpu_efficiency.context_required(w: bench.workload)
+  let idle = std.measure.mebibyte_count(m: gunbc.serving.strata_ada_pair_cell.srv3_strata_ada_pair_plan.idle_gpu_memory_bound)
+  join(map(devices, d => {
+    let budget = electrical(host: d.host, rows: budgets)
+    let group = filter(devices, peer => peer.host == d.host && peer.sku == d.sku)
+    join(map(configs, r => join(map(bench.workload.active_levels, width => {
+    let key = gunbc.serving.gpu_efficiency.workload(d: d, r: r, version: bench.name as String, width: width, phase: "end-to-end")
+    let topology = if count(group) < r.cards { ["insufficient-like-cards"] }
+      else if r.cards > 1 && any(group, peer => peer.thermal_hold) { ["group-thermal-hold"] } else { [] as std.types.List<String> }
+    let reasons = concat(topology, gunbc.serving.gpu_efficiency.constraints(d: d, r: r, width: width, required: required, idle_bound: idle))
+    join([d.host, d.pci, key.gpu_model, bench.name as String, r.name, r.stack, dimension(n: r.context), dimension(n: r.slots), to_string(r.cards), to_string(width), d.power, budget, join(reasons, ","), "needs-aligned-energy"], "|")
+    }), "\n")), "\n")
+  }), "\n")
+}
+
+fn dimension(n: Int) -> String { if n > 0 { to_string(n) } else { "?" } }
+
+fn efficiency_matrix() -> std.process.ProcessExit {
+  let snapshot = filesystem_read(path: "target/fleet-gpu-thermal.txt").content
+  let devices = map(filter(split(s: snapshot, delimiter: "\n"), row => string_contains(s: row, pattern: " host=")), row => device(row: row))
+  let configs = recipes(snapshot: snapshot)
+  if count(devices) == 0 { std.process.exit_failure(reason: "run fleet_gpu_thermal.observe first") } else {
+    let budgets = gunbc.fleet.gpu_cap_policy_derivation.derived_cap_rows()
+    let header = "host|PCI|GPU|benchmark|model|stack|context|slots|cards|active|device-range-W|electrical|constraints|end-to-end-efficiency"
+    let content = join([snapshot, evidence(), "Electrical constraints from declared inventory (may differ from live devices)",
+      "host|asset|rated|range|rule|outcome|reason|recorded cap|decision",
+      join(map(budgets, r => gunbc.fleet.gpu_cap_policy_derivation.row_line(r: r)), "\n"),
+      "Candidate matrix", header, grid(budgets: budgets, devices: devices, configs: configs)], "\n")
+    let saved = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "target/gpu-efficiency-matrix.txt", content: content)
+    if saved.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: "matrix write failed") }
+  }
+}
+
+fn config_value(line: String, key: String) -> String {
+  let values = filter(split(s: line, delimiter: ","), part => starts_with(s: part, prefix: concat(key, "=")))
+  if count(values) == 1 { field(row: gunbc.instruments.fleet_gpu_thermal.cell(xs: values, i: 0), key: key) } else { "" }
+}
+
+fn live_recipes(snapshot: String) -> std.types.List<gunbc.serving.gpu_efficiency.Recipe> {
+  let lines = split(s: snapshot, delimiter: "\n")
+  let paths = filter(lines, l => string_contains(s: l, pattern: " units="))
+  let configs = filter(lines, l => string_contains(s: l, pattern: ".json ") && !string_contains(s: l, pattern: " units="))
+  fold(configs, init: [] as std.types.List<gunbc.serving.gpu_efficiency.Recipe>, f: (acc, l) => {
+    let path = gunbc.instruments.fleet_gpu_thermal.cell(xs: split(s: l, delimiter: " "), i: 0)
+    let line = gunbc.instruments.fleet_gpu_thermal.cell(xs: split(s: l, delimiter: " "), i: 1)
+    let name = config_value(line: line, key: "model_name")
+    let ken = path == "cfg-ken.json"
+    let amd = path == "run-83.json" || path == "run-c3.json"
+    let stack = if ken { "Strata-CUDA-split-auto" } else if amd { "Strata-ROCm" } else { "Strata-CUDA" }
+    let recipe = gunbc.serving.gpu_efficiency.Recipe {
+      name: name, stack: join([stack, config_value(line: line, key: "kv"), config_value(line: line, key: "kv_resident"), config_value(line: line, key: "pool_workers")], "-"),
+      context: gunbc.instruments.fleet_gpu_thermal.number(s: config_value(line: line, key: "max_context")),
+      slots: gunbc.instruments.fleet_gpu_thermal.number(s: config_value(line: line, key: "parallel")),
+      cards: if ken { 3 } else { 1 }, cuda_only: !amd, weights_mib: 0
+    }
+    if name == "" || !any(paths, h => string_contains(s: h, pattern: concat("/", path))) || any(acc, r => r == recipe) { acc }
+    else { concat(acc, [recipe]) }
+  })
+}
