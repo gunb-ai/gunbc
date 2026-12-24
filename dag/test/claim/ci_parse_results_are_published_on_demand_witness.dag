@@ -1,0 +1,40 @@
+module test.claim.ci_parse_results_are_published_on_demand_witness
+
+
+fn cg_audit_job_needs() -> std.types.List<String> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_job()) {
+    std.optional.Present { value: j } => j.needs
+    std.optional.Absent => []
+  }
+}
+
+fn cg_required_step_conditions(name: String) -> std.types.List<String> {
+  filter(xs: test.claim.compiler_gate_emit_build_lane_witness.cg_required_job_steps(), predicate: fn(s) { test.claim.compiler_gate_emit_build_lane_witness.step_name_text(step: s) == name }) |> map(test.claim.compiler_gate_emit_build_lane_witness.step_if_condition)
+}
+
+test fn the_required_job_publishes_receipts_only_for_a_pull_request_that_restored_none() -> Bool {
+  let scope = gunbc.parse_verdict_restore.parse_verdict_pull_request_publish_if()
+  cg_required_step_conditions(name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name) == [scope]
+    && cg_required_step_conditions(name: gunbc.parse_verdict_publish.parse_verdict_save_step_name())
+      == [gunbc.parse_verdict_publish.parse_verdict_publish_save_guard_if(scope: gunbc.parse_verdict_restore.parse_verdict_pull_request_publish_guard())]
+    && scope == "github.event_name == 'pull_request' && steps.parse_receipts_.outputs.cache-matched-key == ''"
+    && cg_required_step_conditions(name: gunbc.parse_verdict_restore.parse_verdict_reuse_walk_step_name)
+      == ["github.event_name == 'pull_request' && steps.parse_receipts_.outputs.cache-matched-key != ''"]
+}
+
+test fn the_audit_runs_after_a_main_push_that_found_nothing_published() -> Bool {
+  (match test.claim.compiler_gate_emit_build_lane_witness.cg_audit_job_if_condition() {
+    std.optional.Present { value: c } => c == "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.v2-bootstrap.outputs.parse_verdict_published == ''"
+    std.optional.Absent => false
+  })
+    && cg_audit_job_needs() == [gunbc.ci.repository_ci_profile.gunbc_required_context_name()]
+}
+
+test fn w_RED_the_workflow_has_no_clock() -> Bool {
+  match gunbc.witness.compiler_gate_workflow.expected_compiler_gate_yml() {
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content: y } =>
+      std.algebra.string_contains(s: y, pattern: "\n  schedule:") == false
+        && std.algebra.string_contains(s: y, pattern: "github.event_name != 'schedule'") == false
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused { reason: _ } => false
+  }
+}
