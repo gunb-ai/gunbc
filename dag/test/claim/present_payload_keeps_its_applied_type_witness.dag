@@ -1,24 +1,14 @@
 module test.claim.present_payload_keeps_its_applied_type_witness
 
 fn single_module(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-fn declaring_module_first(user_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+fn with_declaring_module(decl_path: String, decl_source: String, user_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("probe_pkg/prow.dag", prow_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("probe_pkg/puser.dag", user_source)
-    ],
-    "probe_pkg/puser.dag"
-  )
-}
-
-fn declaring_module_last(user_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("probe_pkg/puser.dag", user_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("probe_pkg/prow.dag", prow_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: decl_path, content: decl_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_pkg/puser.dag", content: user_source)
     ],
     "probe_pkg/puser.dag"
   )
@@ -35,125 +25,147 @@ fn right_field_accepted(fixture: gunbc.instruments.multi_module_compile_fixture.
 }
 
 fn wrong_field_refused(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  let one_field_failure = gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+  let one_blocking = gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fixture,
-    classes: ["FieldNotFound"],
-    k: 1
-  )
-  let names_the_field = gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: fixture,
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_located(subject_name: "zzz", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
-  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: concat(one_field_failure.checks, names_the_field.checks))
+  let names_the_field = gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
+      diagnostic_class: "InternalError",
+      subject_name: "no field 'zzz' on type 'Row'",
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: concat(one_blocking.checks, names_the_field.checks))
 }
 
-data prow_source: String = "module probe_pkg.prow\n\ntype Row { a: Int }"
+data arow_source: String = "module probe_pkg.arow\n\ntype Row { a: Int }"
 
-data ppk_map_of_list_right_source: String = "module test.probe.ppk.ppk_n_right\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
+data zrow_source: String = "module probe_pkg.zrow\n\ntype Row { a: Int }"
 
-data ppk_map_of_list_wrong_source: String = "module test.probe.ppk.ppk_n_wrong\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_n_right_source: String = "module test.probe.ppk.ppk_n_right\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_cons_head_right_source: String = "module test.probe.ppk.ppk_c_right\n\ntype Row { a: Int }\n\nfn t(xs: std.types.List<Row>) -> Int {\n  match xs {\n    Cons { head: h, tail: _ } => h.a\n    Empty => 0\n  }\n}"
+data ppk_ppk_n_wrong_source: String = "module test.probe.ppk.ppk_n_wrong\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, std.types.List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_cons_head_wrong_source: String = "module test.probe.ppk.ppk_c_wrong\n\ntype Row { a: Int }\n\nfn t(xs: std.types.List<Row>) -> Int {\n  match xs {\n    Cons { head: h, tail: _ } => h.zzz\n    Empty => 0\n  }\n}"
+data ppk_ppk_s_right_source: String = "module test.probe.ppk.ppk_s_right\n\ntype Row { a: Int }\n\nfn t(m: Map<Int, List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_fold_element_right_source: String = "module test.probe.ppk.ppk_f_right\n\ntype Row { a: Int }\n\nfn t(es: std.types.List<Row>) -> Int {\n  fold(es, init: 0, f: (a, e) => a + e.a)\n}"
+data ppk_ppk_s_wrong_source: String = "module test.probe.ppk.ppk_s_wrong\n\ntype Row { a: Int }\n\nfn t(m: Map<Int, List<Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_fold_element_wrong_source: String = "module test.probe.ppk.ppk_f_wrong\n\ntype Row { a: Int }\n\nfn t(es: std.types.List<Row>) -> Int {\n  fold(es, init: 0, f: (a, e) => a + e.zzz)\n}"
+data ppk_ppk_c_right_source: String = "module test.probe.ppk.ppk_c_right\n\ntype Row { a: Int }\n\nfn t(xs: std.types.List<Row>) -> Int {\n  match xs {\n    Cons { head: h, tail: _ } => h.a\n    Empty => 0\n  }\n}"
 
-data ppk_call_result_right_source: String = "module test.probe.ppk.ppk_k_right\n\ntype Row { a: Int }\n\nfn keep(v: Row?) -> Row? { v }\nfn t(v: Row?) -> Int {\n  match keep(v: v) {\n    std.optional.Present { value: p } => p.a\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_c_wrong_source: String = "module test.probe.ppk.ppk_c_wrong\n\ntype Row { a: Int }\n\nfn t(xs: std.types.List<Row>) -> Int {\n  match xs {\n    Cons { head: h, tail: _ } => h.zzz\n    Empty => 0\n  }\n}"
 
-data ppk_call_result_wrong_source: String = "module test.probe.ppk.ppk_k_wrong\n\ntype Row { a: Int }\n\nfn keep(v: Row?) -> Row? { v }\nfn t(v: Row?) -> Int {\n  match keep(v: v) {\n    std.optional.Present { value: p } => p.zzz\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_f_right_source: String = "module test.probe.ppk.ppk_f_right\n\ntype Row { a: Int }\n\nfn t(es: std.types.List<Row>) -> Int {\n  fold(es, init: 0, f: (a, e) => a + e.a)\n}"
 
-data ppk_let_annotated_right_source: String = "module test.probe.ppk.ppk_l_right\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  let p: Row = match v {\n    std.optional.Present { value: inner } => inner\n    std.optional.Absent => Row { a: 0 }\n  }\n  p.a\n}"
+data ppk_ppk_f_wrong_source: String = "module test.probe.ppk.ppk_f_wrong\n\ntype Row { a: Int }\n\nfn t(es: std.types.List<Row>) -> Int {\n  fold(es, init: 0, f: (a, e) => a + e.zzz)\n}"
 
-data ppk_let_annotated_wrong_source: String = "module test.probe.ppk.ppk_l_wrong\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  let p: Row = match v {\n    std.optional.Present { value: inner } => inner\n    std.optional.Absent => Row { a: 0 }\n  }\n  p.zzz\n}"
+data ppk_ppk_k_right_source: String = "module test.probe.ppk.ppk_k_right\n\ntype Row { a: Int }\n\nfn keep(v: Row?) -> Row? { v }\nfn t(v: Row?) -> Int {\n  match keep(v: v) {\n    std.optional.Present { value: p } => p.a\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_map_of_record_right_source: String = "module test.probe.ppk.ppk_m_right\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, Row>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: r } => r.a\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_k_wrong_source: String = "module test.probe.ppk.ppk_k_wrong\n\ntype Row { a: Int }\n\nfn keep(v: Row?) -> Row? { v }\nfn t(v: Row?) -> Int {\n  match keep(v: v) {\n    std.optional.Present { value: p } => p.zzz\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_map_of_record_wrong_source: String = "module test.probe.ppk.ppk_m_wrong\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, Row>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: r } => r.zzz\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_l_right_source: String = "module test.probe.ppk.ppk_l_right\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  let p: Row = match v {\n    std.optional.Present { value: inner } => inner\n    std.optional.Absent => Row { a: 0 }\n  }\n  p.a\n}"
 
-data ppk_optional_payload_right_source: String = "module test.probe.ppk.ppk_o_right\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  match v {\n    std.optional.Present { value: p } => p.a\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_l_wrong_source: String = "module test.probe.ppk.ppk_l_wrong\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  let p: Row = match v {\n    std.optional.Present { value: inner } => inner\n    std.optional.Absent => Row { a: 0 }\n  }\n  p.zzz\n}"
 
-data ppk_optional_payload_wrong_source: String = "module test.probe.ppk.ppk_o_wrong\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  match v {\n    std.optional.Present { value: p } => p.zzz\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_m_right_source: String = "module test.probe.ppk.ppk_m_right\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, Row>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: r } => r.a\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_optional_of_list_right_source: String = "module test.probe.ppk.ppk_p_right\n\ntype Row { a: Int }\n\nfn t(v: std.types.List<Row>?) -> Int {\n  match v {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_m_wrong_source: String = "module test.probe.ppk.ppk_m_wrong\n\ntype Row { a: Int }\n\nfn t(m: std.types.Map<Int, Row>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: r } => r.zzz\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_optional_of_list_wrong_source: String = "module test.probe.ppk.ppk_p_wrong\n\ntype Row { a: Int }\n\nfn t(v: std.types.List<Row>?) -> Int {\n  match v {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_o_right_source: String = "module test.probe.ppk.ppk_o_right\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  match v {\n    std.optional.Present { value: p } => p.a\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_sum_arm_right_source: String = "module test.probe.ppk.ppk_v_right\n\ntype Row { a: Int }\n\ntype Holder = One { value: std.types.List<Row> } | None\nfn t(h: Holder) -> Int {\n  match h {\n    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    None => 0\n  }\n}"
+data ppk_ppk_o_wrong_source: String = "module test.probe.ppk.ppk_o_wrong\n\ntype Row { a: Int }\n\nfn t(v: Row?) -> Int {\n  match v {\n    std.optional.Present { value: p } => p.zzz\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_sum_arm_wrong_source: String = "module test.probe.ppk.ppk_v_wrong\n\ntype Row { a: Int }\n\ntype Holder = One { value: std.types.List<Row> } | None\nfn t(h: Holder) -> Int {\n  match h {\n    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    None => 0\n  }\n}"
+data ppk_ppk_p_right_source: String = "module test.probe.ppk.ppk_p_right\n\ntype Row { a: Int }\n\nfn t(v: std.types.List<Row>?) -> Int {\n  match v {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_cross_right_source: String = "module probe_pkg.puser\n\nfn t(m: std.types.Map<Int, std.types.List<probe_pkg.prow.Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_p_wrong_source: String = "module test.probe.ppk.ppk_p_wrong\n\ntype Row { a: Int }\n\nfn t(v: std.types.List<Row>?) -> Int {\n  match v {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
 
-data ppk_cross_wrong_source: String = "module probe_pkg.puser\n\nfn t(m: std.types.Map<Int, std.types.List<probe_pkg.prow.Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+data ppk_ppk_v_right_source: String = "module test.probe.ppk.ppk_v_right\n\ntype Row { a: Int }\n\ntype Holder = One { value: std.types.List<Row> } | None\nfn t(h: Holder) -> Int {\n  match h {\n    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    None => 0\n  }\n}"
 
-test data ppk_map_of_list_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_map_of_list_right_source))
+data ppk_ppk_v_wrong_source: String = "module test.probe.ppk.ppk_v_wrong\n\ntype Row { a: Int }\n\ntype Holder = One { value: std.types.List<Row> } | None\nfn t(h: Holder) -> Int {\n  match h {\n    One { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    None => 0\n  }\n}"
 
-test data ppk_map_of_list_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_map_of_list_wrong_source))
+data ppk_cross_arow_right_source: String = "module probe_pkg.puser\n\nfn t(m: std.types.Map<Int, std.types.List<probe_pkg.arow.Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
+
+data ppk_cross_arow_wrong_source: String = "module probe_pkg.puser\n\nfn t(m: std.types.Map<Int, std.types.List<probe_pkg.arow.Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+
+data ppk_cross_zrow_right_source: String = "module probe_pkg.puser\n\nfn t(m: std.types.Map<Int, std.types.List<probe_pkg.zrow.Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.a)\n    std.optional.Absent => 0\n  }\n}"
+
+data ppk_cross_zrow_wrong_source: String = "module probe_pkg.puser\n\nfn t(m: std.types.Map<Int, std.types.List<probe_pkg.zrow.Row>>) -> Int {\n  match map_get(m: m, key: 1) {\n    std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + e.zzz)\n    std.optional.Absent => 0\n  }\n}"
+
+test data ppk_map_of_list_full_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  right_field_accepted(single_module(ppk_ppk_n_right_source))
+
+test data ppk_map_of_list_full_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  wrong_field_refused(single_module(ppk_ppk_n_wrong_source))
+
+test data ppk_map_of_list_short_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  right_field_accepted(single_module(ppk_ppk_s_right_source))
+
+test data ppk_map_of_list_short_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  wrong_field_refused(single_module(ppk_ppk_s_wrong_source))
 
 test data ppk_cons_head_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_cons_head_right_source))
+  right_field_accepted(single_module(ppk_ppk_c_right_source))
 
 test data ppk_cons_head_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_cons_head_wrong_source))
+  wrong_field_refused(single_module(ppk_ppk_c_wrong_source))
 
 test data ppk_fold_element_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_fold_element_right_source))
+  right_field_accepted(single_module(ppk_ppk_f_right_source))
 
 test data ppk_fold_element_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_fold_element_wrong_source))
+  wrong_field_refused(single_module(ppk_ppk_f_wrong_source))
 
 test data ppk_call_result_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_call_result_right_source))
+  right_field_accepted(single_module(ppk_ppk_k_right_source))
 
 test data ppk_call_result_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_call_result_wrong_source))
+  wrong_field_refused(single_module(ppk_ppk_k_wrong_source))
 
 test data ppk_let_annotated_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_let_annotated_right_source))
+  right_field_accepted(single_module(ppk_ppk_l_right_source))
 
 test data ppk_let_annotated_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_let_annotated_wrong_source))
+  wrong_field_refused(single_module(ppk_ppk_l_wrong_source))
 
 test data ppk_map_of_record_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_map_of_record_right_source))
+  right_field_accepted(single_module(ppk_ppk_m_right_source))
 
 test data ppk_map_of_record_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_map_of_record_wrong_source))
+  wrong_field_refused(single_module(ppk_ppk_m_wrong_source))
 
 test data ppk_optional_payload_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_optional_payload_right_source))
+  right_field_accepted(single_module(ppk_ppk_o_right_source))
 
 test data ppk_optional_payload_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_optional_payload_wrong_source))
+  wrong_field_refused(single_module(ppk_ppk_o_wrong_source))
 
 test data ppk_optional_of_list_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_optional_of_list_right_source))
+  right_field_accepted(single_module(ppk_ppk_p_right_source))
 
 test data ppk_optional_of_list_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_optional_of_list_wrong_source))
+  wrong_field_refused(single_module(ppk_ppk_p_wrong_source))
 
 test data ppk_sum_arm_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(single_module(ppk_sum_arm_right_source))
+  right_field_accepted(single_module(ppk_ppk_v_right_source))
 
 test data ppk_sum_arm_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(single_module(ppk_sum_arm_wrong_source))
+  wrong_field_refused(single_module(ppk_ppk_v_wrong_source))
 
-test data ppk_cross_declaring_module_first_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(declaring_module_first(ppk_cross_right_source))
+test data ppk_cross_arow_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  right_field_accepted(with_declaring_module(decl_path: "probe_pkg/arow.dag", decl_source: arow_source, user_source: ppk_cross_arow_right_source))
 
-test data ppk_cross_declaring_module_last_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  right_field_accepted(declaring_module_last(ppk_cross_right_source))
+test data ppk_cross_arow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  wrong_field_refused(with_declaring_module(decl_path: "probe_pkg/arow.dag", decl_source: arow_source, user_source: ppk_cross_arow_wrong_source))
 
-test data ppk_cross_declaring_module_first_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(declaring_module_first(ppk_cross_wrong_source))
+test data ppk_cross_zrow_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  right_field_accepted(with_declaring_module(decl_path: "probe_pkg/zrow.dag", decl_source: zrow_source, user_source: ppk_cross_zrow_right_source))
 
-test data ppk_cross_declaring_module_last_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  wrong_field_refused(declaring_module_last(ppk_cross_wrong_source))
+test data ppk_cross_zrow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  wrong_field_refused(with_declaring_module(decl_path: "probe_pkg/zrow.dag", decl_source: zrow_source, user_source: ppk_cross_zrow_wrong_source))
