@@ -1923,6 +1923,48 @@ fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
     )
 }
 
+/// THE SHARED HERMETIC RESULT GATE for the two arms that read a hermetic compile's RESULT -- the
+/// emitted text (`run_readout_hermetic_check`) and the resolved-registry projection
+/// (`run_projection_check`). A census that could not be taken is the runner's typed `CensusNotRunnable`;
+/// a manifest operand with no emission is `PositiveControlNotHermetic`; and a REFUSED compile (the host
+/// fold reported `CompileRefused`, so it emitted and projected nothing) is the typed `CompileRefused`
+/// carrying the compiler's own blocking diagnostics -- NOT the arm's own "read path not emitted" /
+/// "declaration absent" harness error, which would blame the author's read path or declaration name for
+/// a compile that refused. On a completed compile it hands back the emission facts. The blocking
+/// projection is the SAME one the census arm uses (filter blocking, map `(class, subject, count)`), so
+/// the refusal names the compiler's judgment, never a second diagnostic vocabulary.
+fn hermetic_facts_or_refusal(observed: &Observation) -> Result<&EmissionFacts, CheckVerdict> {
+    let rows = match &observed.census {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return Err(CheckVerdict::Refused(
+                FixtureCheckRefusal::CensusNotRunnable {
+                    cause: cause.clone(),
+                },
+            ));
+        }
+    };
+    let Some(facts) = &observed.emission else {
+        return Err(CheckVerdict::Refused(
+            FixtureCheckRefusal::PositiveControlNotHermetic,
+        ));
+    };
+    if !facts.completed {
+        let blocking: Vec<(String, String, i64)> = rows
+            .iter()
+            .filter(|r| r.blocking)
+            .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
+            .collect();
+        return Err(CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
+            cause: format!(
+                "the fixture compile was refused and emitted nothing, so this check cannot read \
+                 its result; its blocking diagnostics: {blocking:?}"
+            ),
+        }));
+    }
+    Ok(facts)
+}
+
 /// THE HERMETIC TEXT ARM: the emitted `(path, content)` read from the SAME hermetic host outcome the
 /// census and positive control read (the fold rendered every module), compared with the row's
 /// `includes`/`excludes` exactly as the single-source `Text` arm does — the SAME comparison, different
@@ -1936,16 +1978,9 @@ fn run_readout_hermetic_check(
     excludes: &[String],
     observed: &Observation,
 ) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    let facts = match hermetic_facts_or_refusal(observed) {
+        Ok(facts) => facts,
+        Err(verdict) => return verdict,
     };
     check_emitted_text(
         "hermetic_text",
@@ -2007,16 +2042,9 @@ fn run_projection_check(
     compare: &ProjectionCompare,
     observed: &Observation,
 ) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    let facts = match hermetic_facts_or_refusal(observed) {
+        Ok(facts) => facts,
+        Err(verdict) => return verdict,
     };
     let Some(sig) = facts
         .resolved_rust_functions
