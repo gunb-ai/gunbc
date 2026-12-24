@@ -3153,6 +3153,65 @@ mod tests {
     }
 
     #[test]
+    fn loading_one_foreign_owner_does_not_bind_a_bare_variant_or_function() {
+        for (owner, other) in [("qp.lib", "qp.other"), ("qp.other", "qp.lib")] {
+            for (ty, expression, bare) in [("Color", "Red", "Red"), ("Int", "twice(x: 3)", "twice")]
+            {
+                let result_type = |module: &str| match ty {
+                    "Color" => format!("{module}.Color"),
+                    _ => ty.to_owned(),
+                };
+                let (dir, root, entry) = qualified_fixture(
+                    "consumer",
+                    &format!(
+                        "fn reached() -> {} {{ {owner}.{expression} }}\n\
+                         fn unused() -> {} {{ {other}.{expression} }}\n\
+                         fn main() -> Bool {{ reached() == {expression} }}\n",
+                        result_type(owner),
+                        result_type(other)
+                    ),
+                );
+                fs::write(
+                    dir.join("qp/other.dag"),
+                    "module qp.other\ntype Color = Red | Blue\nfn twice(x: Int) -> Int { x }\n",
+                )
+                .unwrap();
+                let roots = [root];
+                for full in [false, true] {
+                    let session =
+                        DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+                    let result = if full {
+                        let (module, source) = super::read_entry(&entry).unwrap();
+                        let (sources, resolved) = session
+                            .settle(
+                                &module,
+                                &source,
+                                v1_compiler_compile::default_compile_pipeline_options(),
+                            )
+                            .unwrap();
+                        super::resolved_entry(sources, resolved)
+                    } else {
+                        session.resolve_path(&entry, &["main"])
+                    };
+                    let admitted = session.layout_admitted.borrow();
+                    assert!(admitted.contains_key(owner), "{admitted:?}");
+                    assert_eq!(admitted.contains_key(other), full, "{admitted:?}");
+                    let refusal = result
+                        .err()
+                        .unwrap_or_else(|| panic!("{owner} bound bare {bare} with full={full}"));
+                    let message = refusal.message();
+                    assert!(
+                        message.lines().any(|line| line.contains("consumer.dag:5:")
+                            && line.contains(&format!("'{bare}'"))),
+                        "{message}"
+                    );
+                }
+                fs::remove_dir_all(dir).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn a_wildcard_import_does_not_realize_a_foreign_homonym() {
         let (dir, root, entry) = qualified_fixture("consumer",
             "import qp.sibling\nfn main() -> Bool { qp.sibling.needed() && qp.lib.twice(x: 3) == 6 }\n");
