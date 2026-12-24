@@ -275,3 +275,17 @@ data bph_subject_q_count: String = "module p\n\nfn u(xs: Int) -> Int {\n  std.al
 test fn bph_qualified_length_resolves() -> Bool {
   bph_binds_dotted(subject_src: bph_subject_q_count, peers: bph_peers(contract_src: bph_algebra_seven_decls), dotted: "std.algebra.length")
 }
+
+data bph_algebra_circle_quiet: String = "module std.algebra\n\nfn length(xs: Int) -> Int {\n  xs\n}\n\nfn list_append(left: Int, right: Int) -> Int {\n  left\n}\n"
+
+test fn bph_circle_probe_quiet_subject_accepted() -> Bool {
+  bph_admits(subject_src: bph_algebra_circle_quiet, peers: bph_peers(contract_src: bph_contracts_concat_count))
+}
+
+test fn bph_circle_probe_refused_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contracts_concat_count), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn bph_circle_probe_head_binds_the_row_not_the_contract() -> Bool {
+  bph_binds_dotted(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contracts_concat_count), dotted: "std.algebra.length")
+}
