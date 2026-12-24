@@ -71,7 +71,7 @@ type GuestResources
   | GuestResourcesInvalid { cause: String }
 
 fn guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.FirecrackerMachineConfig) -> GuestResources {
-  match std.checked_arithmetic.checked_int_to_nat(a: mc.mem_size_mib) {
+  match std.checked_arithmetic.checked_int_to_nat(n: mc.mem_size_mib) {
     std.optional.Absent => GuestResourcesInvalid {
       cause: "the guest machine configuration declares a memory size that is zero or negative, which is not a magnitude; a guest cannot be provisioned with it and no fit judgment against the cell is meaningful",
     }
@@ -81,7 +81,7 @@ fn guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.Fire
           cause: "the guest machine configuration declares a memory size whose conversion to bytes is not representable, so the fit comparison cannot be performed rather than being performed on a wrapped value",
         }
       } else {
-        match std.checked_arithmetic.checked_int_to_nat(a: mc.vcpu_count) {
+        match std.checked_arithmetic.checked_int_to_nat(n: mc.vcpu_count) {
           std.optional.Absent => GuestResourcesInvalid {
             cause: "the guest machine configuration declares a vCPU count that is zero or negative, which is not a cardinality; the guest could not be started with it",
           }
