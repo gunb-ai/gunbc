@@ -58,42 +58,7 @@ fn node_bears_a_shape(n: v1.std.core.Node) -> Bool {
   n.connective == v1.std.core.Disj || n.connective == v1.std.core.Conj
 }
 
-fn alias_target_application(decl: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, fuel: Int) -> SettledArmApplication {
-  let decl_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: decl)
-  if fuel <= 0 {
-    SettledArmUndecided { type_name: decl_name }
-  } else {
-    let revealed = expand_scrut_from_decl(
-      decl: decl,
-      scrut_node: v1.compiler.infer_env.node_with_children(n: decl, children: []),
-      name: decl_name,
-      env: env
-    )
-    let kept = if decl.return_cardinality == v1.std.core.CardOptional { v1.std.core.with_optional_cardinality(n: revealed) } else { revealed }
-    if node_bears_a_shape(n: kept) {
-      SettledArmInstantiated { node: kept }
-    } else {
-      match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: decl, source_indices: env.source_indices, env: env) {
-        Present { value: own_ref } =>
-          match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: kept, source_indices: env.source_indices, env: env) {
-            Present { value: target_ref } =>
-              if std.decl_ref.declaration_ref_eq(a: own_ref, b: target_ref) {
-                SettledArmPlain
-              } else {
-                match v1.compiler.infer_env.declaration_node_of_ref(d: target_ref, env: env) {
-                  Present { value: target_decl } => alias_target_application(decl: target_decl, env: env, fuel: fuel - 1)
-                  Absent => SettledArmUndecided { type_name: decl_name }
-                }
-              }
-            Absent => SettledArmUndecided { type_name: decl_name }
-          }
-        Absent => SettledArmPlain
-      }
-    }
-  }
-}
-
-fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> SettledArmApplication {
+fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, fuel: Int) -> SettledArmApplication {
   let type_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: scrut_node)
   if scrut_node.connective == v1.std.core.Disj || scrut_node.connective == v1.std.core.Conj {
     SettledArmPlain
@@ -104,7 +69,21 @@ fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_
           Present { value: head_decl } =>
             let params = head_decl.params |> count
             if params == 0 {
-              alias_target_application(decl: head_decl, env: env, fuel: 4)
+              if head_decl.connective != v1.std.core.NoConnective {
+                SettledArmPlain
+              } else {
+                match head_decl.target {
+                  Absent => SettledArmPlain
+                  Present { value: alias_target } =>
+                    if alias_target.return_cardinality == v1.std.core.CardOptional {
+                      SettledArmPlain
+                    } else if fuel <= 1 {
+                      SettledArmUndecided { type_name: type_name }
+                    } else {
+                      settled_arm_application(scrut_node: alias_target, env: env, fuel: fuel - 1)
+                    }
+                }
+              }
             } else if params != (settled.args |> count) {
               SettledArmUndecided { type_name: type_name }
             } else {
@@ -148,7 +127,7 @@ fn optional_aliased_body(use_site: v1.std.core.Node, expanded: v1.std.core.Node,
 }
 
 fn instantiate_scrutinee_expansion(use_site: v1.std.core.Node, expanded: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  match settled_arm_application(scrut_node: use_site, env: env) {
+  match settled_arm_application(scrut_node: use_site, env: env, fuel: 16) {
     SettledArmInstantiated { node: instantiated } =>
       if optional_aliased_body(use_site: use_site, expanded: expanded, env: env) { use_site } else { instantiated }
     SettledArmPlain => expanded
@@ -459,7 +438,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
                       variant_not_found_result(scrut: expanded_scrut, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
                     }
                   } else {
-                    match settled_arm_application(scrut_node: scrut_node, env: env) {
+                    match settled_arm_application(scrut_node: scrut_node, env: env, fuel: 16) {
                       SettledArmInstantiated { node: instantiated } =>
                         match find_variant_child_keyed(n: instantiated, variant_name: variant_name, source_indices: source_indices) {
                           Present { value: scrut_child } => node_lookup_resolved(node: scrut_child)
@@ -488,7 +467,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
               if scrut_node.connective == v1.std.core.Conj {
                 node_lookup_resolved(node: scrut_node)
               } else {
-              match settled_arm_application(scrut_node: scrut_node, env: env) {
+              match settled_arm_application(scrut_node: scrut_node, env: env, fuel: 16) {
                 SettledArmInstantiated { node: instantiated } =>
                   if instantiated.connective == v1.std.core.Conj {
                     node_lookup_resolved(node: instantiated)
@@ -510,7 +489,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
             variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
         }
       } else {
-      let arm_application = settled_arm_application(scrut_node: scrut_node, env: env)
+      let arm_application = settled_arm_application(scrut_node: scrut_node, env: env, fuel: 16)
       let arm_undecided = match arm_application { SettledArmUndecided { type_name: _ } => true  SettledArmInstantiated { node: _ } => false  SettledArmPlain => false }
       let scrut_node = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
       let scrut_opt = scrut_node.return_cardinality == v1.std.core.CardOptional
@@ -631,13 +610,14 @@ fn resolve_scrutinee_type(type_node: v1.std.core.Node, env: v1.compiler.infer_en
       Absent => type_node
     }
   }
-  match settled_arm_application(scrut_node: type_node, env: env) {
+  match settled_arm_application(scrut_node: type_node, env: env, fuel: 16) {
     SettledArmInstantiated { node: instantiated } =>
       let resolved = if instantiated.connective == v1.std.core.Disj || instantiated.connective == v1.std.core.Conj { instantiated } else { resolved_raw }
       ScrutineeSubject { node: if scrut_is_optional { v1.std.core.with_optional_cardinality(n: resolved) } else { resolved } }
     SettledArmPlain =>
       ScrutineeSubject { node: if scrut_is_optional { v1.std.core.with_optional_cardinality(n: resolved_raw) } else { resolved_raw } }
-    SettledArmUndecided { type_name: undecided_name } => ScrutineeUndecided { type_name: undecided_name }
+    SettledArmUndecided { type_name: undecided_name } =>
+      if scrut_is_optional { ScrutineeSubject { node: v1.std.core.with_optional_cardinality(n: type_node) } } else { ScrutineeUndecided { type_name: undecided_name } }
   }
 }
 
@@ -878,7 +858,7 @@ fn rows_take_the_column_apart(rows: List<List<v1.std.core.MatchPattern>>) -> Boo
   rows |> any(r => match r |> first {
     Present { value: p } =>
       match p {
-        v1.std.core.VariantPattern { name: _, parent_enum: _, field_bindings: fbs, parent_identity: _ } => (fbs |> count) > 0
+        v1.std.core.VariantPattern { name: _, parent_enum: _, field_bindings: _, parent_identity: _ } => true
         _ => false
       }
     Absent => false
