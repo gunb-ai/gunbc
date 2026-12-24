@@ -24,20 +24,24 @@ test fn limits_and_power_events_are_independent() -> Bool {
 }
 
 test fn trials_never_raise_caps_and_respect_device_floors() -> Bool {
-  gunbc.fleet.gpu_thermal.trial_watts(rated: 200, minimum: 50, observed: 150, allowed: 140, hot: false) == 120 &&
-  gunbc.fleet.gpu_thermal.trial_watts(rated: 200, minimum: 50, observed: 100, allowed: 140, hot: true) == 90 &&
-  gunbc.fleet.gpu_thermal.trial_watts(rated: 150, minimum: 100, observed: 100, allowed: 100, hot: true) == 100 &&
-  gunbc.fleet.gpu_thermal.trial_watts(rated: 150, minimum: 100, observed: 100, allowed: 0, hot: true) == 0 &&
-  gunbc.fleet.gpu_thermal.trial_clock(bound: 450, hot: true) == 405
+  gunbc.fleet.gpu_thermal.sweep_budget(rated: 200, minimum: 50, observed: 150, allowed: 140) == 120 &&
+  gunbc.fleet.gpu_thermal.sweep_budget(rated: 200, minimum: 50, observed: 100, allowed: 140) == 100 &&
+  gunbc.fleet.gpu_thermal.sweep_budget(rated: 150, minimum: 100, observed: 100, allowed: 100) == 100 &&
+  gunbc.fleet.gpu_thermal.sweep_budget(rated: 150, minimum: 100, observed: 100, allowed: 0) == 0
 }
 
-fn select_rate(floor: Int) -> Int {
+data decode: gunbc.fleet.gpu_thermal.Workload = gunbc.fleet.gpu_thermal.Workload { gpu_model: "T10", workload_id: "decode" }
+data prefill: gunbc.fleet.gpu_thermal.Workload = gunbc.fleet.gpu_thermal.Workload { gpu_model: "T10", workload_id: "prefill" }
+
+fn select_rate(floor: Int, tolerance: Int) -> Int {
   let points = [
-    gunbc.fleet.gpu_thermal.SweepPoint { cap_w: 100, ceiling_mhz: 450, mean_mw: 80000, milli_tokens_per_second: 21000, worst_margin_mc: 5000, throttled: false },
-    gunbc.fleet.gpu_thermal.SweepPoint { cap_w: 100, ceiling_mhz: 405, mean_mw: 60000, milli_tokens_per_second: 20000, worst_margin_mc: 8000, throttled: false },
-    gunbc.fleet.gpu_thermal.SweepPoint { cap_w: 100, ceiling_mhz: 480, mean_mw: 65000, milli_tokens_per_second: 25000, worst_margin_mc: 1000, throttled: false }
+    gunbc.fleet.gpu_thermal.SweepPoint { profile: prefill, cap_w: 100, ceiling_mhz: 500, mean_mw: 50000, milli_tokens_per_second: 90000, worst_margin_mc: 10000, throttled: false },
+    gunbc.fleet.gpu_thermal.SweepPoint { profile: decode, cap_w: 100, ceiling_mhz: 390, mean_mw: 60500, milli_tokens_per_second: 20000, worst_margin_mc: 10000, throttled: false },
+    gunbc.fleet.gpu_thermal.SweepPoint { profile: decode, cap_w: 100, ceiling_mhz: 450, mean_mw: 80000, milli_tokens_per_second: 21000, worst_margin_mc: 5000, throttled: false },
+    gunbc.fleet.gpu_thermal.SweepPoint { profile: decode, cap_w: 100, ceiling_mhz: 405, mean_mw: 60000, milli_tokens_per_second: 20000, worst_margin_mc: 8000, throttled: false },
+    gunbc.fleet.gpu_thermal.SweepPoint { profile: decode, cap_w: 100, ceiling_mhz: 480, mean_mw: 65000, milli_tokens_per_second: 25000, worst_margin_mc: 1000, throttled: false }
   ]
-  let r = gunbc.fleet.gpu_thermal.Requirements { max_w: 100, max_mhz: 500, minimum_milli_tokens_per_second: floor, minimum_margin_mc: 3000 }
+  let r = gunbc.fleet.gpu_thermal.Requirements { profile: decode, efficiency_tolerance_permille: tolerance, max_w: 100, max_mhz: 500, minimum_milli_tokens_per_second: floor, minimum_margin_mc: 3000 }
   match gunbc.fleet.gpu_thermal.choose(points: points, requirements: r) {
     std.optional.Absent => 0
     std.optional.Present { value: p } => p.ceiling_mhz
@@ -45,5 +49,28 @@ fn select_rate(floor: Int) -> Int {
 }
 
 test fn efficient_until_throughput_requires_more_and_never_hot() -> Bool {
-  select_rate(floor: 20000) == 405 && select_rate(floor: 21000) == 450 && select_rate(floor: 22000) == 0
+  select_rate(tolerance: 0, floor: 20000) == 405 && select_rate(tolerance: 0, floor: 21000) == 450 && select_rate(tolerance: 0, floor: 22000) == 0
+}
+
+
+test fn cooler_within_one_percent_of_peak_efficiency() -> Bool {
+  select_rate(tolerance: 10, floor: 20000) == 390 &&
+  select_rate(tolerance: 5, floor: 20000) == 405
+}
+
+fn sample_point(margin: Int) -> gunbc.fleet.gpu_thermal.SweepPoint {
+  gunbc.fleet.gpu_thermal.SweepPoint { profile: decode, cap_w: 100, ceiling_mhz: 450, mean_mw: 60000, milli_tokens_per_second: 20000, worst_margin_mc: margin, throttled: false }
+}
+
+fn confirmed(local: std.types.List<gunbc.fleet.gpu_thermal.SweepPoint>) -> Bool {
+  let r = gunbc.fleet.gpu_thermal.Requirements { profile: decode, efficiency_tolerance_permille: 0, max_w: 100, max_mhz: 500, minimum_milli_tokens_per_second: 20000, minimum_margin_mc: 3000 }
+  match gunbc.fleet.gpu_thermal.choose_on_device(reference: [sample_point(margin: 8000)], local: local, requirements: r) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }
+}
+
+test fn shared_setting_requires_local_headroom_on_every_run() -> Bool {
+  !confirmed(local: []) && confirmed(local: [sample_point(margin: 4000)]) &&
+  !confirmed(local: [sample_point(margin: 4000), sample_point(margin: 1000)])
 }

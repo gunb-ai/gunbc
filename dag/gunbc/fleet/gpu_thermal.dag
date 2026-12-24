@@ -2,7 +2,7 @@ module gunbc.fleet.gpu_thermal
 
 data dan_t10: String = "GPU-c0409f0b-1f5f-7492-c389-004674f1d67e"
 data dan_t10_serving_mhz: Int = 450
-data dan_t10_prefill_mhz: Int = trial_clock(bound: dan_t10_serving_mhz, hot: true)
+data dan_t10_prefill_mhz: Int = 405
 data dan_t10_boot_watts: Int = 100
 
 fn dan_clock_range(maximum: Int) -> String {
@@ -73,29 +73,29 @@ fn clock_text(ceiling: Int, mhz: Int) -> String {
 
 fn lower(a: Int, b: Int) -> Int { if a < b { a } else { b } }
 
-fn trial_watts(rated: Int, minimum: Int, observed: Int, allowed: Int, hot: Bool) -> Int {
+fn sweep_budget(rated: Int, minimum: Int, observed: Int, allowed: Int) -> Int {
   let bound = lower(a: observed, b: allowed)
   let share = std.measure.permille_count(p: gunbc.serving.gpu_power_state_policy.fleet_gpu_cap_default.fraction_of_rated)
-  let base = lower(a: bound, b: rated * share / 1000)
-  let proposed = if hot { base * 9 / 10 } else { base }
+  let budget = lower(a: bound, b: rated * share / 1000)
   if minimum <= 0 || rated < minimum || bound < minimum { 0 }
-  else if proposed < minimum { minimum }
-  else { proposed }
+  else if budget < minimum { minimum }
+  else { budget }
 }
 
-fn trial_clock(bound: Int, hot: Bool) -> Int {
-  if bound <= 0 { 0 } else if hot { bound * 9 / 10 } else { bound }
+fn sweep_plan(rated: Int, minimum: Int, observed: Int, allowed: Int, state: Heat) -> String {
+  let budget = sweep_budget(rated: rated, minimum: minimum, observed: observed, allowed: allowed)
+  if state == HeatUnknown || budget == 0 { "sweep-pending" }
+  else if state != BelowWarning { "sweep-blocked-heat" }
+  else { join(["sweep-W=", to_string(minimum), "..", to_string(budget), " MHz=needs-measurement"], "") }
 }
 
-fn trial(rated: Int, minimum: Int, observed: Int, allowed: Int, bound: Int, state: Heat) -> String {
-  let hot = state != BelowWarning
-  let watts = trial_watts(rated: rated, minimum: minimum, observed: observed, allowed: allowed, hot: hot)
-  let mhz = trial_clock(bound: bound, hot: hot)
-  if state == HeatUnknown || watts == 0 { "trial-pending" }
-  else { join(["trial-W=", to_string(watts), " trial-ceiling-MHz=", if mhz > 0 { to_string(mhz) } else { "unmanaged" }], "") }
+type Workload {
+  gpu_model: String
+  workload_id: String
 }
 
 type SweepPoint {
+  profile: Workload
   cap_w: Int
   ceiling_mhz: Int
   mean_mw: Int
@@ -105,6 +105,8 @@ type SweepPoint {
 }
 
 type Requirements {
+  profile: Workload
+  efficiency_tolerance_permille: Int
   max_w: Int
   max_mhz: Int
   minimum_milli_tokens_per_second: Int
@@ -112,6 +114,9 @@ type Requirements {
 }
 
 fn eligible(p: SweepPoint, r: Requirements) -> Bool {
+  p.profile.gpu_model != "" && p.profile.gpu_model == r.profile.gpu_model &&
+  p.profile.workload_id != "" && p.profile.workload_id == r.profile.workload_id &&
+  r.efficiency_tolerance_permille >= 0 && r.efficiency_tolerance_permille < 1000 &&
   p.cap_w > 0 && p.cap_w <= r.max_w &&
   p.ceiling_mhz > 0 && p.ceiling_mhz <= r.max_mhz &&
   p.mean_mw > 0 && p.milli_tokens_per_second > 0 &&
@@ -120,11 +125,8 @@ fn eligible(p: SweepPoint, r: Requirements) -> Bool {
   p.worst_margin_mc >= r.minimum_margin_mc
 }
 
-fn preferable(a: SweepPoint, b: SweepPoint) -> Bool {
-  let left = a.milli_tokens_per_second * b.mean_mw
-  let right = b.milli_tokens_per_second * a.mean_mw
-  if left != right { left > right }
-  else if a.worst_margin_mc != b.worst_margin_mc { a.worst_margin_mc > b.worst_margin_mc }
+fn cooler(a: SweepPoint, b: SweepPoint) -> Bool {
+  if a.worst_margin_mc != b.worst_margin_mc { a.worst_margin_mc > b.worst_margin_mc }
   else if a.mean_mw != b.mean_mw { a.mean_mw < b.mean_mw }
   else if a.cap_w != b.cap_w { a.cap_w < b.cap_w }
   else { a.ceiling_mhz < b.ceiling_mhz }
@@ -132,10 +134,35 @@ fn preferable(a: SweepPoint, b: SweepPoint) -> Bool {
 
 fn choose(points: std.types.List<SweepPoint>, requirements: Requirements) -> SweepPoint? {
   let candidates = filter(points, p => eligible(p: p, r: requirements))
-  fold(candidates, init: no_point(), f: (best, p) => match best {
+  let peak = fold(candidates, init: no_point(), f: (best, p) => match best {
     std.optional.Absent => std.optional.Present { value: p }
-    std.optional.Present { value: b } => if preferable(a: p, b: b) { std.optional.Present { value: p } } else { best }
+    std.optional.Present { value: b } => if p.milli_tokens_per_second * b.mean_mw > b.milli_tokens_per_second * p.mean_mw { std.optional.Present { value: p } } else { best }
   })
+  match peak {
+    std.optional.Absent => no_point()
+    std.optional.Present { value: top } => {
+      let close = filter(candidates, p =>
+        p.milli_tokens_per_second * top.mean_mw * 1000 >=
+        top.milli_tokens_per_second * p.mean_mw * (1000 - requirements.efficiency_tolerance_permille))
+      fold(close, init: no_point(), f: (best, p) => match best {
+        std.optional.Absent => std.optional.Present { value: p }
+        std.optional.Present { value: b } => if cooler(a: p, b: b) { std.optional.Present { value: p } } else { best }
+      })
+    }
+  }
 }
 
 fn no_point() -> SweepPoint? { std.optional.Absent }
+
+fn same_setting(a: SweepPoint, b: SweepPoint) -> Bool {
+  a.profile.gpu_model == b.profile.gpu_model && a.profile.workload_id == b.profile.workload_id &&
+  a.cap_w == b.cap_w && a.ceiling_mhz == b.ceiling_mhz
+}
+
+fn choose_on_device(reference: std.types.List<SweepPoint>, local: std.types.List<SweepPoint>, requirements: Requirements) -> SweepPoint? {
+  let verified = filter(reference, p => {
+    let runs = filter(local, run => same_setting(a: p, b: run))
+    count(runs) > 0 && !any(runs, run => !eligible(p: run, r: requirements))
+  })
+  choose(points: verified, requirements: requirements)
+}

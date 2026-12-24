@@ -118,12 +118,12 @@ fn nvidia(host: Host, anchor: String, row: String, limits: String) -> String {
   }
   let expected = gunbc.fleet.gpu_thermal.expected_watts(host: host.id, uuid: uuid, pci: pci)
   let bound = ceiling(host: host, anchor: anchor, uuid: uuid)
-  let trial = gunbc.fleet.gpu_thermal.trial(rated: whole_watts(xs: xs, i: 10), minimum: whole_watts(xs: xs, i: 11), observed: cap / 1000, allowed: expected, bound: bound, state: h)
+  let plan = gunbc.fleet.gpu_thermal.sweep_plan(rated: whole_watts(xs: xs, i: 10), minimum: whole_watts(xs: xs, i: 11), observed: cap / 1000, allowed: expected, state: h)
   if count(xs) != 12 { concat("UNREAD ", row) } else {
     join([pci, cell(xs: xs, i: 2), uuid, concat("C=", to_string(temp)), concat("max-C=", to_string(limit)),
       gunbc.fleet.gpu_thermal.heat_text(h: h), concat("MHz=", cell(xs: xs, i: 4)), gunbc.fleet.gpu_thermal.clock_text(ceiling: bound, mhz: number(s: cell(xs: xs, i: 4))), concat("draw-W=", cell(xs: xs, i: 5)),
       concat("cap-W=", cell(xs: xs, i: 6)), gunbc.fleet.gpu_thermal.power_text(expected_w: expected, observed_mw: cap),
-      concat("power-limited=", cell(xs: xs, i: 9)), trial], " ")
+      concat("power-limited=", cell(xs: xs, i: 9)), plan], " ")
   }
 }
 
@@ -144,7 +144,7 @@ fn amd_card(host: Host, pci: String, text: String) -> String {
   let state = if any(states, h => h == gunbc.fleet.gpu_thermal.HeatUnknown) { gunbc.fleet.gpu_thermal.HeatUnknown }
     else if any(states, h => h != gunbc.fleet.gpu_thermal.BelowWarning) { gunbc.fleet.gpu_thermal.NearLimit }
     else { gunbc.fleet.gpu_thermal.BelowWarning }
-  let trial = gunbc.fleet.gpu_thermal.trial(rated: sensor(lines: lines, key: "power1_cap_default") / 1000000, minimum: (sensor(lines: lines, key: "power1_cap_min") + 999999) / 1000000, observed: cap / 1000000, allowed: expected, bound: 0, state: state)
+  let plan = gunbc.fleet.gpu_thermal.sweep_plan(rated: sensor(lines: lines, key: "power1_cap_default") / 1000000, minimum: (sensor(lines: lines, key: "power1_cap_min") + 999999) / 1000000, observed: cap / 1000000, allowed: expected, state: state)
   let channels = map(keys, key => {
     let t = sensor(lines: lines, key: concat(key, "_input"))
     let limit = sensor(lines: lines, key: concat(key, "_crit"))
@@ -152,7 +152,7 @@ fn amd_card(host: Host, pci: String, text: String) -> String {
     join([key, "=", to_string(t), "/", to_string(limit), "mC ", gunbc.fleet.gpu_thermal.heat_text(h: h)], "")
   })
   join([pci, "AMD", join(channels, " "), concat("Hz=", to_string(sensor(lines: lines, key: "freq1_input"))),
-    concat("cap-uW=", to_string(cap)), gunbc.fleet.gpu_thermal.power_text(expected_w: expected, observed_mw: cap / 1000), "clock-policy-unknown throttle-unread", trial], " ")
+    concat("cap-uW=", to_string(cap)), gunbc.fleet.gpu_thermal.power_text(expected_w: expected, observed_mw: cap / 1000), "clock-policy-unknown throttle-unread", plan], " ")
 }
 
 fn active(host: Host, anchor: String, unit: String) -> Bool {
