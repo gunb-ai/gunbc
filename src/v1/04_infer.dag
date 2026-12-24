@@ -1027,11 +1027,18 @@ fn admission_ordered_identities_match(
   required: List<std.decl_ref.DeclarationRef?>,
   bound: List<std.decl_ref.DeclarationRef?>
 ) -> Bool {
-  match (required, bound) {
-    ([], []) => true
-    ([], _) => false
-    (_, []) => false
-    ([hr, ...tr], [hb, ...tb]) => (hr == hb) && admission_ordered_identities_match(required: tr, bound: tb)
+  match required {
+    [] =>
+      match bound {
+        [] => true
+        _ => false
+      }
+    [hr, ...tr] =>
+      match bound {
+        [hb, ...tb] => (hr == hb) && admission_ordered_identities_match(required: tr, bound: tb)
+        _ => false
+      }
+    _ => false
   }
 }
 
