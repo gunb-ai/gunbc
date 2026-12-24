@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data cca_route_source: String = "module p\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: std.types.List<Pair>, b: std.types.List<Pair>) -> std.types.List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
 
-data cca_row_path: String = "std.algebra.collection_concat_shape"
+data cca_row_path: String = "std.algebra.list_append"
 
 type CcaRouteReading {
   row_references: Int
@@ -144,11 +144,11 @@ test fn cca_bound_row_is_the_concat_primitive_at_log_cost() -> Bool {
 }
 
 test fn cca_signature_lookup_tells_a_primitive_row_from_a_fold_row() -> Bool {
-  (match v2.compiler.fold_lowering.collection_roster_primitive_call_signature_at(path: "std.algebra.collection_concat_shape") {
+  (match v2.compiler.fold_lowering.collection_roster_primitive_call_signature_at(path: "std.algebra.list_append") {
     v2.compiler.fold_lowering.RosterPrimitiveCallSignature { arrow: _ } => true
     v2.compiler.fold_lowering.RosterPrimitiveCallSignatureUnreadable => false
     v2.compiler.fold_lowering.NotARosterPrimitiveCallRow => false
-  }) && (match v2.compiler.fold_lowering.collection_roster_primitive_call_signature_at(path: "std.algebra.collection_map_shape") {
+  }) && (match v2.compiler.fold_lowering.collection_roster_primitive_call_signature_at(path: "std.algebra.list_map") {
     v2.compiler.fold_lowering.NotARosterPrimitiveCallRow => true
     v2.compiler.fold_lowering.RosterPrimitiveCallSignature { arrow: _ } => false
     v2.compiler.fold_lowering.RosterPrimitiveCallSignatureUnreadable => false

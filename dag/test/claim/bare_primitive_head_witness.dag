@@ -121,7 +121,7 @@ fn bph_head_is_roster_row(head: v2.std.node.Symbol) -> Bool {
   }
 }
 
-data bph_algebra_with_roster_rows: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n\nfn collection_count_shape() -> Int {\n  0\n}\n"
+data bph_algebra_with_roster_rows: String = "module std.algebra\n\nfn list_append() -> Int {\n  0\n}\n\nfn length() -> Int {\n  0\n}\n"
 
 data bph_algebra_without_roster_rows: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n"
 
@@ -141,9 +141,9 @@ test fn bph_roster_count_without_row_declaration_refuses_unbound() -> Bool {
   bph_refused_with(subject_src: bph_subject_count_stmt, peers: bph_peers(contract_src: bph_algebra_without_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^count)
 }
 
-data bph_algebra_concat_row_is_record_type: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype collection_concat_shape {\n  name: String\n}\n"
+data bph_algebra_concat_row_is_record_type: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype list_append {\n  name: String\n}\n"
 
-data bph_algebra_concat_row_is_alias: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype other_thing {\n  name: String\n}\n\ntype collection_concat_shape = std.algebra.other_thing\n"
+data bph_algebra_concat_row_is_alias: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype other_thing {\n  name: String\n}\n\ntype list_append = std.algebra.other_thing\n"
 
 data bph_subject_type_slot: String = "module p\n\nfn f(x: concat) -> Int {\n  0\n}\n"
 
@@ -163,4 +163,113 @@ data bph_subject_type_slot_split: String = "module p\n\nfn f(x: split) -> Int {\
 
 test fn bph_primitive_split_in_type_slot_refuses_unbound() -> Bool {
   bph_admits(subject_src: bph_subject_split, peers: bph_peers(contract_src: bph_contract_split)) && bph_refused_with(subject_src: bph_subject_type_slot_split, peers: bph_peers(contract_src: bph_contract_split), reason: ^resolve_reason_unbound_symbol)
+}
+
+fn bph_two_peers(first_src: String, second_src: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [ bph_contract_peer(contract_src: first_src), bph_contract_peer(contract_src: second_src) ]
+}
+
+fn bph_binds_dotted(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>, dotted: String) -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
+        acc || (match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+          std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == dotted
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+fn bph_never_binds_dotted(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>, dotted: String) -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree.root), empty: true, cons: fn(acc, n) {
+        acc && !(match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+          std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == dotted
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+data bph_contracts_concat_count: String = "module std.primitives\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity\n  = CarrierInsensitive\n  | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n\ndata count_contract: PrimitiveContract = {\n  name: \"count\",\n  work: \"n\",\n  output_size: \"1\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n\ndata concat_contract: PrimitiveContract = {\n  name: \"concat\",\n  work: \"n\",\n  output_size: \"n\",\n  certainty: Proven,\n  carrier_cost: CarrierInsensitive\n}\n"
+
+data bph_algebra_circle_bodies: String = "module std.algebra\n\nfn length(xs: Int) -> Int {\n  count(xs)\n}\n\nfn list_append(left: Int, right: Int) -> Int {\n  concat(left, right)\n}\n"
+
+data bph_algebra_circle_fnvalue: String = "module std.algebra\n\nfn length(xs: Int) -> Int {\n  let step = fn(ys: Int) -> Int {\n    count(ys)\n  }\n  step(xs)\n}\n\nfn list_append(left: Int, right: Int) -> Int {\n  concat(left, right)\n}\n"
+
+data bph_subject_neutral: String = "module p\n\nfn g(x: Int) -> Int {\n  x\n}\n"
+
+test fn bph_circle_bodies_accepted_with_contracts() -> Bool {
+  bph_admits(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies))
+}
+
+test fn bph_circle_count_binds_the_contract_not_length() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies), dotted: "std.primitives.count_contract")
+    && bph_never_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies), dotted: "std.algebra.length")
+}
+
+test fn bph_circle_concat_binds_the_contract_not_list_append() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies), dotted: "std.primitives.concat_contract")
+    && bph_never_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies), dotted: "std.algebra.list_append")
+}
+
+test fn bph_circle_without_primitives_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_neutral, peers: bph_peers(contract_src: bph_algebra_circle_bodies), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn bph_circle_fnvalue_bodies_reach_the_contract() -> Bool {
+  bph_admits(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_fnvalue))
+    && bph_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_fnvalue), dotted: "std.primitives.count_contract")
+}
+
+test fn bph_circle_fnvalue_without_primitives_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_neutral, peers: bph_peers(contract_src: bph_algebra_circle_fnvalue), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_algebra_seven_decls: String = "module std.algebra\n\nfn fold_list(xs: Int, empty: Int, cons: Int) -> Int {\n  xs\n}\n\nfn list_map(xs: Int, f: Int) -> Int {\n  xs\n}\n\nfn for_all(xs: Int, predicate: Int) -> Bool {\n  true\n}\n\nfn list_filter(xs: Int, predicate: Int) -> Int {\n  xs\n}\n\nfn for_any(xs: Int, predicate: Int) -> Bool {\n  false\n}\n\nfn list_append(left: Int, right: Int) -> Int {\n  left\n}\n\nfn length(xs: Int) -> Int {\n  0\n}\n"
+
+data bph_subject_q_fold: String = "module p\n\nfn u(xs: Int, e: Int, c: Int) -> Int {\n  std.algebra.fold_list(xs, e, c)\n}\n"
+
+test fn bph_qualified_fold_list_resolves() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_q_fold, peers: bph_peers(contract_src: bph_algebra_seven_decls), dotted: "std.algebra.fold_list")
+}
+
+data bph_subject_q_map: String = "module p\n\nfn u(xs: Int, f: Int) -> Int {\n  std.algebra.list_map(xs, f)\n}\n"
+
+test fn bph_qualified_list_map_resolves() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_q_map, peers: bph_peers(contract_src: bph_algebra_seven_decls), dotted: "std.algebra.list_map")
+}
+
+data bph_subject_q_all: String = "module p\n\nfn u(xs: Int, p: Int) -> Bool {\n  std.algebra.for_all(xs, p)\n}\n"
+
+test fn bph_qualified_for_all_resolves() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_q_all, peers: bph_peers(contract_src: bph_algebra_seven_decls), dotted: "std.algebra.for_all")
+}
+
+data bph_subject_q_filter: String = "module p\n\nfn u(xs: Int, p: Int) -> Int {\n  std.algebra.list_filter(xs, p)\n}\n"
+
+test fn bph_qualified_list_filter_resolves() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_q_filter, peers: bph_peers(contract_src: bph_algebra_seven_decls), dotted: "std.algebra.list_filter")
+}
+
+data bph_subject_q_any: String = "module p\n\nfn u(xs: Int, p: Int) -> Bool {\n  std.algebra.for_any(xs, p)\n}\n"
+
+test fn bph_qualified_for_any_resolves() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_q_any, peers: bph_peers(contract_src: bph_algebra_seven_decls), dotted: "std.algebra.for_any")
+}
+
+data bph_subject_q_concat: String = "module p\n\nfn u(l: Int, r: Int) -> Int {\n  std.algebra.list_append(l, r)\n}\n"
+
+test fn bph_qualified_list_append_resolves() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_q_concat, peers: bph_peers(contract_src: bph_algebra_seven_decls), dotted: "std.algebra.list_append")
+}
+
+data bph_subject_q_count: String = "module p\n\nfn u(xs: Int) -> Int {\n  std.algebra.length(xs)\n}\n"
+
+test fn bph_qualified_length_resolves() -> Bool {
+  bph_binds_dotted(subject_src: bph_subject_q_count, peers: bph_peers(contract_src: bph_algebra_seven_decls), dotted: "std.algebra.length")
 }
