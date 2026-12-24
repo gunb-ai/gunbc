@@ -4496,19 +4496,18 @@ fn container_head_kernel_carrier(n: v1.std.core.Node, type_env: v1.compiler.infe
   }
 }
 
+fn kernel_spelling_of_node(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> String? {
+  match n.declaration {
+    std.optional.Present { value: d } =>
+      if std.decl_ref.declaration_ref_is_type_parameter(ref: d) { none } else { kernel_spelling_naming_declaration(declaration: d) }
+    std.optional.Absent => container_head_kernel_carrier(n: n, type_env: env, source_indices: env.source_indices)
+  }
+}
+
 fn same_kernel_spelling(left: v1.std.core.Node, right: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  let source_indices = env.source_indices
-  let left_spelling = match left.declaration {
-    std.optional.Present { value: d } => kernel_spelling_naming_declaration(declaration: d)
-    std.optional.Absent => container_head_kernel_carrier(n: left, type_env: env, source_indices: source_indices)
-  }
-  let right_spelling = match right.declaration {
-    std.optional.Present { value: d } => kernel_spelling_naming_declaration(declaration: d)
-    std.optional.Absent => container_head_kernel_carrier(n: right, type_env: env, source_indices: source_indices)
-  }
-  match left_spelling {
+  match kernel_spelling_of_node(n: left, env: env) {
     std.optional.Present { value: l } =>
-      match right_spelling {
+      match kernel_spelling_of_node(n: right, env: env) {
         std.optional.Present { value: r } => l == r
         std.optional.Absent => false
       }
