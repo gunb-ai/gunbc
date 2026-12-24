@@ -3881,7 +3881,10 @@ fn structured_application_lit_is_declared_optional_variant(
     Present { value: resolved } => resolved
     Absent => v1.std.core.with_required_cardinality(n: formal)
   }
-  if formal.return_cardinality == v1.std.core.CardOptional && (lit_name == "Present" || lit_name == "Absent") {
+  if formal.return_cardinality == v1.std.core.CardOptional
+    && (lit_name == "Present" || lit_name == "Absent"
+      || ((lit_name == "std.optional.Present" || lit_name == "std.optional.Absent")
+        && v1.compiler.infer_patterns.qualified_constructor_is_std_optional(variant_name: lit_name, env: scope.type_env))) {
     true
   } else {
     v1.std.core.has_child_named(n: formal_resolved, name: lit_name, source_indices: source_indices)
@@ -5595,6 +5598,34 @@ fn build_call_application_plan(
   )
 }
 
+fn direct_call_optional_payload_diags(formal: v1.std.core.Node, actual_expr: v1.std.core.Node, scope: InferScope) -> List<v1.std.core.ErrorNode> {
+  if formal.return_cardinality != v1.std.core.CardOptional || direct_call_formal_has_unbound_type_variable(n: formal) { return [] }
+  let si = scope.type_env.source_indices
+  match actual_expr.expr_data {
+    v1.std.core.ExprRecordLit { parent_enum: _ } =>
+      match v1.std.core.record_lit_type_name_at(texpr: actual_expr, source_indices: si) {
+        Absent => []
+        Present { value: name } =>
+          flat_map(actual_expr.children, fi =>
+            match present_payload_declared_from_optional(
+              type_name: name, field_name: v1.std.core.field_init_node_name_at(n: fi, source_indices: si),
+              expected: Present { value: formal }, scope: scope) {
+              Absent => []
+              Present { value: declared } =>
+                let payload = v1.std.core.field_init_node_value(n: fi)
+                let produced = v1.compiler.infer_types.resolved_type(n: payload)
+                if declared_type_kernel_inhabitance_mismatch(declared: declared, produced: produced, scope: scope) {
+                  [type_mismatch_error(
+                    expected: v1.compiler.infer_types.node_type_shape(n: declared, source_indices: si),
+                    got: v1.compiler.infer_types.node_type_shape(n: produced, source_indices: si),
+                    span: payload.span, module_name: scope.module_name)]
+                } else { [] }
+            })
+      }
+    _ => []
+  }
+}
+
 fn direct_call_structured_application_mismatch_diags(
   plan: List<v1.std.core.ResolvedCallFormal>,
   typed_args: List<v1.std.core.Node>,
@@ -5634,7 +5665,7 @@ fn direct_call_structured_application_mismatch_diags(
             let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
             [text_crossing_or_type_mismatch_error(expected: formal, got: actual, env: type_env, span: actual_expr.span, module_name: module_name)]
           } else {
-            []
+            direct_call_optional_payload_diags(formal: formal_subst, actual_expr: actual_expr, scope: scope)
           }
         Absent => []
         }
@@ -10294,64 +10325,96 @@ let bo_texpr = match eq_admission.derived {
 }
 
 fn infer_variant_constructor_call(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, func_name: String, call_args: List<v1.std.core.Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan, scope: InferScope, expected: v1.std.core.Node?) -> InferResult? {
-  match lookup_variant_parent_enum(scope: scope, name: func_name) {
+  match variant_constructor_owner(func_name: func_name, scope: scope) {
     Absent => none
-    Present { value: parent_enum } =>
-      let si = scope.type_env.source_indices
-      match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: parent_enum) {
-        Present { value: parent_node } =>
-          match v1.std.core.find_child_named(n: parent_node, name: func_name, source_indices: si) {
-            Present { value: variant_node } =>
-              if variant_has_positional_payload_shape(variant: variant_node, source_indices: si) {
-                if call_args |> count == 1 {
-                  match call_args |> first {
-                    Present { value: arg } =>
-                      match v1.std.core.arg_name_at(n: arg, source_indices: si) {
-                        Present { value: arg_name } =>
-                          let msg = concat(
-                            "positional variant constructor '", func_name,
-                            "' does not accept named arguments (got '", arg_name, ": ...')"
-                          )
-                          Present { value: InferResult {
-                            typed: semantic_expr_error_node(message: msg, span: arg.span),
-                            emissions: infer_emissions_of_diagnostics(diagnostics: [inference_error(message: msg, span: arg.span, module_name: scope.module_name)])
-                          } }
-                        Absent =>
-                          let payload_expr = v1.std.core.arg_value(n: arg)
-                          let payload_init = v1.std.core.make_field_init_node(occurrence_identity: arg.occurrence_identity,
-                            name: "0",
-                            value: payload_expr,
-                            span: payload_expr.span,
-                            name_span: kernel_span(name: "0")
-                          )
-                          Present { value: infer_record_lit(
-                            occurrence_identity: occurrence_identity,
-                            type_name: Present { value: func_name },
-                            field_inits: [payload_init],
-                            span: span,
-                            name_span: name_span,
-                            scope: scope,
-                            expected: if (expected == none && (parent_node.params |> count) == 0) { Present { value: parent_node } } else { expected }
-                          ) }
-                      }
-                    Absent => none
-                  }
-                } else {
-                  let arity_msg = concat(
-                    "positional variant constructor '", func_name,
-                    "' expects exactly one argument"
-                  )
-                  Present { value: InferResult {
-                    typed: semantic_expr_error_node(message: arity_msg, span: span),
-                    emissions: infer_emissions_of_diagnostics(diagnostics: [inference_error(message: arity_msg, span: span, module_name: scope.module_name)])
-                  } }
-                }
-              } else { none }
+    Present { value: owner } =>
+      infer_positional_variant_payload(occurrence_identity: occurrence_identity, func_name: func_name, owner: owner, call_args: call_args, span: span, name_span: name_span, scope: scope, expected: expected)
+  }
+}
+
+type VariantConstructorOwner {
+  parent: v1.std.core.Node
+  variant: v1.std.core.Node
+}
+
+fn variant_constructor_owner(func_name: String, scope: InferScope) -> VariantConstructorOwner? {
+  let si = scope.type_env.source_indices
+  if contains(func_name, ".") {
+    match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: func_name) {
+      Present { value: resolved } =>
+        if resolved.connective == v1.std.core.Disj {
+          match v1.compiler.infer_patterns.find_variant_child_keyed(n: resolved, variant_name: func_name, source_indices: si) {
+            Present { value: variant_node } => Present { value: VariantConstructorOwner { parent: resolved, variant: variant_node } }
             Absent => none
+          }
+        } else { none }
+      Absent => none
+    }
+  } else {
+    match lookup_variant_parent_enum(scope: scope, name: func_name) {
+      Absent => none
+      Present { value: parent_enum } =>
+        match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: parent_enum) {
+          Present { value: parent_node } =>
+            match v1.std.core.find_child_named(n: parent_node, name: func_name, source_indices: si) {
+              Present { value: variant_node } => Present { value: VariantConstructorOwner { parent: parent_node, variant: variant_node } }
+              Absent => none
+            }
+          Absent => none
+        }
+    }
+  }
+}
+
+fn infer_positional_variant_payload(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, func_name: String, owner: VariantConstructorOwner, call_args: List<v1.std.core.Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan, scope: InferScope, expected: v1.std.core.Node?) -> InferResult? {
+  let si = scope.type_env.source_indices
+  let parent_node = owner.parent
+  let variant_node = owner.variant
+  if variant_has_positional_payload_shape(variant: variant_node, source_indices: si) {
+    if call_args |> count == 1 {
+      match call_args |> first {
+        Present { value: arg } =>
+          match v1.std.core.arg_name_at(n: arg, source_indices: si) {
+            Present { value: arg_name } =>
+              let msg = concat(
+                "positional variant constructor '", func_name,
+                "' does not accept named arguments (got '", arg_name, ": ...')"
+              )
+              Present { value: InferResult {
+                typed: semantic_expr_error_node(message: msg, span: arg.span),
+                emissions: infer_emissions_of_diagnostics(diagnostics: [inference_error(message: msg, span: arg.span, module_name: scope.module_name)])
+              } }
+            Absent =>
+              let payload_expr = v1.std.core.arg_value(n: arg)
+              let payload_init = v1.std.core.make_field_init_node(occurrence_identity: arg.occurrence_identity,
+                name: "0",
+                value: payload_expr,
+                span: payload_expr.span,
+                name_span: kernel_span(name: "0")
+              )
+              Present { value: infer_record_lit(
+                occurrence_identity: occurrence_identity,
+                type_name: Present { value: func_name },
+                field_inits: [payload_init],
+                span: span,
+                name_span: name_span,
+                scope: scope,
+                expected: if (expected == none && (parent_node.params |> count) == 0) { Present { value: parent_node } } else { expected }
+              ) }
           }
         Absent => none
       }
-  }
+    } else {
+      let arity_msg = concat(
+        "positional variant constructor '", func_name,
+        "' expects exactly one argument"
+      )
+      Present { value: InferResult {
+        typed: semantic_expr_error_node(message: arity_msg, span: span),
+        emissions: infer_emissions_of_diagnostics(diagnostics: [inference_error(message: arity_msg, span: span, module_name: scope.module_name)])
+      } }
+    }
+  } else { none }
 }
 
 fn is_unconstrained_type_variable_base(n: v1.std.core.Node) -> Bool {

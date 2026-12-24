@@ -8,10 +8,10 @@ fn staged_bundle_roundtrip(repo: String, request: gunbc.compute.remote_build.Rem
     gunbc.compute.remote_build_client.LegSourceRefused { detail: _ } => false
     gunbc.compute.remote_build_client.LegSourceReady { commit, payload: file } => {
       let correct = match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: extdeps.git.bundle.git_bundle_verify_args(file: file.path)) {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: extdeps.git.bundle.git_bundle_list_heads_args(file: file.path)) {
-          gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-          gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout) == join([extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String, gunbc.compute.remote_build.remote_build_source_ref_name(r: request.source) as String], " ")
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: extdeps.git.bundle.git_bundle_list_heads_args(file: file.path)) {
+          gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+          gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout) == join([extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String, gunbc.compute.remote_build.remote_build_source_ref_name(r: request.source) as String], " ")
         }
       }
       let released = gunbc.compute.remote_build_client.remote_build_release_payload(dir: file.dir)
@@ -23,8 +23,8 @@ fn staged_bundle_roundtrip(repo: String, request: gunbc.compute.remote_build.Rem
 
 fn staged_bundle_for_head(repo: String, source: gunbc.compute.remote_build.RemoteBuildSourceRef, head: extdeps.git.object_store.GitObjectId) -> Bool {
   match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: ["show", "-s", "--format=%T", "HEAD"]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: stdout)) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: stdout)) {
       std.optional.Absent => false
       std.optional.Present { value: tree } => {
         let request = gunbc.compute.remote_build.RemoteBuildRequest {
@@ -43,12 +43,12 @@ test fn the_raw_bundle_delivers_the_named_git_ref_and_releases_staging() -> Bool
   if stage.success == false { false } else {
     let repo = stage.path as String
     let valid = match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: ["init", "--quiet"]) {
-      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-      gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: ["-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "bundle fixture"]) {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: ["rev-parse", "HEAD"]) {
-          gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-          gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: stdout)) {
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: ["-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "bundle fixture"]) {
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => match gunbc.compute.remote_build_client.remote_build_client_git(worktree: repo, args: ["rev-parse", "HEAD"]) {
+          gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+          gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: stdout)) {
             std.optional.Absent => false
             std.optional.Present { value: head } => match gunbc.compute.remote_build.remote_build_source_ref(id: concat(extdeps.git.object_store.git_object_id_wire_hex(oid: head) as String, ".123")) {
               std.optional.Absent => false

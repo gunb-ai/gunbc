@@ -123,7 +123,7 @@ fn emit_simple_string_interp(parts: List<v1.std.core.StringPart>, target: v1.com
       let fmt_parts = parts |> map(p => match p {
         v1.std.core.Text { value: v } =>
           let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          let escaped = if has_interpolations { apply_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
+          let escaped = if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
           InterpPart { format_segment: escaped, arg_expr: "" }
         v1.std.core.Interpolation { expr: e } =>
           InterpPart { format_segment: ph, arg_expr: emit_simple_expr(expr: e, target: target, source_indices: source_indices) }
@@ -142,7 +142,7 @@ fn emit_simple_string_interp(parts: List<v1.std.core.StringPart>, target: v1.com
       let segments = parts |> map(p => match p {
         v1.std.core.Text { value: v } =>
           let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          if has_interpolations { apply_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
+          if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
         v1.std.core.Interpolation { expr: e } =>
           concat("{", emit_simple_expr(expr: e, target: target, source_indices: source_indices), "}")
       })
@@ -471,26 +471,7 @@ fn test_file_path(module_name: String, target: v1.compiler.artifact.RenderTarget
 }
 
 fn escape_rust_interp_text(s: String) -> String {
-  let escaped = v1.compiler.emit_core_support.escape_string_literal_body(s: s)
-    |> split(delimiter: "{") |> join(separator: "{{")
-  escaped
-    |> split(delimiter: "}") |> join(separator: "}}")
-}
-
-fn escape_go_interp_text(s: String) -> String {
-  v1.compiler.emit_core_support.escape_string_literal_body(s: s)
-    |> split(delimiter: "%") |> join(separator: "%%")
-}
-
-fn escape_python_interp_text(s: String) -> String {
-  let escaped = v1.compiler.emit_core_support.escape_string_literal_body(s: s)
-    |> split(delimiter: "{") |> join(separator: "{{")
-  escaped
-    |> split(delimiter: "}") |> join(separator: "}}")
-}
-
-fn apply_escape_pairs(s: String, pairs: List<v1.compiler.languages.EscapePair>) -> String {
-  pairs |> fold(init: s, f: (acc, pair) => acc |> split(delimiter: pair.from) |> join(separator: pair.to))
+  extdeps.languages.string_literal.escape_cooked_interp_string_literal_body(s: s, pairs: extdeps.languages.rust.string_literal.rust_string_interp_escape_pairs)
 }
 
 fn emit_string_literal(s: String, suffix: String) -> String {
@@ -3305,7 +3286,7 @@ fn emit_typed_string_interp_unified(parts: List<v1.std.core.StringPart>, target:
       let fmt_parts = parts |> map(p => match p {
         v1.std.core.Text { value: v } =>
           let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          let escaped = if has_interpolations { apply_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
+          let escaped = if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
           InterpPart { format_segment: escaped, arg_expr: "" }
         v1.std.core.Interpolation { expr: e } =>
           InterpPart { format_segment: ph, arg_expr: recurse(e) }
@@ -3322,7 +3303,7 @@ fn emit_typed_string_interp_unified(parts: List<v1.std.core.StringPart>, target:
       let segments = parts |> map(p => match p {
         v1.std.core.Text { value: v } =>
           let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          if has_interpolations { apply_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
+          if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
         v1.std.core.Interpolation { expr: e } =>
           concat("{", recurse(e), "}")
       })

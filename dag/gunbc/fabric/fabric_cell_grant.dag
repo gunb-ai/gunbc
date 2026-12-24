@@ -1,7 +1,7 @@
 module gunbc.fabric.fabric_cell_grant
 
 
-type CellGrant<Q: Quantity, S: Scale>
+type CellGrant<Q: std.measure.Quantity, S: std.measure.Scale>
   = CellGranted { grant: product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>, account: product.fabric.budget.MoneyAccount, ledger: extdeps.accounting.encumbrance.EncumbranceLedger<Q, S> }
   | CellAlreadyGranted { slot_key: std.types.NonEmptyStr, holder: std.durable_exclusive_hold.DurableHoldOwnerRef, generation: std.durable_compare_and_set.CasGeneration }
   | CellGrantIssueRefused { slot_key: std.types.NonEmptyStr, refusal: product.fabric.grant_issue.GrantIssueRefusal<std.types.NonEmptyStr, Q, S> }
@@ -23,7 +23,7 @@ fn cell_grant_owner(grant: product.fabric.execution.ExecutionGrant<std.types.Non
   (grant.id.key as String) as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-fn grant_selected_cell<Q: Quantity, S: Scale>(
+fn grant_selected_cell<Q: std.measure.Quantity, S: std.measure.Scale>(
   store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
   work: product.fabric.work.Work<std.types.NonEmptyStr>,
   attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>,
@@ -51,7 +51,7 @@ fn grant_selected_cell<Q: Quantity, S: Scale>(
   }
 }
 
-fn grant_selected_cell_under_exclusion<Q: Quantity, S: Scale>(
+fn grant_selected_cell_under_exclusion<Q: std.measure.Quantity, S: std.measure.Scale>(
   store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
   slot_key: std.types.NonEmptyStr,
   work: product.fabric.work.Work<std.types.NonEmptyStr>,

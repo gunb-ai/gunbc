@@ -2651,7 +2651,8 @@ fn collect_phantom_zst_markers(items: List<v1.std.core.Node>, env: v1.compiler.i
       fold(item.children, init: acc, f: (inner, child) =>
         if child.children |> count == 0 {
           let vname = v1.compiler.infer_env.authored_name(env: env, node: child)
-          if inner |> any(m => phantom_zst_marker_name(marker: m) == vname) { inner }
+          if vname == v1.compiler.infer_env.authored_name(env: env, node: item) { inner }
+          else if inner |> any(m => phantom_zst_marker_name(marker: m) == vname) { inner }
           else {
             match phantom_marker_decision(coproduct: item, arm: child, vname: vname, env: env, emit_info: emit_info) {
               PhantomMarkerOwed { indexed: indexed } => concat(inner, [PhantomZstMarkerOwed { name: vname, indexed: indexed }])
@@ -2674,6 +2675,17 @@ fn phantom_zst_marker_owed_name(marker: PhantomZstMarker) -> List<String> {
 
 fn phantom_zst_marker_owed_names(markers: List<PhantomZstMarker>) -> List<String> {
   markers |> flat_map(m => phantom_zst_marker_owed_name(marker: m))
+}
+
+fn emitted_carrier_bindings(typed: v1.compiler.infer_items.ResolvedGraph, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> Map<String, List<v1.compiler.emit_core_support.EmittedCarrierBinding>> {
+  typed.modules |> fold(init: empty_map(), f: fn(acc, tm) {
+    let scope = v1.compiler.emit.module_emit_scope(typed_module: tm)
+    let module_name = v1.compiler.infer_env.authored_name(env: scope.type_env, node: tm.module)
+    let carriers = collect_phantom_zst_markers(items: tm.items, env: scope.type_env, emit_info: emit_info)
+      |> flat_map(m => phantom_zst_marker_owed_name(marker: m))
+      |> map(name => v1.compiler.emit_core_support.EmittedCarrierBinding { symbol: name, identity: concat("phantom zst marker ", name) })
+    map_insert(acc, module_name, carriers)
+  })
 }
 
 fn rust_phantom_zst_marker_item(marker: PhantomZstMarker) -> String {
@@ -2782,7 +2794,7 @@ fn build_shared_types(type_summaries: v1.compiler.infer_emit_info.TypeSummaryInd
     set_insert(acc, pascal)
   )
 
-  let forced_carrier_keys = gunbc.rust_source_type_bindings.forced_algebra_carrier_declarations()
+  let forced_carrier_keys = gunbc.rust_source_type_bindings.forced_algebra_carrier_declarations
     |> map(d => v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
   let identity_with_containers = v1.compiler.infer_emit_info.type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
     if type_summary_is_marked_shared(summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
@@ -3147,7 +3159,7 @@ fn emit_rust_reference_derived_census(typed: v1.compiler.infer_items.ResolvedGra
 }
 
 fn emit_rust(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit_core_support.EmitResult {
-  emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows(), output_form: v1.compiler.artifact.StandaloneAssembly)
+  emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, output_form: v1.compiler.artifact.StandaloneAssembly)
 }
 
 fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations: v1.compiler.infer_emit_info.EmitDeclarations?, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, output_form: v1.compiler.artifact.RustEmitOutputForm) -> v1.compiler.emit_core_support.EmitResult {
@@ -3172,7 +3184,7 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   if filename_collisions |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: filename_collisions, emitted_edges: [], rust_crates: [] }
   }
-  let symbol_collisions = v1.compiler.emit_core_support.emitted_symbol_collision_diagnostics(typed: typed)
+  let symbol_collisions = v1.compiler.emit_core_support.emitted_symbol_collision_diagnostics(typed: typed, carriers: emitted_carrier_bindings(typed: typed, emit_info: emit_info))
   if symbol_collisions |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
   }
@@ -17997,6 +18009,16 @@ fn emit_candidate_refusal_host_method(method: String, params: String, verb: Stri
 fn emit_candidate_compile_host_method(params: String) -> String {
   concat(
     "    fn retained_host_kernel(&self, ", params, ") -> ! {\n",
+    "        let _ = local;\n",
+    "        if let Some(pin) = host {\n",
+    "            eprintln!(\"REFUSED: emitted compiler compiles here, and --host {} pins a remote-build host\", pin);\n",
+    "            std::process::exit(2);\n",
+    "        }\n",
+    "        let Some(output_dir) = output_dir else {\n",
+    "            eprintln!(\"REFUSED: emitted compiler writes its emission and has no remote check: name --output-dir\");\n",
+    "            std::process::exit(2);\n",
+    "        };\n",
+    "        let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());\n",
     "        let render_targets = parse_render_targets(&target);\n",
     "        let pool_index = parse_dependency_pool_index(&dependency_pool_index);\n",
     "        let subject = match (&entry, &source_roots.is_empty()) {\n",
@@ -18646,9 +18668,35 @@ fn native_ingress_string_field(record: v1.std.core.Node, field_name: String, sou
   }
 }
 
-fn native_ingress_literal_ref(n: v1.std.core.Node, role: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> NativeIngressRefReading {
-  if v1.std.core.authored_name_at(source_indices: source_indices, node: n) != "DeclarationRef" {
-    NativeIngressRefUnread { reason: concat(role, " is not a DeclarationRef literal; a native ingress program names its declarations, it does not compute them") }
+fn native_ingress_value_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
+  match n.inferred {
+    Present { value: v1.std.core.Resolved { node: rt } } => native_ingress_type_declaration(n: rt, env: env)
+    _ => none
+  }
+}
+
+fn native_ingress_value_declared_as(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_path: String, decl_name: String) -> Bool {
+  match native_ingress_value_declaration(n: n, env: env) {
+    Present { value: d } => std.decl_ref.declaration_ref_eq(a: d, b: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name))
+    Absent => false
+  }
+}
+
+fn native_ingress_record_literal_of(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_path: String, decl_name: String) -> Bool {
+  match n.expr_data {
+    v1.std.core.ExprRecordLit { parent_enum: _ } => native_ingress_value_declared_as(n: n, env: env, module_path: module_path, decl_name: decl_name)
+    _ => false
+  }
+}
+
+fn native_ingress_variant_name(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> String {
+  v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: n))
+}
+
+fn native_ingress_literal_ref(n: v1.std.core.Node, role: String, env: v1.compiler.infer_env.TypeEnv) -> NativeIngressRefReading {
+  let source_indices = env.source_indices
+  if !native_ingress_record_literal_of(n: n, env: env, module_path: "std.decl_ref", decl_name: "DeclarationRef") {
+    NativeIngressRefUnread { reason: concat(role, " is not a std.decl_ref DeclarationRef literal; a native ingress program names its declarations, it does not compute them") }
   } else {
     match native_ingress_string_field(record: n, field_name: "module_path", source_indices: source_indices) {
       Absent => NativeIngressRefUnread { reason: concat(role, " has no literal module_path") }
@@ -18656,11 +18704,16 @@ fn native_ingress_literal_ref(n: v1.std.core.Node, role: String, source_indices:
         match native_ingress_string_field(record: n, field_name: "decl_name", source_indices: source_indices) {
           Absent => NativeIngressRefUnread { reason: concat(role, " has no literal decl_name") }
           Present { value: d } => {
-            let field_kind = match field_value_by_name(record: n, field_name: "field", source_indices: source_indices) {
-              Present { value: f } => v1.std.core.authored_name_at(source_indices: source_indices, node: f)
+            let field_value = field_value_by_name(record: n, field_name: "field", source_indices: source_indices)
+            let field_kind = match field_value {
+              Present { value: f } => native_ingress_variant_name(n: f, env: env)
               Absent => ""
             }
-            if field_kind != "WholeDeclaration" {
+            let whole = match field_value {
+              Present { value: f } => field_kind == "WholeDeclaration" && native_ingress_value_declared_as(n: f, env: env, module_path: "std.decl_ref", decl_name: "DeclField")
+              Absent => false
+            }
+            if !whole {
               NativeIngressRefUnread { reason: concat(role, concat(" names ", concat(m, concat(".", concat(d, concat(" at field [", concat(field_kind, "], not the whole declaration"))))))) }
             } else {
               NativeIngressRefRead { reference: NativeIngressRef { module_path: m, decl_name: d } }
@@ -18923,23 +18976,24 @@ type NativeIngressStartupReading
   | NativeIngressStartupNamed { reference: NativeIngressRef }
   | NativeIngressStartupUnread { reason: String }
 
-fn native_ingress_startup_reading(descriptor: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> NativeIngressStartupReading {
+fn native_ingress_startup_reading(descriptor: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> NativeIngressStartupReading {
+  let si = env.source_indices
   match field_value_by_name(record: descriptor, field_name: "startup", source_indices: si) {
     Absent => NativeIngressStartupUnread { reason: "the descriptor has no startup field" }
     Present { value: v } => {
-      let arm = v1.std.core.authored_name_at(source_indices: si, node: v)
+      let arm = native_ingress_variant_name(n: v, env: env)
       if arm == "Absent" { NativeIngressNoStartup }
       else if arm != "Present" { NativeIngressStartupUnread { reason: concat("the descriptor's startup is [", concat(arm, "], not Absent or Present { value: NativeIngressStartup { ... } }")) } }
       else {
         match field_value_by_name(record: v, field_name: "value", source_indices: si) {
           Absent => NativeIngressStartupUnread { reason: "the descriptor's startup is Present with no value" }
           Present { value: st } =>
-            if v1.std.core.authored_name_at(source_indices: si, node: st) != "NativeIngressStartup" { NativeIngressStartupUnread { reason: "the descriptor's startup value is not a NativeIngressStartup literal" } }
+            if !native_ingress_record_literal_of(n: st, env: env, module_path: "std.compiler_entry", decl_name: "NativeIngressStartup") { NativeIngressStartupUnread { reason: "the descriptor's startup value is not a std.compiler_entry NativeIngressStartup literal" } }
             else {
               match field_value_by_name(record: st, field_name: "fold", source_indices: si) {
                 Absent => NativeIngressStartupUnread { reason: "the descriptor's startup names no fold" }
                 Present { value: f } =>
-                  match native_ingress_literal_ref(n: f, role: "the startup fold", source_indices: si) {
+                  match native_ingress_literal_ref(n: f, role: "the startup fold", env: env) {
                     NativeIngressRefUnread { reason: why } => NativeIngressStartupUnread { reason: why }
                     NativeIngressRefRead { reference: r } => NativeIngressStartupNamed { reference: r }
                   }
@@ -18984,18 +19038,18 @@ fn native_ingress_program_from_descriptor(modules: List<v1.compiler.infer_items.
     Present { value: body } =>
       if !typed {
         native_ingress_unresolved(program: label, reason: "the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram")
-      } else if v1.std.core.authored_name_at(source_indices: si, node: body) != "NativeIngressProgram" {
-        native_ingress_unresolved(program: label, reason: "the descriptor's body is not a NativeIngressProgram literal; a program descriptor is read, never evaluated")
+      } else if !native_ingress_record_literal_of(n: body, env: descriptor.tm.type_env, module_path: "std.compiler_entry", decl_name: "NativeIngressProgram") {
+        native_ingress_unresolved(program: label, reason: "the descriptor's body is not a std.compiler_entry NativeIngressProgram literal; a program descriptor is read, never evaluated")
       } else {
         let binding_ref = match field_value_by_name(record: body, field_name: "binding", source_indices: si) {
-          Present { value: b } => native_ingress_literal_ref(n: b, role: "the binding constructor", source_indices: si)
+          Present { value: b } => native_ingress_literal_ref(n: b, role: "the binding constructor", env: descriptor.tm.type_env)
           Absent => NativeIngressRefUnread { reason: "the descriptor names no binding constructor" }
         }
         let handler_ref = match field_value_by_name(record: body, field_name: "handler", source_indices: si) {
-          Present { value: h } => native_ingress_literal_ref(n: h, role: "the handler", source_indices: si)
+          Present { value: h } => native_ingress_literal_ref(n: h, role: "the handler", env: descriptor.tm.type_env)
           Absent => NativeIngressRefUnread { reason: "the descriptor names no handler" }
         }
-        let startup_reading = native_ingress_startup_reading(descriptor: body, si: si)
+        let startup_reading = native_ingress_startup_reading(descriptor: body, env: descriptor.tm.type_env)
         let binding_site = native_ingress_function_site(modules: modules, reading: binding_ref, role: "the binding constructor")
         let handler_site = native_ingress_function_site(modules: modules, reading: handler_ref, role: "the handler")
         let startup_site = match startup_reading {
@@ -19066,12 +19120,20 @@ fn native_ingress_program_resolution(modules: List<v1.compiler.infer_items.Typed
     Present { value: d } =>
       if d.driver != compiler_entry_native_ingress_driver { none } else {
         let si = d.source_indices
-        let program_ref = match d.body {
-          Present { value: b } => match field_value_by_name(record: b, field_name: "program", source_indices: si) {
-            Present { value: p } => native_ingress_literal_ref(n: p, role: "the program reference", source_indices: si)
-            Absent => NativeIngressRefUnread { reason: "the NativeIngressDriver names no program" }
-          }
-          Absent => NativeIngressRefUnread { reason: "the NativeIngressDriver row has no body" }
+        let entry_env = modules
+          |> filter(tm => v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module) == d.module_name)
+          |> map(tm => tm.type_env)
+          |> first
+        let program_ref = match entry_env {
+          Absent => NativeIngressRefUnread { reason: concat("the entry module ", concat(d.module_name, " has no typed environment in the emitted closure")) }
+          Present { value: env } =>
+            match d.body {
+              Present { value: b } => match field_value_by_name(record: b, field_name: "program", source_indices: si) {
+                Present { value: p } => native_ingress_literal_ref(n: p, role: "the program reference", env: env)
+                Absent => NativeIngressRefUnread { reason: "the NativeIngressDriver names no program" }
+              }
+              Absent => NativeIngressRefUnread { reason: "the NativeIngressDriver row has no body" }
+            }
         }
         Present { value: match program_ref {
           NativeIngressRefUnread { reason: why } => native_ingress_unresolved(program: concat(d.module_name, " compiler_pipeline_entry"), reason: why)

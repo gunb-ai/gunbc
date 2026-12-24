@@ -23,6 +23,12 @@ service shell.Diff {
   }
 }
 
+fn diff_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "diff")
+
+fn diff_recursive_brief_command(left: String, right: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: diff_program(), arguments: ["-r", "-q", "--", left, right])
+}
+
 data diffutils_cmp_program: std.types.NonEmptyStr = "cmp"
 data diffutils_cmp_silent_flag: std.types.NonEmptyStr = "-s"
 

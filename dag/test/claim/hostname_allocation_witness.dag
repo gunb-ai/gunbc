@@ -62,14 +62,14 @@ fn recorded_draw_reproduces(row: gunbc.hostname_allocation.HostnameAllocation, p
   }
 }
 
-test fn witness_legacy_srv_allocations_are_byte_identical_to_slot_spelling() -> Bool {
-  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+test fn witness_legacy_srv_allocations_keep_their_canonical_names() -> Bool {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Present { value: h1 } =>
-      match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+      match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
         std.optional.Present { value: h2 } =>
-          match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+          match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
             std.optional.Present { value: h3 } =>
-              match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+              match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
                 std.optional.Present { value: h4 } =>
                   (h1 as String) == "srv1"
                     && (h2 as String) == "srv2"
@@ -222,7 +222,7 @@ test fn witness_identity_and_name_resolve_to_one_host() -> Bool {
     gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
   let legacy = match gunbc.hostname_allocation.resolve_host_selector(selector: "srv3") {
-    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String)
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
     gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
     gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
     gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
@@ -297,7 +297,7 @@ test fn witness_every_pending_draw_is_what_the_allocator_yields() -> Bool {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   })
-  let fox = match gunbc.hostname_allocation.next_name_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+  let fox = match gunbc.hostname_allocation.next_name_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     std.optional.Present { value: n } => match n {
       gunbc.hostname_allocation.DrawnHumanName { name: h, draw: _ } => (gunbc.hostname_allocation.human_name_canonical_hostname(name: h) as String) == "fox"
       gunbc.hostname_allocation.LegacyHostname { label: _ } => false
