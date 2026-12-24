@@ -703,10 +703,6 @@ fn dashboard_hold_previous_pair_receipt(
   let previous_slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
   if destination == "" {
     HoldRefused { detail: "the declared serve binary has no parent for the pair receipt" }
-  } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: destination as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
-    HoldRefused { detail: "the receipt destination is a link, or could not be observed — the pair receipt must live on a fixed path (fail-closed)" }
-  } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: destination as std.types.FilePath) == gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent {
-    HoldRefused { detail: "the receipt destination is a directory — refusing to bury the receipt inside it (fail-closed)" }
   } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-d", path: previous_slot as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
     HoldRefused { detail: "the previous-receipt slot is a directory, or could not be observed — refusing to move a receipt where it could be buried (fail-closed)" }
   } else if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_path_observe(instance: instance, flag: "-L", path: previous_slot as std.types.FilePath) != gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent {
