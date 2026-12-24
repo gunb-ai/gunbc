@@ -281,11 +281,15 @@ fn ground_ungrounded_alias_leaf(resolved: v1.std.core.Node, brand: String, env: 
   let ground = resolve_node_bounded(n: resolved, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
   if ground.connective != v1.std.core.NoConnective { ground }
   else {
-    match v1.compiler.infer_env.alias_body_of_reference(item_ref: std.decl_ref.decl_ref(module_path: module_name, decl_name: brand), env: env) {
-      Present { value: rhs } =>
-        let expanded = resolve_node_bounded(n: rhs, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
-        if expanded.connective != v1.std.core.NoConnective { expanded } else { ground }
-      _ => ground
+    match v1.compiler.infer_env.declaration_named_in_module(name: brand, module_path: module_name, env: env) {
+      Present { value: d } =>
+        match v1.compiler.infer_env.alias_body_of_reference(item_ref: d, env: env) {
+          Present { value: rhs } =>
+            let expanded = resolve_node_bounded(n: rhs, env: env, module_name: module_name, depth: 0, masked: false, binders: []).resolved
+            if expanded.connective != v1.std.core.NoConnective { expanded } else { ground }
+          _ => ground
+        }
+      Absent => ground
     }
   }
 }

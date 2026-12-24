@@ -973,15 +973,11 @@ fn alias_body_from_item(item: v1.std.core.Node) -> v1.std.core.Node? {
   }
 }
 
-fn binding_alias_rhs_verified(rhs: v1.std.core.Node, item_ref: std.decl_ref.DeclarationRef, env: TypeEnv) -> Bool {
+fn alias_names_itself(item_ref: std.decl_ref.DeclarationRef, item: v1.std.core.Node, rhs: v1.std.core.Node) -> Bool {
   match rhs.declaration {
     Present { value: d } =>
-      (d.decl_name as String) == (item_ref.decl_name as String)
-        && match verified_type_declaration(d: d, env: env) {
-             Present { value: _ } => true
-             Absent => false
-           }
-    Absent => false
+      (d.module_path as String) == (item_ref.module_path as String) && (d.decl_name as String) == (item_ref.decl_name as String)
+    Absent => type_declaration_has_implicit_self_leaf(decl: item)
   }
 }
 
@@ -991,27 +987,9 @@ fn alias_body_of_reference(item_ref: std.decl_ref.DeclarationRef, env: TypeEnv) 
     match verified_type_declaration(d: item_ref, env: env) {
       Absent => none
       Present { value: item } =>
-        if type_declaration_has_implicit_self_leaf(decl: item) { none }
-        else {
-          let declaring = if env.module_path == (item_ref.module_path as String) {
-            Present { value: env }
-          } else {
-            env.parents |> filter(p => p.module_path == (item_ref.module_path as String)) |> first
-          }
-          match declaring {
-            Present { value: owner } =>
-              match map_get(owner.str_bindings, item_ref.decl_name as String) {
-                Present { value: binding } =>
-                  match binding.alias_rhs {
-                    Present { value: rhs } =>
-                      if binding_alias_rhs_verified(rhs: rhs, item_ref: item_ref, env: env) { Present { value: rhs } }
-                      else { alias_body_from_item(item: item) }
-                    Absent => alias_body_from_item(item: item)
-                  }
-                Absent => alias_body_from_item(item: item)
-              }
-            Absent => alias_body_from_item(item: item)
-          }
+        match alias_body_from_item(item: item) {
+          Absent => none
+          Present { value: rhs } => if alias_names_itself(item_ref: item_ref, item: item, rhs: rhs) { none } else { Present { value: rhs } }
         }
     }
   }
