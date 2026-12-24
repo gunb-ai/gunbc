@@ -147,7 +147,7 @@ fn ensure_qualification_ref_pin(
   organization: std.types.NonEmptyStr,
   attempt: std.types.NonEmptyStr,
   revision: std.types.CommitSha,
-) -> QualificationRefPinStanding uses net: Network {
+) -> QualificationRefPinStanding uses net: std.resources.Network {
   let owner = gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr
   let repo = gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr
   match qualification_branch_name(attempt: attempt) {
@@ -214,7 +214,7 @@ fn delete_refusal_of(deleted: extdeps.transports.rest.RestResult<extdeps.github.
   }
 }
 
-fn remove_qualification_ref_pin(token: gunbc.github_effect_perform.ControllerInstallationToken, name: QualificationBranchName) -> QualificationRefPinRemoval uses net: Network {
+fn remove_qualification_ref_pin(token: gunbc.github_effect_perform.ControllerInstallationToken, name: QualificationBranchName) -> QualificationRefPinRemoval uses net: std.resources.Network {
   let owner = gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr
   let repo = gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr
   let before = gunbc.github_effect_perform.read_git_ref_with(token: token, owner: owner, repo: repo, ref: branch_api_ref(name: name))
