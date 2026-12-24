@@ -1,0 +1,223 @@
+diff --git a/dag/gunbc/fleet/fleet_converge_plan_cli.dag b/dag/gunbc/fleet/fleet_converge_plan_cli.dag
+index f5844b46d05..491fd8c2310 100644
+--- a/dag/gunbc/fleet/fleet_converge_plan_cli.dag
++++ b/dag/gunbc/fleet/fleet_converge_plan_cli.dag
+@@ -1499,8 +1499,58 @@ fn descending_plan_reuse_verdict(dispatch_tip: String, plan_revision: String) ->
+ }
+ 
+ 
+-
+-
+-
+-
+-
++fn p2_parity_contains(xs: std.types.List<String>, item: String) -> Bool {
++  std.algebra.fold_list(
++    xs: xs,
++    empty: false,
++    cons: fn(acc, x) { acc || x == item }
++  )
++}
++fn p2_receipt_parity_binding() -> gunbc.actions_run_binding.ActionsRunBinding {
++  gunbc.actions_run_binding.ActionsRunBinding {
++    repository: "gunb-ai/gunbc",
++    workflow_ref: "parity-probe",
++    run_id: "running-program-closure-parity",
++    run_revision: "parity-probe",
++    execution_revision: "parity-probe"
++  }
++}
++fn p2_receipt_parity_closure(paths: std.types.List<String>, entry_path: String) -> gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
++  gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
++    run: p2_receipt_parity_binding(),
++    observed_host: "parity-probe",
++    scope_wire: "parity-probe",
++    member_set_fingerprint_hex: "parity-probe",
++    plan_artifact_hash: "parity-probe",
++    observed_baseline_hex: "parity-probe",
++    prior_generation: 0,
++    planned_generation: 1,
++    lease_key: "parity-probe",
++    lease_resource_fingerprint: "parity-probe",
++    lease_owner_fingerprint: "parity-probe",
++    lease_generation: 0,
++    apply_terminal: gunbc.fleet.fleet_converge_terminal.FullyApplied,
++    source_closure: std.optional.Present { value: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure {
++      paths: paths,
++      entry_path: entry_path,
++      pool_roots: gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_pool_roots,
++    } },
++  }
++}
++test fn fleet_converge_plan_cli_p2_receipt_parity_probe() -> Bool {
++  let paths = v2.lens.module_graph.running_program_source_closure()
++  let entry_path = match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {
++    std.optional.Absent => ""
++    std.optional.Present { value: p } => p
++  }
++  if std.algebra.length(xs: paths) == 0 || entry_path == "" {
++    false
++  } else {
++    let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
++    gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_closure_identity_suffix(r: r)
++      == join(["|closure_entry=", entry_path,
++               "|closure_roots=", join(gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_pool_roots, ","),
++               "|closure=", join(paths, ",")], "")
++      && p2_parity_contains(xs: paths, item: entry_path)
++  }
++}
+diff --git a/dag/gunbc/integration_concern/claim_witness_import_block_absent_corpus.dag b/dag/gunbc/integration_concern/claim_witness_import_block_absent_corpus.dag
+index a945ef3263d..e00d6923fc4 100644
+--- a/dag/gunbc/integration_concern/claim_witness_import_block_absent_corpus.dag
++++ b/dag/gunbc/integration_concern/claim_witness_import_block_absent_corpus.dag
+@@ -7,22 +7,22 @@ data claim_witness_import_block_absent_corpus: gunbc.integration_concern.Integra
+     model: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "import_resolution_facts_live"),
+     requirement: "every `.dag` under dag/test/claim must resolve from its own module header, so that a witness carrying claims carries claims that execute; a witness whose claims never resolve must not be mergeable, and a floor that counts claims must not count claims that cannot run",
+     standing: gunbc.integration_concern.RequirementEstablished {
+-      by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.module_graph.import_closure_live", decl_name: "the_compiled_in_producer_lists_the_declared_population") },
++      by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.module_graph.import_closure_live", decl_name: "expected_conformance_closure") },
+     },
+   },
+   affected: std.algebra.FreeSemigroup {
+-    head: std.decl_ref.decl_ref(module_path: "test.claim.module_graph.import_closure_live", decl_name: "the_compiled_in_producer_lists_the_declared_population"),
++    head: std.decl_ref.decl_ref(module_path: "test.claim.module_graph.import_closure_live", decl_name: "expected_conformance_closure"),
+     tail: [
+       std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "import_resolution_facts_live"),
+       std.decl_ref.decl_ref(module_path: "test.claim.module_graph.conformance_imports_only", decl_name: "reflect_connective_type"),
+     ],
+   },
+-  question: "Where does corpus-wide witness loadability belong -- a floor that resolves every module under dag/test/claim from its own header, a rule that a claim-count floor may only count claims that resolved, or a gate at the import grammar itself that refuses a claim-bearing module with unbound references at merge? And for the 159 outside this lane, whose only measured property is the absent import line: run the resolver over them first to split the ones it refuses (whose claims have never executed, and which then need repair, retirement, or an explicit quarantine so their absence is a standing answer rather than silence) from the ones that load with no imports and need nothing?",
++  question: "Where does corpus-wide witness loadability belong -- a floor that resolves every module under dag/test/claim from its own header, a rule that a claim-count floor may only count claims that resolved, or a gate at the import grammar itself that refuses a claim-bearing module with unbound references at merge? And for the 159 outside this lane, whose only measured property is the absent import line: run the resolver over them first to split the ones it refuses (whose claims have never executed, and which then need repair, retirement, or an explicit quarantine so their absence is a standing answer rather than silence) from the ones that load with no imports and need nothing? Dated 2026-12-23 (PR #18641): the cited unit test.claim.module_graph.import_closure_live::expected_conformance_closure was retired with the keyed import fold family, so the concern's remaining subject is the corpus-loadability obligation on v2.lens.module_graph::import_resolution_facts_live itself and the witnesses still listed here; the citations are kept as written.",
+   sightings: std.algebra.FreeSemigroup {
+     head: gunbc.integration_concern.ConcernSighting {
+       revision: "49bca34fb1b3c3b4610393a67507f2b53b6a3984",
+       evidence: std.algebra.FreeSemigroup {
+-        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.module_graph.import_closure_live", decl_name: "the_compiled_in_producer_lists_the_declared_population") },
++        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.module_graph.import_closure_live", decl_name: "expected_conformance_closure") },
+         tail: [
+           gunbc.integration_concern.CitesArtifact {
+             label: "git grep -L '^import ' 49bca34f -- dag/test/claim | grep '.dag$' | sort  -- 182 claim witnesses with no import line",
+diff --git a/dag/test/claim/module_graph/import_closure_live.dag b/dag/test/claim/module_graph/import_closure_live.dag
+index d05eaeb1681..00c30d0e87c 100644
+--- a/dag/test/claim/module_graph/import_closure_live.dag
++++ b/dag/test/claim/module_graph/import_closure_live.dag
+@@ -93,21 +93,43 @@ test fn dag_import_closure_supplied_adjacency_excludes_the_bogus_member() -> Boo
+ 
+ 
+ 
++data held_but_absent_path: String = "dag/test/claim/module_graph/holds_but_absent.dag"
++
++data closure_chain_root_path: String = "dag/test/claim/module_graph/closure_chain_root.dag"
++
++fn door_reads_held_file_without_probe(prepared: v2.compiler.parse.PreparedGrammar) -> Bool {
++  match v2.compiler.module_file_read.module_source_read_acquired(
++    module_name: "test.claim.module_graph.closure_chain_root",
++    prepared: prepared,
++    lex: v2.compiler.program_assembly.dag_prepared_lex(),
++    acquisition: [closure_chain_root_path, held_but_absent_path]
++  ) {
++    v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: d, imports: ims } =>
++      p == closure_chain_root_path
++        && d == "test.claim.module_graph.closure_chain_root"
++        && std.algebra.is_empty(xs: ims)
++    _ => false
++  }
++}
++
++fn door_reports_held_but_absent_as_unread(prepared: v2.compiler.parse.PreparedGrammar) -> Bool {
++  match v2.compiler.module_file_read.module_source_read_acquired(
++    module_name: "test.claim.module_graph.holds_but_absent",
++    prepared: prepared,
++    lex: v2.compiler.program_assembly.dag_prepared_lex(),
++    acquisition: [closure_chain_root_path, held_but_absent_path]
++  ) {
++    v2.compiler.module_file_read.ModuleFileUnread { path: p, cause: _ } => p == held_but_absent_path
++    _ => false
++  }
++}
++
+ test fn the_keyed_door_reads_an_acquired_file_without_a_probe() -> Bool {
+   match v2.compiler.program_assembly.dag_prepared_grammar() {
+     v2.std.diagnostic.Rejected { diagnostics: _ } => false
+-    v2.std.diagnostic.Accepted { value: prepared } => match v2.compiler.module_file_read.module_source_read_acquired(
+-      module_name: "test.claim.module_graph.closure_chain_root",
+-      prepared: prepared,
+-      lex: v2.compiler.program_assembly.dag_prepared_lex(),
+-      acquisition: ["dag/test/claim/module_graph/closure_chain_root.dag"]
+-    ) {
+-      v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: d, imports: ims } =>
+-        p == "dag/test/claim/module_graph/closure_chain_root.dag"
+-          && d == "test.claim.module_graph.closure_chain_root"
+-          && std.algebra.is_empty(xs: ims)
+-      _ => false
+-    }
++    v2.std.diagnostic.Accepted { value: prepared } =>
++      door_reads_held_file_without_probe(prepared: prepared)
++        && door_reports_held_but_absent_as_unread(prepared: prepared)
+   }
+ }
+ 
+diff --git a/dag/test/claim/running_program_source_closure_witness.dag b/dag/test/claim/running_program_source_closure_witness.dag
+index 11c1f5af559..40a8a45ba64 100644
+--- a/dag/test/claim/running_program_source_closure_witness.dag
++++ b/dag/test/claim/running_program_source_closure_witness.dag
+@@ -24,28 +24,29 @@ test fn the_compiled_in_closure_excludes_an_unimported_module() -> Bool {
+ 
+ data self_entry: String = "dag/test/claim/running_program_source_closure_witness.dag"
+ 
+-data self_entry_module: String = "test.claim.running_program_source_closure_witness"
+-
+ data import_leg_two_dotted: String = "std.types"
+ data import_leg_two_path: String = "dag/std/types.dag"
+ data import_leg_three_dotted: String = "v2.lens.module_graph"
+ data import_leg_three_path: String = "src/v2/lens/module_graph.dag"
+ 
+-fn live_has(direct: std.types.List<String>, name: String) -> Bool {
+-  any(direct, m => m == name)
+-}
+-
+ fn compiled_has_path(closure: std.types.List<String>, path: String) -> Bool {
+   any(closure, p => p == path)
+ }
+ 
+-fn leg_is_inhabited(direct: std.types.List<String>, closure: std.types.List<String>, dotted: String, path: String) -> Bool {
+-  live_has(direct: direct, name: dotted) && compiled_has_path(closure: closure, path: path)
++fn row_has_provider(row: std.types.List<String>, name: String) -> Bool {
++  any(row, m => m == name)
++}
++
++fn leg_is_inhabited(row: std.types.List<String>, closure: std.types.List<String>, dotted: String, path: String) -> Bool {
++  row_has_provider(row: row, name: dotted) && compiled_has_path(closure: closure, path: path)
+ }
+ 
+ test fn the_bounded_direct_import_differential_holds() -> Bool {
+-  let direct = v2.lens.module_graph.module_import_names(module_name: self_entry_module)
+   let closure = v2.lens.module_graph.running_program_source_closure()
+-  leg_is_inhabited(direct: direct, closure: closure, dotted: import_leg_two_dotted, path: import_leg_two_path)
+-    && leg_is_inhabited(direct: direct, closure: closure, dotted: import_leg_three_dotted, path: import_leg_three_path)
++  match v2.lens.module_graph.keyed_provider_demand_fact_row(path: self_entry) {
++    std.optional.Present { value: row } =>
++      leg_is_inhabited(row: row, closure: closure, dotted: import_leg_two_dotted, path: import_leg_two_path)
++        && leg_is_inhabited(row: row, closure: closure, dotted: import_leg_three_dotted, path: import_leg_three_path)
++    std.optional.Absent => false
++  }
+ }
+diff --git a/src/v2/workflow/floor_cost_debt_admission.dag b/src/v2/workflow/floor_cost_debt_admission.dag
+index 3f5f113c6aa..8b5064d48ab 100644
+--- a/src/v2/workflow/floor_cost_debt_admission.dag
++++ b/src/v2/workflow/floor_cost_debt_admission.dag
+@@ -76,12 +76,8 @@ data mtcollins1_boot_matrix_typed_admissions: std.types.List<FloorCostDebtTypedA
+   },
+ ]
+ 
+-data import_closure_real_corpus_typed_admissions: std.types.List<FloorCostDebtTypedAdmission> = [
+-  FloorCostDebtTypedAdmission {
+-    identity: "test.claim.module_graph.import_closure_live.the_compiled_in_producer_lists_the_declared_population",
+-    reason: "the real-corpus inhabitance claim for the running-program source producer (section 3 pairing obligation for demand_closure_agreement_witness): it answers over real production modules, so its population cannot be supplied. Dated: this admission first covered the keyed import walker's real-corpus unit, whose pool (reference_pool_names heads fill over the closure's own directories, 843 ms wall, PR required floor run 36883586866) the keyed_import_facts retirement (PR #18641) deleted with the walker; the surviving unit reads the compiler-answered running_program_source_closure, which carries no pool fill. Retires when the whole-pool heads demand is demand-keyed: gunbc.resolver_cost_frontier, the frontier row on v1.compiler.parse parse_heads_with_table (demand-engine M1), i.e. when the reference pool fill is shared or scoped below the margin." as std.types.NonEmptyStr
+-  },
+-]
++data import_closure_real_corpus_typed_admissions: std.types.List<FloorCostDebtTypedAdmission> = []
++
+ 
+ data approval_intent_digest_typed_admissions: std.types.List<FloorCostDebtTypedAdmission> = [
+   FloorCostDebtTypedAdmission {
