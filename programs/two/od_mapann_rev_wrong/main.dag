@@ -1,0 +1,14 @@
+module test.claim.od_mapann_rev_wrong
+
+type Row { a: Int }
+type Own { z: Int }
+type Ix { m: Map<String, std.types.List<Row>> }
+fn row(entry: Row) -> Bool { entry.a == 1 }
+fn own(entry: Own) -> Bool { entry.z == 1 }
+fn need(r: std.types.List<Own>) -> Int { 1 }
+fn str(s: String) -> Bool { true }
+fn t(ix: Ix, k: String) -> Int { let o: std.types.List<Row>? = map_get(ix.m, k)
+ match o {
+ Absent => 0
+ Present { value: es } => (reverse(es) |> filter(d => own(entry: d))) |> count
+ } }

@@ -1,0 +1,12 @@
+module test.claim.oc_opt_rev_wrong
+
+type Row { a: Int }
+type Own { z: Int }
+type Ix { m: Map<String, std.types.List<Row>> }
+fn row(entry: Row) -> Bool { entry.a == 1 }
+fn own(entry: Own) -> Bool { entry.z == 1 }
+fn need(r: std.types.List<Own>) -> Int { 1 }
+fn t(x: std.types.List<Row>?) -> Int { match x {
+ Absent => 0
+ Present { value: es } => (reverse(es) |> filter(d => own(entry: d))) |> count
+ } }

@@ -1,0 +1,12 @@
+module test.claim.oc_map_arg_wrong
+
+type Row { a: Int }
+type Own { z: Int }
+type Ix { m: Map<String, std.types.List<Row>> }
+fn row(entry: Row) -> Bool { entry.a == 1 }
+fn own(entry: Own) -> Bool { entry.z == 1 }
+fn need(r: std.types.List<Own>) -> Int { 1 }
+fn t(ix: Ix, k: String) -> Int { match map_get(ix.m, k) {
+ Absent => 0
+ Present { value: es } => need(r: es)
+ } }

@@ -1,0 +1,12 @@
+module test.claim.oe_inner_annot_ok
+
+type Row { a: Int }
+type Own { z: Int }
+type Ix { m: Map<String, std.types.List<Row>> }
+fn own(entry: Own) -> Bool { entry.z == 1 }
+fn row(entry: Row) -> Bool { entry.a == 1 }
+fn t(ix: Ix, k: String) -> Int { match map_get(ix.m, k) {
+ Absent => 0
+ Present { value: es } => { let r: std.types.List<Row> = es
+ (r |> filter(d => row(entry: d))) |> count }
+ } }
