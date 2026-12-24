@@ -1863,6 +1863,13 @@ mod closure_parse_once_controls {
         let _serial = super::fixture_closure_union_tests::INDEX_TEST_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // THE POLICY READ IS ANOTHER QUESTION, asked once per thread from its own entry
+        // (dag/gunbc/compile_clean_diagnostic_policy.dag), and only its Bool stays: its graph is dropped
+        // again, it does not read this fixture's closure and it does not grow with the rows. It is left
+        // as it is (stern-crab-631, msg_427b6599). Asked here, on this thread, before the counting
+        // begins, so the control measures the row route and not the policy's own reading.
+        super::super::compile_clean::compile_clean_unlisted_import_use_blocks_cached()
+            .expect("the compile-clean policy Bool must be readable before the row control counts");
         reset_closure_parse_counts();
         let pool = fixture_acquisition().expect("fixture acquisition");
         let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, CLEAN_MEMBER, &pool)
