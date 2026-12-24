@@ -6,6 +6,18 @@ data sdaw_entry_parameter: String = "module sdaw_entry\n\nfn classify(d: sdaw_ow
 
 data sdaw_entry_qualified: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    sdaw_owner.Up { code } => code\n    sdaw_owner.Down { code } => 0\n  }\n}\n"
 
+data sdaw_owner_nested_source: String = "module sdaw_owner\n\ntype U = Leaf { code: Int } | Other\n\ntype T = Leaf { code: Int } | Wrap { inner: U }\n"
+
+data sdaw_entry_nested_bare: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.Wrap { inner: Leaf { code } } => code\n    sdaw_owner.Leaf { code } => 0\n  }\n}\n"
+
+data sdaw_entry_nested_bare_outer: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    Wrap { inner: Leaf { code } } => code\n    Leaf { code } => 0\n  }\n}\n"
+
+data sdaw_entry_nested_binder_widening: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.Wrap { inner: Other } => 1\n    sdaw_owner.Leaf { code } => 0\n  }\n}\n"
+
+data sdaw_entry_nested_binder_ok: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.Wrap { inner: x } => 1\n    sdaw_owner.Leaf { code } => 0\n  }\n}\n"
+
+data sdaw_entry_nested_qualified: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.Wrap { inner: sdaw_owner.U.Leaf { code } } => code\n    sdaw_owner.Leaf { code } => 0\n  }\n}\n"
+
 fn sdaw_artifact(sym: v2.std.node.Symbol, file_path: String) -> v2.std.artifact.Artifact {
   v2.std.artifact.Artifact {
     kind: v2.std.artifact.SourceFile,
@@ -23,22 +35,30 @@ fn sdaw_witness(src: String, sym: v2.std.node.Symbol, file_path: String) -> v2.c
   }
 }
 
-fn sdaw_ingest(entry: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+fn sdaw_ingest_with_owner(owner: String, entry: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
   std.algebra.Cons {
     head: sdaw_witness(src: entry, sym: ^sdaw_entry_artifact, file_path: "src/v2/pilot/sdaw_entry_pilot.dag"),
     tail: std.algebra.Cons {
-      head: sdaw_witness(src: sdaw_owner_source, sym: ^sdaw_owner_artifact, file_path: "src/v2/pilot/sdaw_owner_pilot.dag"),
+      head: sdaw_witness(src: owner, sym: ^sdaw_owner_artifact, file_path: "src/v2/pilot/sdaw_owner_pilot.dag"),
       tail: std.algebra.Empty
     }
   }
 }
 
-fn sdaw_resolves(entry: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+fn sdaw_ingest(entry: String) -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  sdaw_ingest_with_owner(owner: sdaw_owner_source, entry: entry)
+}
+
+fn sdaw_resolves_with_owner(owner: String, entry: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   v2.compiler.program_assembly.assemble_program_from_ingest(
-    ingest: sdaw_ingest(entry: entry),
+    ingest: sdaw_ingest_with_owner(owner: owner, entry: entry),
     admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^sdaw_entry, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
     lm: v2.extdeps.languages.dag.dag_language_model()
   )
+}
+
+fn sdaw_resolves(entry: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  sdaw_resolves_with_owner(owner: sdaw_owner_source, entry: entry)
 }
 
 type SdawReading {
@@ -88,8 +108,8 @@ fn sdaw_reasons(r: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<Stri
   }
 }
 
-fn sdaw_reading(entry: String) -> SdawReading {
-  match sdaw_resolves(entry: entry) {
+fn sdaw_reading_with_owner(owner: String, entry: String) -> SdawReading {
+  match sdaw_resolves_with_owner(owner: owner, entry: entry) {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
       SdawReading { admitted: false, stage: "assemble", reasons: sdaw_reasons(r: r) }
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
@@ -100,6 +120,10 @@ fn sdaw_reading(entry: String) -> SdawReading {
           SdawReading { admitted: true, stage: "infer", reasons: std.algebra.Empty }
       }
   }
+}
+
+fn sdaw_reading(entry: String) -> SdawReading {
+  sdaw_reading_with_owner(owner: sdaw_owner_source, entry: entry)
 }
 
 fn sdaw_reason_text(reasons: std.types.List<String>) -> String {
@@ -114,12 +138,53 @@ fn sdaw_exit(reading: SdawReading) -> std.process.ProcessExit {
   }
 }
 
+fn sdaw_expect_refused(reading: SdawReading, reason_prefix: String) -> std.process.ProcessExit {
+  if reading.admitted {
+    std.process.exit_failure(reason: "accepted: " + sdaw_reason_text(reasons: reading.reasons))
+  } else {
+    if reading.stage == "infer" && std.list.list_member(xs: reading.reasons, x: reason_prefix, eq: fn(a, b) { std.host_text.starts_with(text: a, prefix: b) }) {
+      std.process.ExitSuccess
+    } else {
+      std.process.exit_failure(reason: reading.stage + ": " + sdaw_reason_text(reasons: reading.reasons))
+    }
+  }
+}
+
 test fn sdaw_red_bare_arms_over_parameter_scrutinee_admit() -> std.process.ProcessExit {
   sdaw_exit(reading: sdaw_reading(entry: sdaw_entry_parameter))
 }
 
 test fn sdaw_qualified_arms_over_parameter_scrutinee_admit() -> std.process.ProcessExit {
   sdaw_exit(reading: sdaw_reading(entry: sdaw_entry_qualified))
+}
+
+test fn sdaw_red_nested_bare_name_refuses_undecided_program() -> std.process.ProcessExit {
+  sdaw_expect_refused(
+    reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_source, entry: sdaw_entry_nested_bare),
+    reason_prefix: "infer_reason_pending_owner_reference_undecided"
+  )
+}
+
+test fn sdaw_red_nested_bare_name_bare_outer_refuses_undecided_program() -> std.process.ProcessExit {
+  sdaw_expect_refused(
+    reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_source, entry: sdaw_entry_nested_bare_outer),
+    reason_prefix: "infer_reason_pending_owner_reference_undecided"
+  )
+}
+
+test fn sdaw_red_nested_field_binder_variant_refuses_widening_program() -> std.process.ProcessExit {
+  sdaw_expect_refused(
+    reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_source, entry: sdaw_entry_nested_binder_widening),
+    reason_prefix: "infer_match_catch_all_binder_widens_over_a_nullary_variant"
+  )
+}
+
+test fn sdaw_control_nested_field_binder_not_a_variant_admits_program() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_source, entry: sdaw_entry_nested_binder_ok))
+}
+
+test fn sdaw_control_nested_qualified_variant_admits_program() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_source, entry: sdaw_entry_nested_qualified))
 }
 
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {
