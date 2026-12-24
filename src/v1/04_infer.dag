@@ -1624,6 +1624,10 @@ fn declared_type_inhabitance_undecided_error(
   )
 }
 
+fn nominal_call_arg_brand_mismatch(formal: v1.std.core.Node, actual: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  call_arg_heads_disagree(nominal_call_arg_brand_verdict(formal: formal, actual: actual, type_env: type_env, source_indices: source_indices))
+}
+
 fn nominal_call_arg_brand_verdict(formal: v1.std.core.Node, actual: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> CallArgHeads {
   let formal_name = v1.std.core.authored_name_at(source_indices: source_indices, node: formal)
   let actual_name = v1.std.core.authored_name_at(source_indices: source_indices, node: actual)
@@ -5543,6 +5547,17 @@ fn direct_call_generic_type_argument_inhabitance_diags(
   )
 }
 
+fn container_element_nominal_brand_mismatch(
+  formal: v1.std.core.Node,
+  actual: v1.std.core.Node,
+  type_env: v1.compiler.infer_env.TypeEnv,
+  module_name: String,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  call_arg_heads_disagree(container_element_nominal_brand_verdict(
+    formal: formal, actual: actual, type_env: type_env, module_name: module_name, source_indices: source_indices))
+}
+
 fn container_element_nominal_brand_verdict(
   formal: v1.std.core.Node,
   actual: v1.std.core.Node,
@@ -5855,7 +5870,7 @@ fn direct_call_arg_type_verdict(
   }
 }
 
-fn direct_call_arg_type_disagrees(
+fn direct_call_arg_type_mismatch(
   formal: v1.std.core.Node,
   substitution_basis: v1.std.core.Node,
   actual: v1.std.core.Node,
@@ -6197,7 +6212,7 @@ fn direct_call_arg_mismatch_diags(
             [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("text representation crossing at a call argument: declared ", v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices), ", produced ", v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices), " -- host text and a code-point sequence (FreeMonoid<Char>) meet only through the Unicode scalar unfold, which is applied to a host value at a code-point formal; a code-point sequence has no declared route into host text"), span: actual_expr.span }, module_name: module_name)]
           } else if text_representations_both_code_point(a: formal_text, b: actual_text) {
             []
-          } else if direct_call_arg_type_disagrees(
+          } else if direct_call_arg_type_mismatch(
             formal: formal, substitution_basis: app.formal.substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices) {
             match direct_call_arg_type_verdict(
               formal: formal, substitution_basis: app.formal.substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices
