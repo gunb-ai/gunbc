@@ -326,9 +326,9 @@ fn claim_route_vocabulary_generated_rs() -> String {
             concat(
               concat("pub const CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED: &str = ", rust_string_literal(value: gunbc.target_invocation.claim_route_verdict_word_unobserved), ";\n"),
               concat(
-                "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct ClaimRouteOutcomeKind \{\n    word: &\x27static str,\n\}\n\nimpl ClaimRouteOutcomeKind \{\n    pub fn as_str(&self) -> &\x27static str \{ self.word \}\n\}\n\n",
+                "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct ClaimRouteOutcomeKind \{\n    word: &\x27static str,\n\}\n\nimpl ClaimRouteOutcomeKind \{\n    pub fn as_str(&self) -> &\x27static str \{\n        self.word\n    \}\n\}\n\n",
                 gunbc.target_invocation.claim_route_outcome_kinds.map(w => claim_route_outcome_kind_const_rust(word: w)).join(""),
-                "\n\n",
+                "\n",
               ),
             ),
           ),
@@ -361,14 +361,7 @@ fn claim_route_outcome_kind_const_name(word: String) -> String {
 fn claim_route_outcome_kind_const_rust(word: String) -> String {
   let name = claim_route_outcome_kind_const_name(word: word)
   let lit = rust_string_literal(value: word)
-  let head_len = string_length(s: concat("pub const ", concat(name, ": ClaimRouteOutcomeKind = ClaimRouteOutcomeKind \{")))
-  if string_length(s: word) <= 10 {
-    concat("pub const ", concat(name, concat(": ClaimRouteOutcomeKind =\n    ClaimRouteOutcomeKind \{ word: ", concat(lit, " \};\n"))))
-  } else if head_len <= 99 {
-    concat("pub const ", concat(name, concat(": ClaimRouteOutcomeKind = ClaimRouteOutcomeKind \{\n    word: ", concat(lit, concat(",\n\};\n")))))
-  } else {
-    concat("pub const ", concat(name, concat(": ClaimRouteOutcomeKind =\n    ClaimRouteOutcomeKind \{\n        word: ", concat(lit, concat(",\n    \};\n")))))
-  }
+  concat("#[rustfmt::skip]\npub const ", concat(name, concat(": ClaimRouteOutcomeKind = ClaimRouteOutcomeKind \{ word: ", concat(lit, " \};\n"))))
 }
 
 fn claim_route_outcome_kind_snake(word: String, pos: Int, length: Int, acc: String) -> String {
@@ -379,7 +372,7 @@ fn claim_route_outcome_kind_snake(word: String, pos: Int, length: Int, acc: Stri
     let piece = if is_upper {
       if pos == 0 { claim_route_outcome_kind_upper_at(word: word, pos: pos) }
       else { concat("_", claim_route_outcome_kind_upper_at(word: word, pos: pos)) }
-    } else { substring(s: word, start: pos, end: pos + 1) }
+    } else { claim_route_outcome_kind_upper_at(word: word, pos: pos) }
     claim_route_outcome_kind_snake(word: word, pos: pos + 1, length: length, acc: concat(acc, piece))
   }
 }
