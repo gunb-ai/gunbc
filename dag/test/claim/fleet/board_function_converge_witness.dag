@@ -177,7 +177,7 @@ test fn an_unread_reading_refuses() -> Bool {
 }
 
 test fn the_plan_carries_the_route_the_converge_acts_on() -> Bool {
-  match gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: extdeps.boards.types.BmcGraphicsController) {
+  match gunbc.fleet.board_function_admission.board_function_removal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog, f: extdeps.boards.types.BmcGraphicsController) {
     gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: _, route: r } => r == route()
     _ => false
   }
@@ -260,7 +260,7 @@ test fn another_board_is_unrouted_even_at_bios_2_06() -> Bool {
 }
 
 test fn the_real_srv1_aer_plan_resolves_to_a_readback_route() -> Bool {
-  let plans = filter(gunbc.fleet.board_function_admission.fleet_board_function_plans(), p => (p.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
+  let plans = filter(gunbc.fleet.board_function_admission.fleet_board_function_plans(), p => (p.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
     && p.subject == gunbc.fleet.board_function_admission.PlannedFunction { board_function: extdeps.boards.types.PcieErrorFirmwareFirstHandling })
   length(plans) == 1 && all(plans, p =>
     match p.removal {
@@ -354,10 +354,10 @@ fn always_converged(r: gunbc.fleet.board_function_topology.PcieDetachRoute) -> g
 
 test fn each_distinct_route_is_run_once_and_reported_on_every_plan() -> Bool {
   let plans = [
-    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, f: extdeps.boards.types.BmcGraphicsController, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the firmware brings the BMC graphics PCIe link up before the host removes it" as std.types.NonEmptyStr, route: route() }),
-    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1 }, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the X550 LAN1 function is host-side removable" as std.types.NonEmptyStr, route: x550() }),
-    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2 }, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the X550 LAN2 function is host-side removable" as std.types.NonEmptyStr, route: x550() }),
-    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3 }, removal: gunbc.fleet.board_function_admission.NothingToRemove { consumer: std.decl_ref.decl_ref(module_path: "gunbc.host.host_primary_network_desired", decl_name: "host_primary_network_rows") }),
+    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, f: extdeps.boards.types.BmcGraphicsController, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the firmware brings the BMC graphics PCIe link up before the host removes it" as std.types.NonEmptyStr, route: route() }),
+    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1 }, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the X550 LAN1 function is host-side removable" as std.types.NonEmptyStr, route: x550() }),
+    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2 }, removal: gunbc.fleet.board_function_admission.RemovedByHostAfterBoot { residue: "the X550 LAN2 function is host-side removable" as std.types.NonEmptyStr, route: x550() }),
+    gunbc.fleet.board_function_admission.function_plan(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, f: extdeps.boards.types.OnboardEthernetPort { port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3 }, removal: gunbc.fleet.board_function_admission.NothingToRemove { consumer: std.decl_ref.decl_ref(module_path: "gunbc.host.host_primary_network_desired", decl_name: "host_primary_network_rows") }),
   ]
   let lines = gunbc.fleet.board_function_converge.converge_plans_over(plans: plans, converge: fn(r) { always_converged(r: r) })
   gunbc.fleet.board_function_converge.distinct_plan_routes(plans: plans) == [route(), x550()]
@@ -368,7 +368,7 @@ test fn each_distinct_route_is_run_once_and_reported_on_every_plan() -> Bool {
 }
 
 test fn the_real_host_board_function_producer_inhabits_the_supplied_converge_fixture() -> Bool {
-  let plans = gunbc.fleet.board_function_converge.host_board_function_plans(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let plans = gunbc.fleet.board_function_converge.host_board_function_plans(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   gunbc.fleet.board_function_converge.distinct_plan_routes(plans: plans) == [route(), x550()]
     && !any(plans, p => p.subject == gunbc.fleet.board_function_admission.PlannedUnreadPorts)
     && any(plans, p => subject_bmc_graphics(p: p) && removed_by_route_to(r: p.removal, want: route()))

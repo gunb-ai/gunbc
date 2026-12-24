@@ -37,6 +37,53 @@ fn seed_checks_only(work: gunbc.planning.piece.Piece) -> Bool {
   })
 }
 
+fn checker_needs_both_uses(checker: gunbc.planning.piece.Piece, patterns: gunbc.planning.piece.Piece, calls: gunbc.planning.piece.Piece, declarations: gunbc.planning.piece.Piece) -> Bool {
+  gunbc.planning.piece.id_in(ids: patterns.needs, id: declarations.id)
+    && gunbc.planning.piece.id_in(ids: calls.needs, id: declarations.id)
+    && gunbc.planning.piece.id_in(ids: checker.needs, id: patterns.id)
+    && gunbc.planning.piece.id_in(ids: checker.needs, id: calls.id)
+}
+
+test fn each_checker_consumes_patterns_and_applications_of_its_own_declarations() -> Bool {
+  checker_needs_both_uses(checker: gunbc.planning.piece.v1_one_type_checker.v1_one_type_checker, patterns: gunbc.planning.piece.v1_checked_patterns.v1_checked_patterns, calls: gunbc.planning.piece.v1_checked_applications.v1_checked_applications, declarations: gunbc.planning.piece.v1_checked_declarations.v1_checked_declarations)
+    && checker_needs_both_uses(checker: gunbc.planning.piece.v2_shared_type_check.v2_shared_type_check, patterns: gunbc.planning.piece.v2_checked_patterns.v2_checked_patterns, calls: gunbc.planning.piece.v2_checked_applications.v2_checked_applications, declarations: gunbc.planning.piece.v2_checked_declarations.v2_checked_declarations)
+    && gunbc.planning.piece.id_in(ids: gunbc.planning.piece.v2_shared_type_check.v2_shared_type_check.needs, id: gunbc.planning.piece.v2_inferred_tree_completeness.v2_inferred_tree_completeness.id)
+}
+
+test fn seed_consumption_needs_effects_and_typing_without_waiting_for_native_recovery() -> Bool {
+  let work = gunbc.planning.result.deliverers(plan: gunbc.planning.plan.plan, result: gunbc.planning.result.v1_checked_meaning_preserved.v1_checked_meaning_preserved.id)
+  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.v1_consume_checked_uses.v1_consume_checked_uses.id)
+  set_contains(reached, gunbc.planning.piece.v1_one_type_checker.v1_one_type_checker.id)
+    && set_contains(reached, gunbc.planning.piece.effect_analysis_covers_resources_and_callable_values.effect_analysis_covers_resources_and_callable_values.id)
+    && all(filter(gunbc.planning.plan.plan.pieces, p => set_contains(reached, p.id)), p => seed_checks_only(work: p))
+    && any(work, p => (p.id as String) == (gunbc.planning.piece.v1_consume_checked_uses.v1_consume_checked_uses.id as String)
+      && checks_subject(work: p, subject: gunbc.planning.result.v1_checked_meaning_preserved.v1_consume_checked_uses_witness_module))
+}
+
+test fn native_typing_alone_cannot_close_checked_consumption() -> Bool {
+  let work = gunbc.planning.result.deliverers(plan: gunbc.planning.plan.plan, result: gunbc.planning.result.v2_checked_meaning_preserved.v2_checked_meaning_preserved.id)
+  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.v2_consume_checked_uses.v2_consume_checked_uses.id)
+  set_contains(reached, gunbc.planning.piece.v2_shared_type_check.v2_shared_type_check.id)
+    && set_contains(reached, gunbc.planning.piece.demand_d13_dependency_demand.demand_d13_dependency_demand.id)
+    && set_contains(reached, gunbc.planning.piece.v2_target_realization_gate.v2_target_realization_gate.id)
+    && !set_contains(reached, gunbc.planning.piece.v1_one_type_checker.v1_one_type_checker.id)
+    && any(work, p => (p.id as String) == (gunbc.planning.piece.v2_consume_checked_uses.v2_consume_checked_uses.id as String)
+      && any(p.checks, c => match c {
+        gunbc.planning.piece.Tests { route: gunbc.planning.piece.NativeTyped, subject: gunbc.planning.piece.TestsOwed { module_path } } => module_path == gunbc.planning.result.v2_checked_meaning_preserved.v2_consume_checked_uses_witness_module.path
+        _ => false
+      })
+      && any(p.checks, c => match c {
+        gunbc.planning.piece.Tests { route: gunbc.planning.piece.SeedClaims, subject: gunbc.planning.piece.TestsOwed { module_path } } => module_path == gunbc.planning.result.v2_checked_meaning_preserved.v2_checked_projection_witness_module.path
+        _ => false
+      }))
+}
+
+test fn namespace_completion_and_phase_sealing_require_their_consumers() -> Bool {
+  gunbc.planning.piece.id_in(ids: gunbc.planning.piece.names_without_imports.names_without_imports.needs, id: gunbc.planning.piece.v1_consume_checked_uses.v1_consume_checked_uses.id)
+    && gunbc.planning.piece.id_in(ids: gunbc.planning.piece.names_without_imports.names_without_imports.needs, id: gunbc.planning.piece.v2_consume_checked_uses.v2_consume_checked_uses.id)
+    && gunbc.planning.piece.id_in(ids: gunbc.planning.piece.sealed_phases_and_the_checked_carrier.sealed_phases_and_the_checked_carrier.needs, id: gunbc.planning.piece.v2_consume_checked_uses.v2_consume_checked_uses.id)
+}
+
 test fn repository_cutover_requires_seed_evidence_and_leaves_native_recovery_to_the_compilers() -> Bool {
   let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
   let rollout = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id)
@@ -73,6 +120,88 @@ test fn header_removal_needs_ingest_and_library_consolidation_stays_at_admission
     && !set_contains(grammar, gunbc.planning.piece.one_standard_library.one_standard_library.id)
     && set_contains(production, gunbc.planning.piece.import_grammar_and_lines_deleted.import_grammar_and_lines_deleted.id)
     && set_contains(production, gunbc.planning.piece.one_standard_library.one_standard_library.id)
+}
+
+fn seed_deletion_ends() -> std.types.List<gunbc.planning.piece.Piece> {
+  [gunbc.planning.piece.v1_emitter_delete.v1_emitter_delete, gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete, gunbc.planning.piece.seed_host_routes_deleted.seed_host_routes_deleted, gunbc.planning.piece.seed_loader_and_caches_deleted.seed_loader_and_caches_deleted, gunbc.planning.piece.seed_cargo_tests_end_with_their_subject.seed_cargo_tests_end_with_their_subject, gunbc.planning.piece.seed_witness_binaries_deleted.seed_witness_binaries_deleted, gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced, gunbc.planning.piece.v1_zero_hand_maintained_rust.v1_zero_hand_maintained_rust]
+}
+
+fn missing_seed_deletion_ends(given: gunbc.planning.piece.Plan) -> std.types.List<gunbc.planning.piece.Piece> {
+  let index = gunbc.planning.piece.plan_index(given: given)
+  fold(gunbc.planning.result.deliverers(plan: given, result: gunbc.planning.result.old_compiler_deleted.old_compiler_deleted.id), init: seed_deletion_ends(), f: (left, deliverer) => {
+    let reached = gunbc.planning.piece.reached_from(index: index, piece: deliverer.id)
+    filter(left, p => !set_contains(reached, p.id))
+  })
+}
+
+fn without_need(given: gunbc.planning.piece.Plan, piece: gunbc.planning.piece.Piece, need: gunbc.planning.piece.Piece) -> gunbc.planning.piece.Plan {
+  gunbc.planning.piece.Plan { pieces: map(given.pieces, p => if (p.id as String) == (piece.id as String) {
+    gunbc.planning.piece.Piece { id: p.id, identity: p.identity, owner: p.owner, name: p.name, produces: p.produces, delivers: p.delivers, needs: filter(p.needs, n => (n as String) != (need.id as String)), checks: p.checks }
+  } else { p }) }
+}
+
+test fn the_old_compilers_deletion_reaches_every_kind_of_seed_file() -> Bool {
+  count(missing_seed_deletion_ends(given: gunbc.planning.plan.plan)) == 0
+}
+
+test fn a_kind_of_seed_file_dropped_from_the_deletion_is_named() -> Bool {
+  let dropped = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced, need: gunbc.planning.piece.seed_witness_binaries_deleted.seed_witness_binaries_deleted)
+  map(missing_seed_deletion_ends(given: dropped), p => p.id as String) == [gunbc.planning.piece.seed_witness_binaries_deleted.seed_witness_binaries_deleted.id as String]
+}
+
+test fn seed_caches_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
+  let needed = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.seed_loader_and_caches_deleted.seed_loader_and_caches_deleted.id)
+  set_contains(needed, gunbc.planning.piece.native_artifact_reuse_through_request_key.native_artifact_reuse_through_request_key.id) && set_contains(needed, gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete.id)
+}
+
+test fn seed_routes_are_not_deleted_before_their_reuse_has_a_home() -> Bool {
+  let without = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.seed_host_routes_deleted.seed_host_routes_deleted, need: gunbc.planning.piece.native_artifact_reuse_through_request_key.native_artifact_reuse_through_request_key)
+  set_contains(gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.seed_host_routes_deleted.seed_host_routes_deleted.id), gunbc.planning.piece.native_artifact_reuse_through_request_key.native_artifact_reuse_through_request_key.id)
+    && !set_contains(gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: without), piece: gunbc.planning.piece.seed_host_routes_deleted.seed_host_routes_deleted.id), gunbc.planning.piece.native_artifact_reuse_through_request_key.native_artifact_reuse_through_request_key.id)
+}
+
+fn owed_modules(pieces: std.types.List<gunbc.planning.piece.Piece>) -> std.types.List<String> {
+  fold(pieces, init: [], f: (acc, p) => fold(p.checks, init: acc, f: (inner, check) => match check {
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsOwed { module_path } } => concat(inner, [module_path as String])
+    _ => inner
+  }))
+}
+
+fn ends_without_a_test_of_their_own(given: gunbc.planning.piece.Plan) -> std.types.List<String> {
+  let shared = gunbc.planning.piece.repeated_keys(keys: owed_modules(pieces: given.pieces))
+  filter(seed_deletion_ends(), p => !any(owed_modules(pieces: [p]), m => !set_contains(shared, m))) |> map(p => p.id as String)
+}
+
+test fn each_deletion_end_owes_a_test_no_other_piece_owes() -> Bool {
+  ends_without_a_test_of_their_own(given: gunbc.planning.plan.plan) == []
+}
+
+test fn a_deletion_end_sharing_its_test_is_named() -> Bool {
+  ends_without_a_test_of_their_own(given: gunbc.planning.piece.Plan { pieces: concat(seed_deletion_ends(), [gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced]) }) == [gunbc.planning.piece.seed_host_rust_replaced.seed_host_rust_replaced.id as String]
+}
+
+test fn the_interpreter_is_not_deleted_before_the_native_route_runs_tests_and_serves() -> Bool {
+  let without_tests = without_need(given: gunbc.planning.plan.plan, piece: gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete, need: gunbc.planning.piece.native_gunbc_tests_claims.native_gunbc_tests_claims)
+  let without = without_need(given: without_tests, piece: gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete, need: gunbc.planning.piece.native_gunbc_serves.native_gunbc_serves)
+  let native = [gunbc.planning.piece.native_gunbc_runs_an_entry.native_gunbc_runs_an_entry.id, gunbc.planning.piece.native_gunbc_tests_claims.native_gunbc_tests_claims.id, gunbc.planning.piece.native_gunbc_serves.native_gunbc_serves.id]
+  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete.id)
+  let reached_without = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: without), piece: gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete.id)
+  all(native, id => set_contains(reached, id)) && !any(native, id => set_contains(reached_without, id))
+}
+
+test fn native_test_and_serve_each_wait_for_run_and_not_for_each_other() -> Bool {
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  let tests = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.native_gunbc_tests_claims.native_gunbc_tests_claims.id)
+  let serves = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.native_gunbc_serves.native_gunbc_serves.id)
+  all([tests, serves], reached => set_contains(reached, gunbc.planning.piece.native_gunbc_runs_an_entry.native_gunbc_runs_an_entry.id) && set_contains(reached, gunbc.planning.piece.target_invocation_rules_run_from_dag.target_invocation_rules_run_from_dag.id))
+    && !set_contains(tests, gunbc.planning.piece.native_gunbc_serves.native_gunbc_serves.id) && !set_contains(serves, gunbc.planning.piece.native_gunbc_tests_claims.native_gunbc_tests_claims.id)
+}
+
+test fn the_old_compilers_deletion_does_not_wait_for_embedded_rust() -> Bool {
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  !set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.v1_deletion_program.v1_deletion_program.id), gunbc.planning.piece.embedded_rust_is_modeled.embedded_rust_is_modeled.id)
+    && set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.no_hand_written_rust_program.no_hand_written_rust_program.id), gunbc.planning.piece.embedded_rust_is_modeled.embedded_rust_is_modeled.id)
+    && set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.no_hand_written_rust_program.no_hand_written_rust_program.id), gunbc.planning.piece.v1_zero_hand_maintained_rust.v1_zero_hand_maintained_rust.id)
 }
 
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
@@ -232,4 +361,27 @@ test fn retirement_closes_a_dependency_but_a_receipt_mismatch_blocks_it() -> Boo
   let mismatch = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: empty_set(), withheld: empty_set(), mismatched: base)
   count(retired) == 1 && all(retired, row => map(row.ready, p => p.id as String) == ["top"])
     && count(mismatch) == 1 && all(mismatch, row => count(row.ready) == 0 && row.accepted == 0)
+}
+
+test fn a_goal_lists_each_piece_by_state_with_what_it_holds() -> Bool {
+  let given = gunbc.planning.piece.Plan { pieces: [
+    small(id: "top", name: "Top", needs: ["side", "base"]),
+    small(id: "side", name: "Side", needs: []),
+    small(id: "base", name: "Base", needs: []),
+  ] }
+  let rows = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: set_insert(empty_set(), "base"), withheld: empty_set(), mismatched: empty_set(), working: set_insert(empty_set(), "side"))
+  count(rows) == 1 && all(rows, row =>
+    row.accepted == 1 && row.working == 1 && row.waiting == 1 && count(row.ready) == 0
+      && map(row.pieces, s => s.piece.id as String) == ["side", "top", "base"]
+      && all(row.pieces, s => match s.state {
+        gunbc.planning.ledger.PieceWorking => (s.piece.id as String) == "side" && s.holds == 1
+        gunbc.planning.ledger.PieceWaiting { on } => (s.piece.id as String) == "top" && map(on, id => id as String) == ["side"]
+        gunbc.planning.ledger.PieceAccepted => (s.piece.id as String) == "base"
+        _ => false
+      }))
+}
+
+test fn a_goals_pace_counts_the_last_30_days_and_eight_weeks_ending_today() -> Bool {
+  let pace = gunbc.planning.ledger.goal_pace(days: [999, 990, 960, 900], today: 1000)
+  pace.last_30 == 2 && pace.weeks == [0, 0, 1, 0, 0, 0, 1, 1] && match pace.last { Present { value: d } => d == 999  Absent => false }
 }

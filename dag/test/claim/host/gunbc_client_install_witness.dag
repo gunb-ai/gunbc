@@ -73,7 +73,7 @@ test fn publishing_refuses_a_runner_that_is_not_the_pinned_architecture() -> Boo
 }
 
 fn w_endpoint_is_pinned(endpoint: String) -> Bool {
-  endpoint != "" && any(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: k) == endpoint)
+  endpoint != "" && any(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k) == endpoint)
 }
 
 test fn every_install_subject_is_pinned_at_the_endpoint_the_install_reaches() -> Bool {
@@ -83,4 +83,44 @@ test fn every_install_subject_is_pinned_at_the_endpoint_the_install_reaches() ->
       std.optional.Absent => true
       std.optional.Present { value: _ } => false
     }
+}
+
+test fn the_client_archive_carries_its_program_store_under_the_store_root_leaf() -> Bool {
+  gunbc.host.gunbc_client_install.gunbc_client_archive_members == ["gunbc", "resolved-programs"]
+    && (gunbc.host.gunbc_client_install.gunbc_client_store_install_path as String) == "/opt/gunbc/client/bin/resolved-programs"
+    && (gunbc.host.gunbc_client_install.gunbc_client_store_member as String) == (gunbc.resolved_program_store_root.resolved_program_store_leaf as String)
+}
+
+test fn the_install_replaces_the_store_readable_by_every_account_and_reads_it_back_before_the_binary_moves() -> Bool {
+  let store = concat(w_staging, "/resolved-programs")
+  let installed = "/opt/gunbc/client/bin/resolved-programs"
+  let argvs = gunbc.host.gunbc_client_install_run.gunbc_client_store_install_argvs(staging: w_staging)
+  count(argvs) == 4
+    && std.algebra.skip(xs: argvs, n: 3) |> any(a => a == ["diff", "-r", "-q", "--", store, installed])
+    && argvs |> any(a => any(a, w => w == "u=rwX,go=rX") && any(a, w => w == installed))
+    && argvs |> any(a => any(a, w => w == "-r") && any(a, w => w == store) && any(a, w => w == installed) && any(a, w => w == "cp"))
+}
+
+fn w_prepare_ran(exit_code: Int, stderr: String) -> extdeps.shell.exec.ProcessRunOutcome {
+  extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: exit_code, stdout: "", stderr: stderr) }
+}
+
+test fn publishing_records_the_prepared_program_and_refuses_a_preparation_that_reports_none() -> Bool {
+  gunbc.host.gunbc_client_publish.gunbc_client_prepared_program(run: w_prepare_ran(exit_code: 0, stderr: "[client-source] the running binary's sources\nprepare-client-program: ready key=ab12\n"))
+    == gunbc.host.gunbc_client_publish.GunbcClientPacked { program: "prepare-client-program: ready key=ab12" }
+    && match gunbc.host.gunbc_client_publish.gunbc_client_prepared_program(run: w_prepare_ran(exit_code: 0, stderr: "[resolved-program] no store\n")) {
+      gunbc.host.gunbc_client_publish.GunbcClientPackRefused { why: w } => std.algebra.string_contains(s: w, pattern: "without reporting a ready program")
+      gunbc.host.gunbc_client_publish.GunbcClientPacked { program: _ } => false
+    }
+    && match gunbc.host.gunbc_client_publish.gunbc_client_prepared_program(run: w_prepare_ran(exit_code: 2, stderr: "prepare-client-program: REFUSED: no provisioned store\n")) {
+      gunbc.host.gunbc_client_publish.GunbcClientPackRefused { why: w } => std.algebra.string_contains(s: w, pattern: "exit 2")
+      gunbc.host.gunbc_client_publish.GunbcClientPacked { program: _ } => false
+    }
+}
+
+test fn publishing_prepares_the_packed_binary_from_the_checkout_it_was_built_in() -> Bool {
+  let words = extdeps.exec.command.argv_words(command: gunbc.host.gunbc_client_publish.gunbc_client_prepare_command(staging: w_staging))
+  any(words, w => w == concat(w_staging, "/pack/gunbc"))
+    && any(words, w => w == "prepare-client-program")
+    && any(words, w => w == "stage0")
 }

@@ -751,6 +751,23 @@ test fn a_well_formed_member_parses() -> Bool {
   member_parse_text(content: "module v2.test.subject\nfn subject() -> Bool { true }\n") == "parses"
 }
 
+test fn population_refuses_authored_imports_on_both_roots() -> Bool {
+  let content = "module test.subject\nimport std.types { Bool }\nfn subject() -> Bool { true }\n"
+  member_parse_text(content: content) == "refused:authored_import_forbidden" &&
+    member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: "test/fixture/other.dag" }, content: content) == "refused:authored_import_forbidden"
+}
+
+test fn population_admits_import_specimens_only_at_their_declared_paths() -> Bool {
+  let path = "test/fixture/import_view_union/wrapper.dag"
+  let content = "module test.fixture.import_view_union.wrapper\nimport std.types { Bool }\n"
+  member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: path }, content: content) == "parses" &&
+    member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: path }, content: content) == "refused:authored_import_forbidden"
+}
+
+test fn population_preserves_import_text_in_a_string() -> Bool {
+  member_parse_text(content: "module test.subject\ndata source: String = \"import std.types { Bool }\"\n") == "parses"
+}
+
 test fn roadmap_comment_positions_are_refused() -> Bool {
   let header = "module gunbc.roadmap.probe"
   let body = "fn probe() -> Bool { true }"

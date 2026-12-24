@@ -63,7 +63,7 @@ fn redfish_system_inventory(
   }
 }
 
-fn redfish_power_consumed_total_watts(controls: std.types.List<extdeps.bmc.types.RedfishPowerControl>) -> Watt? {
+fn redfish_power_consumed_total_watts(controls: std.types.List<extdeps.bmc.types.RedfishPowerControl>) -> std.measure.Watt? {
   fold(
     controls,
     init: std.optional.Absent,
@@ -79,7 +79,7 @@ fn redfish_power_consumed_total_watts(controls: std.types.List<extdeps.bmc.types
   )
 }
 
-fn redfish_sensors_power_total_watts(sensors: std.types.List<extdeps.bmc.types.RedfishSensorReading>) -> Watt? {
+fn redfish_sensors_power_total_watts(sensors: std.types.List<extdeps.bmc.types.RedfishSensorReading>) -> std.measure.Watt? {
   fold(
     sensors,
     init: std.optional.Absent,
@@ -100,7 +100,7 @@ fn redfish_sensors_power_total_watts(sensors: std.types.List<extdeps.bmc.types.R
   )
 }
 
-fn bmc_telemetry_power_consumed_watts(snapshot: extdeps.bmc.types.BmcTelemetrySnapshot) -> Watt? {
+fn bmc_telemetry_power_consumed_watts(snapshot: extdeps.bmc.types.BmcTelemetrySnapshot) -> std.measure.Watt? {
   match snapshot.power {
     std.optional.Present { value: p } =>
       match redfish_power_consumed_total_watts(controls: p.controls) {
