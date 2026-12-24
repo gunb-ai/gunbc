@@ -288,11 +288,7 @@ fn spool_undefer_assess(kind: SpoolKind, observed: SpoolEntryState) -> SpoolPark
 
 fn spool_chain_successor(kind: SpoolKind, role: SpoolRole) -> SpoolRole? {
   let chain = spool_declaration(kind: kind).chain
-  let followers = std.algebra.zip_map(a: chain, b: chain |> skip(n: 1), f: fn(x, y) { if (x.role == role) { std.optional.Present { value: y.role } } else { std.optional.Absent } }) |> filter(o => !std.optional.optional_is_absent(opt: o))
-  match followers |> first() {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: o } => o
-  }
+  (std.algebra.zip_map(a: chain, b: chain |> skip(n: 1), f: fn(x, y) { if (x.role == role) { [y.role] } else { [] } }) |> flat_map(o => o)) |> first
 }
 
 type SpoolEnqueueAssessment

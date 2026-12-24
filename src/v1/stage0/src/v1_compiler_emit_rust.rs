@@ -13,6 +13,7 @@ use self::GeneratedFragmentSource::*;
 use self::HostOptionArmReading::*;
 use self::IterOwnedReceiverCloneDisposition::*;
 use self::NativeIngressArgumentKind::*;
+use self::NativeIngressDescriptorBodyReading::*;
 use self::NativeIngressParameterReading::*;
 use self::NativeIngressRefReading::*;
 use self::NativeIngressRequestParameterReading::*;
@@ -54,6 +55,10 @@ pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision
 pub use crate::std_compiler_entry::NativeEffectDenominator;
 use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
+use crate::std_generated_provider::GeneratedProviderCause::*;
+pub use crate::std_generated_provider::{
+    GeneratedProviderCause, GeneratedProviderDemand, GeneratedProviderSite,
+};
 pub use crate::std_induction::SubValueRelation;
 use crate::std_induction::SubValueRelation::*;
 pub use crate::std_literal_elaboration::LiteralSourceKind;
@@ -41702,13 +41707,24 @@ pub fn rust_operand_alias_or_refinement_continue(
                     Some(crate::v1_std_core::InferredNode::Resolved { node: r, .. }) => r.clone(),
                     _ => rt.clone(),
                 };
+                let reference_resolves_to_declaration =
+                    match rt.inferred.clone().as_deref().cloned() {
+                        Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => true,
+                        _ => false,
+                    };
                 if crate::v1_compiler_emit_core_support::is_type_alias_item(
                     decl.clone(),
                     scope.type_env.source_indices.clone(),
                 ) {
                     Some(crate::v1_compiler_infer_types::resolved_type(decl.clone()))
                 } else {
-                    std::option::Option::None
+                    if (reference_resolves_to_declaration.clone()
+                        && crate::v1_compiler_infer::is_where_refinement_type(decl.clone()))
+                    {
+                        Some(decl.clone())
+                    } else {
+                        std::option::Option::None
+                    }
                 }
             }
         }
@@ -51303,8 +51319,13 @@ pub fn native_ingress_ref_text(r: Rc<NativeIngressRef>) -> String {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum NativeIngressRefReading {
-    NativeIngressRefRead { reference: Rc<NativeIngressRef> },
-    NativeIngressRefUnread { reason: String },
+    NativeIngressRefRead {
+        reference: Rc<NativeIngressRef>,
+        node: Rc<crate::v1_std_core::Node>,
+    },
+    NativeIngressRefUnread {
+        reason: String,
+    },
 }
 
 pub fn native_ingress_literal_text(n: Rc<Node>) -> Option<String> {
@@ -51481,6 +51502,7 @@ pub fn native_ingress_literal_ref(
                                     module_path: m.clone(),
                                     decl_name: d.clone(),
                                 }),
+                                node: n.clone(),
                             })
                         }
                     }
@@ -52150,8 +52172,13 @@ pub fn native_ingress_unresolved(program: String, reason: String) -> Rc<NativeIn
 #[serde(tag = "_variant")]
 pub enum NativeIngressStartupReading {
     NativeIngressNoStartup,
-    NativeIngressStartupNamed { reference: Rc<NativeIngressRef> },
-    NativeIngressStartupUnread { reason: String },
+    NativeIngressStartupNamed {
+        reference: Rc<NativeIngressRef>,
+        node: Rc<crate::v1_std_core::Node>,
+    },
+    NativeIngressStartupUnread {
+        reason: String,
+    },
 }
 
 pub fn native_ingress_startup_reading(
@@ -52202,8 +52229,9 @@ pub fn native_ingress_startup_reading(
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
     reason: why.clone(),
 }),
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupNamed {
+    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, node: fold_node, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupNamed {
     reference: r.clone(),
+    node: fold_node.clone(),
 }),
 },
 }
@@ -52223,10 +52251,9 @@ pub fn native_ingress_ref_reasons(reading: Rc<NativeIngressRefReading>) -> Rc<Ve
             reason: why,
             ..
         } => Rc::new(vec![why.clone()]),
-        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead {
-            reference: _,
-            ..
-        } => Rc::new(vec![]),
+        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { .. } => {
+            Rc::new(vec![])
+        }
     }
 }
 
@@ -52268,15 +52295,17 @@ pub fn native_ingress_function_site(
     }
 }
 
-pub fn native_ingress_program_from_descriptor(
-    modules: Rc<Vec<Rc<TypedModule>>>,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    program: Rc<NativeIngressRef>,
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NativeIngressDescriptorBodyReading {
+    NativeIngressDescriptorBodyRead { body: Rc<crate::v1_std_core::Node> },
+    NativeIngressDescriptorBodyUnread { reason: String },
+}
+
+pub fn native_ingress_descriptor_body(
     descriptor: Rc<NativeIngressSite>,
-) -> Rc<NativeIngressResolution> {
+) -> Rc<NativeIngressDescriptorBodyReading> {
     {
-        let si = descriptor.tm.type_env.source_indices.clone();
-        let label = native_ingress_ref_text(program.clone());
         let typed = match descriptor.item.type_annotation.clone() {
             Some(ta) => native_ingress_type_names(
                 ta.clone(),
@@ -52287,12 +52316,16 @@ pub fn native_ingress_program_from_descriptor(
             std::option::Option::None => false,
         };
         match descriptor.item.body.clone() {
-            std::option::Option::None => {
-                native_ingress_unresolved(label.clone(), "the descriptor has no body".to_string())
-            }
+            std::option::Option::None => Rc::new(
+                NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread {
+                    reason: "the descriptor has no body".to_string(),
+                },
+            ),
             Some(body) => {
                 if !typed.clone() {
-                    native_ingress_unresolved(label.clone(), "the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram".to_string())
+                    Rc::new(NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread {
+    reason: "the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram".to_string(),
+})
                 } else {
                     if !native_ingress_record_literal_of(
                         body.clone(),
@@ -52300,106 +52333,118 @@ pub fn native_ingress_program_from_descriptor(
                         "std.compiler_entry".to_string(),
                         "NativeIngressProgram".to_string(),
                     ) {
-                        native_ingress_unresolved(label.clone(), "the descriptor's body is not a std.compiler_entry NativeIngressProgram literal; a program descriptor is read, never evaluated".to_string())
+                        Rc::new(NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread {
+    reason: "the descriptor's body is not a std.compiler_entry NativeIngressProgram literal; a program descriptor is read, never evaluated".to_string(),
+})
                     } else {
-                        {
-                            let binding_ref = match field_value_by_name(
-                                body.clone(),
-                                "binding".to_string(),
-                                si.clone(),
-                            ) {
-                                Some(b) => native_ingress_literal_ref(
-                                    b.clone(),
-                                    "the binding constructor".to_string(),
-                                    descriptor.tm.type_env.clone(),
-                                ),
-                                std::option::Option::None => {
-                                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
-                                        reason: "the descriptor names no binding constructor"
-                                            .to_string(),
-                                    })
-                                }
-                            };
-                            let handler_ref = match field_value_by_name(
-                                body.clone(),
-                                "handler".to_string(),
-                                si.clone(),
-                            ) {
-                                Some(h) => native_ingress_literal_ref(
-                                    h.clone(),
-                                    "the handler".to_string(),
-                                    descriptor.tm.type_env.clone(),
-                                ),
-                                std::option::Option::None => {
-                                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
-                                        reason: "the descriptor names no handler".to_string(),
-                                    })
-                                }
-                            };
-                            let startup_reading = native_ingress_startup_reading(
-                                body.clone(),
-                                descriptor.tm.type_env.clone(),
-                            );
-                            let binding_site = native_ingress_function_site(
-                                modules.clone(),
-                                binding_ref.clone(),
-                                "the binding constructor".to_string(),
-                            );
-                            let handler_site = native_ingress_function_site(
-                                modules.clone(),
-                                handler_ref.clone(),
-                                "the handler".to_string(),
-                            );
-                            let startup_site = match (*startup_reading.clone()).clone() {
+                        Rc::new(
+                            NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyRead {
+                                body: body.clone(),
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NativeIngressDescriptorRefs {
+    pub binding: Rc<NativeIngressRefReading>,
+    pub handler: Rc<NativeIngressRefReading>,
+    pub startup: Rc<NativeIngressStartupReading>,
+}
+
+pub fn native_ingress_descriptor_refs(
+    body: Rc<Node>,
+    env: Rc<TypeEnv>,
+) -> Rc<NativeIngressDescriptorRefs> {
+    {
+        let si = env.source_indices.clone();
+        Rc::new(NativeIngressDescriptorRefs {
+            binding: match field_value_by_name(body.clone(), "binding".to_string(), si.clone()) {
+                Some(b) => native_ingress_literal_ref(
+                    b.clone(),
+                    "the binding constructor".to_string(),
+                    env.clone(),
+                ),
+                std::option::Option::None => {
+                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
+                        reason: "the descriptor names no binding constructor".to_string(),
+                    })
+                }
+            },
+            handler: match field_value_by_name(body.clone(), "handler".to_string(), si.clone()) {
+                Some(h) => {
+                    native_ingress_literal_ref(h.clone(), "the handler".to_string(), env.clone())
+                }
+                std::option::Option::None => {
+                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
+                        reason: "the descriptor names no handler".to_string(),
+                    })
+                }
+            },
+            startup: native_ingress_startup_reading(body.clone(), env.clone()),
+        })
+    }
+}
+
+pub fn native_ingress_program_from_descriptor(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    program: Rc<NativeIngressRef>,
+    descriptor: Rc<NativeIngressSite>,
+) -> Rc<NativeIngressResolution> {
+    {
+        let label = native_ingress_ref_text(program.clone());
+        match (*native_ingress_descriptor_body(descriptor.clone())).clone() {
+    crate::v1_compiler_emit_rust::NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
+    crate::v1_compiler_emit_rust::NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyRead { body: body, .. } => {
+            let refs = native_ingress_descriptor_refs(body.clone(), descriptor.tm.type_env.clone());
+let binding_ref = refs.binding.clone();
+let handler_ref = refs.handler.clone();
+let startup_reading = refs.startup.clone();
+let binding_site = native_ingress_function_site(modules.clone(), binding_ref.clone(), "the binding constructor".to_string());
+let handler_site = native_ingress_function_site(modules.clone(), handler_ref.clone(), "the handler".to_string());
+let startup_site = match (*startup_reading.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressNoStartup => std::option::Option::None,
     crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupUnread { reason: why, .. } => Some(Rc::new(NativeIngressSiteReading::NativeIngressSiteRefused {
     reason: why.clone(),
 })),
     crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupNamed { reference: r, .. } => Some(native_ingress_site(modules.clone(), r.clone(), "the startup fold".to_string(), ParsedModuleItemKind::ModuleItemFunction, "function".to_string())),
 };
-                            let found_startup = match startup_site.clone().as_deref().cloned() {
+let found_startup = match startup_site.clone().as_deref().cloned() {
     Some(crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: st, .. }) => Some(st.clone()),
     _ => std::option::Option::None,
 };
-                            let reading_reasons = v1_rt::concat(
-                                native_ingress_site_reasons(binding_site.clone()),
-                                v1_rt::concat(
-                                    native_ingress_site_reasons(handler_site.clone()),
-                                    match startup_site.clone() {
-                                        Some(rd) => native_ingress_site_reasons(rd.clone()),
-                                        std::option::Option::None => Rc::new(vec![]),
-                                    },
-                                ),
-                            );
-                            let binding_reasons = match (*binding_site.clone()).clone() {
+let reading_reasons = v1_rt::concat(native_ingress_site_reasons(binding_site.clone()), v1_rt::concat(native_ingress_site_reasons(handler_site.clone()), match startup_site.clone() {
+    Some(rd) => native_ingress_site_reasons(rd.clone()),
+    std::option::Option::None => Rc::new(vec![]),
+}));
+let binding_reasons = match (*binding_site.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*binding_ref.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => native_ingress_binding_refusals(b.clone(), r.clone(), registry),
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: _, .. } => Rc::new(vec![]),
 },
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
 };
-                            let handler_reasons = match (*handler_site.clone()).clone() {
+let handler_reasons = match (*handler_site.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: h, .. } => native_ingress_handler_refusals(h.clone(), found_startup.clone()),
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
 };
-                            let startup_reasons = match found_startup.clone() {
-                                Some(st) => native_ingress_startup_refusals(st.clone()),
-                                std::option::Option::None => Rc::new(vec![]),
-                            };
-                            let reasons = v1_rt::concat(
-                                reading_reasons.clone(),
-                                v1_rt::concat(
-                                    binding_reasons.clone(),
-                                    v1_rt::concat(handler_reasons.clone(), startup_reasons.clone()),
-                                ),
-                            );
-                            if ((reasons.clone().len() as i64) > 0) {
-                                Rc::new(NativeIngressResolution::NativeIngressProgramUnresolved {
-                                    program: label.clone(),
-                                    reasons: reasons.clone(),
-                                })
-                            } else {
-                                match (*binding_ref.clone()).clone() {
+let startup_reasons = match found_startup.clone() {
+    Some(st) => native_ingress_startup_refusals(st.clone()),
+    std::option::Option::None => Rc::new(vec![]),
+};
+let reasons = v1_rt::concat(reading_reasons.clone(), v1_rt::concat(binding_reasons.clone(), v1_rt::concat(handler_reasons.clone(), startup_reasons.clone())));
+if ((reasons.clone().len() as i64) > 0) {
+                Rc::new(NativeIngressResolution::NativeIngressProgramUnresolved {
+    program: label.clone(),
+    reasons: reasons.clone(),
+})
+            } else {
+                match (*binding_ref.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: br, .. } => match (*handler_ref.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
@@ -52424,19 +52469,21 @@ pub fn native_ingress_program_from_descriptor(
 },
 },
 }
-                            }
-                        }
-                    }
-                }
             }
-        }
+},
+}
     }
 }
 
-pub fn native_ingress_program_resolution(
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NativeIngressEntryProgram {
+    pub entry_module: String,
+    pub program: Rc<NativeIngressRefReading>,
+}
+
+pub fn native_ingress_entry_program(
     modules: Rc<Vec<Rc<TypedModule>>>,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-) -> Option<Rc<NativeIngressResolution>> {
+) -> Option<Rc<NativeIngressEntryProgram>> {
     match compiler_pipeline_entry_decl(modules.clone()) {
         std::option::Option::None => std::option::Option::None,
         Some(d) => {
@@ -52505,16 +52552,124 @@ pub fn native_ingress_program_resolution(
                             }
                         },
                     };
-                    Some(match (*program_ref.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(v1_rt::concat(d.module_name.clone(), " compiler_pipeline_entry".to_string()), why.clone()),
+                    Some(Rc::new(NativeIngressEntryProgram {
+                        entry_module: d.module_name.clone(),
+                        program: program_ref.clone(),
+                    }))
+                }
+            }
+        }
+    }
+}
+
+pub fn native_ingress_program_resolution(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+) -> Option<Rc<NativeIngressResolution>> {
+    match native_ingress_entry_program(modules.clone()) {
+    std::option::Option::None => std::option::Option::None,
+    Some(e) => Some(match (*e.program.clone()).clone() {
+    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(v1_rt::concat(e.entry_module.clone(), " compiler_pipeline_entry".to_string()), why.clone()),
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => match (*native_ingress_site(modules.clone(), r.clone(), "the program reference".to_string(), ParsedModuleItemKind::ModuleItemDataValue, "data declaration".to_string())).clone() {
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(native_ingress_ref_text(r.clone()), why.clone()),
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: descriptor, .. } => native_ingress_program_from_descriptor(modules.clone(), registry, r.clone(), descriptor.clone()),
 },
-})
-                }
+}),
+}
+}
+
+pub fn native_ingress_provider_site(n: Rc<Node>) -> Rc<GeneratedProviderSite> {
+    Rc::new(crate::std_generated_provider::GeneratedProviderSite {
+        cause: GeneratedProviderCause::GeneratedNativeIngressReference,
+        at: n.span.clone(),
+        occurrence: match (*n.occurrence_identity.clone()).clone() {
+            crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => {
+                std::option::Option::None
             }
+            _ => Some(n.occurrence_identity.clone()),
+        },
+    })
+}
+
+pub fn native_ingress_ref_demands(
+    reading: Rc<NativeIngressRefReading>,
+) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
+    match (*reading.clone()).clone() {
+        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead {
+            reference: r,
+            node: n,
+            ..
+        } => Rc::new(vec![
+            crate::std_generated_provider::generated_provider_demand(
+                crate::std_decl_ref::decl_ref(r.module_path.clone(), r.decl_name.clone()),
+                native_ingress_provider_site(n.clone()),
+            ),
+        ]),
+        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread {
+            reason: _,
+            ..
+        } => Rc::new(vec![]),
+    }
+}
+
+pub fn native_ingress_startup_demands(
+    reading: Rc<NativeIngressStartupReading>,
+) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
+    match (*reading.clone()).clone() {
+        crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupNamed {
+            reference: r,
+            node: n,
+            ..
+        } => Rc::new(vec![
+            crate::std_generated_provider::generated_provider_demand(
+                crate::std_decl_ref::decl_ref(r.module_path.clone(), r.decl_name.clone()),
+                native_ingress_provider_site(n.clone()),
+            ),
+        ]),
+        crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressNoStartup => {
+            Rc::new(vec![])
         }
+        crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupUnread {
+            reason: _,
+            ..
+        } => Rc::new(vec![]),
+    }
+}
+
+pub fn native_ingress_descriptor_demands(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    program: Rc<NativeIngressRef>,
+) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
+    match (*native_ingress_site(modules, program, "the program reference".to_string(), ParsedModuleItemKind::ModuleItemDataValue, "data declaration".to_string())).clone() {
+    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: descriptor, .. } => match (*native_ingress_descriptor_body(descriptor.clone())).clone() {
+    crate::v1_compiler_emit_rust::NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread { reason: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_emit_rust::NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyRead { body: body, .. } => {
+        let refs = native_ingress_descriptor_refs(body.clone(), descriptor.tm.type_env.clone());
+v1_rt::concat(native_ingress_ref_demands(refs.binding.clone()), v1_rt::concat(native_ingress_ref_demands(refs.handler.clone()), native_ingress_startup_demands(refs.startup.clone())))
+},
+},
+}
+}
+
+pub fn native_ingress_program_provider_demands(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
+    match native_ingress_entry_program(modules.clone()) {
+        std::option::Option::None => Rc::new(vec![]),
+        Some(e) => match (*e.program.clone()).clone() {
+            crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread {
+                reason: _,
+                ..
+            } => Rc::new(vec![]),
+            crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead {
+                reference: r,
+                ..
+            } => v1_rt::concat(
+                native_ingress_ref_demands(e.program.clone()),
+                native_ingress_descriptor_demands(modules.clone(), r.clone()),
+            ),
+        },
     }
 }
 
