@@ -188,3 +188,11 @@ test data an_omitted_default_argument_refusal_raises_no_emission_invariant_breac
 
 test data a_fully_supplied_call_to_an_effectful_callee_with_defaults_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   no_admission_rows_single(default_green_source)
+
+data default_positional_named_source: String = "module probe.ra_default_pos_named\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String, chunk: Int = 4096) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\nfn go(path: String) -> String uses fs: Filesystem {\n  reads(path, chunk: 4096)\n}\n"
+
+test data a_fully_supplied_positional_and_named_call_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_admission_rows_single(default_positional_named_source)
+
+test data a_fully_supplied_positional_and_named_call_gains_no_duplicated_default: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(default_positional_named_source)), "src/probe_ra_default_pos_named.rs", ["4096"], ["4096, 4096"])

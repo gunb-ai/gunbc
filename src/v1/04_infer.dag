@@ -1243,7 +1243,34 @@ fn call_admission_judge(
           )]
         }
       }
-    v1.std.core.LocallyBoundCall { name: _ } => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
+    v1.std.core.LocallyBoundCall { name: bound_name } =>
+      if map_get(scope.locals, bound_name) != none {
+        AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
+      } else {
+        let declared_identity = if (v1.std.core.module_path_segments(path: bound_name) |> count) > 1 { bound_name } else { concat(scope.module_name, ".", bound_name) }
+        let owner = v1.compiler.infer_env.qualified_all_but_last(name: declared_identity)
+        let decl = match v1.std.core.module_path_segments(path: declared_identity) |> last { std.optional.Present { value: l } => l std.optional.Absent => declared_identity }
+        match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
+          std.optional.Present { value: info } =>
+            if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+              AdmissionJudgement { refused: true, admission: v1.std.core.Refused, diagnostics: [v1.std.core.make_error_node(
+                diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: declared_identity, reason: "the bare-name callee requires resources; it is judged through the completed registry like every other call spelling", span: span },
+                module_name: scope.module_name
+              )] }
+            } else {
+              AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+            }
+          std.optional.Absent =>
+            match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: declared_identity) {
+              std.optional.Present { value: _ } =>
+                AdmissionJudgement { refused: true, admission: v1.std.core.Refused, diagnostics: [v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: declared_identity, reason: "the bare-name callee resolves in the census but is absent from the analyzed registry; absence is not a proof of purity", span: span },
+                  module_name: scope.module_name
+                )] }
+              std.optional.Absent => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
+            }
+        }
+      }
     v1.std.core.CallableTargetUndetermined => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
   }
 }
