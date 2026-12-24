@@ -25,7 +25,7 @@ data undeclared_identity_text: std.types.NonEmptyStr = "rnfx_SINGLEREADUNDECLARE
 
 data unreadable_retired_detail: std.types.NonEmptyStr = "the witness's retired lane cannot be ordered"
 
-data unreplayable_history_detail: std.types.NonEmptyStr = "acceptance history does not replay"
+data unreplayable_history_detail: std.types.NonEmptyStr = "acceptance history replay refused: an event did not apply to the replayed state, so no live receipt set can be derived from this history"
 
 data read_refused_step: std.types.NonEmptyStr = "list"
 
@@ -262,7 +262,7 @@ test fn witness_the_carried_replay_is_what_the_live_receipt_join_sees() -> Bool 
 test fn witness_the_operator_close_answers_the_carried_replay() -> Bool {
   match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_node_closed(
     identity: identity_of(text: retired_identity_text),
-    history: loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>, replayed: replay_state_holding([receipt_for(identity: retired_identity_text)]))) {
+    history: loaded(events: revoked_without_record(), replayed: replay_state_holding([receipt_for(identity: retired_identity_text)]))) {
     gunbc.roadmap.roadmap_operator_acceptance.AcceptanceFound => true
     gunbc.roadmap.roadmap_operator_acceptance.AcceptanceAbsent => false
     gunbc.roadmap.roadmap_operator_acceptance.ClosedStatusUnreadable { reason: _ } => false
