@@ -19052,7 +19052,11 @@ fn bindings_accum_insert(acc: BindingsAccum, ident: Int, updated_binding: v1.com
 
 fn alias_rhs_reference(pre: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
   match v1.compiler.infer_env.transparent_alias_rhs(pre: pre) {
-    Present { value: rhs } => Present { value: v1.compiler.infer_resolve.reference_with_declaration(n: rhs, env: env) }
+    Present { value: rhs } =>
+      match v1.compiler.infer_env.owner_type_declaration(env: env, module_path: env.module_path, name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: rhs)) {
+        Present { value: d } => Present { value: v1.compiler.infer_resolve.node_with_declaration(n: rhs, declaration: d) }
+        Absent => Present { value: v1.compiler.infer_resolve.reference_with_declaration(n: rhs, env: env) }
+      }
     Absent => none
   }
 }

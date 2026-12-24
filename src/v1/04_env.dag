@@ -907,29 +907,26 @@ fn binding_declares_name(binding: TypeBinding, name: String, source_indices: Map
   v1.std.core.authored_name_at(source_indices: source_indices, node: binding.resolved) == name
 }
 
-fn owner_type_declaration_hit(item: v1.std.core.Node, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn owner_type_declaration_hit(item: v1.std.core.Node, name: String, declaring_module: String, index: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
     && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name
+    && match map_get(index.file_modules, item.span.file) {
+         Present { value: m } => m == declaring_module
+         Absent => true
+       }
 }
 
-fn owner_type_declaration(index: SymbolIndex, module_path: String, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> std.decl_ref.DeclarationRef? {
+fn owner_type_declaration(env: TypeEnv, module_path: String, name: String) -> std.decl_ref.DeclarationRef? {
   if name == "" { none }
-  else if qualified_all_but_last(name: name) != "" {
-    match symbol_index_lookup(index: index, qualified_name: name) {
-      Present { value: item } =>
-        if owner_type_declaration_hit(item: item, name: v1.std.core.qualified_last_segment(name: name), source_indices: source_indices) {
-          Present { value: std.decl_ref.decl_ref(module_path: qualified_all_but_last(name: name), decl_name: v1.std.core.qualified_last_segment(name: name)) }
-        } else { none }
-      Absent => none
-    }
-  }
   else {
-    match symbol_index_lookup(index: index, qualified_name: concat(module_path, ".", name)) {
-      Present { value: item } =>
-        if owner_type_declaration_hit(item: item, name: name, source_indices: source_indices) {
-          Present { value: std.decl_ref.decl_ref(module_path: module_path, decl_name: name) }
-        } else { none }
+    let declaring = if qualified_all_but_last(name: name) != "" { qualified_all_but_last(name: name) } else { module_path }
+    let d = std.decl_ref.decl_ref(module_path: declaring, decl_name: v1.std.core.qualified_last_segment(name: name))
+    match declaration_node_of_ref(d: d, env: env) {
       Absent => none
+      Present { value: item } =>
+        if owner_type_declaration_hit(item: item, name: v1.std.core.qualified_last_segment(name: name), declaring_module: declaring, index: env.symbol_index, source_indices: env.source_indices) {
+          Present { value: d }
+        } else { none }
     }
   }
 }
@@ -2180,7 +2177,7 @@ fn alias_rhs_of_declaration_raw(item_ref: std.decl_ref.DeclarationRef, env: Type
   let spelled = match from_env {
     Present { value: rhs } => Present { value: rhs }
     Absent =>
-      match symbol_index_lookup(index: env.symbol_index, qualified_name: concat(item_ref.module_path as String, ".", item_ref.decl_name as String)) {
+      match declaration_node_of_ref(d: item_ref, env: env) {
         Absent => none
         Present { value: item } => transparent_alias_rhs(pre: item)
       }
@@ -2212,7 +2209,7 @@ fn alias_rhs_stamped(rhs: v1.std.core.Node, d: std.decl_ref.DeclarationRef) -> v
 }
 
 fn owner_own_declaration_of_name(name: String, module_path: String, env: TypeEnv) -> std.decl_ref.DeclarationRef? {
-  owner_type_declaration(index: env.symbol_index, module_path: module_path, name: name, source_indices: env.source_indices)
+  owner_type_declaration(env: env, module_path: module_path, name: name)
 }
 
 fn alias_rhs_with_index_identity(rhs: v1.std.core.Node, owner_module: String, env: TypeEnv) -> v1.std.core.Node? {
@@ -2226,17 +2223,18 @@ fn alias_rhs_with_index_identity(rhs: v1.std.core.Node, owner_module: String, en
 fn declaration_named_in_module(name: String, module_path: String, env: TypeEnv) -> std.decl_ref.DeclarationRef? {
   if name == "" { none }
   else if qualified_all_but_last(name: name) != "" {
-    owner_type_declaration(index: env.symbol_index, module_path: module_path, name: name, source_indices: env.source_indices)
+    owner_type_declaration(env: env, module_path: module_path, name: name)
   }
   else {
     match symbol_index_named_import_source(index: env.symbol_index, module_path: module_path, name: name) {
       Present { value: m } =>
         match bare_occurrence_import_terminal(index: env.symbol_index, module_path: m, name: name, fuel: 16) {
-          BareOccurrenceImportedByName { module_path: declaring, declaration: _ } => Present { value: std.decl_ref.decl_ref(module_path: declaring, decl_name: name) }
+          BareOccurrenceImportedByName { module_path: declaring, declaration: _ } =>
+            owner_type_declaration(env: env, module_path: declaring, name: name)
           _ => none
         }
       Absent =>
-        owner_type_declaration(index: env.symbol_index, module_path: module_path, name: name, source_indices: env.source_indices)
+        owner_type_declaration(env: env, module_path: module_path, name: name)
     }
   }
 }
