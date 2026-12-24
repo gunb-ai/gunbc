@@ -2009,12 +2009,20 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.Dec
       if declaring != path {
         false
       } else {
-        match v2.std.symbol_index.symbol_index_entry_at(index: ctx.namespace.symbol_index, qualified_path: path) {
-          std.optional.Present { value: node } =>
-            match v2.std.symbol_index.symbol_index_candidate_category(index: ctx.namespace.symbol_index, candidate: v2.std.symbol_index.LexicalBindingCandidate { path: path, node: node }) {
-              std.occurrence_identity.CallableOccurrence => true
-              std.occurrence_identity.LexicalValueOccurrence => true
-              _ => false
+        match v2.std.symbol_index.symbol_index_owning_module_of(index: ctx.namespace.symbol_index, path: path) {
+          std.optional.Present { value: owner } =>
+            if owner != v2.std.qualified_name.qualified_name_init(qn: path) {
+              false
+            } else {
+              match v2.std.symbol_index.symbol_index_entry_at(index: ctx.namespace.symbol_index, qualified_path: path) {
+                std.optional.Present { value: node } =>
+                  match v2.std.symbol_index.symbol_index_candidate_category(index: ctx.namespace.symbol_index, candidate: v2.std.symbol_index.LexicalBindingCandidate { path: path, node: node }) {
+                    std.occurrence_identity.CallableOccurrence => true
+                    std.occurrence_identity.LexicalValueOccurrence => true
+                    _ => false
+                  }
+                std.optional.Absent => false
+              }
             }
           std.optional.Absent => false
         }
@@ -4162,15 +4170,46 @@ fn resolve_labeled_child_edge(ctx: ResolveContext, e: v2.std.node.Edge) -> Resol
     } else {
       ctx
     }
-    let walk_ctx = match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
+    let declaring_edge = resolve_declaring_across_named_edge(declaring: ctx.declaring, e: e)
+    match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
       v2.std.symbol_index.TypeDeclChildrenTypeOccurrence =>
-        resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
-      v2.std.symbol_index.TypeDeclChildrenInherited => child_ctx
+        match v2.std.node_query.binder_node_parts(n: e.target) {
+          std.optional.Absent =>
+            resolve_node_walk(
+              ctx: resolve_ctx_with_declaring(
+                ctx: resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence),
+                declaring: declaring_edge
+              ),
+              n: e.target
+            )
+          std.optional.Present { value: _ } =>
+            child_walk_node(
+              n: e.target,
+              w: fold(e.target.children, init: child_walk_init(), f: fn(acc, be) {
+                child_walk_step(
+                  w: acc,
+                  e: be,
+                  r: resolve_binder_part(
+                    type_ctx: resolve_ctx_with_declaring(
+                      ctx: resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence),
+                      declaring: declaring_edge
+                    ),
+                    default_ctx: resolve_ctx_with_declaring(
+                      ctx: resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence),
+                      declaring: declaring_edge
+                    ),
+                    part: be
+                  )
+                )
+              })
+            )
+        }
+      v2.std.symbol_index.TypeDeclChildrenInherited =>
+        resolve_node_walk(
+          ctx: resolve_ctx_with_declaring(ctx: child_ctx, declaring: declaring_edge),
+          n: e.target
+        )
     }
-    resolve_node_walk(
-      ctx: resolve_ctx_with_declaring(ctx: walk_ctx, declaring: resolve_declaring_across_named_edge(declaring: ctx.declaring, e: e)),
-      n: e.target
-    )
   }
 }
 
@@ -4311,7 +4350,10 @@ fn resolve_type_param_binder_kind(ctx: ResolveContext, binder: v2.std.node.Node,
     std.optional.Absent =>
       ResolveWalkAccepted { value: canonical_atom(identity: identity, occurrence_id: binder.occurrence_id), diagnostics: v2.std.diagnostic.None, bindings: [], dependencies: [] }
     std.optional.Present { value: kind } =>
-      match resolve_node_walk(ctx: ctx, n: kind) {
+      match resolve_node_walk(
+        ctx: resolve_ctx_with_reference_category(ctx: ctx, category: std.occurrence_identity.TypeOccurrence),
+        n: kind
+      ) {
         ResolveWalkAccepted { value: resolved_kind, diagnostics: d, bindings: l, dependencies: dl } =>
           ResolveWalkAccepted {
             value: v2.std.node.node_with_occurrence_id(
