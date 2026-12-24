@@ -8,7 +8,7 @@ type OciAlwaysFreeOutcome {
   held: Bool
 }
 
-fn oci_always_free_converge() -> OciAlwaysFreeOutcome uses net: Network {
+fn oci_always_free_converge() -> OciAlwaysFreeOutcome uses net: std.resources.Network {
   let compartment = gunbc.oracle_oci.compartment_ensure.ensure_oci_free_compartment()
   {
     match compartment.standing {
@@ -28,7 +28,7 @@ fn oci_always_free_converge() -> OciAlwaysFreeOutcome uses net: Network {
   }
 }
 
-fn ensure() -> std.process.ProcessExit uses net: Network {
+fn ensure() -> std.process.ProcessExit uses net: std.resources.Network {
   let outcome = oci_always_free_converge()
   let text = join(outcome.lines, "\n")
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: oci_always_free_ensure_receipt_path, content: text)

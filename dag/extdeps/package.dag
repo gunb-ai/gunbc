@@ -52,7 +52,7 @@ type PackageLockGraph<ManagerIdentity, NodeKey, Selection, Metadata, EdgeKind> {
 type PackageLockNodeLookup<NodeKey, Selection, Metadata>
   = PackageLockNodeAbsent { key: NodeKey }
   | PackageLockNodeUnique {
-      node: PackageLockNode<NodeKey, Selection, Metadata>
+      node: extdeps.package.PackageLockNode<NodeKey, Selection, Metadata>
     }
   | PackageLockNodeDuplicate {
       key: NodeKey
@@ -60,9 +60,9 @@ type PackageLockNodeLookup<NodeKey, Selection, Metadata>
     }
 
 fn package_lock_lookup_node<NodeKey, Selection, Metadata, EdgeKind, ManagerIdentity>(
-  graph: PackageLockGraph<ManagerIdentity, NodeKey, Selection, Metadata, EdgeKind>,
+  graph: extdeps.package.PackageLockGraph<ManagerIdentity, NodeKey, Selection, Metadata, EdgeKind>,
   key: NodeKey,
-) -> PackageLockNodeLookup<NodeKey, Selection, Metadata> {
+) -> extdeps.package.PackageLockNodeLookup<NodeKey, Selection, Metadata> {
   fold(
     graph.nodes,
     init: PackageLockNodeAbsent { key: key },

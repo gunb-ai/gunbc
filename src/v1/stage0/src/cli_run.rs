@@ -17046,10 +17046,9 @@ mod dependency_acquisition_tests {
     }
 }
 
-/// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. `v2.lens.module_graph`
-/// `dependency_closure_live_excluding` asks which modules ONE entry reaches, so it may demand only
-/// the edges of modules it has reached. This answers the edges whose importer is `importer_path`
-/// by composing, for that one file, exactly what `dependency_resolution_facts` composes for every
+/// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. This answers the edges
+/// whose importer is `importer_path` by composing, for that one file, exactly what
+/// `dependency_resolution_facts` composes for every
 /// file: `import_facts_for_file` (the import half's per-file function) and
 /// `reference_edges_for_file_on_demand` (the reference half's), strict-filtered by
 /// `reference_edges_as_import_facts` and unioned by `union_dedup_import_facts_reference_first`.
@@ -17095,8 +17094,7 @@ pub fn dependency_resolution_facts_at(
 
 /// THE RUNNING PROGRAM'S SOURCE CLOSURE, ANSWERED BY THE COMPILER THAT LOADED IT.
 ///
-/// One walk over one edge relation, for the fact `v2.lens.module_graph` `import_closure_live`
-/// asked the host for file by file: the module-file paths reachable from `entry_path`, where each
+/// One walk over one edge relation: the module-file paths reachable from `entry_path`, where each
 /// importer's edges are the rows [`dependency_resolution_facts_at`] produces for that one file
 /// (the keyed narrowing of [`dependency_resolution_facts`] — import half plus strict-tier reference
 /// half, reference-first deduped, rows in the order the population read carries them), and each

@@ -124,7 +124,6 @@ fn body() {
             None,
             true,
             Rc::new(im::Vector::new()),
-            Rc::new(im::Vector::new()),
         );
         assert_eq!(f.typed.items.len(), p.typed.items.len());
         for (fi, pi) in f.typed.items.iter().zip(p.typed.items.iter()) {
@@ -274,7 +273,6 @@ fn route_messages(
         scope,
         true,
         Rc::new(im::Vector::new()),
-        Rc::new(im::Vector::new()),
     );
     pass.graph
         .diagnostics
@@ -327,7 +325,6 @@ fn grain_typecheck(
             demand.clone(),
             None,
             true,
-            Rc::new(im::Vector::new()),
             Rc::new(im::Vector::new()),
         );
         for d in r.diagnostics.iter() {
@@ -1923,7 +1920,6 @@ fn wire_contract_read_seed_body() {
             demand.clone(),
             None,
             true,
-            Rc::new(im::Vector::new()),
             Rc::new(im::Vector::new()),
         );
         let path = authored_name_at(si.clone(), r.typed.module.clone());
