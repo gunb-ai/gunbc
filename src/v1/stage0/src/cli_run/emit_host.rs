@@ -1685,7 +1685,7 @@ mod qualified_type_reference_row_tests {
             kind: ItemKind::TypeItem,
             service_names: Rc::new(Vector::new()),
             resource_requirements: Rc::new(Vector::new()),
-            reached_resources: Rc::new(Vector::new()),
+            reached_effects: Rc::new(Vector::new()),
             params: Rc::new(Vector::new()),
             is_self_recursive: false,
             has_non_tail_self_call: false,

@@ -1,5 +1,6 @@
-// Controls over the production route: real .dag modules go through compile_to_resolved and the
-// rows are read back from the registry the pass publishes. Run with
+// Controls over the production route: real .dag modules (four sources each: a resource
+// declaration, a leaf, a helper and a top) go through compile_to_resolved, and the rows are read
+// back from the registry the pass publishes. Run with
 // cargo test -p v1-compiler --test effect_analysis_reaches_resources_and_callable_values.
 // Required CI compiles this target with all-target clippy and does not execute Rust integration tests.
 
@@ -57,9 +58,9 @@ fn a_resource_reached_through_a_helper_reaches_the_top_in_the_published_registry
         .expect("the three-module closure resolves");
     let reached_keys_of = |module: &str, decl: &str| -> Vec<String> {
         row_in(&graph.item_registry, module, decl)
-            .reached_resources
+            .reached_effects
             .iter()
-            .map(|entry| entry.key.clone())
+            .map(|entry| entry.key().clone())
             .collect()
     };
     assert_eq!(
@@ -89,7 +90,7 @@ fn a_resource_reached_through_a_helper_reaches_the_top_in_the_published_registry
 }
 
 #[test]
-fn a_parameter_default_effect_reaches_the_declaring_item_and_its_callers() {
+fn a_parameter_default_effect_reaches_the_purity_row_not_service_names() {
     let sources: Rc<im::Vector<Rc<SourceFile>>> = Rc::new(im::vector![
         source(
             "std/resources.dag",
@@ -115,9 +116,9 @@ fn a_parameter_default_effect_reaches_the_declaring_item_and_its_callers() {
         .expect("the four-source closure resolves");
     let reached_keys_of = |module: &str, decl: &str| -> Vec<String> {
         row_in(&graph.item_registry, module, decl)
-            .reached_resources
+            .reached_effects
             .iter()
-            .map(|entry| entry.key.clone())
+            .map(|entry| entry.key().clone())
             .collect()
     };
     let services_of = |module: &str, decl: &str| -> Vec<String> {
@@ -129,23 +130,32 @@ fn a_parameter_default_effect_reaches_the_declaring_item_and_its_callers() {
     };
     assert_eq!(
         services_of("setsw.defhelper", "helper"),
-        vec!["setsw.Probe".to_string()],
-        "the service the helper reaches only through a parameter default is on the helper's row"
+        Vec::<String>::new(),
+        "service_names keeps main's meaning: a service reached only through a parameter default \
+         never enters it, so no emission decision -- async prefix, service parameters, the \
+         effectful self-recursion and generic walls -- can be reached by a default"
     );
     assert_eq!(
         reached_keys_of("setsw.defhelper", "helper"),
-        vec!["d:std.resources.Clock".to_string()],
-        "the resource the helper reaches only through a parameter default is on the helper's row"
+        vec![
+            "s:n:setsw.Probe".to_string(),
+            "d:std.resources.Clock".to_string()
+        ],
+        "the purity reach carries BOTH effects the helper reaches only through parameter defaults"
     );
     assert_eq!(
         services_of("setsw.deftop", "top"),
-        vec!["setsw.Probe".to_string()],
-        "the caller carries the service from the helper's default even though it passes both arguments"
+        Vec::<String>::new(),
+        "the caller's service_names stay body-only too: it passes both arguments and emits \
+         nothing that needs the service"
     );
     assert_eq!(
         reached_keys_of("setsw.deftop", "top"),
-        vec!["d:std.resources.Clock".to_string()],
-        "the caller carries the resource from the helper's default even though it passes both arguments"
+        vec![
+            "s:n:setsw.Probe".to_string(),
+            "d:std.resources.Clock".to_string()
+        ],
+        "the caller inherits the whole reach from the helper's defaults even though it passes both arguments"
     );
     let top = row_in(&graph.item_registry, "setsw.deftop", "top");
     assert!(

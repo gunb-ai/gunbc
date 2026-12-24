@@ -16577,8 +16577,16 @@ fn refresh_one_item_service_names(
       } else if item.body == none {
         acc
       } else {
+        let sources = v1.compiler.infer_service.collect_declaration_effect_sources(item: item, source_indices: source_indices)
         map_insert(acc, key, with(info, {
-          service_names: v1.compiler.infer_service.collect_typed_service_calls_of_declaration(item: item, source_indices: source_indices)
+          service_names: sources.body_services,
+          reached_effects: v1.compiler.infer_items.merge_reached_effects(
+            existing: v1.compiler.infer_items.merge_reached_effects(
+              existing: v1.compiler.infer_items.reached_effects_of(requirements: info.resource_requirements, owner_module: module_name),
+              extra: v1.compiler.infer_items.reached_service_effects_of(service_names: sources.body_services, owner_module: module_name)
+            ),
+            extra: v1.compiler.infer_items.reached_service_effects_of(service_names: sources.default_services, owner_module: module_name)
+          )
         }))
       }
   }
@@ -16601,13 +16609,20 @@ fn build_item_info(item: v1.std.core.Node, source_indices: Map<String, v1.std.co
   let item_name_str = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
   match kind {
     v1.compiler.infer_items.FnItem =>
+      let sources = v1.compiler.infer_service.collect_declaration_effect_sources(item: item, source_indices: source_indices)
       v1.compiler.infer_items.ItemInfo {
         name: item_name_str,
         module_name: module_name,
         kind: kind,
-        service_names: v1.compiler.infer_service.collect_typed_service_calls_of_declaration(item: item, source_indices: source_indices),
+        service_names: sources.body_services,
         resource_requirements: requirements,
-        reached_resources: v1.compiler.infer_items.reached_resources_of(requirements: requirements, owner_module: module_name),
+        reached_effects: v1.compiler.infer_items.merge_reached_effects(
+          existing: v1.compiler.infer_items.merge_reached_effects(
+            existing: v1.compiler.infer_items.reached_effects_of(requirements: requirements, owner_module: module_name),
+            extra: v1.compiler.infer_items.reached_service_effects_of(service_names: sources.body_services, owner_module: module_name)
+          ),
+          extra: v1.compiler.infer_items.reached_service_effects_of(service_names: sources.default_services, owner_module: module_name)
+        ),
         params: item.params,
         is_self_recursive: if item.body == none { false } else { v1.std.core.expr_has_self_call(texpr: item.body.value, fn_name: item_name_str, source_indices: source_indices) },
         has_non_tail_self_call: if item.body == none { false } else { v1.std.core.expr_has_non_tail_self_call(texpr: item.body.value, fn_name: item_name_str, in_tail: true, source_indices: source_indices) }
@@ -16619,7 +16634,7 @@ fn build_item_info(item: v1.std.core.Node, source_indices: Map<String, v1.std.co
         kind: kind,
         service_names: [],
         resource_requirements: requirements,
-        reached_resources: v1.compiler.infer_items.reached_resources_of(requirements: requirements, owner_module: module_name),
+        reached_effects: v1.compiler.infer_items.reached_effects_of(requirements: requirements, owner_module: module_name),
         params: item.params,
         is_self_recursive: false,
         has_non_tail_self_call: false

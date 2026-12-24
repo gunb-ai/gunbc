@@ -23,10 +23,10 @@ fn resource_requirements_of_uses(uses: List<v1.std.core.Node>, source_indices: M
   })
 }
 
-type ReachedResource {
-  key: String
-  requirement: ResourceRequirement
-}
+type ReachedEffect
+  = ReachedService { key: String, service_name: String }
+  | ReachedResource { key: String, requirement: ResourceRequirement }
+  | UndeterminedEffect { key: String, cause: String, call_site: std.types.SourceSpan }
 
 fn reached_resource_key(requirement: ResourceRequirement, owner_module: String) -> String {
   match requirement.resource.declaration {
@@ -40,8 +40,39 @@ fn reached_resource_key(requirement: ResourceRequirement, owner_module: String) 
   }
 }
 
-fn reached_resources_of(requirements: List<ResourceRequirement>, owner_module: String) -> List<ReachedResource> {
+fn reached_service_key(service_name: String, owner_module: String) -> String {
+  if v1.std.core.qualified_last_segment(name: service_name) != service_name {
+    concat("s:n:", service_name)
+  } else {
+    concat("s:m:", owner_module, ":", service_name)
+  }
+}
+
+fn reached_effect_key(effect: ReachedEffect) -> String {
+  match effect {
+    ReachedService { key: k, service_name: _ } => k
+    ReachedResource { key: k, requirement: _ } => k
+    UndeterminedEffect { key: k, cause: _, call_site: _ } => k
+  }
+}
+
+fn reached_effects_of(requirements: List<ResourceRequirement>, owner_module: String) -> List<ReachedEffect> {
   requirements |> map(rr => ReachedResource { key: reached_resource_key(requirement: rr, owner_module: owner_module), requirement: rr })
+}
+
+fn reached_service_effects_of(service_names: List<String>, owner_module: String) -> List<ReachedEffect> {
+  service_names |> map(sn => ReachedService { key: reached_service_key(service_name: sn, owner_module: owner_module), service_name: sn })
+}
+
+fn undetermined_effect_of(owner_module: String, decl_name: String, cause: String, call_site: std.types.SourceSpan) -> ReachedEffect {
+  UndeterminedEffect { key: concat("u:", owner_module, ".", decl_name, ":", cause), cause: cause, call_site: call_site }
+}
+
+fn merge_reached_effects(existing: List<ReachedEffect>, extra: List<ReachedEffect>) -> List<ReachedEffect> {
+  extra |> fold(init: existing, f: (acc, effect) =>
+    if acc |> any(held => reached_effect_key(effect: held) == reached_effect_key(effect: effect)) { acc }
+    else { list_push(acc, effect) }
+  )
 }
 
 fn item_resource_names(info: ItemInfo) -> List<String> {
@@ -55,7 +86,7 @@ type ItemInfo {
   kind: ItemKind
   service_names: List<String>
   resource_requirements: List<ResourceRequirement>
-  reached_resources: List<ReachedResource>
+  reached_effects: List<ReachedEffect>
   params: List<v1.std.core.Node>
   is_self_recursive: Bool
   has_non_tail_self_call: Bool
@@ -63,6 +94,16 @@ type ItemInfo {
 
 fn item_is_effectful_callee(info: ItemInfo) -> Bool {
   info.service_names |> count > 0 || item_resource_names(info: info) |> count > 0
+}
+
+fn has_undetermined_effect(info: ItemInfo) -> Bool {
+  info.reached_effects |> any(effect =>
+    match effect {
+      UndeterminedEffect { key: _, cause: _, call_site: _ } => true
+      ReachedService { key: _, service_name: _ } => false
+      ReachedResource { key: _, requirement: _ } => false
+    }
+  )
 }
 
 type ItemLookup

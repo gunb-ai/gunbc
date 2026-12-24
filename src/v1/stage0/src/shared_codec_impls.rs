@@ -2565,7 +2565,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::ItemIn
         self.kind.encode(enc);
         self.service_names.encode(enc);
         self.resource_requirements.encode(enc);
-        self.reached_resources.encode(enc);
+        self.reached_effects.encode(enc);
         self.params.encode(enc);
         self.is_self_recursive.encode(enc);
         self.has_non_tail_self_call.encode(enc);
@@ -2579,7 +2579,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::ItemIn
             kind: crate::shared_codec::SharedCodec::decode(dec)?,
             service_names: crate::shared_codec::SharedCodec::decode(dec)?,
             resource_requirements: crate::shared_codec::SharedCodec::decode(dec)?,
-            reached_resources: crate::shared_codec::SharedCodec::decode(dec)?,
+            reached_effects: crate::shared_codec::SharedCodec::decode(dec)?,
             params: crate::shared_codec::SharedCodec::decode(dec)?,
             is_self_recursive: crate::shared_codec::SharedCodec::decode(dec)?,
             has_non_tail_self_call: crate::shared_codec::SharedCodec::decode(dec)?,
@@ -3499,18 +3499,51 @@ impl crate::shared_codec::SharedCodec for crate::std_termination::ProportionalDi
     }
 }
 
-impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::ReachedResource {
+impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_items::ReachedEffect {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
-        self.key.encode(enc);
-        self.requirement.encode(enc);
+        match self {
+            Self::ReachedService { key, service_name } => {
+                enc.byte(0);
+                key.encode(enc);
+                service_name.encode(enc);
+            }
+            Self::ReachedResource { key, requirement } => {
+                enc.byte(1);
+                key.encode(enc);
+                requirement.encode(enc);
+            }
+            Self::UndeterminedEffect { key, cause, call_site } => {
+                enc.byte(2);
+                key.encode(enc);
+                cause.encode(enc);
+                call_site.encode(enc);
+            }
+        }
     }
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
-        Ok(crate::v1_compiler_infer_items::ReachedResource {
-            key: crate::shared_codec::SharedCodec::decode(dec)?,
-            requirement: crate::shared_codec::SharedCodec::decode(dec)?,
-        })
+        let t = dec.byte()?;
+        match t {
+            0 => Ok(crate::v1_compiler_infer_items::ReachedEffect::ReachedService {
+                key: crate::shared_codec::SharedCodec::decode(dec)?,
+                service_name: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            1 => Ok(crate::v1_compiler_infer_items::ReachedEffect::ReachedResource {
+                key: crate::shared_codec::SharedCodec::decode(dec)?,
+                requirement: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            2 => Ok(crate::v1_compiler_infer_items::ReachedEffect::UndeterminedEffect {
+                key: crate::shared_codec::SharedCodec::decode(dec)?,
+                cause: crate::shared_codec::SharedCodec::decode(dec)?,
+                call_site: crate::shared_codec::SharedCodec::decode(dec)?,
+            }),
+            _ => Err(crate::shared_codec::DecodeError::UnknownTag {
+                at: 0,
+                tag: t,
+                decoding: "crate::v1_compiler_infer_items::ReachedEffect",
+            }),
+        }
     }
 }
 

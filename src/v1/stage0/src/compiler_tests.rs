@@ -6569,7 +6569,7 @@ mod compiler_tests {
             kind: crate::v1_compiler_infer_items::ItemKind::FnItem,
             service_names: std::rc::Rc::new(im::Vector::new()),
             resource_requirements: std::rc::Rc::new(im::Vector::new()),
-            reached_resources: std::rc::Rc::new(im::Vector::new()),
+            reached_effects: std::rc::Rc::new(im::Vector::new()),
             params: std::rc::Rc::new(vec![param].into()),
             is_self_recursive: false,
             has_non_tail_self_call: false,
