@@ -666,7 +666,7 @@ fn dashboard_move_receipt_into_previous_slot(
 ) -> DashboardPairHold {
   let destination = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: build.install_path)
   let previous_slot = gunbc.live_deploy.serve_binary_build.serve_binary_previous_receipt_slot(build: build)
-  let moved = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-f", destination, previous_slot])
+  let moved = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-f", "-T", "--", destination, previous_slot])
   if !moved.success {
     HoldRefused { detail: std.algebra.trim(moved.stderr) }
   } else {
@@ -893,7 +893,7 @@ fn dashboard_restore_previous_after_refused_install(
   }
   let receipt_detail = if slot != "" {
     if locus_ownership_lost {
-      "; the entry standing at the receipt locus does not read as the body this run wrote — this run removes nothing it cannot prove its own, leaves the locus entry in place, and keeps the held-aside slot entry: ownership of the locus receipt could not be established"
+      "; the receipt locus does not read as the body this run wrote — this run removes nothing it cannot prove its own and keeps the held-aside slot entry: ownership of the locus receipt could not be established"
     } else if !cleared.success {
       concat("; and clearing the sibling receipt FAILED, the refused receipt is live: ", std.algebra.trim(cleared.stderr))
     } else if !slot_regular {
@@ -928,7 +928,7 @@ fn dashboard_restore_previous_after_refused_install(
       if wrote_here && destination != "" {
         if owns_locus_receipt && cleared.success { "the untrusted receipt was cleared from the locus" }
         else if owns_locus_receipt { "clearing the untrusted receipt FAILED, the refused receipt is LIVE" }
-        else { "the receipt this run wrote at the locus could not be established as its own; it stands untouched and the slot entry is kept" }
+        else { "the receipt locus does not read as the body this run wrote; this run removed nothing it could not prove its own, and the slot entry is kept" }
       } else { "nothing of this run was written at the receipt locus; nothing was removed from it" },
       binary_detail,
       receipt_detail,

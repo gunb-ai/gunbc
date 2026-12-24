@@ -924,6 +924,7 @@ test fn the_backup_refuses_a_link_at_the_previous_path() -> Bool {
   let setup = bip_prepare(instance, root, build)
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: serve, content: old_bytes).success
     && sh_ok(script: "chmod +x \"$1\"", arg: serve)
+    && sh_ok(script: "mkdir -p \"$1\"", arg: prev_dir)
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([prev_dir, "/gunbc"], ""), content: sentinel_body).success
     && sh_ok2(script: "ln -s \"$1\" \"$2\"", arg: prev_dir, arg2: previous)
   let verdict = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_keep_previous_serve_binary(instance: instance, build: build)
@@ -1020,7 +1021,7 @@ test fn the_staging_residue_check_sees_a_hidden_create_file() -> Bool {
   let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: serve)
   let setup = bip_prepare(instance, root, build)
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: "a-standing-receipt").success
-    && sh_ok2(script: "touch \"$1/.gunbc-create-x\"", arg: root, arg2: "")
+    && sh_ok(script: "touch \"$(dirname \"$1\")/.gunbc-create-x\"", arg: receipt)
   let listing = sh_text(script: "ls -1A \"$(dirname \"$1\")\"", arg: receipt)
   let residue_visible = std.algebra.string_contains(s: listing, pattern: ".gunbc-create-x")
   let no_staging_residue = !std.algebra.string_contains(s: listing, pattern: ".gunbc-create-")
