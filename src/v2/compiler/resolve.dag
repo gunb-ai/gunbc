@@ -2602,10 +2602,12 @@ fn resolve_pattern_node_walk(ctx: ResolveContext, pat: v2.std.node.Node, defer_u
   } else {
     match v2.std.node_query.construct_tag_optional(n: pat) {
       std.optional.Absent =>
-        match resolve_pattern_unbound_bare_atom_pending(ctx: ctx, pat: pat, site: defer_unbound) {
-          std.optional.Present { value: deferred } => deferred
-          std.optional.Absent => resolve_node_walk(ctx: ctx, n: pat)
-        }
+        resolve_pattern_deferred_or_walk(
+          ctx: ctx,
+          pat: pat,
+          site: defer_unbound,
+          walk: resolve_node_walk(ctx: ctx, n: pat)
+        )
       std.optional.Present { value: reference } =>
         match resolve_pattern_construct_deferred_tag(ctx: ctx, pat: pat, reference: reference, defer_unbound: defer_unbound) {
           std.optional.Present { value: deferred_construct } => deferred_construct
@@ -2670,7 +2672,14 @@ fn nested_owner_site(defer_unbound: std.optional.Optional<v2.std.node.PendingOwn
   }
 }
 
-fn resolve_pattern_unbound_bare_atom_pending(ctx: ResolveContext, pat: v2.std.node.Node, site: std.optional.Optional<v2.std.node.PendingOwnerSite>) -> std.optional.Optional<ResolveNodeWalk> {
+fn resolve_pattern_deferred_or_walk(ctx: ResolveContext, pat: v2.std.node.Node, site: std.optional.Optional<v2.std.node.PendingOwnerSite>, walk: ResolveNodeWalk) -> ResolveNodeWalk {
+  match resolve_pattern_unbound_bare_atom_pending(ctx: ctx, pat: pat, site: site, walk: walk) {
+    std.optional.Present { value: deferred } => deferred
+    std.optional.Absent => walk
+  }
+}
+
+fn resolve_pattern_unbound_bare_atom_pending(ctx: ResolveContext, pat: v2.std.node.Node, site: std.optional.Optional<v2.std.node.PendingOwnerSite>, walk: ResolveNodeWalk) -> std.optional.Optional<ResolveNodeWalk> {
   match site {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: pending_site } =>
@@ -2679,7 +2688,7 @@ fn resolve_pattern_unbound_bare_atom_pending(ctx: ResolveContext, pat: v2.std.no
           if std.algebra.length(xs: pat.children) != 0 {
             std.optional.optional_absent()
           } else {
-            match resolve_node_walk(ctx: ctx, n: pat) {
+            match walk {
               ResolveWalkRefused { first: first_diag, rest: _, observation: _, partial: _, partial_dependencies: _ } =>
                 if first_diag.head.reason == ^resolve_reason_unbound_symbol {
                   std.optional.optional_present(
@@ -2702,11 +2711,21 @@ fn resolve_pattern_unbound_bare_atom_pending(ctx: ResolveContext, pat: v2.std.no
   }
 }
 
-fn resolve_pattern_atom_defers_to_scrutinee(ctx: ResolveContext, pat: v2.std.node.Node) -> Bool {
+fn resolve_match_arm_frame_binders(ctx: ResolveContext, pat: v2.std.node.Node) -> FrameBinders {
+  let walk = resolve_node_walk(ctx: ctx, n: pat)
+  if resolve_pattern_atom_defers_to_scrutinee(ctx: ctx, pat: pat, walk: walk) {
+    frame_binders_empty()
+  } else {
+    resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty())
+  }
+}
+
+fn resolve_pattern_atom_defers_to_scrutinee(ctx: ResolveContext, pat: v2.std.node.Node, walk: ResolveNodeWalk) -> Bool {
   match resolve_pattern_unbound_bare_atom_pending(
     ctx: ctx,
     pat: pat,
-    site: std.optional.optional_present(value: v2.std.node.ArmNameSite)
+    site: std.optional.optional_present(value: v2.std.node.ArmNameSite),
+    walk: walk
   ) {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
@@ -3333,7 +3352,7 @@ fn resolve_match_arm_walk(ctx: ResolveContext, arm: v2.std.node.Node) -> Resolve
           resolve_catch_all_binder_read_gate(
             ctx: ctx,
             pat: pat,
-            walk: resolve_match_arm_admitted(ctx: ctx, arm: arm, pat: pat, fb: if resolve_pattern_atom_defers_to_scrutinee(ctx: ctx, pat: pat) { frame_binders_empty() } else { resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty()) })
+            walk: resolve_match_arm_admitted(ctx: ctx, arm: arm, pat: pat, fb: resolve_match_arm_frame_binders(ctx: ctx, pat: pat))
           )
       }
       }
