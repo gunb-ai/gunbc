@@ -241,7 +241,7 @@ test fn w_limits_above_maximum_refuse() -> Bool {
   let max = gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums()
   let more_memory = gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits { memory: gunbc.compute.restricted_compile_capacity.RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, free_disk_floor: max.free_disk_floor }
   gunbc.compute.restricted_compile_units.restricted_compile_limits_within_maximums(limits: max)
-    && gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum() == 2320 && max.stop_seconds == 90 && std.measure.hardware_thread_count_value(t: max.cpu) == 72
+    && gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum() == 2320 && max.stop_seconds == 90 && std.measure.hardware_thread_count_value(t: max.cpu) == 72
     && !gunbc.compute.restricted_compile_units.restricted_compile_limits_within_maximums(limits: more_memory)
     && match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: w_bundle, limits: more_memory, command_seconds: w_command_seconds, slots: 1) { gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => true  gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units: _ } => false }
 }
@@ -304,13 +304,13 @@ test fn the_units_render_only_an_admitted_supplied_time() -> Bool {
     gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => false
   }
   let zero = match w_units_at(command_seconds: 0) { gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason } => std.algebra.string_contains(s: reason, pattern: "per-command time is zero or above its maximum")  gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units: _ } => false }
-  let over = match w_units_at(command_seconds: gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum() + 1) { gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => true  gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units: _ } => false }
-  let at_max = match w_units_at(command_seconds: gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum()) { gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units: _ } => true  gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => false }
+  let over = match w_units_at(command_seconds: gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum() + 1) { gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => true  gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units: _ } => false }
+  let at_max = match w_units_at(command_seconds: gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()) { gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units: _ } => true  gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason: _ } => false }
   timed && zero && over && at_max
 }
 
 test fn a_lower_clock_raises_the_time_limit() -> Bool {
-  let max = gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum()
+  let max = gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()
   let fast = gunbc.compute.restricted_compile_time_rule.RestrictedCompileSlowestClock { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, clock: std.measure.hertz(count: 3000000000) }
   let slow = gunbc.compute.restricted_compile_time_rule.RestrictedCompileSlowestClock { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, clock: std.measure.hertz(count: 1600000000) }
   let at_fast = match gunbc.compute.restricted_compile_time_rule.restricted_compile_seconds_at(cycles: gunbc.compute.restricted_compile_time_rule.restricted_compile_build_work.cycles, clock: fast, maximum: max) { gunbc.compute.restricted_compile_time_rule.RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds  _ => 0 }
@@ -329,7 +329,7 @@ test fn a_lower_clock_raises_the_time_limit() -> Bool {
 data w_unclocked_host: product.host_identity.HostIdentity = "witness-host-without-a-clock"
 
 test fn a_host_with_no_clock_refuses() -> Bool {
-  let max = gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum()
+  let max = gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()
   let unread = match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_clock(host: w_unclocked_host) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
   let after = match gunbc.compute.restricted_compile_time_rule.restricted_compile_slowest_clock(hosts: [gunbc.fleet.fleet_host_identity.operator_host_3598aa, w_unclocked_host]) {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostUnclocked { host } => host as String == w_unclocked_host as String
@@ -355,7 +355,7 @@ test fn a_host_with_no_clock_refuses() -> Bool {
 }
 
 test fn a_time_above_the_lease_maximum_refuses() -> Bool {
-  let max = gunbc.compute.restricted_compile_units.restricted_compile_command_seconds_maximum()
+  let max = gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()
   let crawl = gunbc.compute.restricted_compile_time_rule.RestrictedCompileSlowestClock { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, clock: std.measure.hertz(count: 100000000) }
   let derived = gunbc.compute.restricted_compile_time_rule.restricted_compile_seconds_at(cycles: gunbc.compute.restricted_compile_time_rule.restricted_compile_build_work.cycles, clock: crawl, maximum: max)
   let over = match derived {
@@ -450,7 +450,7 @@ test fn the_archive_readback_must_be_the_keyed_list() -> Bool {
 
 test fn the_tree_receipt_is_the_services_own_member() -> Bool {
   let receipt = gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member()
-  let members = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: [])
+  let members = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: [], role: gunbc.compute.restricted_compile_source.OperationArchive { supplies_gunbc: false })
   (match members |> skip(n: count(members) - 1) |> first { std.optional.Present { value: m } => m == receipt  std.optional.Absent => false })
     && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: receipt), w_good_tree())) == -1
     && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: concat(receipt, "-other")), w_good_tree())) == 3
@@ -651,14 +651,14 @@ test fn a_failed_builds_output_travels_in_the_answer() -> Bool {
 }
 
 test fn release_needs_all_four_conditions() -> Bool {
-  let none_listed = gunbc.compute.work_provider_local.ComputeExecOk { stdout: "", stderr: "" }
+  let none_listed = gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "" }
   let unit = std.optional.Present { value: w_unit_name as std.types.NonEmptyStr }
   (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: unit, instances: none_listed, unit_events: std.optional.Absent) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildOver => true  _ => false })
     && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: unit, instances: none_listed, unit_events: (std.optional.Present { value: "populated 0\nfrozen 0\n" })) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildOver => true  _ => false })
     && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: (gunbc.compute.restricted_compile_serve.TransferNeverConnected { exit_code: 1 }), unit: unit, instances: none_listed, unit_events: std.optional.Absent) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildNeverRan { reason: _ } => true  _ => false })
     && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: std.optional.Absent, instances: none_listed, unit_events: std.optional.Absent) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: unit, instances: (gunbc.compute.work_provider_local.ComputeExecOk { stdout: concat(w_unit_name, " loaded active running"), stderr: "" }), unit_events: std.optional.Absent) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
-    && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: unit, instances: (gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: 1, stdout: "", stderr: "x" }), unit_events: std.optional.Absent) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: unit, instances: (gunbc.compute.compute_exec.ComputeExecOk { stdout: concat(w_unit_name, " loaded active running"), stderr: "" }), unit_events: std.optional.Absent) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
+    && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: unit, instances: (gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: "", stderr: "x" }), unit_events: std.optional.Absent) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
     && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: unit, instances: none_listed, unit_events: (std.optional.Present { value: "populated 1\n" })) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildRunning { reason: _ } => true  _ => false })
     && (match gunbc.compute.restricted_compile_serve.restricted_compile_build_end_decide(transfer: gunbc.compute.restricted_compile_serve.TransferReturned, unit: unit, instances: none_listed, unit_events: (std.optional.Present { value: "unreadable" })) { gunbc.compute.restricted_compile_serve.RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
 }
@@ -1003,14 +1003,14 @@ fn w_stored_outcome() -> gunbc.compute.work_request.WorkOutcome {
 fn w_ending_of_stored(stored: gunbc.compute.restricted_compile_serve.RestrictedCompileStoreCommit) -> gunbc.compute.remote_build_wire.RemoteBuildServeEnding? {
   match w_stored_subject() {
     std.optional.Absent => none
-    std.optional.Present { value: subject } => std.optional.Present { value: gunbc.compute.remote_build_serve.remote_build_ending_of_provide(r: gunbc.compute.restricted_compile_serve.restricted_compile_stored_result(identity: "w-identity", subject: subject, op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", stored: stored)) }
+    std.optional.Present { value: subject } => std.optional.Present { value: gunbc.compute.remote_build_serve.remote_build_ending_of_provide(r: gunbc.compute.restricted_compile_serve.restricted_compile_stored_result(identity: "w-identity", subject: subject, compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed, op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", stored: stored)) }
   }
 }
 
 fn w_settled(environment: gunbc.compute.restricted_compile_serve.RestrictedCompileEnvironmentStanding, stored: gunbc.compute.restricted_compile_serve.RestrictedCompileStoreCommit) -> gunbc.compute.restricted_compile_serve.RestrictedCompileSettled? {
   match w_stored_subject() {
     std.optional.Absent => none
-    std.optional.Present { value: subject } => std.optional.Present { value: gunbc.compute.restricted_compile_serve.restricted_compile_settled_result(identity: "w-identity", subject: subject, op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", environment: environment, commit: _ => stored) }
+    std.optional.Present { value: subject } => std.optional.Present { value: gunbc.compute.restricted_compile_serve.restricted_compile_settled_result(identity: "w-identity", subject: subject, compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed, op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", environment: environment, commit: _ => stored) }
   }
 }
 
@@ -1059,11 +1059,11 @@ test fn a_build_whose_environment_moved_is_refused_as_moved_and_never_as_the_sto
     }
   }
   read_standing
-    && w_settled_word(environment: moved, stored: gunbc.compute.restricted_compile_serve.RestrictedCompileStored) == (gunbc.compute.work_request.work_refusal_build_environment_moved_word as String)
+    && w_settled_word(environment: moved, stored: gunbc.compute.restricted_compile_serve.RestrictedCompileStored) == (gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String)
     && w_settled_word(environment: unread, stored: gunbc.compute.restricted_compile_serve.RestrictedCompileStored) == "build-environment-unreread"
     && w_settled_word(environment: gunbc.compute.restricted_compile_serve.EnvironmentUnchanged, stored: gunbc.compute.restricted_compile_serve.RestrictedCompileStored) == "succeeded"
     && w_settled_word(environment: gunbc.compute.restricted_compile_serve.EnvironmentUnchanged, stored: gunbc.compute.restricted_compile_serve.RestrictedCompileNotStored { detail: "the sweep could not hold family compute_work" }) == "store-unavailable"
-    && std.algebra.string_contains(s: w_settled_text(environment: moved), pattern: gunbc.compute.work_request.work_refusal_build_environment_moved_word as String)
+    && std.algebra.string_contains(s: w_settled_text(environment: moved), pattern: gunbc.compute.work_ending.work_refusal_build_environment_moved_word as String)
     && std.algebra.string_contains(s: w_settled_text(environment: moved), pattern: w_before_hex)
     && std.algebra.string_contains(s: w_settled_text(environment: moved), pattern: w_after_hex)
     && std.algebra.string_contains(s: w_settled_text(environment: moved), pattern: "send the request again")

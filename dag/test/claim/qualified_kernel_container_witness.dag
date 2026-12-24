@@ -1,0 +1,30 @@
+module test.claim.qualified_kernel_container_witness
+
+
+data qkc_set_union_equality_source: String = "module probe_qualified_kernel_set_equality\n\nfn qkc_subset<P>(members: std.types.Set<P>, others: std.types.Set<P>) -> Bool \{\n  set_union(members, others) == others\n\}\n"
+
+data qkc_list_parameter_equality_source: String = "module probe_qualified_kernel_list_equality\n\nfn qkc_same<P>(left: std.types.List<P>, right: std.types.List<P>) -> Bool \{\n  left == right\n\}\n"
+
+data qkc_set_union_of_ints_source: String = "module probe_qualified_kernel_set_of_ints\n\nfn qkc_int_subset(members: std.types.Set<Int>, others: std.types.Set<Int>) -> Bool \{\n  set_union(members, others) == others\n\}\n"
+
+fn qkc_admitted(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn a_qualified_kernel_set_of_a_type_parameter_types_set_union_and_admits_equality() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  qkc_admitted(source: qkc_set_union_equality_source)
+}
+
+test fn a_qualified_kernel_list_of_a_type_parameter_admits_equality() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  qkc_admitted(source: qkc_list_parameter_equality_source)
+}
+
+test fn a_qualified_kernel_set_of_ints_types_set_union_and_admits_equality() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  qkc_admitted(source: qkc_set_union_of_ints_source)
+}

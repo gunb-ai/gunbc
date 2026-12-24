@@ -1,5 +1,22 @@
 module test.claim.durable_append_log_witness
 
+fn blocking_delta_row(hostile: String, safe: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hostile)),
+    source_b: safe,
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: cmp, k: k),
+  )
+}
+
+fn blocking_total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
+}
 
 fn worker() -> std.durable_exclusive_hold.DurableHoldOwnerRef { "attempt-worker-unit" as std.durable_exclusive_hold.DurableHoldOwnerRef }
 fn other() -> std.durable_exclusive_hold.DurableHoldOwnerRef { "another-writer" as std.durable_exclusive_hold.DurableHoldOwnerRef }
@@ -12,51 +29,51 @@ fn obs(records: std.types.List<String>, settled: std.nat.Nat, tail: std.nat.Nat)
 
 fn handed_off() -> std.durable_append_log.MemberWriterPolicy { std.durable_append_log.HostCreatesThenSandboxWrites { principal: worker() } }
 
-fn refused(a: std.durable_append_log.AppendWriteAdmission) -> Bool {
+fn refused(a: std.durable_append_log.AppendWriteAdmission) -> std.types.Bool {
   match a { std.durable_append_log.AppendWriteRefused { refusal: _ } => true, std.durable_append_log.AppendWriteAdmitted => false }
 }
 
-fn admitted(a: std.durable_append_log.AppendWriteAdmission) -> Bool {
+fn admitted(a: std.durable_append_log.AppendWriteAdmission) -> std.types.Bool {
   match a { std.durable_append_log.AppendWriteAdmitted => true, std.durable_append_log.AppendWriteRefused { refusal: _ } => false }
 }
 
-test fn an_empty_log_expects_the_slot_absent_and_lands_on_the_first_position() -> Bool {
-  match std.durable_append_log.append_log_expectation(head: (std.durable_append_log.AppendLogHead { record_count: 0, byte_length: bytes(n: 0) })) {
+test fn an_empty_log_expects_the_slot_absent_and_lands_on_the_first_position() -> std.types.Bool {
+  match std.durable_append_log.append_log_expectation(head: std.durable_append_log.AppendLogHead { record_count: 0, byte_length: bytes(n: 0) }) {
     std.durable_append_log.AppendExpected { expectation: _, position: p } => p == 1
     _ => false
   }
 }
 
-test fn the_next_position_follows_the_observed_head() -> Bool {
-  match std.durable_append_log.append_log_expectation(head: (std.durable_append_log.AppendLogHead { record_count: 3, byte_length: bytes(n: 90) })) {
+test fn the_next_position_follows_the_observed_head() -> std.types.Bool {
+  match std.durable_append_log.append_log_expectation(head: std.durable_append_log.AppendLogHead { record_count: 3, byte_length: bytes(n: 90) }) {
     std.durable_append_log.AppendExpected { expectation: _, position: p } => p == 4
     _ => false
   }
 }
 
-test fn a_released_stream_ending_on_a_terminator_reads_settled() -> Bool {
-  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a", "b"], settled: 4, tail: 0), standing: (std.durable_append_log.WriterWindowReleased {})) {
+test fn a_released_stream_ending_on_a_terminator_reads_settled() -> std.types.Bool {
+  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a", "b"], settled: 4, tail: 0), standing: std.durable_append_log.WriterWindowReleased {}) {
     std.durable_append_log.AppendLogSettled { records: _, head: h } => h.record_count == 2
     _ => false
   }
 }
 
-test fn a_released_stream_with_bytes_after_the_last_terminator_is_a_torn_tail_refusal() -> Bool {
-  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 5), standing: (std.durable_append_log.WriterWindowReleased {})) {
-    std.durable_append_log.AppendLogTornTail { complete_records: _, torn_bytes: t, head: h } => t.count == 5 && h.byte_length.count == 2
+test fn a_released_stream_with_bytes_after_the_last_terminator_is_a_torn_tail_refusal() -> std.types.Bool {
+  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 5), standing: std.durable_append_log.WriterWindowReleased {}) {
+    std.durable_append_log.AppendLogTornTail { complete_records: _, torn_bytes: t, head: h } => std.measure.measure_count(m: t) == 5 && std.measure.measure_count(m: h.byte_length) == 2
     _ => false
   }
 }
 
-test fn an_open_window_reads_as_a_prefix_not_as_damage() -> Bool {
-  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 5), standing: (std.durable_append_log.WriterHoldsWindow { owner: worker() })) {
+test fn an_open_window_reads_as_a_prefix_not_as_damage() -> std.types.Bool {
+  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 5), standing: std.durable_append_log.WriterHoldsWindow { owner: worker() }) {
     std.durable_append_log.AppendLogOpenPrefix { records: _, head: _, writer: _ } => true
     _ => false
   }
 }
 
-test fn an_unobserved_writer_standing_is_neither_settled_nor_open() -> Bool {
-  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 0), standing: (std.durable_append_log.WriterStandingUnobserved { cause: "hold unreadable" as std.types.NonEmptyStr })) {
+test fn an_unobserved_writer_standing_is_neither_settled_nor_open() -> std.types.Bool {
+  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 0), standing: std.durable_append_log.WriterStandingUnobserved { cause: "hold unreadable" as std.types.NonEmptyStr }) {
     std.durable_append_log.AppendLogStandingUnobserved { cause: _ } => true
     _ => false
   }
@@ -69,28 +86,28 @@ fn census_framing_of(member: String) -> std.durable_append_log.AppendFraming? {
   }
 }
 
-test fn a_truncated_wire_round_is_refused_through_the_census_framing() -> Bool {
+test fn a_truncated_wire_round_is_refused_through_the_census_framing() -> std.types.Bool {
   match census_framing_of(member: "AttemptDirectoryWire") {
     std.optional.Absent => false
-    std.optional.Present { value: f } => match std.durable_append_log.append_readback(framing: f, observation: (std.durable_append_log.InPlaceRecordObserved { record: (std.durable_append_log.InPlaceRecordUndecodable { bytes: bytes(n: 9) }) }), standing: (std.durable_append_log.WriterWindowReleased {})) {
-      std.durable_append_log.AppendLogTornTail { complete_records: _, torn_bytes: t, head: _ } => t.count == 9
+    std.optional.Present { value: f } => match std.durable_append_log.append_readback(framing: f, observation: std.durable_append_log.InPlaceRecordObserved { record: std.durable_append_log.InPlaceRecordUndecodable { bytes: bytes(n: 9) } }, standing: std.durable_append_log.WriterWindowReleased {}) {
+      std.durable_append_log.AppendLogTornTail { complete_records: _, torn_bytes: t, head: _ } => std.measure.measure_count(m: t) == 9
       _ => false
     }
   }
 }
 
-test fn a_whole_wire_round_reads_settled_through_the_census_framing() -> Bool {
+test fn a_whole_wire_round_reads_settled_through_the_census_framing() -> std.types.Bool {
   match census_framing_of(member: "AttemptDirectoryWire") {
     std.optional.Absent => false
-    std.optional.Present { value: f } => match std.durable_append_log.append_readback(framing: f, observation: (std.durable_append_log.InPlaceRecordObserved { record: (std.durable_append_log.InPlaceRecordDecoded { record: "{}", bytes: bytes(n: 2) }) }), standing: (std.durable_append_log.WriterWindowReleased {})) {
+    std.optional.Present { value: f } => match std.durable_append_log.append_readback(framing: f, observation: std.durable_append_log.InPlaceRecordObserved { record: std.durable_append_log.InPlaceRecordDecoded { record: "{}", bytes: bytes(n: 2) } }, standing: std.durable_append_log.WriterWindowReleased {}) {
       std.durable_append_log.AppendLogSettled { records: _, head: h } => h.record_count == 1
       _ => false
     }
   }
 }
 
-test fn a_whole_or_absent_framing_does_not_read_undecodable_bytes_as_torn() -> Bool {
-  match std.durable_append_log.append_readback(framing: (std.durable_append_log.RecordPerGeneration {}), observation: (std.durable_append_log.InPlaceRecordObserved { record: (std.durable_append_log.InPlaceRecordUndecodable { bytes: bytes(n: 9) }) }), standing: (std.durable_append_log.WriterWindowReleased {})) {
+test fn a_whole_or_absent_framing_does_not_read_undecodable_bytes_as_torn() -> std.types.Bool {
+  match std.durable_append_log.append_readback(framing: std.durable_append_log.RecordPerGeneration {}, observation: std.durable_append_log.InPlaceRecordObserved { record: std.durable_append_log.InPlaceRecordUndecodable { bytes: bytes(n: 9) } }, standing: std.durable_append_log.WriterWindowReleased {}) {
     AppendLogUnreadable { cause: _ } => true
     _ => false
   }
@@ -100,9 +117,9 @@ fn worker_events_declared_framing() -> std.durable_append_log.AppendFraming {
   gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_member_slot(member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents).framing
 }
 
-test fn an_events_member_declared_a_stream_refuses_a_record_observation() -> Bool {
+test fn an_events_member_declared_a_stream_refuses_a_record_observation() -> std.types.Bool {
   match worker_events_declared_framing() {
-    std.durable_append_log.NewlineDelimitedStream {} => match std.durable_append_log.append_readback(framing: worker_events_declared_framing(), observation: (std.durable_append_log.InPlaceRecordObserved { record: (std.durable_append_log.InPlaceRecordAbsent {}) }), standing: (std.durable_append_log.WriterWindowReleased {})) {
+    std.durable_append_log.NewlineDelimitedStream {} => match std.durable_append_log.append_readback(framing: worker_events_declared_framing(), observation: std.durable_append_log.InPlaceRecordObserved { record: std.durable_append_log.InPlaceRecordAbsent {} }, standing: std.durable_append_log.WriterWindowReleased {}) {
       AppendLogUnreadable { cause: _ } => true
       _ => false
     }
@@ -110,8 +127,8 @@ test fn an_events_member_declared_a_stream_refuses_a_record_observation() -> Boo
   }
 }
 
-test fn a_foreign_unterminated_record_is_refused_not_adopted() -> Bool {
-  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 3), standing: (std.durable_append_log.WriterWindowReleased {})) {
+test fn a_foreign_unterminated_record_is_refused_not_adopted() -> std.types.Bool {
+  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 3), standing: std.durable_append_log.WriterWindowReleased {}) {
     std.durable_append_log.AppendLogTornTail { complete_records: r, torn_bytes: _, head: _ } => r == ["a"]
     _ => false
   }
@@ -123,51 +140,51 @@ fn slot_under(member: std.types.NonEmptyStr, framing: std.durable_append_log.App
 
 fn events_slot() -> gunbc.durable_append_log_store.AppendLogSlot { slot_under(member: "events" as std.types.NonEmptyStr, framing: std.durable_append_log.NewlineDelimitedStream {}) }
 
-test fn the_mint_is_ready_over_a_clean_listing() -> Bool {
-  match gunbc.durable_append_log_store.append_log_listing_verdict(slot: events_slot(), listing: (std.optional.Present { value: ["events"] })) {
+test fn the_mint_is_ready_over_a_clean_listing() -> std.types.Bool {
+  match gunbc.durable_append_log_store.append_log_listing_verdict(slot: events_slot(), listing: std.optional.Present { value: ["events"] }) {
     gunbc.durable_append_log_store.ListingClean => true
     _ => false
   }
 }
 
-test fn the_mint_is_unready_over_an_unlisted_parent() -> Bool {
+test fn the_mint_is_unready_over_an_unlisted_parent() -> std.types.Bool {
   match gunbc.durable_append_log_store.append_log_listing_verdict(slot: events_slot(), listing: std.optional.Absent) {
     gunbc.durable_append_log_store.ListingUnlisted => true
     _ => false
   }
 }
 
-test fn the_mint_refuses_two_entries_claiming_the_slot() -> Bool {
-  match gunbc.durable_append_log_store.append_log_listing_verdict(slot: events_slot(), listing: (std.optional.Present { value: ["events", "events"] })) {
+test fn the_mint_refuses_two_entries_claiming_the_slot() -> std.types.Bool {
+  match gunbc.durable_append_log_store.append_log_listing_verdict(slot: events_slot(), listing: std.optional.Present { value: ["events", "events"] }) {
     gunbc.durable_append_log_store.ListingLegacy { cause: gunbc.durable_append_log_store.LegacyDuplicateClaim { entries: _ } } => true
     _ => false
   }
 }
 
-test fn the_host_creates_the_member_once_and_only_while_it_does_not_exist() -> Bool {
+test fn the_host_creates_the_member_once_and_only_while_it_does_not_exist() -> std.types.Bool {
   admitted(std.durable_append_log.append_host_create_admission(policy: handed_off(), member_exists: false))
     && refused(std.durable_append_log.append_host_create_admission(policy: handed_off(), member_exists: true))
     && admitted(std.durable_append_log.append_host_create_admission(policy: std.durable_append_log.HostOnly {}, member_exists: false))
     && refused(std.durable_append_log.append_host_create_admission(policy: std.durable_append_log.HostOnly {}, member_exists: true))
 }
 
-test fn the_declared_principal_appends_only_inside_its_own_window() -> Bool {
+test fn the_declared_principal_appends_only_inside_its_own_window() -> std.types.Bool {
   admitted(std.durable_append_log.append_write_admission(policy: handed_off(), writer: std.durable_append_log.SandboxWriter { principal: worker() }, standing: std.durable_append_log.WriterHoldsWindow { owner: worker() }))
     && refused(std.durable_append_log.append_write_admission(policy: handed_off(), writer: std.durable_append_log.SandboxWriter { principal: worker() }, standing: std.durable_append_log.WriterWindowReleased {}))
     && refused(std.durable_append_log.append_write_admission(policy: handed_off(), writer: std.durable_append_log.SandboxWriter { principal: other() }, standing: std.durable_append_log.WriterHoldsWindow { owner: worker() }))
 }
 
-test fn a_host_only_member_refuses_the_sandbox() -> Bool {
+test fn a_host_only_member_refuses_the_sandbox() -> std.types.Bool {
   refused(std.durable_append_log.append_write_admission(policy: std.durable_append_log.HostOnly {}, writer: std.durable_append_log.SandboxWriter { principal: worker() }, standing: std.durable_append_log.WriterWindowReleased {}))
 }
 
-test fn an_unobserved_standing_admits_nobody() -> Bool {
+test fn an_unobserved_standing_admits_nobody() -> std.types.Bool {
   refused(std.durable_append_log.append_write_admission(policy: handed_off(), writer: std.durable_append_log.HostWriter {}, standing: std.durable_append_log.WriterStandingUnobserved { cause: "x" as std.types.NonEmptyStr }))
     && refused(std.durable_append_log.append_write_admission(policy: handed_off(), writer: std.durable_append_log.SandboxWriter { principal: worker() }, standing: std.durable_append_log.WriterStandingUnobserved { cause: "x" as std.types.NonEmptyStr }))
 }
 
-test fn an_unobserved_standing_refuses_a_host_append_by_naming_the_standing() -> Bool {
-  match std.durable_append_log.append_write_admission(policy: (std.durable_append_log.HostOnly {}), writer: (std.durable_append_log.HostWriter {}), standing: (std.durable_append_log.WriterStandingUnobserved { cause: "x" as std.types.NonEmptyStr })) {
+test fn an_unobserved_standing_refuses_a_host_append_by_naming_the_standing() -> std.types.Bool {
+  match std.durable_append_log.append_write_admission(policy: std.durable_append_log.HostOnly {}, writer: std.durable_append_log.HostWriter {}, standing: std.durable_append_log.WriterStandingUnobserved { cause: "x" as std.types.NonEmptyStr }) {
     std.durable_append_log.AppendWriteRefused { refusal: std.durable_append_log.WriterStandingUnknown { cause: _ } } =>
       admitted(std.durable_append_log.append_write_admission(policy: std.durable_append_log.HostOnly {}, writer: std.durable_append_log.HostWriter {}, standing: std.durable_append_log.WriterWindowReleased {}))
     _ => false
@@ -178,37 +195,21 @@ data host_create_accepted_source: String = "module probe_host_create_free\nimpor
 
 data host_create_with_standing_source: String = "module probe_host_create_standing\nimport std.types { Bool }\nimport std.durable_append_log { AppendWriterStanding, MemberWriterPolicy, HostCreatesThenSandboxWrites, WriterWindowReleased, AppendWriteAdmitted, AppendWriteRefused, append_host_create_admission }\nfn standing_shape() -> AppendWriterStanding { WriterWindowReleased {} }\nfn f(p: MemberWriterPolicy) -> Bool {\n  match append_host_create_admission(policy: p, standing: WriterWindowReleased {}, member_exists: false) {\n    AppendWriteAdmitted => true\n    AppendWriteRefused { refusal: _ } => false\n  }\n}\n"
 
-test fn the_accepted_host_create_route_compiles_clean() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: host_create_accepted_source), holds: fn(n) { n == 0 }))
-}
+test data the_accepted_host_create_route_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_total_row(source: host_create_accepted_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn a_standing_handed_to_the_host_create_admission_is_refused_at_compile() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_delta_verdict(
-    red: gunbc.compile_census_probe.total_blocking_census(source: host_create_with_standing_source),
-    control: gunbc.compile_census_probe.total_blocking_census(source: host_create_accepted_source),
-    holds: fn(n) { n >= 1 },
-  ))
-}
+test data a_standing_handed_to_the_host_create_admission_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta_row(hostile: host_create_with_standing_source, safe: host_create_accepted_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 
 data append_intent_accepted_source: String = "module probe_append_intent_ok\nimport std.types { Bool }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport std.durable_append_log { HostCreatesThenSandboxWrites, HostWriter, WriterWindowReleased, AppendWriteAdmitted, AppendWriteRefused, append_write_admission }\nfn principal() -> DurableHoldOwnerRef { \"worker\" as DurableHoldOwnerRef }\nfn f() -> Bool {\n  match append_write_admission(policy: HostCreatesThenSandboxWrites { principal: principal() }, writer: HostWriter {}, standing: WriterWindowReleased {}) {\n    AppendWriteAdmitted => true\n    AppendWriteRefused { refusal: _ } => false\n  }\n}\n"
 
 data append_intent_create_source: String = "module probe_append_intent_create\nimport std.types { Bool }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport std.durable_append_log { HostCreatesThenSandboxWrites, HostWriter, IntentCreateEmpty, WriterWindowReleased, AppendWriteAdmitted, AppendWriteRefused, append_write_admission }\nfn principal() -> DurableHoldOwnerRef { \"worker\" as DurableHoldOwnerRef }\nfn f() -> Bool {\n  match append_write_admission(policy: HostCreatesThenSandboxWrites { principal: principal() }, writer: HostWriter {}, intent: IntentCreateEmpty {}, standing: WriterWindowReleased {}) {\n    AppendWriteAdmitted => true\n    AppendWriteRefused { refusal: _ } => false\n  }\n}\n"
 
-test fn the_append_admission_takes_no_intent_and_constructs_clean() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: append_intent_accepted_source), holds: fn(n) { n == 0 }))
-}
+test data the_append_admission_takes_no_intent_and_constructs_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_total_row(source: append_intent_accepted_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test fn a_create_intent_handed_to_the_append_admission_does_not_construct() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_delta_verdict(
-    red: gunbc.compile_census_probe.total_blocking_census(source: append_intent_create_source),
-    control: gunbc.compile_census_probe.total_blocking_census(source: append_intent_accepted_source),
-    holds: fn(n) { n >= 1 },
-  ))
-}
-
-fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
-  gunbc.compile_census_probe.census_delta_verdict(red: gunbc.compile_census_probe.total_blocking_census(source: hostile), control: gunbc.compile_census_probe.total_blocking_census(source: safe), holds: holds)
-}
+test data a_create_intent_handed_to_the_append_admission_does_not_construct: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta_row(hostile: append_intent_create_source, safe: append_intent_accepted_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 
 data baseline_source: String = "module probe_append_log_baseline\nimport std.types { String }\nimport gunbc.roadmap.roadmap_attempt_state_store { AttemptState, AttemptWorkerLog, AttemptLaunchIdentity, attempt_state_write, attempt_state_read }\nfn f(s: AttemptState) -> String {\n  \"\"\n}\n"
 
@@ -218,20 +219,17 @@ data plain_member_write_source: String = "module probe_append_log_plain_write\ni
 
 data events_initializer_source: String = "module probe_append_log_events_initializer\nimport std.types { String }\nimport gunbc.roadmap.roadmap_attempt_state_store { AttemptState, AttemptWorkerLog, AttemptLaunchIdentity, attempt_state_write, attempt_state_read }\nimport gunbc.roadmap.roadmap_dispatch_actuator { dispatch_attempt_events_initialize_for_instance }\nfn f(s: AttemptState) -> String {\n  \"\"\n}\n"
 
-test fn a_log_member_cannot_be_written_through_the_generic_attempt_state_write() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: log_member_write_source, safe: baseline_source, holds: fn(n) { n >= 1 }))
-}
+test data a_log_member_cannot_be_written_through_the_generic_attempt_state_write: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta_row(hostile: log_member_write_source, safe: baseline_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 
-test fn a_plain_member_is_accepted_by_the_generic_attempt_state_write() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: plain_member_write_source, safe: baseline_source, holds: fn(n) { n == 0 }))
-}
+test data a_plain_member_is_accepted_by_the_generic_attempt_state_write: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta_row(hostile: plain_member_write_source, safe: baseline_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0)
 
-test fn the_raw_events_initializer_is_gone() -> std.process.ProcessExit {
-  gunbc.compile_census_probe.deleted_callable_route_is_gone(source: events_initializer_source, baseline: baseline_source, deleted_callable: "dispatch_attempt_events_initialize_for_instance")
-}
+test data the_raw_events_initializer_is_gone: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_is_gone(source: events_initializer_source, baseline: baseline_source, callable: "dispatch_attempt_events_initialize_for_instance")
 
-fn census_slot_mint_unclean(slot: gunbc.durable_append_log_store.AppendLogSlot) -> Bool {
-  match gunbc.durable_append_log_store.append_log_listing_verdict(slot: slot, listing: (std.optional.Present { value: [] })) {
+fn census_slot_mint_unclean(slot: gunbc.durable_append_log_store.AppendLogSlot) -> std.types.Bool {
+  match gunbc.durable_append_log_store.append_log_listing_verdict(slot: slot, listing: std.optional.Present { value: [] }) {
     gunbc.durable_append_log_store.ListingClean => false
     _ => true
   }
@@ -248,7 +246,7 @@ fn attempt_log_member_samples() -> std.types.List<gunbc.roadmap.roadmap_attempt_
   ]
 }
 
-test fn every_declared_log_member_slot_mints_clean_over_an_empty_listing() -> Bool {
+test fn every_declared_log_member_slot_mints_clean_over_an_empty_listing() -> std.types.Bool {
   match filter(
     map(attempt_log_member_samples(), m => gunbc.roadmap.roadmap_attempt_state_store.attempt_append_log_member_slot(member: m)),
     sl => census_slot_mint_unclean(slot: sl),
@@ -258,22 +256,22 @@ test fn every_declared_log_member_slot_mints_clean_over_an_empty_listing() -> Bo
   }
 }
 
-test fn the_head_count_is_the_length_of_the_returned_records() -> Bool {
-  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a", "b", "c"], settled: 6, tail: 0), standing: (std.durable_append_log.WriterWindowReleased {})) {
+test fn the_head_count_is_the_length_of_the_returned_records() -> std.types.Bool {
+  match std.durable_append_log.append_stream_readback(observed: obs(records: ["a", "b", "c"], settled: 6, tail: 0), standing: std.durable_append_log.WriterWindowReleased {}) {
     std.durable_append_log.AppendLogSettled { records: _, head: h } => h.record_count == 3
     _ => false
   }
 }
 
-test fn a_seen_writer_exit_completes_the_window() -> Bool {
-  match std.durable_append_log.append_window_completion(observed: (std.durable_append_log.WriterExitSeen { exit: (std.durable_append_log.WriterExitedClean {}) })) {
+test fn a_seen_writer_exit_completes_the_window() -> std.types.Bool {
+  match std.durable_append_log.append_window_completion(observed: std.durable_append_log.WriterExitSeen { exit: std.durable_append_log.WriterExitedClean {} }) {
     std.durable_exclusive_hold.SectionObservedComplete { observation: _ } => true
     _ => false
   }
 }
 
-test fn an_unseen_writer_exit_does_not_complete_the_window() -> Bool {
-  match std.durable_append_log.append_window_completion(observed: (std.durable_append_log.WriterExitUnseen { cause: "unit state unreadable" as std.types.NonEmptyStr })) {
+test fn an_unseen_writer_exit_does_not_complete_the_window() -> std.types.Bool {
+  match std.durable_append_log.append_window_completion(observed: std.durable_append_log.WriterExitUnseen { cause: "unit state unreadable" as std.types.NonEmptyStr }) {
     std.durable_exclusive_hold.SectionCompletionUnobservable { cause: _ } => true
     _ => false
   }
@@ -286,7 +284,7 @@ fn wire_slot_verdict(listing: std.types.List<String>) -> gunbc.durable_append_lo
   }
 }
 
-test fn an_in_place_member_with_its_own_file_present_mints_clean() -> Bool {
+test fn an_in_place_member_with_its_own_file_present_mints_clean() -> std.types.Bool {
   match wire_slot_verdict(listing: ["AttemptDirectoryWire"]) {
     std.optional.Present { value: gunbc.durable_append_log_store.ListingClean } => true
     _ => false

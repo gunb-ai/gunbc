@@ -29,7 +29,7 @@ type BeltExecOutcome
   | ExecFailed { program: String, exit_code: Int, stderr: String }
   | ExecRefused { program: String, reason: String }
 
-fn belt_dispatch_attempt_identity_mint_for_order(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, minted_at: String, order_id: std.types.NonEmptyStr) -> DispatchAttemptIdentity
+fn belt_dispatch_attempt_identity_mint_for_order(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, minted_at: String, order_id: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptIdentity
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_spawn_order_key"),
   ]
@@ -40,7 +40,7 @@ fn belt_dispatch_attempt_identity_mint_for_order(instance: gunbc.roadmap.roadmap
   }
 }
 
-fn belt_dispatch_attempt_identity_mint(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, minted_at: String) -> DispatchAttemptIdentity {
+fn belt_dispatch_attempt_identity_mint(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, minted_at: String) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptIdentity {
   match gunbc.roadmap.roadmap_attempt_identity_store_root.attempt_identity_store(instance: instance) {
     gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreUnready { detail } => gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptIdentityRefused { detail: detail }
     gunbc.roadmap.roadmap_attempt_identity_store_root.AttemptIdentityStoreReady { store } => gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_identity_mint(store: store, node_id: node_id, minted_at: minted_at)
@@ -879,7 +879,7 @@ fn belt_worktree_claim_before_add(instance: gunbc.roadmap.roadmap_dashboard_inst
             claim: gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_new(
               node_id: node_id, attempt_key: attempt_key,
               worktree_path: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as gunbc.planning.piece.MintedIdentity, attempt_key: attempt_key),
-              opened_at: now, launch_deadline: now + compute_pre_launch_ceiling_seconds))
+              opened_at: now, launch_deadline: now + gunbc.compute.attempt_lifecycle.compute_pre_launch_ceiling_seconds))
       }
   }
 }
@@ -895,7 +895,7 @@ fn belt_worktree_claim_for_restore(instance: gunbc.roadmap.roadmap_dashboard_ins
           let path = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(instance: instance, node_id: node_id as gunbc.planning.piece.MintedIdentity, attempt_key: attempt_key)
           let reopened = gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_new(
             node_id: node_id, attempt_key: attempt_key, worktree_path: path,
-            opened_at: now, launch_deadline: now + compute_pre_launch_ceiling_seconds)
+            opened_at: now, launch_deadline: now + gunbc.compute.attempt_lifecycle.compute_pre_launch_ceiling_seconds)
           match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_read(claims: claims, reference: reference) {
             gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimAbsent =>
               gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_record_before_add(claims: claims, claim: reopened)
@@ -4117,7 +4117,7 @@ type AttemptDirectoryReading
   | AttemptDirectoryUnreadable { detail: String }
   | AttemptDirectoryEntries { entries: String }
 
-fn belt_attempt_read_directory(store: AttemptState, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateDirectory) -> AttemptDirectoryReading {
+fn belt_attempt_read_directory(store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateDirectory) -> AttemptDirectoryReading {
   match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_presence(store: store, directory: directory) {
     extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => AttemptDirectoryAbsent
     extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause } => AttemptDirectoryUnreadable { detail: cause }
@@ -4131,7 +4131,7 @@ fn belt_attempt_read_directory(store: AttemptState, directory: gunbc.roadmap.roa
   }
 }
 
-fn belt_attempt_verdict_reading(store: AttemptState, name: String, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateMember) -> AttemptVerdictFileReading {
+fn belt_attempt_verdict_reading(store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState, name: String, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateMember) -> AttemptVerdictFileReading {
   match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_observe(store: store, member: member) {
     extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => AttemptVerdictFileAbsent
     extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } =>
@@ -4248,7 +4248,7 @@ fn belt_attempt_change_standing_word(k: BeltCommitOutcomeKind) -> std.types.NonE
   }
 }
 
-fn belt_attempt_change_standing(store: AttemptState, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.worker_lifecycle.AttemptOutcomeStanding {
+fn belt_attempt_change_standing(store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.worker_lifecycle.AttemptOutcomeStanding {
   match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_observe(store: store, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptCommitOutcomeLast) {
     extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) =>
       gunbc.worker_lifecycle.OutcomeUnrecorded {
@@ -4263,7 +4263,7 @@ fn belt_attempt_change_standing(store: AttemptState, node_id: gunbc.planning.pie
   }
 }
 
-fn belt_attempt_audit_standing(store: AttemptState) -> gunbc.worker_lifecycle.AttemptOutcomeStanding {
+fn belt_attempt_audit_standing(store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState) -> gunbc.worker_lifecycle.AttemptOutcomeStanding {
   match belt_attempt_read_directory(store: store, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryAudit) {
     AttemptDirectoryAbsent =>
       gunbc.worker_lifecycle.OutcomeUnrecorded { reason: "no audit verdict is recorded for this attempt" as std.types.NonEmptyStr }
@@ -4282,7 +4282,7 @@ fn belt_attempt_audit_standing(store: AttemptState) -> gunbc.worker_lifecycle.At
   }
 }
 
-fn belt_attempt_review_standing(store: AttemptState) -> gunbc.worker_lifecycle.AttemptOutcomeStanding {
+fn belt_attempt_review_standing(store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState) -> gunbc.worker_lifecycle.AttemptOutcomeStanding {
   match belt_attempt_read_directory(store: store, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryReview) {
     AttemptDirectoryAbsent =>
       gunbc.worker_lifecycle.OutcomeUnrecorded { reason: "no review verdict is recorded for this attempt" as std.types.NonEmptyStr }
@@ -4306,7 +4306,7 @@ type AttemptRecordedHead
   | AttemptHeadUnrecorded { reason: String }
   | AttemptHeadUnreadable { cause: String }
 
-fn belt_attempt_recorded_head(store: AttemptState, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> AttemptRecordedHead {
+fn belt_attempt_recorded_head(store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> AttemptRecordedHead {
   match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_observe(store: store, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptCommitOutcomeLast) {
     extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) =>
       AttemptHeadUnrecorded {
@@ -4339,7 +4339,7 @@ fn belt_attempt_recorded_head(store: AttemptState, node_id: gunbc.planning.piece
 }
 
 fn belt_attempt_publication_subject(
-  store: AttemptState,
+  store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState,
   node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
   branch: String,
@@ -4361,7 +4361,7 @@ fn belt_attempt_publication_subject(
 }
 
 fn belt_attempt_publication_source(
-  store: AttemptState,
+  store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
 ) -> gunbc.roadmap.roadmap_publish.PublicationReceiptSource {
   match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_observe(
@@ -4378,7 +4378,7 @@ fn belt_attempt_publication_source(
 }
 
 fn belt_attempt_publication_standing(
-  store: AttemptState,
+  store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState,
   subject_observation: gunbc.roadmap.roadmap_publish.PublicationSubjectObservation,
 ) -> gunbc.worker_lifecycle.AttemptOutcomeStanding {
   match belt_attempt_read_directory(store: store, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryPublication) {
@@ -6445,10 +6445,10 @@ fn belt_scm_stage_base_tree(
   }
 }
 
-type BeltZipIndexAcc { i: Int, m: Map<String, AuthoredSourceObjectRef> }
+type BeltZipIndexAcc { i: Int, m: Map<String, gunbc.scm.object_store.AuthoredSourceObjectRef> }
 type BeltZipAcc { i: Int, entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry> }
 
-fn belt_scm_entries_zip(paths: std.types.List<std.types.NonEmptyStr>, sources: std.types.List<AuthoredSourceObjectRef>) -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
+fn belt_scm_entries_zip(paths: std.types.List<std.types.NonEmptyStr>, sources: std.types.List<gunbc.scm.object_store.AuthoredSourceObjectRef>) -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
   let by_index = fold(
     sources,
     init: BeltZipIndexAcc { i: 0, m: empty_map() },
@@ -8062,8 +8062,8 @@ fn git_target_generation_observation_of(outcome: BeltExecOutcome) -> gunbc.git_d
 fn git_merge_base_observation_of(
   outcome: BeltExecOutcome,
   target: std.types.GitRef,
-  target_generation: GitObjectId,
-  head: GitObjectId,
+  target_generation: extdeps.git.object_store.GitObjectId,
+  head: extdeps.git.object_store.GitObjectId,
 ) -> gunbc.git_diff_change_window.GitMergeBaseObservation {
   match outcome {
     ExecOk { stdout } =>
@@ -8943,7 +8943,7 @@ fn belt_run_claim_through_compute(
     }
     let ending = gunbc.compute.work_provider_local.provide_result_ending(r: result)
     let record = gunbc.compute.work_provider_local.provide_result_host_record(r: result)
-    let run_exit = match gunbc.compute.work_request.work_ending_decode(word: ending) { Present { value: e } => match e { gunbc.compute.work_request.WorkEndedSucceeded => 0  gunbc.compute.work_request.WorkEndedFailed => 1  gunbc.compute.work_request.WorkEndedRefusedByInfrastructure => 1  gunbc.compute.work_request.WorkEndedCancelled => 1  gunbc.compute.work_request.WorkEndedOutputMismatch => 1  gunbc.compute.work_request.WorkEndedLeaseExpired => 1 }  Absent => 1 }
+    let run_exit = match gunbc.compute.work_request.work_ending_decode(word: ending) { Present { value: e } => match e { gunbc.compute.work_ending.WorkEndedSucceeded => 0  gunbc.compute.work_ending.WorkEndedFailed => 1  gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure => 1  gunbc.compute.work_ending.WorkEndedCancelled => 1  gunbc.compute.work_ending.WorkEndedOutputMismatch => 1  gunbc.compute.work_ending.WorkEndedLeaseExpired => 1 }  Absent => 1 }
     let refusal = gunbc.compute.work_request.provider_refusal_observation(document: document)
     let run_output = belt_claim_run_output(document: document)
     let claim_evidence = belt_claim_run_evidence_of(
@@ -8985,7 +8985,7 @@ fn belt_run_claim_through_compute(
       match gunbc.compute.work_request.work_ending_decode(word: ending) {
         Present { value: e } =>
           match e {
-            gunbc.compute.work_request.WorkEndedSucceeded =>
+            gunbc.compute.work_ending.WorkEndedSucceeded =>
               if belt_covered_claims_all_passed_output(covered: covered, output: run_output) {
                 BeltValidationRun {
                   executed: claim_population,
@@ -9000,27 +9000,27 @@ fn belt_run_claim_through_compute(
                   verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: wire, exit_code: 1, detail: document },
                 }
               }
-            gunbc.compute.work_request.WorkEndedFailed =>
+            gunbc.compute.work_ending.WorkEndedFailed =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: wire, exit_code: 1, detail: document },
               }
-            gunbc.compute.work_request.WorkEndedRefusedByInfrastructure =>
+            gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: e, document: document) },
               }
-            gunbc.compute.work_request.WorkEndedCancelled =>
+            gunbc.compute.work_ending.WorkEndedCancelled =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: e, document: document) },
               }
-            gunbc.compute.work_request.WorkEndedOutputMismatch =>
+            gunbc.compute.work_ending.WorkEndedOutputMismatch =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: e, document: document) },
               }
-            gunbc.compute.work_request.WorkEndedLeaseExpired =>
+            gunbc.compute.work_ending.WorkEndedLeaseExpired =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: e, document: document) },
@@ -9170,8 +9170,8 @@ fn belt_verify_retry_ledger_write(
   receipt_basename: String,
   ordinal: Int,
   cause: String,
-  onwritten: BeltVerificationDecision,
-) -> BeltVerificationDecision {
+  onwritten: gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDecision,
+) -> gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDecision {
   match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_open(instance: instance, node: node_id as String, attempt_key: attempt_key) {
     gunbc.roadmap.roadmap_attempt_state_store.AttemptStateUnready { detail } =>
       gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: join(["the refused-retry ledger could not be opened, so the decision is not made unrecorded: ", detail], "") }
@@ -9198,8 +9198,8 @@ fn belt_verify_retry_gate(
   progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress,
   receipt_basename: String,
   source: gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptSource,
-  decision: BeltVerificationDecision,
-) -> BeltVerificationDecision {
+  decision: gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDecision,
+) -> gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDecision {
   match decision {
     gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } => {
       let node_id = progress.node_id as gunbc.planning.piece.MintedIdentity
@@ -9235,7 +9235,7 @@ fn belt_verify_decision_in_mode(
   receipt_basename: String,
   expected: gunbc.roadmap.roadmap_verification_receipt.VerificationSubject,
   source: gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptSource,
-) -> BeltVerificationDecision {
+) -> gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDecision {
   match mode {
     VerifyAsBelt =>
       belt_verify_retry_gate(
@@ -9947,7 +9947,7 @@ fn belt_verify_one_gate(observation: VerifyOneReceiptObservation) -> VerifyOneGa
   }
 }
 
-fn belt_verify_one_receipt_observation_of(evidence: VerificationFileEvidence) -> VerifyOneReceiptObservation {
+fn belt_verify_one_receipt_observation_of(evidence: gunbc.roadmap.roadmap_verification_receipt.VerificationFileEvidence) -> VerifyOneReceiptObservation {
   match evidence {
     gunbc.roadmap.roadmap_verification_receipt.VerificationFileAbsent => VerifyOneReceiptAbsent
     gunbc.roadmap.roadmap_verification_receipt.VerificationFileUnreadable { reason } => VerifyOneReceiptUnreadable { reason: reason }
@@ -10971,7 +10971,7 @@ fn belt_item_named(items: BeltItemsByIdentity, node_id: gunbc.planning.piece.Min
     BeltItemsUnindexed { detail } =>
       BeltItemUnnamed { detail: join(["the plan that names the attempt's item could not be read: ", detail], "") }
     BeltItemsIndexed { by_identity } =>
-      match map_lookup(m: by_identity, key: node_id as String) {
+      match std.algebra.map_lookup(m: by_identity, key: node_id as String) {
         Absent => BeltItemUnnamed { detail: join(["no declared item carries the attempt's identity ", node_id as String], "") }
         Present { value: item } => BeltItemNamed { node: item.node }
       }
@@ -10982,7 +10982,7 @@ fn belt_attempt_lineage_terminal_read(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   items: BeltItemsByIdentity,
   node_id: gunbc.planning.piece.MintedIdentity,
-  history: RoadmapAcceptanceEventHistoryLoad,
+  history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad,
 ) -> gunbc.roadmap.roadmap_node_terminality.BeltNodeLineageTerminal {
   match belt_item_named(items: items, node_id: node_id) {
     BeltItemUnnamed { detail } => gunbc.roadmap.roadmap_node_terminality.LineageTerminalUnreadable { reason: detail }
@@ -10993,7 +10993,7 @@ fn belt_attempt_lineage_terminal_read(
 fn belt_node_launch_refusal(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node_id: gunbc.roadmap.roadmap_model.RoadmapNodeId,
-  history: RoadmapAcceptanceEventHistoryLoad,
+  history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad,
 ) -> gunbc.roadmap.roadmap_launch_admission.LaunchRefusal? {
   match gunbc.roadmap.roadmap_node_terminality.belt_node_lineage_terminal_read(instance: instance, node_id: node_id, history: history) {
     gunbc.roadmap.roadmap_node_terminality.LineageTerminal { why } =>
@@ -12598,7 +12598,7 @@ fn belt_review_plan_for_head(
   }
 }
 
-fn belt_review_round_for_head(store: AttemptState, head: String) -> ReviewRoundReading {
+fn belt_review_round_for_head(store: gunbc.roadmap.roadmap_attempt_state_store.AttemptState, head: String) -> ReviewRoundReading {
   match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_list(store: store, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryReview) {
     gunbc.roadmap.roadmap_attempt_state_store.AttemptStateListingUnreadable { detail } => ReviewRoundUnreadable { detail: detail }
     gunbc.roadmap.roadmap_attempt_state_store.AttemptStateListingRead { entries } =>
@@ -14291,217 +14291,6 @@ fn belt_path_parent_dir(path: String) -> String {
   join(acc.segments, "/")
 }
 
-fn belt_publish_realize(
-  git_program: String,
-  install_program: String,
-  worktree: String,
-  files: std.types.List<gunbc.scm.checkout.RecoveredSourceFile>,
-  deletes: std.types.List<std.types.NonEmptyStr>,
-) -> BeltScmCapture {
-  match belt_publish_realize_deletes(git_program: git_program, worktree: worktree, deletes: deletes) {
-    ScmCaptureRefused { detail } => ScmCaptureRefused { detail: detail }
-    ScmCapturePoisoned { detail } => ScmCapturePoisoned { detail: detail }
-    ScmCandidateCaptured { repository_path: _, commit_ordinal: _, commit_root_locator: _ } =>
-      match belt_publish_realize_parents(install_program: install_program, worktree: worktree, files: files) {
-        ScmCaptureRefused { detail } => ScmCaptureRefused { detail: detail }
-        ScmCapturePoisoned { detail } => ScmCapturePoisoned { detail: detail }
-        ScmCandidateCaptured { repository_path: _, commit_ordinal: _, commit_root_locator: _ } =>
-          belt_publish_realize_writes(worktree: worktree, files: files)
-      }
-  }
-}
-
-fn belt_publish_realize_deletes(git_program: String, worktree: String, deletes: std.types.List<std.types.NonEmptyStr>) -> BeltScmCapture {
-  if count(deletes) == 0 {
-    ScmCandidateCaptured { repository_path: "", commit_ordinal: 0, commit_root_locator: "" }
-  } else {
-    match belt_exec(
-      cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: git_program, args: concat(["rm", "-q", "--"], map(deletes, d => extdeps.git.git_pathspec_literal(path: d as String)))),
-      workdir: worktree,
-    ) {
-      ExecFailed { program, exit_code, stderr } =>
-        ScmCaptureRefused {
-          detail: belt_commit_exec_detail(step: "publish-deletes", outcome: ExecFailed { program: program, exit_code: exit_code, stderr: stderr }),
-        }
-      ExecRefused { program, reason } =>
-        ScmCaptureRefused { detail: belt_commit_exec_detail(step: "publish-deletes", outcome: ExecRefused { program: program, reason: reason }) }
-      ExecOk { stdout: _ } => ScmCandidateCaptured { repository_path: "", commit_ordinal: 0, commit_root_locator: "" }
-    }
-  }
-}
-
-fn belt_publish_realize_parents(install_program: String, worktree: String, files: std.types.List<gunbc.scm.checkout.RecoveredSourceFile>) -> BeltScmCapture {
-  let dirs = std.list.distinct_by_key(
-    xs: files
-      |> map(f => belt_path_parent_dir(path: f.path as String))
-      |> filter(d => d != ""),
-    key: d => d,
-  )
-  if count(dirs) == 0 {
-    ScmCandidateCaptured { repository_path: "", commit_ordinal: 0, commit_root_locator: "" }
-  } else {
-    match belt_exec(cmd: gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(program: install_program, args: concat(["-d", "-m", "0700"], dirs)), workdir: worktree) {
-      ExecFailed { program, exit_code, stderr } =>
-        ScmCaptureRefused {
-          detail: belt_commit_exec_detail(step: "materialize-directories", outcome: ExecFailed { program: program, exit_code: exit_code, stderr: stderr }),
-        }
-      ExecRefused { program, reason } =>
-        ScmCaptureRefused {
-          detail: belt_commit_exec_detail(step: "materialize-directories", outcome: ExecRefused { program: program, reason: reason }),
-        }
-      ExecOk { stdout: _ } => ScmCandidateCaptured { repository_path: "", commit_ordinal: 0, commit_root_locator: "" }
-    }
-  }
-}
-
-fn belt_publish_realize_writes(worktree: String, files: std.types.List<gunbc.scm.checkout.RecoveredSourceFile>) -> BeltScmCapture {
-  fold(
-    files,
-    init: ScmCandidateCaptured { repository_path: "", commit_ordinal: 0, commit_root_locator: "" },
-    f: (acc, f) =>
-      match acc {
-        ScmCaptureRefused { detail: _ } => acc
-        ScmCapturePoisoned { detail: _ } => acc
-        ScmCandidateCaptured { repository_path: _, commit_ordinal: _, commit_root_locator: _ } => {
-          let write = extdeps.filesystem.filesystem_io.Filesystem.Write(
-            path: join([worktree, "/", f.path as String], ""),
-            content: match f.content {
-              gunbc.scm.object_store.AuthoredSourceEmpty => ""
-              gunbc.scm.object_store.AuthoredSourceText(t) => t as String
-            },
-          )
-          if write.success {
-            acc
-          } else {
-            ScmCaptureRefused {
-              detail: join(["the integration head's ", f.path as String, " could not be materialized: ", write.error], ""),
-            }
-          }
-        }
-      },
-  )
-}
-
-type BeltPublishChange
-  = PublishBind { entry: gunbc.scm.object_store.CorpusManifestEntry }
-  | PublishDelete { path: std.types.NonEmptyStr }
-
-fn belt_publish_plan(head: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>, root: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> std.types.List<BeltPublishChange> {
-  let base_bound = path_unique_of_record_entries(entries: root)
-  let head_bound = path_unique_of_record_entries(entries: head)
-  concat(
-    head
-      |> filter(e => match map_get(base_bound, key: e.path) {
-        Absent => true
-        Present { value: held } => !gunbc.scm.object_store.object_id_eq(left: held.source.locator, right: e.source.locator)
-      })
-      |> map(e => PublishBind { entry: e }),
-    root
-      |> filter(e => match map_get(head_bound, key: e.path) {
-        Absent => true
-        Present { value: _ } => false
-      })
-      |> map(e => PublishDelete { path: e.path }),
-  )
-}
-
-fn path_unique_of_record_entries(entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> Map<std.types.NonEmptyStr, gunbc.scm.object_store.CorpusManifestEntry> {
-  fold(entries, init: empty_map(), f: (m, e) => map_insert(m, e.path, e))
-}
-
-fn belt_publish_binds(plan: std.types.List<BeltPublishChange>) -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
-  plan |> flat_map(c => match c {
-    PublishBind { entry } => [entry]
-    PublishDelete { path: _ } => []
-  })
-}
-
-fn belt_publish_deletes(plan: std.types.List<BeltPublishChange>) -> std.types.List<std.types.NonEmptyStr> {
-  plan |> flat_map(c => match c {
-    PublishBind { entry: _ } => []
-    PublishDelete { path } => [path]
-  })
-}
-
-fn belt_publish_apply(base: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>, plan: std.types.List<BeltPublishChange>) -> std.types.List<String> {
-  let applied = fold(plan, init: fold(base, init: empty_map(), f: (m, e) => map_insert(m, e.path as String, gunbc.scm.object_table_json.object_id_key(identity: e.source.locator))), f: (m, c) =>
-    match c {
-      PublishBind { entry } => map_insert(m, entry.path as String, gunbc.scm.object_table_json.object_id_key(identity: entry.source.locator))
-      PublishDelete { path } => map_without(m: m, key: path as String)
-    })
-  sort_by(map_keys(applied), k => k) |> map(k => join([k, "=", match map_get(applied, key: k) { Present { value: d } => d Absent => "" }], ""))
-}
-
-fn map_without(m: Map<String, String>, key: String) -> Map<String, String> {
-  fold(map_keys(m), init: empty_map(), f: (acc, k) =>
-    if k == key { acc } else {
-      match map_get(m, key: k) {
-        Present { value: v } => map_insert(acc, k, v)
-        Absent => acc
-      }
-    })
-}
-
-fn belt_publish_tree_of(entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> std.types.List<String> {
-  sort_by(entries, e => e.path as String) |> map(e => join([e.path as String, "=", gunbc.scm.object_table_json.object_id_key(identity: e.source.locator)], ""))
-}
-
-type BeltPublishBase {
-  commit: gunbc.scm.repository_envelope.RepositoryCommit
-  sha: String
-}
-
-type BeltPublishBaseDerivation
-  = PublishBaseDerived { base: BeltPublishBase }
-  | PublishBaseUnderivable { detail: String }
-
-type BeltPublishBaseAcc {
-  typed: std.types.List<gunbc.scm.ancestry.RepositoryCommitRef>
-  refused: String?
-}
-
-fn belt_publish_base(commits: std.types.List<gunbc.scm.repository_envelope.RepositoryCommit>, head: gunbc.scm.ancestry.RepositoryCommitRef) -> BeltPublishBaseDerivation {
-  match belt_line_integrated_sources(commits: commits, head: head) {
-    LineSourcesUnreadable { detail } => PublishBaseUnderivable { detail: detail }
-    LineSourcesRead { sources } => {
-      let lines = concat([head], map(belt_line_live_sources(sources: sources), l => l.source.reference))
-      let acc = fold(lines, init: BeltPublishBaseAcc { typed: [], refused: none }, f: (acc, at) =>
-        match acc.refused {
-          Present { value: _ } => acc
-          Absent =>
-            match gunbc.scm.repository_envelope.line_intake(commits: commits, head: at) {
-              gunbc.scm.repository_envelope.LineIntakeAt { commit, revision: _ } => BeltPublishBaseAcc { typed: concat([commit], acc.typed), refused: none }
-              gunbc.scm.repository_envelope.LineIntakeUnrecorded { commit: _ } => BeltPublishBaseAcc { typed: acc.typed, refused: Present { value: join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: at.identity)), " is on a line that predates typed base records and has not been converted (belt_scm_intake_convert_cli)"], "") } }
-              gunbc.scm.repository_envelope.LineIntakeAbsent => BeltPublishBaseAcc { typed: acc.typed, refused: Present { value: join(["commit ", to_string(std.minted_identity.minted_id_ordinal(id: at.identity)), " is on no base line"], "") } }
-              gunbc.scm.repository_envelope.LineIntakeUnreadable { at: u } => BeltPublishBaseAcc { typed: acc.typed, refused: Present { value: join(["the ancestry of commit ", to_string(std.minted_identity.minted_id_ordinal(id: u.identity)), " cannot be read"], "") } }
-            }
-        })
-      match acc.refused {
-        Present { value: detail } => PublishBaseUnderivable { detail: detail }
-        Absent =>
-          match (sort_by(acc.typed, r => 0 - belt_line_depth(commits: commits, at: r))).first() {
-            Absent => PublishBaseUnderivable { detail: "the head's line records no base" }
-            Present { value: deepest } =>
-              match gunbc.scm.repository_envelope.commit_at_reference(commits: commits, reference: deepest) {
-                Absent => PublishBaseUnderivable { detail: "the publish base is not a commit of its own envelope, which is envelope damage" }
-                Present { value: base_commit } =>
-                  PublishBaseDerived { base: BeltPublishBase { commit: base_commit, sha: belt_line_revision_sha(commits: commits, at: deepest) } }
-              }
-          }
-      }
-    }
-  }
-}
-
-fn belt_line_depth(commits: std.types.List<gunbc.scm.repository_envelope.RepositoryCommit>, at: gunbc.scm.ancestry.RepositoryCommitRef) -> Int {
-  match gunbc.scm.ancestry.ancestry_walk(start: at, history: gunbc.scm.repository_envelope.repository_history(commits: commits)) {
-    gunbc.scm.ancestry.AncestryTraced { chain } => count(chain)
-    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => 0
-    gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => 0
-    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => 0
-  }
-}
-
 type BeltPublicationAsk
   = BeltPublicationAsked { standing: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding }
   | BeltPublicationWithheld { withheld: gunbc.roadmap.roadmap_spawn_mode.WorkWithheld }
@@ -15991,7 +15780,7 @@ fn belt_exit_entry_name_is_plain(entry: String) -> Bool {
   string_length(s: entry) > 0 && entry != "." && entry != ".." && !std.algebra.string_contains(s: entry, pattern: "/") && !std.algebra.string_contains(s: entry, pattern: "\n")
 }
 
-fn belt_exit_stall_clear_target(root: String, held: SpoolStallRead, entry: String) -> BeltExitClearTarget {
+fn belt_exit_stall_clear_target(root: String, held: gunbc.roadmap.spool_stall.SpoolStallRead, entry: String) -> BeltExitClearTarget {
   match held {
     gunbc.roadmap.spool_stall.SpoolStallNone => BeltExitClearTargetRefused { reason: "no stall record: the exit drain is not stalled, so there is nothing to clear" }
     gunbc.roadmap.spool_stall.SpoolStallUnreadable { reason } => BeltExitClearTargetRefused { reason: join(["the stall record is unreadable: ", reason], "") }

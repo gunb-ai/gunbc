@@ -2,9 +2,9 @@ module test.claim.compute.restricted_compile_transfer_wet_witness
 
 
 fn w_socket_absent(stage: String) -> Bool {
-  match gunbc.compute.work_provider_local.compute_exec(program: "/usr/bin/test", workdir: stage, args: ["!", "-e", gunbc.compute.restricted_compile_units.restricted_compile_socket_path as String]) {
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/test", workdir: stage, args: ["!", "-e", gunbc.compute.restricted_compile_units.restricted_compile_socket_path as String]) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
@@ -22,7 +22,7 @@ test fn a_transfer_rendered_for_the_real_route_reads_an_absent_build_socket_as_n
   let answer = concat(stage, "/answer")
   let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: archive, content: "request")
   let absent = w_socket_absent(stage: stage)
-  let held = wrote.success && absent && match gunbc.compute.restricted_compile_units.restricted_compile_transfer_command(unit: w_unit_of(stage: stage), archive: archive as std.types.NonEmptyStr, answer: answer as std.types.NonEmptyStr, answer_bound: 1048576, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: 60) {
+  let held = wrote.success && absent && match gunbc.compute.restricted_compile_units.restricted_compile_transfer_command(unit: w_unit_of(stage: stage), connection: gunbc.compute.restricted_compile_units.OperationConnection, archive: archive as std.types.NonEmptyStr, answer: answer as std.types.NonEmptyStr, answer_bound: 1048576, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: 60) {
     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
     extdeps.systemd.systemd_run.SystemdRunCommandReady { command } => {
       let exchange = gunbc.compute.restricted_compile_serve.restricted_compile_transfer_exchange(words: extdeps.exec.command.argv_words(command: command), scratch: stage, answer: answer)

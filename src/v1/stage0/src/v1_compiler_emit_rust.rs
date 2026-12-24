@@ -13,6 +13,7 @@ use self::GeneratedFragmentSource::*;
 use self::HostOptionArmReading::*;
 use self::IterOwnedReceiverCloneDisposition::*;
 use self::NativeIngressArgumentKind::*;
+use self::NativeIngressDescriptorBodyReading::*;
 use self::NativeIngressParameterReading::*;
 use self::NativeIngressRefReading::*;
 use self::NativeIngressRequestParameterReading::*;
@@ -54,6 +55,10 @@ pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision
 pub use crate::std_compiler_entry::NativeEffectDenominator;
 use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
+use crate::std_generated_provider::GeneratedProviderCause::*;
+pub use crate::std_generated_provider::{
+    GeneratedProviderCause, GeneratedProviderDemand, GeneratedProviderSite,
+};
 pub use crate::std_induction::SubValueRelation;
 use crate::std_induction::SubValueRelation::*;
 pub use crate::std_literal_elaboration::LiteralSourceKind;
@@ -92,7 +97,7 @@ pub use crate::v1_compiler_emit::{
     FileVerb, InterpPart, NativeEffectDeclSite, NativeEffectRealizationAdmission,
     ShellEmissionRefusal, ShellResultChannel, ShellResultField, TcoFrame,
 };
-pub use crate::v1_compiler_emit_core_support::{EmitResult, TestProjection};
+pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
 pub use crate::v1_compiler_infer::InferScope;
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::*;
 use crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::*;
@@ -6521,10 +6526,13 @@ pub fn collect_phantom_zst_markers(
     Rc::new({ let mut __result = Vec::new(); for item in items.iter().cloned() { if ((crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()) && (item.connective.clone() == Connective::Disj)) && { let mut __all = true; for c in item.children.clone().iter().cloned() { if !(((c.children.clone().len() as i64) == 0)) { __all = false; break; } } __all }) { __result.push(item); } } __result }).iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<PhantomZstMarker>>>, item: Rc<Node>| item.children.clone().iter().cloned().fold(acc, |inner: Rc<Vec<Rc<PhantomZstMarker>>>, child: Rc<crate::v1_std_core::Node>| if ((child.children.clone().len() as i64) == 0) {
         {
             let vname = crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone());
-if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
+if (vname.clone() == crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone())) {
                 inner.clone()
             } else {
-                match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
+                if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_marker_name(m.clone()) == vname.clone()) { __found = true; break; } } __found } {
+                    inner.clone()
+                } else {
+                    match (*phantom_marker_decision(item.clone(), child.clone(), vname.clone(), env.clone(), emit_info.clone())).clone() {
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerOwed { indexed: indexed, .. } => v1_rt::concat(inner.clone(), Rc::new(vec![Rc::new(PhantomZstMarker::PhantomZstMarkerOwed {
     name: vname.clone(),
     indexed: indexed.clone(),
@@ -6536,6 +6544,7 @@ if { let mut __found = false; for m in inner.iter().cloned() { if (phantom_zst_m
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerArmDenotesDeclaration => inner.clone(),
     crate::v1_compiler_emit_rust::PhantomMarkerDecision::PhantomMarkerNotDemanded => inner.clone(),
 }
+                }
             }
 }
     } else {
@@ -6562,6 +6571,55 @@ pub fn phantom_zst_marker_owed_names(markers: Rc<Vec<Rc<PhantomZstMarker>>>) -> 
         }
         __result
     })
+}
+
+pub fn emitted_carrier_bindings(
+    typed: Rc<ResolvedGraph>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>> {
+    typed.modules.clone().iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>(),
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>>,
+         tm: Rc<crate::v1_compiler_infer_items::TypedModule>| {
+            let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
+            let module_name = crate::v1_compiler_infer_env::authored_name(
+                scope.type_env.clone(),
+                tm.module.clone(),
+            );
+            let carriers = Rc::new({
+                let mut __result = Vec::new();
+                for name in Rc::new({
+                    let mut __result = Vec::new();
+                    for m in collect_phantom_zst_markers(
+                        tm.items.clone(),
+                        scope.type_env.clone(),
+                        emit_info.clone(),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend((*phantom_zst_marker_owed_name(m.clone())).iter().cloned());
+                    }
+                    __result
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(Rc::new(
+                        crate::v1_compiler_emit_core_support::EmittedCarrierBinding {
+                            symbol: name.clone(),
+                            identity: v1_rt::concat(
+                                "phantom zst marker ".to_string(),
+                                name.clone(),
+                            ),
+                        },
+                    ));
+                }
+                __result
+            });
+            v1_rt::rc_map_insert(acc, module_name.clone(), carriers.clone())
+        },
+    )
 }
 
 pub fn rust_phantom_zst_marker_item(marker: Rc<PhantomZstMarker>) -> String {
@@ -7711,6 +7769,7 @@ pub fn emit_rust_selected(
         let symbol_collisions =
             crate::v1_compiler_emit_core_support::emitted_symbol_collision_diagnostics(
                 typed.clone(),
+                emitted_carrier_bindings(typed.clone(), emit_info.clone()),
             );
         if ((symbol_collisions.clone().len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
@@ -10602,7 +10661,7 @@ pub fn rust_identifier_tokens(s: String) -> Rc<Vec<String>> {
                     "\t".to_string(),
                     " ".to_string(),
                 ),
-                "\x0d".to_string(),
+                "\r".to_string(),
                 " ".to_string(),
             ),
             "*".to_string(),
@@ -41648,13 +41707,24 @@ pub fn rust_operand_alias_or_refinement_continue(
                     Some(crate::v1_std_core::InferredNode::Resolved { node: r, .. }) => r.clone(),
                     _ => rt.clone(),
                 };
+                let reference_resolves_to_declaration =
+                    match rt.inferred.clone().as_deref().cloned() {
+                        Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => true,
+                        _ => false,
+                    };
                 if crate::v1_compiler_emit_core_support::is_type_alias_item(
                     decl.clone(),
                     scope.type_env.source_indices.clone(),
                 ) {
                     Some(crate::v1_compiler_infer_types::resolved_type(decl.clone()))
                 } else {
-                    std::option::Option::None
+                    if (reference_resolves_to_declaration.clone()
+                        && crate::v1_compiler_infer::is_where_refinement_type(decl.clone()))
+                    {
+                        Some(decl.clone())
+                    } else {
+                        std::option::Option::None
+                    }
                 }
             }
         }
@@ -50185,6 +50255,9 @@ pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String)
             Some(_) => emit_candidate_host_boundary_delegation(sub.clone(), method.clone()),
             std::option::Option::None => match method.clone().as_str() {
                 "retained_host_kernel" => emit_candidate_compile_host_method(params.clone()),
+                "invoke_bound_target_producer" => {
+                    emit_candidate_invoke_bound_host_method(sub.clone(), method.clone())
+                }
                 _ => emit_candidate_refusal_host_method(
                     method.clone(),
                     params.clone(),
@@ -50361,11 +50434,7 @@ pub fn cli_dispatch_host_boundary_template(method: String) -> Option<String> {
                 if (method.clone() == "build_slice_identity_verb".to_string()) {
                     Some("identity_verb".to_string())
                 } else {
-                    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-                        Some("test_producer".to_string())
-                    } else {
-                        std::option::Option::None
-                    }
+                    std::option::Option::None
                 }
             }
         }
@@ -50386,15 +50455,11 @@ pub fn emit_host_boundary_function(
             if (template.clone() == "identity_verb".to_string()) {
                 emit_identity_verb_host_boundary_function(sub.clone(), method.clone())
             } else {
-                if (template.clone() == "test_producer".to_string()) {
-                    emit_test_producer_host_boundary_function(sub.clone(), method.clone())
-                } else {
-                    v1_rt::concat(
-                        "compile_error!(\"REFUSED: host boundary template has no renderer: "
-                            .to_string(),
-                        v1_rt::concat(template.clone(), "\");\n".to_string()),
-                    )
-                }
+                v1_rt::concat(
+                    "compile_error!(\"REFUSED: host boundary template has no renderer: "
+                        .to_string(),
+                    v1_rt::concat(template.clone(), "\");\n".to_string()),
+                )
             }
         }
     }
@@ -50410,68 +50475,26 @@ pub fn run_verb_host_body_argument_slots() -> Rc<Vec<String>> {
     ])
 }
 
-pub fn host_body_argument_text(ty: String, field: String, passing: String) -> String {
-    if ((passing.clone() == "by_reference".to_string())
-        && (ty.clone() == "Vec<String>".to_string()))
-    {
+pub fn run_verb_host_body_argument_text(ty: String, field: String) -> String {
+    if (ty.clone() == "Vec<String>".to_string()) {
         v1_rt::concat(
             "        &".to_string(),
             v1_rt::concat(field.clone(), ",\n".to_string()),
         )
     } else {
-        if ((passing.clone() == "by_reference".to_string())
-            && (ty.clone() == "Option<String>".to_string()))
-        {
+        if (ty.clone() == "Option<String>".to_string()) {
             v1_rt::concat(
                 "        ".to_string(),
                 v1_rt::concat(field.clone(), ".as_deref(),\n".to_string()),
             )
         } else {
-            if ((passing.clone() == "by_reference".to_string())
-                && (ty.clone() == "String".to_string()))
-            {
+            if (ty.clone() == "String".to_string()) {
                 v1_rt::concat(
                     "        ".to_string(),
                     v1_rt::concat(field.clone(), ",\n".to_string()),
                 )
             } else {
-                if ((passing.clone() == "by_value".to_string())
-                    && (ty.clone() == "Vec<String>".to_string()))
-                {
-                    v1_rt::concat(
-                        "        ".to_string(),
-                        v1_rt::concat(field.clone(), ",\n".to_string()),
-                    )
-                } else {
-                    if ((passing.clone() == "by_value".to_string())
-                        && (ty.clone() == "Option<String>".to_string()))
-                    {
-                        v1_rt::concat(
-                            "        ".to_string(),
-                            v1_rt::concat(field.clone(), ",\n".to_string()),
-                        )
-                    } else {
-                        if ((passing.clone() == "by_value".to_string())
-                            && (ty.clone() == "String".to_string()))
-                        {
-                            v1_rt::concat(
-                                "        ".to_string(),
-                                v1_rt::concat(field.clone(), ",\n".to_string()),
-                            )
-                        } else {
-                            if ((passing.clone() == "by_value".to_string())
-                                && (ty.clone() == "bool".to_string()))
-                            {
-                                v1_rt::concat(
-                                    "        ".to_string(),
-                                    v1_rt::concat(field.clone(), ",\n".to_string()),
-                                )
-                            } else {
-                                v1_rt::concat("        compile_error!(\"REFUSED: host body has no argument form for a field of type ".to_string(), v1_rt::concat(ty.clone(), v1_rt::concat(" passed ".to_string(), v1_rt::concat(passing.clone(), "\"),\n".to_string()))))
-                            }
-                        }
-                    }
-                }
+                v1_rt::concat("        compile_error!(\"REFUSED: run_verb host body has no argument form for field type ".to_string(), v1_rt::concat(ty.clone(), "\"),\n".to_string()))
             }
         }
     }
@@ -50499,7 +50522,7 @@ pub fn run_verb_host_body_slot_argument(sub: Rc<CliSubcommandRow>, slot: String)
             .len() as i64)
                 > 0);
             if bound.clone() {
-                host_body_argument_text(ty, slot.clone(), "by_reference".to_string())
+                run_verb_host_body_argument_text(ty, slot.clone())
             } else {
                 v1_rt::concat("        compile_error!(\"REFUSED: run_verb host body slot names a field the run row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
             }
@@ -50695,225 +50718,6 @@ pub fn emit_identity_verb_host_boundary_function(
     }
 }
 
-pub fn test_producer_kernel_path(method: String) -> Option<String> {
-    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-        Some("v1_compiler::cli_run::target_invocation_host::test_verb_checked".to_string())
-    } else {
-        std::option::Option::None
-    }
-}
-
-pub fn test_producer_kernel_options_path(method: String) -> String {
-    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-        "v1_compiler::cli_run::target_invocation_host::TestInvocationOptions".to_string()
-    } else {
-        "".to_string()
-    }
-}
-
-pub fn test_producer_route_call(method: String) -> String {
-    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-        "super::test_route".to_string()
-    } else {
-        "".to_string()
-    }
-}
-
-pub fn test_producer_remote_dispatch_call(method: String) -> String {
-    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-        "super::run_remotely".to_string()
-    } else {
-        "".to_string()
-    }
-}
-
-pub fn test_producer_remote_verb(method: String) -> String {
-    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-        "super::RemoteVerb::TEST".to_string()
-    } else {
-        "".to_string()
-    }
-}
-
-pub fn test_producer_refusal_prefix(method: String) -> String {
-    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-        "gunbc test: REFUSED: ".to_string()
-    } else {
-        "".to_string()
-    }
-}
-
-pub fn test_producer_route_argument_slots(method: String) -> Rc<Vec<String>> {
-    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-        Rc::new(vec![
-            "operands".to_string(),
-            "local".to_string(),
-            "wet".to_string(),
-            "record".to_string(),
-            "@host.dry_run".to_string(),
-            "fixture_store".to_string(),
-            "source_roots".to_string(),
-            "host".to_string(),
-            "@env_reader".to_string(),
-        ])
-    } else {
-        Rc::new(vec![])
-    }
-}
-
-pub fn test_producer_route_slot_argument(sub: Rc<CliSubcommandRow>, slot: String) -> String {
-    if (slot.clone() == "@host.dry_run".to_string()) {
-        "        cli_host.dry_run,\n".to_string()
-    } else {
-        if (slot.clone() == "@env_reader".to_string()) {
-            "        &|name| std::env::var(name).ok(),\n".to_string()
-        } else {
-            {
-                let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
-                let bound = ((Rc::new({
-                    let mut __result = Vec::new();
-                    for name in crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(
-                        sub.clone(),
-                    )
-                    .iter()
-                    .cloned()
-                    {
-                        if (name.clone() == slot.clone()) {
-                            __result.push(name);
-                        }
-                    }
-                    __result
-                })
-                .len() as i64)
-                    > 0);
-                if bound.clone() {
-                    route_slot_argument_text(ty, slot.clone())
-                } else {
-                    v1_rt::concat("        compile_error!(\"REFUSED: test producer route slot names a field the test row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
-                }
-            }
-        }
-    }
-}
-
-pub fn route_slot_argument_text(ty: String, field: String) -> String {
-    if ((ty.clone() == "Vec<String>".to_string()) || (ty.clone() == "Option<String>".to_string())) {
-        v1_rt::concat(
-            "        &".to_string(),
-            v1_rt::concat(field.clone(), ",\n".to_string()),
-        )
-    } else {
-        v1_rt::concat(
-            "        ".to_string(),
-            v1_rt::concat(field.clone(), ",\n".to_string()),
-        )
-    }
-}
-
-pub fn test_producer_kernel_option_slots(method: String) -> Rc<Vec<String>> {
-    if (method.clone() == "invoke_bound_target_producer".to_string()) {
-        Rc::new(vec![
-            "operands".to_string(),
-            "hermetic".to_string(),
-            "wet".to_string(),
-            "record".to_string(),
-            "fixture_store".to_string(),
-            "source_roots".to_string(),
-            "eval_step_standing".to_string(),
-            "@host.dry_run".to_string(),
-        ])
-    } else {
-        Rc::new(vec![])
-    }
-}
-
-pub fn test_producer_kernel_option_text(sub: Rc<CliSubcommandRow>, slot: String) -> String {
-    if (slot.clone() == "@host.dry_run".to_string()) {
-        "            dry_run: cli_host.dry_run,\n".to_string()
-    } else {
-        {
-            let bound = ((Rc::new({
-                let mut __result = Vec::new();
-                for name in crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub)
-                    .iter()
-                    .cloned()
-                {
-                    if (name.clone() == slot.clone()) {
-                        __result.push(name);
-                    }
-                }
-                __result
-            })
-            .len() as i64)
-                > 0);
-            if bound.clone() {
-                v1_rt::concat(
-                    "            ".to_string(),
-                    v1_rt::concat(slot.clone(), ",\n".to_string()),
-                )
-            } else {
-                v1_rt::concat("            compile_error!(\"REFUSED: test producer kernel option names a field the test row does not bind: ".to_string(), v1_rt::concat(slot.clone(), "\"),\n".to_string()))
-            }
-        }
-    }
-}
-
-pub fn emit_test_producer_host_boundary_function(
-    sub: Rc<CliSubcommandRow>,
-    method: String,
-) -> String {
-    {
-        let fields =
-            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
-        let param_fields = Rc::new({
-            let mut __result = Vec::new();
-            for field in fields.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    "    ".to_string(),
-                    v1_rt::concat(
-                        field.clone(),
-                        v1_rt::concat(
-                            ": ".to_string(),
-                            v1_rt::concat(
-                                cli_dispatch_field_type(sub.clone(), field.clone()),
-                                ",\n".to_string(),
-                            ),
-                        ),
-                    ),
-                ));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        let route_args = Rc::new({
-            let mut __result = Vec::new();
-            for slot in test_producer_route_argument_slots(method.clone())
-                .iter()
-                .cloned()
-            {
-                __result.push(test_producer_route_slot_argument(sub.clone(), slot.clone()));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        let kernel_options = Rc::new({
-            let mut __result = Vec::new();
-            for slot in test_producer_kernel_option_slots(method.clone())
-                .iter()
-                .cloned()
-            {
-                __result.push(test_producer_kernel_option_text(sub.clone(), slot.clone()));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        match test_producer_kernel_path(method.clone()) {
-    Some(kernel) => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("pub fn ".to_string(), method.clone()), "_host_body(\n".to_string()), "    cli_host: &RetainedCliHost,\n".to_string()), param_fields.clone()), ") -> ! {\n".to_string()), "    // The body the seed kept by hand, now emitted. The command grammar, this parameter\n".to_string()), "    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is\n".to_string()), "    // host-side is what the body REACHES: the routing it decides (`test_route`, and the\n".to_string()), "    // remote dispatch that route chooses), the producer kernel it hands the request to,\n".to_string()), "    // and the test verdict that decides the exit through the host's own apply, which is\n".to_string()), "    // the one place the exit code becomes a process exit.\n".to_string()), "    match ".to_string()), test_producer_route_call(method.clone())), "(\n".to_string()), route_args.clone()), "    ) {\n".to_string()), "        super::TestRoute::Local => {}\n".to_string()), "        super::TestRoute::Remote => ".to_string()), test_producer_remote_dispatch_call(method.clone())), "(\n".to_string()), "            ".to_string()), test_producer_remote_verb(method.clone())), ",\n".to_string()), "            &operands,\n".to_string()), "            host.as_deref().unwrap_or(\"\"),\n".to_string()), "        )\n".to_string()), "        .apply(),\n".to_string()), "        super::TestRoute::Refused(why) => super::Verdict {\n".to_string()), "            status: 2,\n".to_string()), "            message: Some(format!(\"".to_string()), test_producer_refusal_prefix(method.clone())), "{why}\")),\n".to_string()), "        }\n".to_string()), "        .apply(),\n".to_string()), "    }\n".to_string()), "    // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "    // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "    // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "    let outcome = ".to_string()), kernel.clone()), "(\n".to_string()), "        &".to_string()), test_producer_kernel_options_path(method.clone())), " {\n".to_string()), kernel_options.clone()), "        },\n".to_string()), "    );\n".to_string()), "    super::Verdict {\n".to_string()), "        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n".to_string()), "            outcome.termination,\n".to_string()), "        ) as i32,\n".to_string()), "        message: Some(outcome.message),\n".to_string()), "    }\n".to_string()), "    .apply()\n".to_string()), "}\n".to_string()),
-    std::option::Option::None => v1_rt::concat(v1_rt::concat("compile_error!(\"REFUSED: test producer host body has no kernel for method ".to_string(), v1_rt::concat(method.clone(), "\");\n".to_string())), "\n".to_string()),
-}
-    }
-}
-
 pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
     Rc::new({
         let mut __result = Vec::new();
@@ -50962,6 +50766,48 @@ pub fn emit_gunbc_cli_dispatch_host_generated() -> Rc<TextFile> {
             emit_gunbc_cli_dispatch_host_boundary_methods(),
         ),
     })
+}
+
+pub fn emit_candidate_invoke_bound_host_method(
+    sub: Rc<CliSubcommandRow>,
+    method: String,
+) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let sig_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "        ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let request_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "                ".to_string(),
+                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(\n".to_string()), "        &self,\n".to_string()), sig_fields.clone()), "    ) -> ! {\n".to_string()), "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "        // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "        // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n".to_string()), "            &cli_run::target_invocation_host::TestInvocationOptions {\n".to_string()), request_fields.clone()), "                dry_run: self.dry_run,\n".to_string()), "            },\n".to_string()), "        );\n".to_string()), "        Verdict {\n".to_string()), "            status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(\n".to_string()), "                outcome.termination,\n".to_string()), "            ) as i32,\n".to_string()), "            message: Some(outcome.message),\n".to_string()), "        }\n".to_string()), "        .apply()\n".to_string()), "    }\n".to_string())
+    }
 }
 
 pub fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
@@ -51473,8 +51319,13 @@ pub fn native_ingress_ref_text(r: Rc<NativeIngressRef>) -> String {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum NativeIngressRefReading {
-    NativeIngressRefRead { reference: Rc<NativeIngressRef> },
-    NativeIngressRefUnread { reason: String },
+    NativeIngressRefRead {
+        reference: Rc<NativeIngressRef>,
+        node: Rc<crate::v1_std_core::Node>,
+    },
+    NativeIngressRefUnread {
+        reason: String,
+    },
 }
 
 pub fn native_ingress_literal_text(n: Rc<Node>) -> Option<String> {
@@ -51651,6 +51502,7 @@ pub fn native_ingress_literal_ref(
                                     module_path: m.clone(),
                                     decl_name: d.clone(),
                                 }),
+                                node: n.clone(),
                             })
                         }
                     }
@@ -52320,8 +52172,13 @@ pub fn native_ingress_unresolved(program: String, reason: String) -> Rc<NativeIn
 #[serde(tag = "_variant")]
 pub enum NativeIngressStartupReading {
     NativeIngressNoStartup,
-    NativeIngressStartupNamed { reference: Rc<NativeIngressRef> },
-    NativeIngressStartupUnread { reason: String },
+    NativeIngressStartupNamed {
+        reference: Rc<NativeIngressRef>,
+        node: Rc<crate::v1_std_core::Node>,
+    },
+    NativeIngressStartupUnread {
+        reason: String,
+    },
 }
 
 pub fn native_ingress_startup_reading(
@@ -52372,8 +52229,9 @@ pub fn native_ingress_startup_reading(
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupUnread {
     reason: why.clone(),
 }),
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupNamed {
+    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, node: fold_node, .. } => Rc::new(NativeIngressStartupReading::NativeIngressStartupNamed {
     reference: r.clone(),
+    node: fold_node.clone(),
 }),
 },
 }
@@ -52393,10 +52251,9 @@ pub fn native_ingress_ref_reasons(reading: Rc<NativeIngressRefReading>) -> Rc<Ve
             reason: why,
             ..
         } => Rc::new(vec![why.clone()]),
-        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead {
-            reference: _,
-            ..
-        } => Rc::new(vec![]),
+        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { .. } => {
+            Rc::new(vec![])
+        }
     }
 }
 
@@ -52438,15 +52295,17 @@ pub fn native_ingress_function_site(
     }
 }
 
-pub fn native_ingress_program_from_descriptor(
-    modules: Rc<Vec<Rc<TypedModule>>>,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-    program: Rc<NativeIngressRef>,
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NativeIngressDescriptorBodyReading {
+    NativeIngressDescriptorBodyRead { body: Rc<crate::v1_std_core::Node> },
+    NativeIngressDescriptorBodyUnread { reason: String },
+}
+
+pub fn native_ingress_descriptor_body(
     descriptor: Rc<NativeIngressSite>,
-) -> Rc<NativeIngressResolution> {
+) -> Rc<NativeIngressDescriptorBodyReading> {
     {
-        let si = descriptor.tm.type_env.source_indices.clone();
-        let label = native_ingress_ref_text(program.clone());
         let typed = match descriptor.item.type_annotation.clone() {
             Some(ta) => native_ingress_type_names(
                 ta.clone(),
@@ -52457,12 +52316,16 @@ pub fn native_ingress_program_from_descriptor(
             std::option::Option::None => false,
         };
         match descriptor.item.body.clone() {
-            std::option::Option::None => {
-                native_ingress_unresolved(label.clone(), "the descriptor has no body".to_string())
-            }
+            std::option::Option::None => Rc::new(
+                NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread {
+                    reason: "the descriptor has no body".to_string(),
+                },
+            ),
             Some(body) => {
                 if !typed.clone() {
-                    native_ingress_unresolved(label.clone(), "the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram".to_string())
+                    Rc::new(NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread {
+    reason: "the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram".to_string(),
+})
                 } else {
                     if !native_ingress_record_literal_of(
                         body.clone(),
@@ -52470,106 +52333,118 @@ pub fn native_ingress_program_from_descriptor(
                         "std.compiler_entry".to_string(),
                         "NativeIngressProgram".to_string(),
                     ) {
-                        native_ingress_unresolved(label.clone(), "the descriptor's body is not a std.compiler_entry NativeIngressProgram literal; a program descriptor is read, never evaluated".to_string())
+                        Rc::new(NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread {
+    reason: "the descriptor's body is not a std.compiler_entry NativeIngressProgram literal; a program descriptor is read, never evaluated".to_string(),
+})
                     } else {
-                        {
-                            let binding_ref = match field_value_by_name(
-                                body.clone(),
-                                "binding".to_string(),
-                                si.clone(),
-                            ) {
-                                Some(b) => native_ingress_literal_ref(
-                                    b.clone(),
-                                    "the binding constructor".to_string(),
-                                    descriptor.tm.type_env.clone(),
-                                ),
-                                std::option::Option::None => {
-                                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
-                                        reason: "the descriptor names no binding constructor"
-                                            .to_string(),
-                                    })
-                                }
-                            };
-                            let handler_ref = match field_value_by_name(
-                                body.clone(),
-                                "handler".to_string(),
-                                si.clone(),
-                            ) {
-                                Some(h) => native_ingress_literal_ref(
-                                    h.clone(),
-                                    "the handler".to_string(),
-                                    descriptor.tm.type_env.clone(),
-                                ),
-                                std::option::Option::None => {
-                                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
-                                        reason: "the descriptor names no handler".to_string(),
-                                    })
-                                }
-                            };
-                            let startup_reading = native_ingress_startup_reading(
-                                body.clone(),
-                                descriptor.tm.type_env.clone(),
-                            );
-                            let binding_site = native_ingress_function_site(
-                                modules.clone(),
-                                binding_ref.clone(),
-                                "the binding constructor".to_string(),
-                            );
-                            let handler_site = native_ingress_function_site(
-                                modules.clone(),
-                                handler_ref.clone(),
-                                "the handler".to_string(),
-                            );
-                            let startup_site = match (*startup_reading.clone()).clone() {
+                        Rc::new(
+                            NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyRead {
+                                body: body.clone(),
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NativeIngressDescriptorRefs {
+    pub binding: Rc<NativeIngressRefReading>,
+    pub handler: Rc<NativeIngressRefReading>,
+    pub startup: Rc<NativeIngressStartupReading>,
+}
+
+pub fn native_ingress_descriptor_refs(
+    body: Rc<Node>,
+    env: Rc<TypeEnv>,
+) -> Rc<NativeIngressDescriptorRefs> {
+    {
+        let si = env.source_indices.clone();
+        Rc::new(NativeIngressDescriptorRefs {
+            binding: match field_value_by_name(body.clone(), "binding".to_string(), si.clone()) {
+                Some(b) => native_ingress_literal_ref(
+                    b.clone(),
+                    "the binding constructor".to_string(),
+                    env.clone(),
+                ),
+                std::option::Option::None => {
+                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
+                        reason: "the descriptor names no binding constructor".to_string(),
+                    })
+                }
+            },
+            handler: match field_value_by_name(body.clone(), "handler".to_string(), si.clone()) {
+                Some(h) => {
+                    native_ingress_literal_ref(h.clone(), "the handler".to_string(), env.clone())
+                }
+                std::option::Option::None => {
+                    Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
+                        reason: "the descriptor names no handler".to_string(),
+                    })
+                }
+            },
+            startup: native_ingress_startup_reading(body.clone(), env.clone()),
+        })
+    }
+}
+
+pub fn native_ingress_program_from_descriptor(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    program: Rc<NativeIngressRef>,
+    descriptor: Rc<NativeIngressSite>,
+) -> Rc<NativeIngressResolution> {
+    {
+        let label = native_ingress_ref_text(program.clone());
+        match (*native_ingress_descriptor_body(descriptor.clone())).clone() {
+    crate::v1_compiler_emit_rust::NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
+    crate::v1_compiler_emit_rust::NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyRead { body: body, .. } => {
+            let refs = native_ingress_descriptor_refs(body.clone(), descriptor.tm.type_env.clone());
+let binding_ref = refs.binding.clone();
+let handler_ref = refs.handler.clone();
+let startup_reading = refs.startup.clone();
+let binding_site = native_ingress_function_site(modules.clone(), binding_ref.clone(), "the binding constructor".to_string());
+let handler_site = native_ingress_function_site(modules.clone(), handler_ref.clone(), "the handler".to_string());
+let startup_site = match (*startup_reading.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressNoStartup => std::option::Option::None,
     crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupUnread { reason: why, .. } => Some(Rc::new(NativeIngressSiteReading::NativeIngressSiteRefused {
     reason: why.clone(),
 })),
     crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupNamed { reference: r, .. } => Some(native_ingress_site(modules.clone(), r.clone(), "the startup fold".to_string(), ParsedModuleItemKind::ModuleItemFunction, "function".to_string())),
 };
-                            let found_startup = match startup_site.clone().as_deref().cloned() {
+let found_startup = match startup_site.clone().as_deref().cloned() {
     Some(crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: st, .. }) => Some(st.clone()),
     _ => std::option::Option::None,
 };
-                            let reading_reasons = v1_rt::concat(
-                                native_ingress_site_reasons(binding_site.clone()),
-                                v1_rt::concat(
-                                    native_ingress_site_reasons(handler_site.clone()),
-                                    match startup_site.clone() {
-                                        Some(rd) => native_ingress_site_reasons(rd.clone()),
-                                        std::option::Option::None => Rc::new(vec![]),
-                                    },
-                                ),
-                            );
-                            let binding_reasons = match (*binding_site.clone()).clone() {
+let reading_reasons = v1_rt::concat(native_ingress_site_reasons(binding_site.clone()), v1_rt::concat(native_ingress_site_reasons(handler_site.clone()), match startup_site.clone() {
+    Some(rd) => native_ingress_site_reasons(rd.clone()),
+    std::option::Option::None => Rc::new(vec![]),
+}));
+let binding_reasons = match (*binding_site.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*binding_ref.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => native_ingress_binding_refusals(b.clone(), r.clone(), registry),
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: _, .. } => Rc::new(vec![]),
 },
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
 };
-                            let handler_reasons = match (*handler_site.clone()).clone() {
+let handler_reasons = match (*handler_site.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: h, .. } => native_ingress_handler_refusals(h.clone(), found_startup.clone()),
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
 };
-                            let startup_reasons = match found_startup.clone() {
-                                Some(st) => native_ingress_startup_refusals(st.clone()),
-                                std::option::Option::None => Rc::new(vec![]),
-                            };
-                            let reasons = v1_rt::concat(
-                                reading_reasons.clone(),
-                                v1_rt::concat(
-                                    binding_reasons.clone(),
-                                    v1_rt::concat(handler_reasons.clone(), startup_reasons.clone()),
-                                ),
-                            );
-                            if ((reasons.clone().len() as i64) > 0) {
-                                Rc::new(NativeIngressResolution::NativeIngressProgramUnresolved {
-                                    program: label.clone(),
-                                    reasons: reasons.clone(),
-                                })
-                            } else {
-                                match (*binding_ref.clone()).clone() {
+let startup_reasons = match found_startup.clone() {
+    Some(st) => native_ingress_startup_refusals(st.clone()),
+    std::option::Option::None => Rc::new(vec![]),
+};
+let reasons = v1_rt::concat(reading_reasons.clone(), v1_rt::concat(binding_reasons.clone(), v1_rt::concat(handler_reasons.clone(), startup_reasons.clone())));
+if ((reasons.clone().len() as i64) > 0) {
+                Rc::new(NativeIngressResolution::NativeIngressProgramUnresolved {
+    program: label.clone(),
+    reasons: reasons.clone(),
+})
+            } else {
+                match (*binding_ref.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: br, .. } => match (*handler_ref.clone()).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
@@ -52594,19 +52469,21 @@ pub fn native_ingress_program_from_descriptor(
 },
 },
 }
-                            }
-                        }
-                    }
-                }
             }
-        }
+},
+}
     }
 }
 
-pub fn native_ingress_program_resolution(
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NativeIngressEntryProgram {
+    pub entry_module: String,
+    pub program: Rc<NativeIngressRefReading>,
+}
+
+pub fn native_ingress_entry_program(
     modules: Rc<Vec<Rc<TypedModule>>>,
-    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
-) -> Option<Rc<NativeIngressResolution>> {
+) -> Option<Rc<NativeIngressEntryProgram>> {
     match compiler_pipeline_entry_decl(modules.clone()) {
         std::option::Option::None => std::option::Option::None,
         Some(d) => {
@@ -52675,16 +52552,124 @@ pub fn native_ingress_program_resolution(
                             }
                         },
                     };
-                    Some(match (*program_ref.clone()).clone() {
-    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(v1_rt::concat(d.module_name.clone(), " compiler_pipeline_entry".to_string()), why.clone()),
+                    Some(Rc::new(NativeIngressEntryProgram {
+                        entry_module: d.module_name.clone(),
+                        program: program_ref.clone(),
+                    }))
+                }
+            }
+        }
+    }
+}
+
+pub fn native_ingress_program_resolution(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+) -> Option<Rc<NativeIngressResolution>> {
+    match native_ingress_entry_program(modules.clone()) {
+    std::option::Option::None => std::option::Option::None,
+    Some(e) => Some(match (*e.program.clone()).clone() {
+    crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(v1_rt::concat(e.entry_module.clone(), " compiler_pipeline_entry".to_string()), why.clone()),
     crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => match (*native_ingress_site(modules.clone(), r.clone(), "the program reference".to_string(), ParsedModuleItemKind::ModuleItemDataValue, "data declaration".to_string())).clone() {
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(native_ingress_ref_text(r.clone()), why.clone()),
     crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: descriptor, .. } => native_ingress_program_from_descriptor(modules.clone(), registry, r.clone(), descriptor.clone()),
 },
-})
-                }
+}),
+}
+}
+
+pub fn native_ingress_provider_site(n: Rc<Node>) -> Rc<GeneratedProviderSite> {
+    Rc::new(crate::std_generated_provider::GeneratedProviderSite {
+        cause: GeneratedProviderCause::GeneratedNativeIngressReference,
+        at: n.span.clone(),
+        occurrence: match (*n.occurrence_identity.clone()).clone() {
+            crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => {
+                std::option::Option::None
             }
+            _ => Some(n.occurrence_identity.clone()),
+        },
+    })
+}
+
+pub fn native_ingress_ref_demands(
+    reading: Rc<NativeIngressRefReading>,
+) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
+    match (*reading.clone()).clone() {
+        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead {
+            reference: r,
+            node: n,
+            ..
+        } => Rc::new(vec![
+            crate::std_generated_provider::generated_provider_demand(
+                crate::std_decl_ref::decl_ref(r.module_path.clone(), r.decl_name.clone()),
+                native_ingress_provider_site(n.clone()),
+            ),
+        ]),
+        crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread {
+            reason: _,
+            ..
+        } => Rc::new(vec![]),
+    }
+}
+
+pub fn native_ingress_startup_demands(
+    reading: Rc<NativeIngressStartupReading>,
+) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
+    match (*reading.clone()).clone() {
+        crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupNamed {
+            reference: r,
+            node: n,
+            ..
+        } => Rc::new(vec![
+            crate::std_generated_provider::generated_provider_demand(
+                crate::std_decl_ref::decl_ref(r.module_path.clone(), r.decl_name.clone()),
+                native_ingress_provider_site(n.clone()),
+            ),
+        ]),
+        crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressNoStartup => {
+            Rc::new(vec![])
         }
+        crate::v1_compiler_emit_rust::NativeIngressStartupReading::NativeIngressStartupUnread {
+            reason: _,
+            ..
+        } => Rc::new(vec![]),
+    }
+}
+
+pub fn native_ingress_descriptor_demands(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    program: Rc<NativeIngressRef>,
+) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
+    match (*native_ingress_site(modules, program, "the program reference".to_string(), ParsedModuleItemKind::ModuleItemDataValue, "data declaration".to_string())).clone() {
+    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_emit_rust::NativeIngressSiteReading::NativeIngressSiteFound { site: descriptor, .. } => match (*native_ingress_descriptor_body(descriptor.clone())).clone() {
+    crate::v1_compiler_emit_rust::NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyUnread { reason: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_emit_rust::NativeIngressDescriptorBodyReading::NativeIngressDescriptorBodyRead { body: body, .. } => {
+        let refs = native_ingress_descriptor_refs(body.clone(), descriptor.tm.type_env.clone());
+v1_rt::concat(native_ingress_ref_demands(refs.binding.clone()), v1_rt::concat(native_ingress_ref_demands(refs.handler.clone()), native_ingress_startup_demands(refs.startup.clone())))
+},
+},
+}
+}
+
+pub fn native_ingress_program_provider_demands(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
+    match native_ingress_entry_program(modules.clone()) {
+        std::option::Option::None => Rc::new(vec![]),
+        Some(e) => match (*e.program.clone()).clone() {
+            crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefUnread {
+                reason: _,
+                ..
+            } => Rc::new(vec![]),
+            crate::v1_compiler_emit_rust::NativeIngressRefReading::NativeIngressRefRead {
+                reference: r,
+                ..
+            } => v1_rt::concat(
+                native_ingress_ref_demands(e.program.clone()),
+                native_ingress_descriptor_demands(modules.clone(), r.clone()),
+            ),
+        },
     }
 }
 
