@@ -2651,7 +2651,8 @@ fn collect_phantom_zst_markers(items: List<v1.std.core.Node>, env: v1.compiler.i
       fold(item.children, init: acc, f: (inner, child) =>
         if child.children |> count == 0 {
           let vname = v1.compiler.infer_env.authored_name(env: env, node: child)
-          if inner |> any(m => phantom_zst_marker_name(marker: m) == vname) { inner }
+          if vname == v1.compiler.infer_env.authored_name(env: env, node: item) { inner }
+          else if inner |> any(m => phantom_zst_marker_name(marker: m) == vname) { inner }
           else {
             match phantom_marker_decision(coproduct: item, arm: child, vname: vname, env: env, emit_info: emit_info) {
               PhantomMarkerOwed { indexed: indexed } => concat(inner, [PhantomZstMarkerOwed { name: vname, indexed: indexed }])
@@ -2674,6 +2675,17 @@ fn phantom_zst_marker_owed_name(marker: PhantomZstMarker) -> List<String> {
 
 fn phantom_zst_marker_owed_names(markers: List<PhantomZstMarker>) -> List<String> {
   markers |> flat_map(m => phantom_zst_marker_owed_name(marker: m))
+}
+
+fn emitted_carrier_bindings(typed: v1.compiler.infer_items.ResolvedGraph, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> Map<String, List<v1.compiler.emit_core_support.EmittedCarrierBinding>> {
+  typed.modules |> fold(init: empty_map(), f: fn(acc, tm) {
+    let scope = v1.compiler.emit.module_emit_scope(typed_module: tm)
+    let module_name = v1.compiler.infer_env.authored_name(env: scope.type_env, node: tm.module)
+    let carriers = collect_phantom_zst_markers(items: tm.items, env: scope.type_env, emit_info: emit_info)
+      |> flat_map(m => phantom_zst_marker_owed_name(marker: m))
+      |> map(name => v1.compiler.emit_core_support.EmittedCarrierBinding { symbol: name, identity: concat("phantom zst marker ", name) })
+    map_insert(acc, module_name, carriers)
+  })
 }
 
 fn rust_phantom_zst_marker_item(marker: PhantomZstMarker) -> String {
@@ -2782,7 +2794,7 @@ fn build_shared_types(type_summaries: v1.compiler.infer_emit_info.TypeSummaryInd
     set_insert(acc, pascal)
   )
 
-  let forced_carrier_keys = gunbc.rust_source_type_bindings.forced_algebra_carrier_declarations()
+  let forced_carrier_keys = gunbc.rust_source_type_bindings.forced_algebra_carrier_declarations
     |> map(d => v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
   let identity_with_containers = v1.compiler.infer_emit_info.type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
     if type_summary_is_marked_shared(summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
@@ -3054,7 +3066,7 @@ fn emit_rust_reference_derived_census(typed: v1.compiler.infer_items.ResolvedGra
 }
 
 fn emit_rust(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit_core_support.EmitResult {
-  emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows(), output_form: v1.compiler.artifact.StandaloneAssembly)
+  emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, output_form: v1.compiler.artifact.StandaloneAssembly)
 }
 
 fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations: v1.compiler.infer_emit_info.EmitDeclarations?, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, output_form: v1.compiler.artifact.RustEmitOutputForm) -> v1.compiler.emit_core_support.EmitResult {
@@ -3079,7 +3091,7 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   if filename_collisions |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: filename_collisions, emitted_edges: [], rust_crates: [] }
   }
-  let symbol_collisions = v1.compiler.emit_core_support.emitted_symbol_collision_diagnostics(typed: typed)
+  let symbol_collisions = v1.compiler.emit_core_support.emitted_symbol_collision_diagnostics(typed: typed, carriers: emitted_carrier_bindings(typed: typed, emit_info: emit_info))
   if symbol_collisions |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
   }

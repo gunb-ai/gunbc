@@ -23,7 +23,7 @@ data jq_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
 service jq.Process {
   operation RunWithStdin {
     requires none
-    input { arguments: ProcessArgvExpansion, stdin_payload: String }
+    input { arguments: v2.std.compilers.cli_surface.ProcessArgvExpansion, stdin_payload: String }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -42,7 +42,7 @@ service jq.Process {
 
   operation RunWithoutStdin {
     requires none
-    input { arguments: ProcessArgvExpansion }
+    input { arguments: v2.std.compilers.cli_surface.ProcessArgvExpansion }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -435,6 +435,6 @@ fn jq_execute_admitted_plan(plan: JqAdmittedProcessPlan) -> extdeps.shell.exec.P
   }
 }
 
-fn jq_argv_expansion_probe(expansion: ProcessArgvExpansion, payload: String) -> Int {
+fn jq_argv_expansion_probe(expansion: v2.std.compilers.cli_surface.ProcessArgvExpansion, payload: String) -> Int {
   jq.Process.RunWithStdin(arguments: expansion, stdin_payload: payload).exit_code
 }

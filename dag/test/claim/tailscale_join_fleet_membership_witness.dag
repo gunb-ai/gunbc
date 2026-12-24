@@ -224,7 +224,7 @@ test fn w_a_node_carrying_both_ci_and_serving_is_read_as_a_fleet_member() -> Boo
     extdeps.tailscale.join.JoinStateJoinedWithRequiredTag { self_tags: tags } =>
       tags.count() == 2
         && extdeps.tailscale.join.tailscale_self_tags_include(tags: tags, tag: gunbc.tailscale_fleet_auth_key.tailscale_fleet_node_tag)
-        && extdeps.tailscale.join.tailscale_self_tags_include(tags: tags, tag: ("tag:serving" as NonEmptyStr))
+        && extdeps.tailscale.join.tailscale_self_tags_include(tags: tags, tag: ("tag:serving" as std.types.NonEmptyStr))
     extdeps.tailscale.join.JoinStateJoinedWithoutRequiredTag { self_tags: _ } => false
     extdeps.tailscale.join.JoinStateNotJoined { state: _ } => false
     extdeps.tailscale.join.JoinStateUnreadable { cause: _ } => false
@@ -234,7 +234,7 @@ test fn w_a_node_carrying_both_ci_and_serving_is_read_as_a_fleet_member() -> Boo
 test fn w_a_node_carrying_only_serving_is_not_yet_a_fleet_member() -> Bool {
   match state_of(fixture: serving_only_fixture_path) {
     extdeps.tailscale.join.JoinStateJoinedWithoutRequiredTag { self_tags: tags } =>
-      extdeps.tailscale.join.tailscale_self_tags_include(tags: tags, tag: ("tag:serving" as NonEmptyStr))
+      extdeps.tailscale.join.tailscale_self_tags_include(tags: tags, tag: ("tag:serving" as std.types.NonEmptyStr))
         && !extdeps.tailscale.join.tailscale_self_tags_include(tags: tags, tag: gunbc.tailscale_fleet_auth_key.tailscale_fleet_node_tag)
     extdeps.tailscale.join.JoinStateJoinedWithRequiredTag { self_tags: _ } => false
     extdeps.tailscale.join.JoinStateNotJoined { state: _ } => false

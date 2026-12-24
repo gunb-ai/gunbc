@@ -353,7 +353,7 @@ fn envelope_final(usable: std.measure.ByteSize, overhead: std.measure.ByteSize, 
 }
 
 fn memory_envelope_refusal(f: HostWidthFacts, cause: String) -> RunnerWidthResolution {
-  RunnerWidthUnresolved { cause: WidthMemoryEnvelopeUnestablished { host: f.host, cause: cause as NonEmptyStr } }
+  RunnerWidthUnresolved { cause: WidthMemoryEnvelopeUnestablished { host: f.host, cause: cause as std.types.NonEmptyStr } }
 }
 
 fn host_memory_admitted_width(host: product.host_identity.HostIdentity) -> RunnerWidthResolution {
@@ -598,9 +598,9 @@ fn host_cpu_admitted_width(host: product.host_identity.HostIdentity) -> HostCpuW
 data width_minimum_now_spans_three_axes_note: String = "THE MINIMUM IS OVER THREE AXES AND THE THIRD ONE IS WHY THIS CHANGE IS SAFE. Memory admits 29 on the upgraded hosts, CPU admits 21, disk admits nothing numeric, so the commitment is 21 -- and the two answers coexist under their own names instead of one of them being suppressed to keep the other honest. width_is_a_minimum_over_axes_note records what happens when they are collapsed: the committed width once returned the memory verdict under a name that read as the full commitment, and srv4's roster and its prose disagreed as a result.\n\nSo host_memory_admitted_width saying 29 is not a claim that 29 runners may exist. It is the true answer to the question that function asks, and it is the minimum's job -- not the literal's -- to keep the fleet from acting on it."
 
 type WidthAxisStanding
-  = AxisAdmits { axis: NonEmptyStr, slots: Int }
-  | AxisUnmeasured { axis: NonEmptyStr, reason: NonEmptyStr }
-  | AxisRefused { axis: NonEmptyStr, reason: NonEmptyStr }
+  = AxisAdmits { axis: std.types.NonEmptyStr, slots: Int }
+  | AxisUnmeasured { axis: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | AxisRefused { axis: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn width_axis_standing_label(standing: WidthAxisStanding) -> String {
   match standing {
@@ -615,7 +615,7 @@ fn width_axis_standing_label(standing: WidthAxisStanding) -> String {
 
 type MemoryDenominatorStanding
   = MemoryDenominatorEstablished
-  | MemoryDenominatorUnestablished { cause: NonEmptyStr }
+  | MemoryDenominatorUnestablished { cause: std.types.NonEmptyStr }
 
 fn host_memory_denominator(host: product.host_identity.HostIdentity) -> MemoryDenominatorStanding {
   memory_denominator_of(f: host_width_facts(host: host))
@@ -626,7 +626,7 @@ fn memory_denominator_of(f: HostWidthFacts) -> MemoryDenominatorStanding {
     gunbc.session_reservation_policy.ReservationBytes { bytes: _ } => MemoryDenominatorEstablished
     gunbc.session_reservation_policy.ReservationBytesNotApplicable => MemoryDenominatorEstablished
     gunbc.session_reservation_policy.ReservationBytesUnestablished { cause: c } =>
-      MemoryDenominatorUnestablished { cause: c as NonEmptyStr }
+      MemoryDenominatorUnestablished { cause: c as std.types.NonEmptyStr }
   }
 }
 
@@ -638,36 +638,36 @@ fn width_axes_of(f: HostWidthFacts) -> std.types.List<WidthAxisStanding> {
   let memory = match memory_denominator_of(f: f) {
     MemoryDenominatorEstablished =>
       match memory_admitted_width_of(f: f) {
-        RunnerWidthDerived { slots: n } => AxisAdmits { axis: "memory" as NonEmptyStr, slots: n }
-        RunnerWidthUnresolved { cause: c } => AxisUnmeasured { axis: "memory" as NonEmptyStr, reason: runner_width_unresolved_cause_text(cause: c) as NonEmptyStr }
+        RunnerWidthDerived { slots: n } => AxisAdmits { axis: "memory" as std.types.NonEmptyStr, slots: n }
+        RunnerWidthUnresolved { cause: c } => AxisUnmeasured { axis: "memory" as std.types.NonEmptyStr, reason: runner_width_unresolved_cause_text(cause: c) as std.types.NonEmptyStr }
       }
     MemoryDenominatorUnestablished { cause: c } =>
       AxisUnmeasured {
-        axis: "memory" as NonEmptyStr,
-        reason: join(["session reservation unestablished on this host, so the memory subtraction has no denominator and states no width: ", c as String], "") as NonEmptyStr,
+        axis: "memory" as std.types.NonEmptyStr,
+        reason: join(["session reservation unestablished on this host, so the memory subtraction has no denominator and states no width: ", c as String], "") as std.types.NonEmptyStr,
       }
   }
   let cpu = match f.cpu {
-    CpuWidthDerived { slots: n } => AxisAdmits { axis: "cores" as NonEmptyStr, slots: n }
+    CpuWidthDerived { slots: n } => AxisAdmits { axis: "cores" as std.types.NonEmptyStr, slots: n }
     CpuWidthOverCommitted { host: _, threads: t, withheld: w } =>
       AxisRefused {
-        axis: "cores" as NonEmptyStr,
+        axis: "cores" as std.types.NonEmptyStr,
         reason: join([
           "exclusive serving reservations withhold ", to_string(std.measure.hardware_thread_count_value(t: w)),
           " cores from a machine of ", to_string(std.measure.hardware_thread_count_value(t: t)),
           " threads -- contradictory input, refused not clamped (fail_closed)",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
     CpuWidthOfferAbsent { host: _ } =>
-      AxisUnmeasured { axis: "cores" as NonEmptyStr, reason: "the host has no gunbc.ci.ci_fleet compute offer, so its processors are unknown and the cores axis states no width" as NonEmptyStr }
+      AxisUnmeasured { axis: "cores" as std.types.NonEmptyStr, reason: "the host has no gunbc.ci.ci_fleet compute offer, so its processors are unknown and the cores axis states no width" as std.types.NonEmptyStr }
     CpuWidthCensusAbsent { host: h } =>
-      AxisUnmeasured { axis: "cores" as NonEmptyStr, reason: join([(h as String), "'s compute offer lists no processor census -- the board has never been read -- so its processors are unknown and the cores axis states no width; this is NOT a machine measured at zero cores"], "") as NonEmptyStr }
+      AxisUnmeasured { axis: "cores" as std.types.NonEmptyStr, reason: join([(h as String), "'s compute offer lists no processor census -- the board has never been read -- so its processors are unknown and the cores axis states no width; this is NOT a machine measured at zero cores"], "") as std.types.NonEmptyStr }
   }
   let disk = match f.disk {
     DiskAdmitsWidth { slots: d, provenance: _ } =>
-      AxisAdmits { axis: "disk" as NonEmptyStr, slots: d }
+      AxisAdmits { axis: "disk" as std.types.NonEmptyStr, slots: d }
     DiskWidthUnconstrained { reason: r } =>
-      AxisUnmeasured { axis: "disk" as NonEmptyStr, reason: r as NonEmptyStr }
+      AxisUnmeasured { axis: "disk" as std.types.NonEmptyStr, reason: r as std.types.NonEmptyStr }
   }
   [memory, cpu, disk]
 }
@@ -743,13 +743,13 @@ fn runner_slot_shape_standing(d: gunbc.runner.runner_slot_desired.RunnerSlotDesi
 }
 
 type RunnerWidthUnresolvedCause
-  = WidthMemoryDenominatorUnestablished { host: product.host_identity.HostIdentity, cause: NonEmptyStr }
-  | WidthMemoryEnvelopeUnestablished { host: product.host_identity.HostIdentity, cause: NonEmptyStr }
-  | WidthSlotShapeInadmissible { reason: NonEmptyStr }
+  = WidthMemoryDenominatorUnestablished { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | WidthMemoryEnvelopeUnestablished { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | WidthSlotShapeInadmissible { reason: std.types.NonEmptyStr }
   | WidthComputeOfferAbsent { host: product.host_identity.HostIdentity }
   | WidthCpuCensusAbsent { host: product.host_identity.HostIdentity }
   | WidthCpuOverCommitted { host: product.host_identity.HostIdentity, threads: std.measure.HardwareThreadCount, withheld: std.measure.HardwareThreadCount }
-  | WidthServingMemoryUnestablished { host: product.host_identity.HostIdentity, reason: NonEmptyStr }
+  | WidthServingMemoryUnestablished { host: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr }
 
 type RunnerWidthResolution
   = RunnerWidthDerived { slots: Int }
@@ -817,7 +817,7 @@ fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<std.measure
     RunnerSlotShapeRefusedZeroMemoryMax =>
       RunnerWidthUnresolved {
         cause: WidthSlotShapeInadmissible {
-          reason: "the declared slot MemoryMax is zero bytes, so the per-host envelope has no divisor and the width question is malformed rather than answered with a count" as NonEmptyStr,
+          reason: "the declared slot MemoryMax is zero bytes, so the per-host envelope has no divisor and the width question is malformed rather than answered with a count" as std.types.NonEmptyStr,
         },
       }
     RunnerSlotShapeAdmitted =>
@@ -826,7 +826,7 @@ fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<std.measure
           RunnerWidthUnresolved {
             cause: WidthServingMemoryUnestablished {
               host: f.host,
-              reason: "a serving replica carries an unmeasured memory reservation (gunbc.serving.serving_reservation ServingMemoryUnread); the runner width REFUSES rather than book the engines a fabricated zero and hand the runner the RAM they hold. B4b lifts it by reading the per-engine reservation from the box." as NonEmptyStr,
+              reason: "a serving replica carries an unmeasured memory reservation (gunbc.serving.serving_reservation ServingMemoryUnread); the runner width REFUSES rather than book the engines a fabricated zero and hand the runner the RAM they hold. B4b lifts it by reading the per-engine reservation from the box." as std.types.NonEmptyStr,
             },
           }
         Present { value: _ } =>
@@ -865,7 +865,7 @@ fn committed_width_within_envelope(f: HostWidthFacts, by_cpu: Int, envelope: std
   if host_transitional_ci_slot_count(host: f.host) > 0 && std.measure.byte_size_count(b: transitional_ci_slot_memory_max_of_envelope_over(envelope: envelope, authored_slots: f.authored_slots, transitional_count: host_transitional_ci_slot_count(host: f.host), rows: rows)) == 0 {
     RunnerWidthUnresolved {
       cause: WidthSlotShapeInadmissible {
-        reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as NonEmptyStr,
+        reason: "the host declares a transitional CI slot but its envelope leaves no remainder to grant it (the envelope cannot hold the authored charge, or the remainder after the whole fleet-width slots is zero), so the slot is refused rather than committed at MemoryMax zero" as std.types.NonEmptyStr,
       },
     }
   } else {
