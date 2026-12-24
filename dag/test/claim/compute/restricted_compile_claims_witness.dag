@@ -226,10 +226,8 @@ test fn a_body_without_any_verdict_shaped_line_hands_over_its_output() -> Bool {
 }
 
 fn w_client_names_the_cut_short_reason(ending: gunbc.compute.restricted_compile_serve.RestrictedUnitEnding, reason: String) -> Bool {
-  let refused = gunbc.compute.work_request.WorkRefusedByInfrastructure {
-    identity: "identity-b",
-    cause: gunbc.compute.restricted_compile_serve.restricted_unit_ended_without_result(ending: ending, reason: std.optional.Present { value: reason }),
-  }
+  let cause = gunbc.compute.restricted_compile_serve.restricted_unit_ended_without_result(ending: ending, reason: std.optional.Present { value: reason })
+  let refused = gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "identity-b", cause: cause }
   match gunbc.compute.restricted_compile_serve.restricted_compile_claims_document(modules: [gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult {
     entry: "dag/test/claim/b_witness.dag",
     result: gunbc.compute.work_provider_local.ProvideFresh { outcome: refused, document: gunbc.compute.work_request.work_outcome_wire_unresolved(o: refused, op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/b_witness.dag" as std.types.FilePath, functions: "h" as std.types.NonEmptyStr, hermetic: false, window: none }), host_record: gunbc.compute.work_provider_local.HostRecordWritten },
@@ -239,7 +237,7 @@ fn w_client_names_the_cut_short_reason(ending: gunbc.compute.restricted_compile_
     std.optional.Absent => false
     std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [gunbc.compute.remote_build.RemoteClaimModule { entry: "dag/test/claim/b_witness.dag" as std.types.FilePath, functions: ["h" as std.types.NonEmptyStr] }], text: served) {
       gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
-        std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause } } => word == gunbc.compute.work_request.work_refusal_kind_word(r: refused)
+        std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause } } => word == gunbc.compute.work_request.work_refusal_kind_word(r: cause)
           && std.algebra.string_contains(s: cause, pattern: "label //test/claim/b_witness:h answered with unknown outcome word: NeverStartedOutcome")
           && std.algebra.string_contains(s: cause, pattern: w_never_started_unknown_word)
         _ => false
@@ -292,7 +290,7 @@ fn w_time() -> gunbc.compute.restricted_compile_serve.RestrictedUnitTimeGrant {
 }
 
 fn w_refusal_of(service_result: String, exit_code: String, exit_status: String) -> gunbc.compute.work_request.WorkInfrastructureRefusal? {
-  match w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+  match w_outcomes(lines: [], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
     std.optional.Present { value: o } => match o {
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunRunnerEnded { runner } => std.optional.Present { value: gunbc.compute.restricted_compile_serve.restricted_compile_runner_ended(runner: runner) }
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending, output: _ } =>
