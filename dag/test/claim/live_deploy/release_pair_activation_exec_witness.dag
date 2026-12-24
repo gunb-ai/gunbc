@@ -71,12 +71,12 @@ test fn witness_lease_path_is_derived_scoped_and_identity_bound() -> Bool {
 
 test fn witness_lease_command_wraps_the_whole_continuation() -> Bool {
   let words = gunbc.live_deploy.deployment_execution_lease.deployment_execution_under_lease_command(lock_path: "/srv/deploy/x.lock", wait: std.measure.second(count: 30), continuation: ["/usr/bin/gunbc", "leg"])
-  std.algebra.string_contains(s: join(words, " "), pattern: "--exclusive") &&
-  std.algebra.string_contains(s: join(words, " "), pattern: "--wait") &&
-  std.algebra.string_contains(s: join(words, " "), pattern: "/srv/deploy/x.lock") &&
-  std.algebra.string_contains(s: join(words, " "), pattern: "30") &&
-  std.algebra.string_contains(s: join(words, " "), pattern: "75") &&
-  std.algebra.string_contains(s: join(words, " "), pattern: "/usr/bin/gunbc")
+  std.algebra.string_contains(s: v2.std.text.string_join(fields: words, separator: " "), pattern: "--exclusive") &&
+  std.algebra.string_contains(s: v2.std.text.string_join(fields: words, separator: " "), pattern: "--wait") &&
+  std.algebra.string_contains(s: v2.std.text.string_join(fields: words, separator: " "), pattern: "/srv/deploy/x.lock") &&
+  std.algebra.string_contains(s: v2.std.text.string_join(fields: words, separator: " "), pattern: "30") &&
+  std.algebra.string_contains(s: v2.std.text.string_join(fields: words, separator: " "), pattern: "75") &&
+  std.algebra.string_contains(s: v2.std.text.string_join(fields: words, separator: " "), pattern: "/usr/bin/gunbc")
 }
 
 test fn witness_lease_outcome_distinguishes_held_from_failed() -> Bool {
@@ -953,7 +953,7 @@ test fn witness_exec_no_live_process_restarts_once_and_pends() -> Bool {
 fn w_rec_tmp() -> String { "/tmp/ws85-recovery-control" }
 
 fn w_rec_locus(head: String) -> String {
-  join([w_rec_tmp(), "/releases/", head], "")
+  v2.std.text.string_join(fields: [w_rec_tmp(), "/releases/", head], separator: "")
 }
 
 fn w_rec_staging() -> gunbc.live_deploy.release_pair_activation.PairStagingLinkObservation {
@@ -1425,7 +1425,7 @@ test fn witness_lease_adoption_outer_argv_carries_marker_digest_and_admitted_ent
       )
       match wrap {
         std.optional.Present { value: w } => {
-          let rendered = join(w.arguments, " ")
+          let rendered = v2.std.text.string_join(fields: w.arguments, separator: " ")
           std.algebra.string_contains(s: rendered, pattern: "env GUNBC_DEPLOYMENT_EXECUTION_LEASE_ROLE=continuation GUNBC_DEPLOYMENT_EXECUTION_SELF_DIGEST=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef /proc/4242/exe run") &&
             std.algebra.string_contains(s: rendered, pattern: "--entry dag/gunbc/live_deploy/apply.dag") &&
             std.algebra.string_contains(s: rendered, pattern: "--function live_deploy_apply_prod_role_transaction_wet") &&
@@ -1696,72 +1696,72 @@ test fn witness_lease_adoption_capture_refuses_a_failing_newline_observation() -
 }
 
 test fn witness_lease_adoption_elevated_publish_judgment_matrix() -> Bool {
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+  (match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_judgment(row_stage_zero: false, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
     gunbc.live_deploy.deployment_execution_lease.PublishRefused { cause: why } => std.algebra.string_contains(s: why as String, pattern: "never started") &&
       std.algebra.string_contains(s: why as String, pattern: "nothing was installed")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+  (match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: false, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
     gunbc.live_deploy.deployment_execution_lease.PublishRefused { cause: why } =>
       std.algebra.string_contains(s: why as String, pattern: "not exclusively established") &&
         std.algebra.string_contains(s: why as String, pattern: "fail-closed")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+  (match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: false, install_final_zero: true, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
     gunbc.live_deploy.deployment_execution_lease.PublishRefused { cause: why } => std.algebra.string_contains(s: why as String, pattern: "install -d")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
+  (match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: false, link_zero: true, destination_present_after_link: true, cleanup_zero: true) {
     gunbc.live_deploy.deployment_execution_lease.PublishRefused { cause: why } => std.algebra.string_contains(s: why as String, pattern: "owner-and-mode") &&
       std.algebra.string_contains(s: why as String, pattern: "never adopted")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: false, cleanup_zero: true) {
+  (match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: true, destination_present_after_link: false, cleanup_zero: true) {
     gunbc.live_deploy.deployment_execution_lease.PublishAdmitted {} => true
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: true, cleanup_zero: true) {
+  (match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: true, cleanup_zero: true) {
     gunbc.live_deploy.deployment_execution_lease.PublishRaceOccupied {} => true
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: true) {
+  (match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: true) {
     gunbc.live_deploy.deployment_execution_lease.PublishRefused { cause: why } => std.algebra.string_contains(s: why as String, pattern: "fail-closed") &&
       !std.algebra.string_contains(s: why as String, pattern: "corpse")
     _ => false
   }) &&
-  (match deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: false) {
+  (match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_judgment(row_stage_zero: true, stage_made_zero: true, install_dir_zero: true, install_final_zero: true, link_zero: false, destination_present_after_link: false, cleanup_zero: false) {
     gunbc.live_deploy.deployment_execution_lease.PublishRefused { cause: why } => std.algebra.string_contains(s: why as String, pattern: "corpse")
     _ => false
   })
 }
 
 test fn witness_lease_adoption_elevated_stage_dir_is_invocation_private() -> Bool {
-  let mine = deployment_execution_lease_elevated_stage_dir(lock_path: "/base/x.lock" as std.types.NonEmptyStr, token: "4242" as std.types.NonEmptyStr)
-  let other = deployment_execution_lease_elevated_stage_dir(lock_path: "/base/x.lock" as std.types.NonEmptyStr, token: "4243" as std.types.NonEmptyStr)
+  let mine = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_stage_dir(lock_path: "/base/x.lock" as std.types.NonEmptyStr, token: "4242" as std.types.NonEmptyStr)
+  let other = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_stage_dir(lock_path: "/base/x.lock" as std.types.NonEmptyStr, token: "4243" as std.types.NonEmptyStr)
   mine == "/base/x.lock.stage.4242" && other != mine
 }
 
 test fn witness_lease_adoption_elevated_argv_keeps_the_sudo_row_and_the_guard() -> Bool {
-  let cmd = deployment_execution_lease_elevated_argv(
+  let cmd = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_argv(
     program: w_uncataloged(name: "/witness/bin-sudo"),
     words: ["ln", "--", "/base/x.lock.stage.7/row", "/base/x.lock"],
   )
   (cmd.program.invocation as String) == "/witness/bin-sudo" &&
-    join(cmd.arguments, "|") == "-n|ln|--|/base/x.lock.stage.7/row|/base/x.lock"
+    v2.std.text.string_join(fields: cmd.arguments, separator: "|") == "-n|ln|--|/base/x.lock.stage.7/row|/base/x.lock"
 }
 
 test fn witness_lease_adoption_elevated_publish_owed_is_the_authority_fork() -> Bool {
-  !deployment_execution_lease_elevated_publish_owed(
+  !gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_owed(
     first: gunbc.live_deploy.deployment_execution_lease.LeaseBound {},
-    authority: DeploymentInstallAuthority { elevated_program: w_uncataloged(name: "/usr/bin/sudo"), owner_user: "root" as std.types.NonEmptyStr, owner_group: "ghrunner" as std.types.NonEmptyStr },
+    authority: gunbc.live_deploy.deployment_execution_lease.DeploymentInstallAuthority { elevated_program: w_uncataloged(name: "/usr/bin/sudo"), owner_user: "root" as std.types.NonEmptyStr, owner_group: "ghrunner" as std.types.NonEmptyStr },
   ) &&
-    !deployment_execution_lease_elevated_publish_owed(
+    !gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_owed(
       first: gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: "no lease claim is published" as std.types.NonEmptyStr },
-      authority: NoInstallAuthority {},
+      authority: gunbc.live_deploy.deployment_execution_lease.NoInstallAuthority {},
     ) &&
-    deployment_execution_lease_elevated_publish_owed(
+    gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_owed(
       first: gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: "no lease claim is published" as std.types.NonEmptyStr },
-      authority: DeploymentInstallAuthority { elevated_program: w_uncataloged(name: "/usr/bin/sudo"), owner_user: "root" as std.types.NonEmptyStr, owner_group: "ghrunner" as std.types.NonEmptyStr },
+      authority: gunbc.live_deploy.deployment_execution_lease.DeploymentInstallAuthority { elevated_program: w_uncataloged(name: "/usr/bin/sudo"), owner_user: "root" as std.types.NonEmptyStr, owner_group: "ghrunner" as std.types.NonEmptyStr },
     )
 }
 
@@ -2012,9 +2012,9 @@ fn w_lease_adopt_owners() -> std.types.List<std.types.NonEmptyStr> {
 }
 
 fn w_lease_adopt_sudoers_policy() -> String {
-  fold_list(
-    xs: map(
-      xs: fleet_posix_ci_runner_sudo_grants(),
+  std.algebra.fold_list(
+    xs: std.algebra.list_map(
+      xs: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_sudo_grants(),
       f: g =>
         if std.algebra.string_contains(s: g.command_path as String, pattern: "/usr/bin/") {
           concat(
@@ -2034,8 +2034,8 @@ fn w_lease_adopt_sudoers_policy() -> String {
 }
 
 fn w_lease_adopt_rooted_rules(base_root: std.types.NonEmptyStr) -> String {
-  let ln_shape = join(fleet_lease_ln_shape_words(base_root: base_root), " ")
-  let mk_shape = join(fleet_lease_mkdir_shape_words(base_root: base_root), " ")
+  let ln_shape = v2.std.text.string_join(fields: gunbc.fleet.fleet_posix_accounts.fleet_lease_ln_shape_words(base_root: base_root), separator: " ")
+  let mk_shape = v2.std.text.string_join(fields: gunbc.fleet.fleet_posix_accounts.fleet_lease_mkdir_shape_words(base_root: base_root), separator: " ")
   let ln_rule = concat(concat(concat("/usr/bin/ln", " "), ln_shape), concat("~", concat("ln ", ln_shape)))
   let mk_rule = concat(concat(concat("/usr/bin/mkdir", " "), mk_shape), concat("~", concat("mkdir ", mk_shape)))
   concat(concat(ln_rule, "~"), mk_rule)
@@ -2052,7 +2052,7 @@ fn w_lease_adopt_stub_script(log: String, listlog: String, pol_in: String) -> St
   let run_arm_mid = concat(concat(run_arm, log), "; exit 8 ;; /usr/bin/mkdir|mkdir) echo \"REFUSED-MKDIR-SHAPE $c $*\" >> ")
   let run_arm_sed = concat(concat(run_arm_mid, log), "; exit 8 ;; *) echo \"REFUSED-SUDOERS-NOMATCH $c $*\" >> ")
   let run_arm_line = concat(concat(run_arm_sed, log), "; exit 8 ;; esac; fi")
-  join([
+  v2.std.text.string_join(fields: [
     "#!/bin/bash",
     "set -f",
     concat(concat(concat("case \"$1$2\" in -n-V*) : ;; -n-l*) echo \"$*\" >> ", listlog), "; *) echo \"$*\" >> ", log), "; esac"),
@@ -2063,7 +2063,7 @@ fn w_lease_adopt_stub_script(log: String, listlog: String, pol_in: String) -> St
     run_arm_line,
     "exec \"$c\" \"$@\"",
     "",
-  ], "\n")
+  ], separator: "\n")
 }
 
 fn w_lease_adopt_sudo_stub(claim: String, pol: String) -> Bool {
@@ -2091,7 +2091,7 @@ fn w_lease_adopt_stub_list_log(claim: String) -> String {
 }
 
 fn w_lease_adopt_row_src(token: String) -> String {
-  concat(deployment_execution_lease_row_src_prefix as String, token)
+  concat(gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_row_src_prefix as String, token)
 }
 
 fn w_lease_adopt_row_pre_clean(token: String) -> Bool {
@@ -2155,14 +2155,14 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
     let row_src = w_lease_adopt_row_src(token: "8242")
     let user = w_lease_adopt_principal_user()
     let group = w_lease_adopt_principal_group()
-    let published = deployment_execution_lease_publish_claim_elevated(
+    let published = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_claim_elevated(
       lock_path: lock,
       host_identity: "srv1" as std.types.NonEmptyStr,
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: dir,
       mint_token: "8242" as std.types.NonEmptyStr,
-      authority: DeploymentInstallAuthority {
+      authority: gunbc.live_deploy.deployment_execution_lease.DeploymentInstallAuthority {
         elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "elevated-publish")),
         owner_user: user as std.types.NonEmptyStr,
         owner_group: group as std.types.NonEmptyStr,
@@ -2204,14 +2204,14 @@ test fn witness_lease_adoption_real_elevated_publish_creates_on_established_abse
       base_root: dir,
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
-    let again = deployment_execution_lease_publish_claim_elevated(
+    let again = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_claim_elevated(
       lock_path: lock,
       host_identity: "srv1" as std.types.NonEmptyStr,
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: dir,
       mint_token: "8243" as std.types.NonEmptyStr,
-      authority: DeploymentInstallAuthority {
+      authority: gunbc.live_deploy.deployment_execution_lease.DeploymentInstallAuthority {
         elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "elevated-publish")),
         owner_user: user as std.types.NonEmptyStr,
         owner_group: group as std.types.NonEmptyStr,
@@ -2245,14 +2245,14 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
   } else {
     let lock = w_lease_adopt_lock(claim: "oneinode")
     let dir = w_lease_adopt_dir(claim: "oneinode")
-    let published = deployment_execution_lease_publish_claim_elevated(
+    let published = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_claim_elevated(
       lock_path: lock,
       host_identity: "srv1" as std.types.NonEmptyStr,
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: dir,
       mint_token: "5001" as std.types.NonEmptyStr,
-      authority: DeploymentInstallAuthority {
+      authority: gunbc.live_deploy.deployment_execution_lease.DeploymentInstallAuthority {
         elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "oneinode")),
         owner_user: w_lease_adopt_principal_user() as std.types.NonEmptyStr,
         owner_group: w_lease_adopt_principal_group() as std.types.NonEmptyStr,
@@ -2309,14 +2309,14 @@ test fn witness_lease_adoption_real_row_stage_failure_never_starts_the_elevated_
   } else {
     let lock = w_lease_adopt_lock(claim: "rowstage-fail")
     let dir = w_lease_adopt_dir(claim: "rowstage-fail")
-    let refused = deployment_execution_lease_publish_claim_elevated(
+    let refused = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_claim_elevated(
       lock_path: lock,
       host_identity: "srv1" as std.types.NonEmptyStr,
       deployment_name: "dashboard" as std.types.NonEmptyStr,
       instance_id: "srv1-live" as std.types.NonEmptyStr,
       base_root: dir,
       mint_token: "8342" as std.types.NonEmptyStr,
-      authority: DeploymentInstallAuthority {
+      authority: gunbc.live_deploy.deployment_execution_lease.DeploymentInstallAuthority {
         elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "rowstage-fail")),
         owner_user: w_lease_adopt_principal_user() as std.types.NonEmptyStr,
         owner_group: w_lease_adopt_principal_group() as std.types.NonEmptyStr,
@@ -2350,14 +2350,14 @@ test fn witness_lease_adoption_real_stage_dir_mkdir_failure_publishes_nothing() 
     )) {
       false
     } else {
-      let refused = deployment_execution_lease_publish_claim_elevated(
+      let refused = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_claim_elevated(
         lock_path: lock,
         host_identity: "srv1" as std.types.NonEmptyStr,
         deployment_name: "dashboard" as std.types.NonEmptyStr,
         instance_id: "srv1-live" as std.types.NonEmptyStr,
         base_root: dir,
         mint_token: "8442" as std.types.NonEmptyStr,
-        authority: DeploymentInstallAuthority {
+        authority: gunbc.live_deploy.deployment_execution_lease.DeploymentInstallAuthority {
           elevated_program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "installdir-fail")),
           owner_user: w_lease_adopt_principal_user() as std.types.NonEmptyStr,
           owner_group: w_lease_adopt_principal_group() as std.types.NonEmptyStr,
@@ -2404,7 +2404,7 @@ test fn witness_lease_adoption_create_only_link_leaves_an_occupied_directory_unt
       false
     } else {
       let ino_before = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
-      let outcome = deployment_execution_lease_elevated_publish_sequence(
+      let outcome = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_sequence(
         program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "lnoccupied")),
         stage_dir: stage_dir as std.types.NonEmptyStr,
         stage_file: stage_file as std.types.NonEmptyStr,
@@ -2448,7 +2448,7 @@ test fn witness_lease_adoption_occupied_stage_is_refused_and_preserved() -> Bool
     )) {
       false
     } else {
-      let outcome = deployment_execution_lease_elevated_publish_sequence(
+      let outcome = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_elevated_publish_sequence(
         program: w_uncataloged(name: w_lease_adopt_stub_path(claim: "occupied-stage")),
         stage_dir: stage_dir as std.types.NonEmptyStr,
         stage_file: stage_file as std.types.NonEmptyStr,
@@ -2521,8 +2521,8 @@ test fn witness_lease_adoption_stand_in_refuses_every_unrostered_word() -> Bool 
 }
 
 test fn witness_lease_adoption_rendered_sudoers_lines_are_constrained() -> Bool {
-  let access = ci_deploy_srv1_local_access()
-  let ln_line = fold_list(
+  let access = gunbc.ci.ci_deploy_access.ci_deploy_srv1_local_access()
+  let ln_line = std.algebra.fold_list(
     xs: access.principal.sudo_grants,
     empty: "ABSENT",
     cons: (acc, g) =>
@@ -2532,7 +2532,7 @@ test fn witness_lease_adoption_rendered_sudoers_lines_are_constrained() -> Bool 
         acc
       },
   )
-  let mkdir_line = fold_list(
+  let mkdir_line = std.algebra.fold_list(
     xs: access.principal.sudo_grants,
     empty: "ABSENT",
     cons: (acc, g) =>
@@ -2560,8 +2560,8 @@ test fn witness_lease_adoption_stand_in_roster_is_the_declared_grants() -> Bool 
       program: w_uncataloged(name: "cat"),
       arguments: [w_lease_adopt_stub_path(claim: "stub-roster")],
     ))
-    let forward = fold_list(
-      xs: fleet_posix_ci_runner_sudo_grants(),
+    let forward = std.algebra.fold_list(
+      xs: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_sudo_grants(),
       empty: true,
       cons: (acc, g) =>
         if !acc {
@@ -2570,15 +2570,15 @@ test fn witness_lease_adoption_stand_in_roster_is_the_declared_grants() -> Bool 
           std.algebra.string_contains(s: stub_text, pattern: g.command_path as String)
         },
     )
-    let declared = map(xs: fleet_posix_ci_runner_sudo_grants(), f: g => g.command_path as String)
-    let reverse = fold_list(
+    let declared = std.algebra.list_map(xs: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_sudo_grants(), f: g => g.command_path as String)
+    let reverse = std.algebra.fold_list(
       xs: ["/usr/bin/apt-get", "/usr/bin/install", "/usr/sbin/visudo", "/usr/bin/systemctl", "/usr/bin/tailscale", "/usr/bin/rm", "/usr/sbin/useradd", "/usr/sbin/usermod", "/usr/bin/cp", "/usr/bin/mv", "/usr/bin/ln", "/usr/bin/mkdir"],
       empty: true,
       cons: (acc, wanted) =>
         if !acc {
           false
         } else {
-          fold_list(
+          std.algebra.fold_list(
             xs: declared,
             empty: false,
             cons: (seen, path) => if seen { true } else { path as String == wanted as String },
@@ -2801,27 +2801,27 @@ test fn witness_lease_adoption_fold_entry_refusal_carries_the_cause() -> Bool {
 
 
 test fn witness_retraction_transaction_names_the_retraction_not_the_apply() -> Bool {
-  live_deploy_retraction_transaction_name == "live_deploy_retract_prod_role_transaction_wet" &&
-    live_deploy_retraction_transaction_name != live_deploy_transaction_name
+  gunbc.live_deploy.apply.live_deploy_retraction_transaction_name == "live_deploy_retract_prod_role_transaction_wet" &&
+    gunbc.live_deploy.apply.live_deploy_retraction_transaction_name != gunbc.live_deploy.apply.live_deploy_transaction_name
 }
 
 test fn witness_retraction_retired_zero_argument_entry_refuses_by_name() -> Bool {
-  match live_deploy_retract_prod_role_wet() {
+  match gunbc.live_deploy.apply.live_deploy_retract_prod_role_wet() {
     std.process.ExitFailure { code: _, reason: r } =>
       std.algebra.string_contains(s: r as String, pattern: "RetractionEntryRetired") &&
         std.algebra.string_contains(s: r as String, pattern: "without the deployment-execution gate") &&
-        std.algebra.string_contains(s: r as String, pattern: live_deploy_retraction_transaction_name),
+        std.algebra.string_contains(s: r as String, pattern: gunbc.live_deploy.apply.live_deploy_retraction_transaction_name),
     std.process.ExitSuccess {} => false
   }
 }
 
 test fn witness_retraction_fold_contention_writes_the_retraction_refusal_receipt() -> Bool {
-  let deployment = srv1_lab_desired_deployment()
+  let deployment = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
   let instance_id = deployment.instance.instance_id as String
   let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: instance_id)
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
-  let e = live_deploy_retraction_gate_verdict_exit(deployment: deployment, verdict: gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {})
+  let e = gunbc.live_deploy.apply.live_deploy_retraction_gate_verdict_exit(deployment: deployment, verdict: gunbc.live_deploy.deployment_execution_lease.OuterHeldByOther {})
   let ok = match e {
     std.process.ExitFailure { code: _, reason: r } =>
       std.algebra.string_contains(s: r, pattern: "refusal receipt written") && std.algebra.string_contains(s: r, pattern: "nothing mutated")
@@ -2829,7 +2829,7 @@ test fn witness_retraction_fold_contention_writes_the_retraction_refusal_receipt
   }
   let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
   let docs = filter(listing.split("\n"), n => n != "")
-  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
   let classified = std.algebra.length(docs) == 1 &&
     (match gunbc.live_deploy.apply_receipt.classify_dashboard_receipt_document(dir: dir, name: single_name_w(docs)) {
       gunbc.live_deploy.apply_receipt.ReceiptDocumentRefusal { name: _ } => true
@@ -2842,12 +2842,12 @@ test fn witness_retraction_fold_contention_writes_the_retraction_refusal_receipt
 }
 
 test fn witness_retraction_fold_entry_refusal_refuses_with_no_effects() -> Bool {
-  let deployment = srv1_lab_desired_deployment()
+  let deployment = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
   let instance_id = deployment.instance.instance_id as String
   let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: instance_id)
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
-  let e = live_deploy_retraction_gate_verdict_exit(
+  let e = gunbc.live_deploy.apply.live_deploy_retraction_gate_verdict_exit(
     deployment: deployment,
     verdict: gunbc.live_deploy.deployment_execution_lease.EntryRefused { cause: "no lease claim is published at the derived path" },
   )
@@ -2857,18 +2857,18 @@ test fn witness_retraction_fold_entry_refusal_refuses_with_no_effects() -> Bool 
         && std.algebra.string_contains(s: r, pattern: "no lease, no effects")
     std.process.ExitSuccess => false
   }
-  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
   ok && std.algebra.string_contains(s: body, pattern: "live_deploy_retract_prod_role_transaction_wet")
 }
 
 test fn witness_retraction_fold_outer_failure_keeps_child_documents_and_names_the_retraction() -> Bool {
-  let deployment = srv1_lab_desired_deployment()
+  let deployment = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
   let instance_id = deployment.instance.instance_id as String
   let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: instance_id)
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
-  let child_doc = join([dir, "/live_deploy_receipt.json"], "")
+  let child_doc = v2.std.text.string_join(fields: [dir, "/live_deploy_receipt.json"], separator: "")
   let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: child_doc,
     content: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_json(r: gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
@@ -2882,7 +2882,7 @@ test fn witness_retraction_fold_outer_failure_keeps_child_documents_and_names_th
       receipt_identity: "",
     })),
   )
-  let e = live_deploy_retraction_gate_verdict_exit(
+  let e = gunbc.live_deploy.apply.live_deploy_retraction_gate_verdict_exit(
     deployment: deployment,
     verdict: gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code: 9, stderr: "boom" },
   )
@@ -2901,7 +2901,7 @@ test fn witness_retraction_fold_outer_failure_keeps_child_documents_and_names_th
 }
 
 test fn witness_pair_deliver_observe_refuses_an_unaddressable_repo_root() -> Bool {
-  match release_pair_deliver_observe_and_deliver(
+  match gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_observe_and_deliver(
     base_root: "/nonexistent-ws85-retract",
     serve_unit: "gunbc-ws85-nonexistent.service",
     repo_root: "/nonexistent-ws85-retract",
@@ -3003,7 +3003,7 @@ test fn witness_lease_adoption_transaction_fold_outer_failed_keeps_the_child_rec
     completed_at: "1970-01-01T00:00:00Z",
     receipt_identity: "",
   }
-  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([dir, "/live_deploy_receipt.json"], ""), content: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_json(r: child_doc)))
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: v2.std.text.string_join(fields: [dir, "/live_deploy_receipt.json"], separator: ""), content: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_json(r: child_doc)))
   let e = gunbc.live_deploy.apply.live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: gunbc.live_deploy.deployment_execution_lease.OuterFailed { exit_code: 9, stderr: "boom" })
   let verdict_ok = match e {
     std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: "UNMODIFIED") && std.algebra.string_contains(s: r, pattern: "1 decodable") && !std.algebra.string_contains(s: r, pattern: "refusal receipt written")
@@ -3044,29 +3044,29 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
 data w_sudo_supported_banner: std.types.NonEmptyStr = "Sudo version 1.9.16p2"
 
 fn w_sudo_ask_args(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
-  map(xs: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv(probe: probe).skip(n: 1), f: w => w as String)
+  std.algebra.list_map(xs: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_argv(probe: probe).skip(n: 1), f: w => w as String)
 }
 
 fn w_sudo_query_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<String> {
-  map(xs: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe), f: w => w as String)
+  std.algebra.list_map(xs: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe), f: w => w as String)
 }
 
-fn w_sudo_decision(query: SudoDecisionQuery, outcome: ProcessRunOutcome) -> SudoDecision {
-  sudo_decision_from_run(
+fn w_sudo_decision(query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery, outcome: extdeps.shell.exec.ProcessRunOutcome) -> extdeps.sudo.nopasswd_decision.SudoDecision {
+  extdeps.sudo.nopasswd_decision.sudo_decision_from_run(
     query: query,
-    version: SudoVersionObserved { banner: w_sudo_supported_banner },
+    version: extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: w_sudo_supported_banner },
     outcome: outcome,
   )
 }
 
-fn w_sudo_ran(exit_code: Int, stdout: String, stderr: String) -> ProcessRunOutcome {
-  ProcessRan { observation: process_observation(exit_code: exit_code, stdout: stdout, stderr: stderr) }
+fn w_sudo_ran(exit_code: Int, stdout: String, stderr: String) -> extdeps.shell.exec.ProcessRunOutcome {
+  extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: exit_code, stdout: stdout, stderr: stderr) }
 }
 
 fn w_grant_prod_reconcile(claim: String, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> Bool {
   let program = w_uncataloged(w_lease_adopt_stub_path(claim: claim))
-  let version = deployment_execution_lease_grant_list_version(program: program)
-  match deployment_execution_lease_grant_list_admits(
+  let version = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_grant_list_version(program: program)
+  match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_grant_list_admits(
     program: program,
     version: version,
     command_path: probe.command_path,
@@ -3079,8 +3079,8 @@ fn w_grant_prod_reconcile(claim: String, probe: extdeps.sudo.nopasswd_execute_pr
 
 fn w_grant_prod_not_admits(claim: String, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> Bool {
   let program = w_uncataloged(w_lease_adopt_stub_path(claim: claim))
-  let version = deployment_execution_lease_grant_list_version(program: program)
-  match deployment_execution_lease_grant_list_admits(
+  let version = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_grant_list_version(program: program)
+  match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_grant_list_admits(
     program: program,
     version: version,
     command_path: probe.command_path,
@@ -3094,14 +3094,14 @@ fn w_grant_prod_not_admits(claim: String, probe: extdeps.sudo.nopasswd_execute_p
 fn w_lease_adopt_ln_probe() -> extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
   extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
     command_path: "/usr/bin/ln" as std.types.NonEmptyStr,
-    list_argv: fleet_lease_ln_grant_probe_list_argv(),
+    list_argv: gunbc.fleet.fleet_posix_accounts.fleet_lease_ln_grant_probe_list_argv(),
   }
 }
 
 fn w_lease_adopt_mkdir_probe() -> extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
   extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape {
     command_path: "/usr/bin/mkdir" as std.types.NonEmptyStr,
-    list_argv: fleet_lease_mkdir_grant_probe_list_argv(),
+    list_argv: gunbc.fleet.fleet_posix_accounts.fleet_lease_mkdir_grant_probe_list_argv(),
   }
 }
 
@@ -3157,7 +3157,7 @@ test fn witness_sudo_grant_list_version_shape_refused_and_exit_code_is_authority
       wanted: 1,
     )
     let listed = w_lease_adopt_stub_stdout(claim: claim)
-    let ln_query = SudoDecisionQuery { runas: "root" as std.types.NonEmptyStr, argv: w_sudo_query_argv(probe: w_lease_adopt_ln_probe()) }
+    let ln_query = extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: "root" as std.types.NonEmptyStr, argv: w_sudo_query_argv(probe: w_lease_adopt_ln_probe()) }
     let denied_by_exit = match w_sudo_decision(
       query: ln_query,
       outcome: w_sudo_ran(exit_code: 1, stdout: "user ALL=(root) NOPASSWD: /usr/bin/ln", stderr: "sudo: a password is required"),
@@ -3200,7 +3200,7 @@ test fn witness_sudo_rendered_rule_refuses_traversal_and_guard_refuses() -> Bool
       args: ["-n", "-ll", "/usr/bin/mkdir", "--", traversal_stage],
       wanted: 1,
     )
-    let guard = deployment_execution_lease_publish_operand_guard(
+    let guard = gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
       stage_dir: traversal_stage,
       stage_file: concat(traversal_stage, "row"),
       row_src: w_lease_adopt_row_src(token: "traversal"),
@@ -3223,11 +3223,11 @@ test fn witness_sudo_rendered_rule_refuses_traversal_and_guard_refuses() -> Bool
 }
 
 test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical() -> Bool {
-  let lock = fleet_lease_probe_lock_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)
-  let stage_dir = fleet_lease_probe_stage_dir_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)
+  let lock = gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)
+  let stage_dir = gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_stage_dir_operand(base_root: gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root)
   let stage_file = concat(stage_dir, "/row")
   let row_src = w_lease_adopt_row_src(token: "guard-canonical")
-  let canonical_ok = match deployment_execution_lease_publish_operand_guard(
+  let canonical_ok = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
     stage_dir: stage_dir,
     stage_file: stage_file,
     row_src: row_src,
@@ -3236,7 +3236,7 @@ test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical()
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
-  let dotdot = match deployment_execution_lease_publish_operand_guard(
+  let dotdot = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
     stage_dir: concat(lock, "/.g/../evil.stage.x"),
     stage_file: concat(lock, "/.g/../evil.stage.x/row"),
     row_src: row_src,
@@ -3245,7 +3245,7 @@ test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical()
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
-  let foreign_prefix = match deployment_execution_lease_publish_operand_guard(
+  let foreign_prefix = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
     stage_dir: concat(lock, ".stage.ok"),
     stage_file: concat(lock, ".stage.ok/row"),
     row_src: "/etc/passwd",
@@ -3254,7 +3254,7 @@ test fn witness_operand_guard_refuses_dotdot_dash_prefix_and_accepts_canonical()
     std.optional.Present { value: cause } => std.algebra.string_contains(s: cause as String, pattern: "pinned private staging prefix")
     std.optional.Absent => false
   }
-  let stage_escape = match deployment_execution_lease_publish_operand_guard(
+  let stage_escape = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
     stage_dir: "/var/tmp/evil.stage.x",
     stage_file: "/var/tmp/evil.stage.x/row",
     row_src: row_src,
@@ -3275,7 +3275,7 @@ fn w_class_render_admits(path: String, pattern_word: String) -> Bool {
 }
 
 fn w_class_guard_admits(stage_dir: String, stage_file: String, lock_path: String) -> Bool {
-  match deployment_execution_lease_publish_operand_guard(
+  match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
     stage_dir: stage_dir,
     stage_file: stage_file,
     row_src: w_lease_adopt_row_src(token: "class-agree"),
@@ -3308,8 +3308,8 @@ fn w_class_stage_token_agrees(base: std.types.NonEmptyStr, mkdir_word: String, t
 
 test fn witness_operand_guard_and_sudoers_render_accept_and_refuse_identically() -> Bool {
   let base = gunbc.live_deploy.deployment_execution_lease_paths.fleet_ci_deployment_tree_root
-  let mkdir_word = fleet_sudoers_regex_token(
-    concat(fleet_lease_mkdir_args_prefix as String, fleet_lease_stage_dir_regex(base_root: base)),
+  let mkdir_word = gunbc.fleet.fleet_posix_accounts.fleet_sudoers_regex_token(
+    concat(gunbc.fleet.fleet_posix_accounts.fleet_lease_mkdir_args_prefix as String, gunbc.fleet.fleet_posix_accounts.fleet_lease_stage_dir_regex(base_root: base)),
   )
   w_class_name_agrees(base: base, mkdir_word: mkdir_word, name: "grant-shape-probe")
     && w_class_name_agrees(base: base, mkdir_word: mkdir_word, name: "-x")
@@ -3324,9 +3324,9 @@ test fn witness_operand_guard_and_sudoers_render_accept_and_refuse_identically()
     && w_class_stage_token_agrees(base: base, mkdir_word: mkdir_word, token: ".z")
 }
 
-fn w_whole_listing_decision(stdout: String) -> SudoDecision {
+fn w_whole_listing_decision(stdout: String) -> extdeps.sudo.nopasswd_decision.SudoDecision {
   w_sudo_decision(
-    query: SudoDecisionQuery { runas: "root" as std.types.NonEmptyStr, argv: ["/usr/bin/ln" as std.types.NonEmptyStr] },
+    query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: "root" as std.types.NonEmptyStr, argv: ["/usr/bin/ln" as std.types.NonEmptyStr] },
     outcome: w_sudo_ran(exit_code: 0, stdout: stdout, stderr: ""),
   )
 }
@@ -3342,7 +3342,7 @@ fn w_whole_listing_never_admits(stdout: String) -> Bool {
 test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses() -> Bool {
   let base = "/opt/gunbc"
   let empty_name_lock = concat(concat(base, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String, ""))
-  let empty_name_guard = match deployment_execution_lease_publish_operand_guard(
+  let empty_name_guard = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
     stage_dir: concat(empty_name_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "8242")),
     stage_file: concat(concat(empty_name_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "8242")), "/row"),
     row_src: w_lease_adopt_row_src(token: "empty-name"),
@@ -3352,7 +3352,7 @@ test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses()
     std.optional.Absent => false
   }
   let dot_name_lock = concat(concat(base, gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_path_name_infix as String), concat(".", concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_lock_suffix as String, "")))
-  let dot_name_guard = match deployment_execution_lease_publish_operand_guard(
+  let dot_name_guard = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
     stage_dir: concat(dot_name_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "8242")),
     stage_file: concat(concat(dot_name_lock, concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "8242")), "/row"),
     row_src: w_lease_adopt_row_src(token: "dot-name"),
@@ -3361,29 +3361,29 @@ test fn witness_lease_adoption_operand_guard_refuses_tokens_the_render_refuses()
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
-  let dash_token_guard = match deployment_execution_lease_publish_operand_guard(
-    stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "-x")),
-    stage_file: concat(concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "-x")), "/row"),
+  let dash_token_guard = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "-x")),
+    stage_file: concat(concat(gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), concat(gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String, "-x")), "/row"),
     row_src: w_lease_adopt_row_src(token: "dash-token"),
-    lock_path: fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr),
+    lock_path: gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr),
   ) {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
-  let empty_token_guard = match deployment_execution_lease_publish_operand_guard(
-    stage_dir: concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String),
-    stage_file: concat(concat(fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String), "/row"),
+  let empty_token_guard = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
+    stage_dir: concat(gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String),
+    stage_file: concat(concat(gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr), gunbc.live_deploy.deployment_execution_lease_paths.deployment_execution_lease_stage_infix as String), "/row"),
     row_src: w_lease_adopt_row_src(token: "empty-token"),
-    lock_path: fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr),
+    lock_path: gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr),
   ) {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
-  let canonical_guard = match deployment_execution_lease_publish_operand_guard(
-    stage_dir: fleet_lease_probe_stage_dir_operand(base_root: base as std.types.NonEmptyStr),
-    stage_file: concat(fleet_lease_probe_stage_dir_operand(base_root: base as std.types.NonEmptyStr), "/row"),
+  let canonical_guard = match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_publish_operand_guard(
+    stage_dir: gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_stage_dir_operand(base_root: base as std.types.NonEmptyStr),
+    stage_file: concat(gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_stage_dir_operand(base_root: base as std.types.NonEmptyStr), "/row"),
     row_src: w_lease_adopt_row_src(token: "canonical-token"),
-    lock_path: fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr),
+    lock_path: gunbc.fleet.fleet_posix_accounts.fleet_lease_probe_lock_operand(base_root: base as std.types.NonEmptyStr),
   ) {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
@@ -3415,14 +3415,14 @@ test fn witness_sudo_grant_list_per_command_localshell_absent_sudo_fails_closed(
   if std.algebra.string_contains(s: presence, pattern: "PRESENT") {
     false
   } else {
-    match realize_sudo_nopasswd_grant_list_probe_on_host(
+    match gunbc.host.host_effect_realize.realize_sudo_nopasswd_grant_list_probe_on_host(
     probe: w_lease_adopt_ln_probe(),
-    transport: LocalShell,
-    intent: HostEffectIntent {
-      target: HostOs { node: srv1_host },
-      effect: SudoNopasswdGrantListProbe { probe: w_lease_adopt_ln_probe() },
-      evidence: host_effect_identity_evidence,
-      transport: LocalShell,
+    transport: gunbc.host.host_effect.LocalShell,
+    intent: gunbc.host.host_effect.HostEffectIntent {
+      target: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host },
+      effect: extdeps.sudo.nopasswd_execute_probe_check_op.gunbc.host.host_effect.SudoNopasswdGrantListProbe { probe: w_lease_adopt_ln_probe() },
+      evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+      transport: gunbc.host.host_effect.LocalShell,
       privilege_denial: none,
     },
   ) {

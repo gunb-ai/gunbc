@@ -8,7 +8,7 @@ data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAutho
   }
 }
 
-data sudo_nopasswd_grant_list_runas: NonEmptyStr = "root"
+data sudo_nopasswd_grant_list_runas: std.types.NonEmptyStr = "root"
 
 fn sudo_version_argv() -> std.types.List<String> {
   ["sudo", "-V"]
@@ -22,20 +22,20 @@ fn sudo_nopasswd_grant_list_argv(probe: extdeps.sudo.nopasswd_execute_probe.Sudo
   if probe.list_argv == "" {
     ["sudo", "-n", "-ll"]
   } else {
-    list_append(
+    std.algebra.list_append(
       left: ["sudo", "-n", "-ll", probe.command_path as String],
       right: split(s: probe.list_argv, delimiter: " "),
     )
   }
 }
 
-fn sudo_nopasswd_grant_list_query_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<NonEmptyStr> {
+fn sudo_nopasswd_grant_list_query_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> std.types.List<std.types.NonEmptyStr> {
   if probe.list_argv == "" {
     [probe.command_path]
   } else {
-    list_append(
+    std.algebra.list_append(
       left: [probe.command_path],
-      right: map(split(s: probe.list_argv, delimiter: " "), w => w as NonEmptyStr),
+      right: map(split(s: probe.list_argv, delimiter: " "), w => w as std.types.NonEmptyStr),
     )
   }
 }

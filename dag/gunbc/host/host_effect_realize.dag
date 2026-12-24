@@ -2340,7 +2340,7 @@ fn realize_os_install_actuator_toolchain_ensure(
 
 
 fn build_cache_provision_read_back_fails_closed() -> Bool {
-  let owned = ServerManagedUnitOwned { unit: "sccache-server.service" as std.types.NonEmptyStr }
+  let owned = gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: "sccache-server.service" as std.types.NonEmptyStr }
   build_cache_read_back_refuses_capture(
     stdout_: "stats table",
     stderr_: "connection refused",
@@ -3406,66 +3406,66 @@ fn realize_sudo_nopasswd_execute_probe_on_host(
   }
 }
 
-fn sudo_nopasswd_grant_list_query(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> SudoDecisionQuery {
-  SudoDecisionQuery { runas: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_runas, argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe) }
+fn sudo_nopasswd_grant_list_query(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape) -> extdeps.sudo.nopasswd_decision.SudoDecisionQuery {
+  extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_runas, argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe) }
 }
 
-fn sudo_grant_list_version_from_outcome(outcome: ProcessRunOutcome) -> SudoVersionRead {
-  sudo_version_from_run(outcome: outcome)
+fn sudo_grant_list_version_from_outcome(outcome: extdeps.shell.exec.ProcessRunOutcome) -> extdeps.sudo.nopasswd_decision.SudoVersionRead {
+  extdeps.sudo.nopasswd_decision.sudo_version_from_run(outcome: outcome)
 }
 
-fn sudo_grant_list_local_version_run() -> ProcessRunOutcome {
+fn sudo_grant_list_local_version_run() -> extdeps.shell.exec.ProcessRunOutcome {
   wrap_sudo_grant_list_local_not_spawned(
     leg_hint: "the version read could not be spawned",
-    outcome: run_shell_command_observe_outcome(
-      command: argv_command(program: extdeps.sudo.elevation.sudo_program(), arguments: ["-V"]),
+    outcome: gunbc.command_runner.run_shell_command_observe_outcome(
+      command: extdeps.exec.command.argv_command(program: extdeps.sudo.elevation.sudo_program(), arguments: ["-V"]),
       transport: extdeps.exec.command.LocalExec,
     ),
   )
 }
 
-fn wrap_sudo_grant_list_local_not_spawned(leg_hint: String, outcome: ProcessRunOutcome) -> ProcessRunOutcome {
+fn wrap_sudo_grant_list_local_not_spawned(leg_hint: String, outcome: extdeps.shell.exec.ProcessRunOutcome) -> extdeps.shell.exec.ProcessRunOutcome {
   match outcome {
-    ProcessRan { observation: o } => ProcessRan { observation: o }
+    ProcessRan { observation: o } => extdeps.shell.exec.ProcessRan { observation: o }
     ProcessNotSpawned { program: p, cause: why } =>
-      ProcessNotSpawned {
+      extdeps.shell.exec.ProcessNotSpawned {
         program: p,
         cause: concat(concat("sudo was not run: ", leg_hint), concat(": ", why as String)) as std.types.NonEmptyStr,
       }
   }
 }
 
-fn sudo_grant_list_local_argv_run(words: std.types.List<String>) -> ProcessRunOutcome {
+fn sudo_grant_list_local_argv_run(words: std.types.List<String>) -> extdeps.shell.exec.ProcessRunOutcome {
   wrap_sudo_grant_list_local_not_spawned(
     leg_hint: "the grant-list query could not be spawned",
-    outcome: run_shell_command_observe_outcome(
-      command: argv_command(program: extdeps.sudo.elevation.sudo_program(), arguments: words.skip(n: 1)),
+    outcome: gunbc.command_runner.run_shell_command_observe_outcome(
+      command: extdeps.exec.command.argv_command(program: extdeps.sudo.elevation.sudo_program(), arguments: words.skip(n: 1)),
       transport: extdeps.exec.command.LocalExec,
     ),
   )
 }
 
-fn sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> ProcessRunOutcome {
+fn sudo_grant_list_ssh_outcome_to_run(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> extdeps.shell.exec.ProcessRunOutcome {
   match outcome {
     gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
-      ProcessRan { observation: process_observation(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr) }
+      extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr) }
     gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
-      ProcessNotSpawned {
+      extdeps.shell.exec.ProcessNotSpawned {
         program: extdeps.sudo.elevation.sudo_program().invocation,
         cause: host_effect_typed_argv_overran_reason(leg_hint: "sudo nopasswd grant list", deadline: d) as std.types.NonEmptyStr,
       }
     gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
-      ProcessNotSpawned { program: extdeps.sudo.elevation.sudo_program().invocation, cause: why as std.types.NonEmptyStr }
+      extdeps.shell.exec.ProcessNotSpawned { program: extdeps.sudo.elevation.sudo_program().invocation, cause: why as std.types.NonEmptyStr }
   }
 }
 
 fn sudo_grant_list_decision_reconcile(
   probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
-  version: SudoVersionRead,
-  ask: ProcessRunOutcome,
+  version: extdeps.sudo.nopasswd_decision.SudoVersionRead,
+  ask: extdeps.shell.exec.ProcessRunOutcome,
   intent: gunbc.host.host_effect.HostEffectIntent,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  let decision = sudo_decision_from_run(query: sudo_nopasswd_grant_list_query(probe), version: version, outcome: ask)
+  let decision = extdeps.sudo.nopasswd_decision.sudo_decision_from_run(query: sudo_nopasswd_grant_list_query(probe), version: version, outcome: ask)
   match decision {
     SudoDecisionAdmits =>
       reconcile_shell_exec_observed(
@@ -3492,7 +3492,7 @@ fn sudo_grant_list_decision_reconcile(
   }
 }
 
-fn sudo_grant_list_ask_stdout(ask: ProcessRunOutcome) -> String {
+fn sudo_grant_list_ask_stdout(ask: extdeps.shell.exec.ProcessRunOutcome) -> String {
   match ask {
     ProcessRan { observation: o } => o.stdout
     ProcessNotSpawned { program: _, cause: why } => why as String
@@ -3501,7 +3501,7 @@ fn sudo_grant_list_ask_stdout(ask: ProcessRunOutcome) -> String {
 
 fn reconcile_sudo_nopasswd_grant_list_outcome(
   probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
-  version_outcome: ProcessRunOutcome,
+  version_outcome: extdeps.shell.exec.ProcessRunOutcome,
   outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome,
   intent: gunbc.host.host_effect.HostEffectIntent,
 ) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
@@ -3528,7 +3528,7 @@ fn realize_sudo_nopasswd_grant_list_probe_on_host(
             sudo_grant_list_local_argv_run(words: argv)
           } else {
             let result = sudo.NopasswdGrantList.Read()
-            ProcessRan { observation: process_observation(exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr) }
+            extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr) }
           },
         intent: intent,
       )
@@ -5347,7 +5347,7 @@ fn tree_installed_expectation(entries: std.types.List<TreeMetadataEntry>, owner:
 fn tree_installed_expectation_owned(entries: std.types.List<TreeMetadataEntry>, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
   match extdeps.access.posix.file_mode_of_octal_text(text: gunbc.live_deploy.emit.install_file_shared_mode as String) {
     Absent => Absent
-    Present { value: file_m } => match extdeps.access.posix.file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
+    Present { value: file_m } => match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
       Absent => Absent
       Present { value: dir_m } => match extdeps.access.posix.file_mode_of_octal_text(text: tree_installed_symlink_mode) {
         Absent => Absent
@@ -5380,13 +5380,13 @@ fn tree_locus_children_expectation_owned(
   executables: std.types.List<String>,
   owner: extdeps.posix.identity.PosixOwnerNames,
 ) -> Optional<std.types.List<TreeMetadataEntry>> {
-  match extdeps.access.posix.file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
+  match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } => match extdeps.access.posix.file_mode_of_octal_text(text: gunbc.live_deploy.emit.install_executable_shared_mode as String) {
       Absent => Absent
       Present { value: exe_m } =>
         let dir_names = tree_sorted_unique_paths(xs: flat_map(subdirs, sub =>
-          match list_head(xs: split(s: sub, delimiter: "/")) {
+          match std.algebra.list_head(xs: split(s: sub, delimiter: "/")) {
             Absent => []
             Present { value: comp } => if comp == "" { [] } else { [comp] }
           }
@@ -5403,7 +5403,7 @@ fn tree_locus_children_expectation_owned(
 }
 
 fn tree_walk_root_expectation_owned(subdirs: std.types.List<String>, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
-  match extdeps.access.posix.file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
+  match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } =>
       let entries = flat_map(subdirs, sub => {
@@ -5470,7 +5470,7 @@ fn tree_locus_agreement(
 }
 
 fn tree_spine_expectation_owned(spine: std.types.List<String>, locus: String, owner: extdeps.posix.identity.PosixOwnerNames) -> Optional<std.types.List<TreeMetadataEntry>> {
-  match extdeps.access.posix.file_mode_of_octal_text(text: coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
+  match extdeps.access.posix.file_mode_of_octal_text(text: extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.live_deploy.emit.install_d_shared_mode)) {
     Absent => Absent
     Present { value: dir_m } => {
       let all_paths = std.algebra.list_snoc_item(xs: spine, item: locus)

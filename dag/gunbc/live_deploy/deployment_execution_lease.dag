@@ -474,7 +474,7 @@ type DeploymentExecutionLeasePublish
   | PublishRefused { cause: std.types.NonEmptyStr }
 
 fn deployment_execution_lease_elevated_argv(program: extdeps.exec.program.ProgramIdentity, words: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: program, arguments: std.algebra.list_append(left: [sudo_non_interactive_flag as String], right: words))
+  extdeps.exec.command.argv_command(program: program, arguments: std.algebra.list_append(left: [extdeps.sudo.elevation.sudo_non_interactive_flag as String], right: words))
 }
 
 fn deployment_execution_lease_elevated_stage_dir(lock_path: std.types.NonEmptyStr, token: std.types.NonEmptyStr) -> String {
@@ -528,43 +528,43 @@ fn deployment_execution_lease_elevated_publish_judgment(
   }
 }
 
-fn deployment_execution_lease_grant_list_version(program: extdeps.exec.program.ProgramIdentity) -> SudoVersionRead {
-  let ask = run_shell_command_observe_outcome(
-    command: extdeps.exec.command.argv_command(program: program, arguments: [sudo_non_interactive_flag as String, "-V"]),
+fn deployment_execution_lease_grant_list_version(program: extdeps.exec.program.ProgramIdentity) -> extdeps.sudo.nopasswd_decision.SudoVersionRead {
+  let ask = gunbc.command_runner.run_shell_command_observe_outcome(
+    command: extdeps.exec.command.argv_command(program: program, arguments: [extdeps.sudo.elevation.sudo_non_interactive_flag as String, "-V"]),
     transport: extdeps.exec.command.LocalExec,
   )
   match ask {
     ProcessRan { observation: o } =>
       if o.exit_code == 0 {
-        SudoVersionObserved { banner: std.algebra.trim(s: o.stdout) as std.types.NonEmptyStr }
+        extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: std.algebra.trim(s: o.stdout) as std.types.NonEmptyStr }
       } else {
-        SudoVersionUnobserved {
+        extdeps.sudo.nopasswd_decision.SudoVersionUnobserved {
           cause: "the elevated program's sudo -V read did not answer, so no listing decision can be graded (fail closed)" as std.types.NonEmptyStr,
         }
       }
-    ProcessNotSpawned { program: _, cause: why } => SudoVersionUnobserved { cause: why }
+    ProcessNotSpawned { program: _, cause: why } => extdeps.sudo.nopasswd_decision.SudoVersionUnobserved { cause: why }
   }
 }
 
 fn deployment_execution_lease_grant_list_admits(
   program: extdeps.exec.program.ProgramIdentity,
-  version: SudoVersionRead,
+  version: extdeps.sudo.nopasswd_decision.SudoVersionRead,
   command_path: std.types.NonEmptyStr,
   list_argv: String,
 ) -> std.optional.Optional<std.types.NonEmptyStr> {
   let probe = extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape { command_path: command_path, list_argv: list_argv }
-  let ask = run_shell_command_observe_outcome(
+  let ask = gunbc.command_runner.run_shell_command_observe_outcome(
     command: extdeps.exec.command.argv_command(
       program: program,
       arguments: std.algebra.list_append(
-        left: [sudo_non_interactive_flag as String, "-ll", command_path as String],
+        left: [extdeps.sudo.elevation.sudo_non_interactive_flag as String, "-ll", command_path as String],
         right: if list_argv == "" { [] } else { filter(xs: split(s: list_argv, delimiter: " "), f: w => w != "") },
       ),
     ),
     transport: extdeps.exec.command.LocalExec,
   )
-  match sudo_decision_from_run(
-    query: SudoDecisionQuery {
+  match extdeps.sudo.nopasswd_decision.sudo_decision_from_run(
+    query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery {
       runas: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_runas,
       argv: extdeps.sudo.nopasswd_execute_probe_check_op.sudo_nopasswd_grant_list_query_argv(probe: probe),
     },
@@ -1106,7 +1106,7 @@ fn deployment_execution_lease_publish_claim_elevated(
                       lock_path: lock_path,
                       owner_user: owner_user,
                       owner_group: owner_group,
-                      mode_word: file_mode_octal(mode: deployment_execution_lease_lock_file_mode) as std.types.NonEmptyStr,
+                      mode_word: extdeps.access.posix.file_mode_octal(mode: deployment_execution_lease_lock_file_mode) as std.types.NonEmptyStr,
                     ) {
                       PublishRefused { cause: cause } => BindRefused { cause: cause }
                       PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
