@@ -23679,23 +23679,7 @@ pub fn infer_record_field_init(
             fi.clone(),
             scope.type_env.source_indices.clone(),
         );
-        let unknown_field_diags = match ctx.construction_fields.clone() {
-            Some(fields) => {
-                if (v1_rt::map_get(&fields, fi_name.clone()) != std::option::Option::None) {
-                    Rc::new(vec![])
-                } else {
-                    Rc::new(vec![crate::v1_std_core::make_error_node(
-                        Rc::new(CompilerDiagnostic::FieldNotFound {
-                            field: fi_name.clone(),
-                            type_name: ctx.roster_label.clone(),
-                            span: fi.span.clone(),
-                        }),
-                        scope.module_name.clone(),
-                    )])
-                }
-            }
-            std::option::Option::None => Rc::new(vec![]),
-        };
+        let unknown_field_diags = Rc::new(vec![]);
         let declaration = v1_rt::map_get(&ctx.declared_fields.clone(), fi_name.clone());
         let field_declared_type = match declaration.clone() {
             Some(sf) => {
