@@ -74,7 +74,7 @@ fn qsd_rows_where(prefix: String) -> std.algebra.FreeMonoid<String> {
   )
 }
 
-fn qsd_rows_has_exactly(rows: std.algebra.FreeMonoid<String>, row: String) -> Bool {
+fn qsd_rows_exactly_two_containing(rows: std.algebra.FreeMonoid<String>, row: String) -> Bool {
   std.algebra.length(xs: rows) == 2
     && std.algebra.fold_list(xs: rows, empty: false, cons: fn(acc, r) { acc || r == row })
 }
@@ -103,17 +103,17 @@ data qsd_callee_row: String = "v2.test.qsd_subject.grammar_production_captured_n
 
 data qsd_argument_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_call.arrow_body_edge.x @ v2.test.qsd_provider.qsd_argument"
 
-data qsd_infix_left_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix.arrow_body_edge.grammar_infix_left_node_projection"
+data qsd_infix_body_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix.arrow_body_edge"
 
-data qsd_infix_right_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix.arrow_body_edge.grammar_infix_right_node_projection"
+data qsd_operand_a_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix.arrow_body_edge @ a"
 
-data qsd_operand_a_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix.arrow_body_edge.grammar_infix_left_node_projection @ a"
+data qsd_operand_b_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix.arrow_body_edge @ b"
 
-data qsd_operand_b_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix.arrow_body_edge.grammar_infix_right_node_projection @ b"
+data qsd_infix_operator_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_infix.arrow_body_edge @ dag_token_and_and"
 
 data qsd_token_named_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_token_named"
 
-data qsd_token_named_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_token_named @ dag_token_and_and"
+data qsd_token_named_row: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_token_named.arrow_body_edge @ dag_token_and_and"
 
 data qsd_prefix_position: String = "v2.test.qsd_subject.grammar_production_captured_node_projection.v2.test.qsd_subject.qsd_prefix"
 
@@ -159,7 +159,7 @@ test fn collector_emits_no_token_spelling_sites_holds() -> std.process.ProcessEx
 
 fn qsd_call_body_check() -> Bool {
   let body = qsd_rows_where(prefix: qsd_call_body_position)
-  qsd_rows_has_exactly(rows: body, row: qsd_callee_row) && qsd_rows_has_exactly(rows: body, row: qsd_argument_row)
+  qsd_rows_exactly_two_containing(rows: body, row: qsd_callee_row) && qsd_rows_exactly_two_containing(rows: body, row: qsd_argument_row)
 }
 
 test fn collector_sees_exactly_the_callee_and_argument_rows_in_the_call_body_holds() -> std.process.ProcessExit {
@@ -167,8 +167,11 @@ test fn collector_sees_exactly_the_callee_and_argument_rows_in_the_call_body_hol
 }
 
 fn qsd_infix_operands_check() -> Bool {
-  qsd_rows_has_once(rows: qsd_rows_where(prefix: qsd_infix_left_position), row: qsd_operand_a_row)
-    && qsd_rows_has_once(rows: qsd_rows_where(prefix: qsd_infix_right_position), row: qsd_operand_b_row)
+  let body = qsd_rows_where(prefix: qsd_infix_body_position)
+  qsd_rows_has_once(rows: body, row: qsd_operand_a_row)
+    && qsd_rows_has_once(rows: body, row: qsd_operand_b_row)
+    && std.algebra.count_where(xs: body, predicate: fn(r) { r == qsd_infix_operator_row }) == 0
+    && std.algebra.length(xs: body) == 2
 }
 
 test fn collector_sees_each_infix_operand_once_at_its_place_holds() -> std.process.ProcessExit {
