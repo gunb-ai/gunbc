@@ -329,6 +329,22 @@ fn infer_transform_operand_type_mismatch_diagnostic(node: v2.std.node.Node) -> v
   }
 }
 
+fn infer_transform_operand_types_not_judged_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^infer_transform_operand_types_not_judged,
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+  }
+}
+
+fn infer_algebra_field_not_carried_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^infer_algebra_field_not_carried,
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+  }
+}
+
 fn infer_list_element_type_mismatch_diagnostic(element: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
   v2.std.diagnostic.Diagnostic {
     reason: ^infer_list_element_type_mismatch,
@@ -4026,7 +4042,7 @@ fn infer_unify_transform_operand_types(
           } else {
             if infer_operand_literal_elaborates_at(literal_node: right_node, expected: left_type, resolved: resolved)
               || infer_operand_literal_elaborates_at(literal_node: left_node, expected: right_type, resolved: resolved) {
-              OperandsNotJudged { diagnostic: infer_transform_operand_type_mismatch_diagnostic(node: left_node) }
+              OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: left_node) }
             } else {
               OperandsDisagree { diagnostic: infer_transform_operand_type_mismatch_diagnostic(node: left_node) }
             }
@@ -5988,7 +6004,7 @@ fn infer_transform_unary_prefix(
                         v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.outcome_rejected(d)
                         v2.std.witness.Holds { value: operand_type } =>
                           match infer_algebra_field_result_type(rows: v2.extdeps.languages.dag.dag_algebra_inhabitance_decls(), operand_type: operand_type, field: field, arity: 1) {
-                            AlgebraFieldNotCarried => v2.std.diagnostic.outcome_rejected(infer_transform_operand_type_mismatch_diagnostic(node: node))
+                            AlgebraFieldNotCarried => v2.std.diagnostic.outcome_rejected(infer_algebra_field_not_carried_diagnostic(node: node))
                             AlgebraFieldRowMalformed { cause: cause } =>
                               v2.std.diagnostic.outcome_rejected(v2.std.diagnostic.Diagnostic {
                                 reason: cause,
@@ -6067,7 +6083,7 @@ fn infer_transform_binary_infix(
                                         infer_comparison_not_derived(node: node, od: cd)
                                       } else {
                                         v2.std.diagnostic.outcome_rejected(
-                                          infer_transform_operand_type_mismatch_diagnostic(node: node)
+                                          infer_algebra_field_not_carried_diagnostic(node: node)
                                         )
                                       }
                                     AlgebraFieldRowMalformed { cause: cause } =>
