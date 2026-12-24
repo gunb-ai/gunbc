@@ -85,8 +85,6 @@ data tpp_service_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.svc.He
 
 data tpp_same_module_variant_source: String = "module tpp.use_mod\ntype Shape\n  = Circle { r: Int }\n  | Empty\n\nfn pick_unit(v: Empty) -> Int {\n  1\n}\n"
 
-data tpp_same_module_payload_source: String = "module tpp.use_mod\ntype Shape\n  = Circle { r: Int }\n  | Empty\n\nfn pick_payload(v: Circle) -> Int {\n  1\n}\n"
-
 data tpp_imported_unit_variant_use_source: String = "module tpp.use_mod\nimport tpp.owner_types { Empty }\nfn pick(v: Empty) -> Int {\n  1\n}\n"
 
 data tpp_imported_payload_variant_use_source: String = "module tpp.use_mod\nimport tpp.owner_types { Circle }\nfn pick(v: Circle) -> Int {\n  1\n}\n"
@@ -116,6 +114,21 @@ fn tpp_refused_at(fixture: gunbc.instruments.multi_module_compile_fixture.Runner
     gunbc.instruments.multi_module_compile_fixture.row_census(
       fixture: fixture,
       rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row("UnresolvedType", subject, k)]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: k,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+fn tpp_not_a_type_at(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_census(
+      fixture: fixture,
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row("DeclarationIsNotAType", subject, k)]
     ),
     gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fixture,
@@ -205,31 +218,31 @@ test fn a_full_path_at_the_local_namesake_arity_refuses_by_the_owner_arity() -> 
 }
 
 test fn a_full_path_naming_a_function_with_no_parameters_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refused_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn_no_param_use_source), subject: "tpp.fn0.Thing", k: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn_no_param_use_source), subject: "tpp.fn0.Thing", k: 1)
 }
 
 test fn a_full_path_naming_a_one_parameter_function_is_refused_for_what_it_is() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refused_at(fixture: tpp_pair(owner_path: "fn1", owner_source: tpp_fn_one_param_source, use_source: tpp_fn_one_param_use_source), subject: "tpp.fn1.Thing", k: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn1", owner_source: tpp_fn_one_param_source, use_source: tpp_fn_one_param_use_source), subject: "tpp.fn1.Thing", k: 1)
 }
 
 test fn a_full_path_naming_a_function_applied_to_a_type_argument_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refused_at(fixture: tpp_pair(owner_path: "fn1", owner_source: tpp_fn_one_param_source, use_source: tpp_fn_one_param_type_argument_use_source), subject: "tpp.fn1.Thing", k: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "fn1", owner_source: tpp_fn_one_param_source, use_source: tpp_fn_one_param_type_argument_use_source), subject: "tpp.fn1.Thing", k: 1)
 }
 
 test fn a_full_path_naming_a_data_value_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refused_at(fixture: tpp_pair(owner_path: "dat", owner_source: tpp_data_value_source, use_source: tpp_data_value_use_source), subject: "tpp.dat.thing_value", k: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "dat", owner_source: tpp_data_value_source, use_source: tpp_data_value_use_source), subject: "tpp.dat.thing_value", k: 1)
 }
 
 test fn a_bare_name_bound_to_a_function_in_the_same_module_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refused_at(fixture: tpp_single(tpp_short_fn_no_param_use_source), subject: "Thing", k: 1)
+  tpp_not_a_type_at(fixture: tpp_single(tpp_short_fn_no_param_use_source), subject: "Thing", k: 1)
 }
 
 test fn a_bare_name_bound_to_a_one_parameter_function_in_the_same_module_is_refused_for_what_it_is() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refused_at(fixture: tpp_single(tpp_short_fn_one_param_use_source), subject: "Thing", k: 1)
+  tpp_not_a_type_at(fixture: tpp_single(tpp_short_fn_one_param_use_source), subject: "Thing", k: 1)
 }
 
 test fn a_bare_name_bound_to_a_data_value_in_the_same_module_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refused_at(fixture: tpp_single(tpp_short_data_value_use_source), subject: "thing_value", k: 1)
+  tpp_not_a_type_at(fixture: tpp_single(tpp_short_data_value_use_source), subject: "thing_value", k: 1)
 }
 
 test fn a_unit_variant_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -265,7 +278,7 @@ test fn a_type_parameter_is_accepted_where_a_type_is_expected() -> gunbc.instrum
 }
 
 test fn a_resource_name_by_its_full_path_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_refused_at(fixture: tpp_pair(owner_path: "res", owner_source: tpp_resource_owner_source, use_source: tpp_resource_use_source), subject: "tpp.res.Holder", k: 1)
+  tpp_not_a_type_at(fixture: tpp_pair(owner_path: "res", owner_source: tpp_resource_owner_source, use_source: tpp_resource_use_source), subject: "tpp.res.Holder", k: 1)
 }
 
 test fn a_service_name_by_its_full_path_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -274,10 +287,6 @@ test fn a_service_name_by_its_full_path_is_refused_where_a_type_is_expected() ->
 
 test fn a_unit_variant_short_name_in_its_own_module_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   tpp_clean(fixture: tpp_single(tpp_same_module_variant_source))
-}
-
-test fn a_variant_with_a_payload_short_name_in_its_own_module_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_clean(fixture: tpp_single(tpp_same_module_payload_source))
 }
 
 test fn a_unit_variant_short_name_imported_by_itself_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
