@@ -114,40 +114,40 @@ type AptGetInstallCommand
   | AptGetInstallCommandRefused { cause: String }
 
 fn apt_get_install_command(package: std.types.NonEmptyStr) -> AptGetInstallCommand {
-  match extdeps.exec.command.operation_row_argv_command(
+  match extdeps.exec.operation_row_command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: apt_get_install_operation_name,
     binds: [std.operation_argv.operation_argv_bind_text(name: apt_get_install_input_name, text: package as String)],
   ) {
-    extdeps.exec.command.OperationRowArgvCommandReady { command: command } =>
+    extdeps.exec.operation_row_command.OperationRowArgvCommandReady { command: command } =>
       AptGetInstallCommandReady { command: command }
-    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } =>
+    extdeps.exec.operation_row_command.OperationRowArgvCommandRefused { cause: cause } =>
       AptGetInstallCommandRefused { cause: cause }
   }
 }
 
 fn apt_exact_non_removing_install_command(selection: std.types.NonEmptyStr) -> AptGetInstallCommand {
-  match extdeps.exec.command.operation_row_argv_command(
+  match extdeps.exec.operation_row_command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: "InstallExactNonRemoving",
     binds: [std.operation_argv.operation_argv_bind_text(name: "selection", text: selection as String)],
   ) {
-    extdeps.exec.command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
-    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
+    extdeps.exec.operation_row_command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
+    extdeps.exec.operation_row_command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
   }
 }
 
 fn apt_remove_command(package: std.types.NonEmptyStr) -> AptGetInstallCommand {
-  match extdeps.exec.command.operation_row_argv_command(
+  match extdeps.exec.operation_row_command.operation_row_argv_command(
     path: apt_get_install_operation_path,
     service: apt_get_install_operation_service,
     operation: "Remove",
     binds: [std.operation_argv.operation_argv_bind_text(name: "package", text: package as String)],
   ) {
-    extdeps.exec.command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
-    extdeps.exec.command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
+    extdeps.exec.operation_row_command.OperationRowArgvCommandReady { command: command } => AptGetInstallCommandReady { command: command }
+    extdeps.exec.operation_row_command.OperationRowArgvCommandRefused { cause: cause } => AptGetInstallCommandRefused { cause: cause }
   }
 }
 
