@@ -45,21 +45,24 @@ fn test_route(
   env_spells_local: Bool,
   env_places_here: Bool
 ) -> TestRoute {
+  let store_state = match fixture_store {
+    std.optional.Absent => "absent"
+    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" { "blank" } else { "named" }
+  }
   let others = fold(
     operands,
     init: [],
     f: (acc, operand) => if test_route_operand_runs_remotely(operand: operand) { acc } else { append(acc, operand.text) }
-  );
+  )
   let unserved = fold(
     source_roots,
     init: [],
     f: (acc, root) => if root.governed { acc } else { append(acc, root.name) }
-  );
+  )
   let decided =
-    if match fixture_store { std.optional.Present { value: v } => std.algebra.trim(s: v) == ""  std.optional.Absent => false } {
+    if store_state == "blank" {
       TestRouteRefused { cause: BlankFixtureStore }
-    } else if local || wet || record
-      || match fixture_store { std.optional.Present { value: _ } => true  std.optional.Absent => false } {
+    } else if local || wet || record || store_state == "named" {
       TestRouteLocal
     } else if env_spells_local || env_places_here {
       TestRouteLocal
@@ -73,11 +76,11 @@ fn test_route(
       TestRouteRefused { cause: DryRunDispatch }
     } else {
       TestRouteRemote
-    };
+    }
   match host {
     std.optional.Present { value: pin } => match decided {
       TestRouteLocal => TestRouteRefused { cause: HostPinnedWhileLocal { pin: pin } }
-      other => other
+      _ => decided
     }
     std.optional.Absent => decided
   }
@@ -104,25 +107,5 @@ fn test_route_refusal_rendered(cause: TestRouteRefusal) -> String {
         concat("--host ", p),
         " pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here"
       )
-  }
-}
-
-fn test_route_word(route: TestRoute) -> String {
-  match route {
-    TestRouteLocal => "local"
-    TestRouteRemote => "remote"
-    TestRouteRefused { cause: _ } => "refused"
-  }
-}
-
-fn test_route_cause_word(route: TestRoute) -> String {
-  match route {
-    TestRouteLocal => "none"
-    TestRouteRemote => "none"
-    TestRouteRefused { cause: BlankFixtureStore } => "blank_fixture_store"
-    TestRouteRefused { cause: MixedTargets { others: _ } } => "mixed_targets"
-    TestRouteRefused { cause: UnservedSourceRoots { roots: _ } } => "unserved_source_roots"
-    TestRouteRefused { cause: DryRunDispatch } => "dry_run_dispatch"
-    TestRouteRefused { cause: HostPinnedWhileLocal { pin: _ } } => "host_pinned_while_local"
   }
 }
