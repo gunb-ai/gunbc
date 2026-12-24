@@ -9,7 +9,7 @@ module test.claim.serving.demand_serve_program_image_restart_measurement_wet_wit
 
 
 
-fn w_measure_text() -> std.types.String {
+fn w_measure_text() -> String {
   concat(
     "module demand_serve_measure.measure\n\n",
     "import gunbc.roadmap.roadmap_serve { roadmap_serve_handle }\n",
@@ -42,7 +42,7 @@ fn w_measure_text() -> std.types.String {
   )
 }
 
-fn w_measure_args(dir: std.types.String, answer_path: std.types.String) -> std.types.List<std.types.String> {
+fn w_measure_args(dir: String, answer_path: String) -> std.types.List<String> {
   [
     "run",
     "--source-root", "dag",
@@ -56,12 +56,12 @@ fn w_measure_args(dir: std.types.String, answer_path: std.types.String) -> std.t
 
 type WChild {
   code: std.types.Int
-  stdout: std.types.String
-  stderr: std.types.String
+  stdout: String
+  stderr: String
   truncated: std.types.Bool
 }
 
-fn w_run(bin: std.types.String, args: std.types.List<std.types.String>) -> WChild {
+fn w_run(bin: String, args: std.types.List<String>) -> WChild {
   let result = gunbc.WitnessBin.Run(workdir: git.Inspect.Toplevel().path, bin_path: bin as std.types.FilePath, args: args)
   WChild {
     code: result.exit_code,
@@ -71,26 +71,26 @@ fn w_run(bin: std.types.String, args: std.types.List<std.types.String>) -> WChil
   }
 }
 
-fn w_built_binary() -> std.types.String {
+fn w_built_binary() -> String {
   concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: git.Inspect.Toplevel().path), "/gunbc")
 }
 
-fn w_dir(label: std.types.String) -> std.types.String {
-  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-measure.", label, ".XXXXXX") as std.types.FilePath).path as std.types.String
+fn w_dir(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-measure.", label, ".XXXXXX") as std.types.FilePath).path as String
 }
 
-fn w_bin(dir: std.types.String, store: std.types.Bool) -> std.types.String {
+fn w_bin(dir: String, store: std.types.Bool) -> String {
   let bin = concat(dir, "/gunbc")
   let linked = shell.Link.Hard(source: w_built_binary() as std.types.FilePath, destination: bin as std.types.FilePath).success
   let stored = if store { shell.Mkdir.NewOwnerOnly(path: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: bin as std.types.FilePath)).success } else { true }
   if linked && stored { bin } else { "" }
 }
 
-fn w_cleanup(dirs: std.types.List<std.types.String>) -> std.types.Bool {
+fn w_cleanup(dirs: std.types.List<String>) -> std.types.Bool {
   dirs |> all(d => shell.Remove.RecursiveForce(path: d as std.types.FilePath).success)
 }
 
-fn w_line(stderr: std.types.String, key: std.types.String) -> std.types.String {
+fn w_line(stderr: String, key: String) -> String {
   let lines = stderr.split(sep: "\n")
   let named = lines |> filter(l => std.algebra.string_contains(s: l, pattern: key))
   match named |> first {
@@ -99,7 +99,7 @@ fn w_line(stderr: std.types.String, key: std.types.String) -> std.types.String {
   }
 }
 
-fn w_number(stderr: std.types.String, key: std.types.String) -> std.types.Int {
+fn w_number(stderr: String, key: String) -> std.types.Int {
   let line = w_line(stderr: stderr, key: key)
   if !std.algebra.string_contains(s: line, pattern: key) {
     -1
@@ -119,19 +119,19 @@ fn w_number(stderr: std.types.String, key: std.types.String) -> std.types.Int {
   }
 }
 
-fn w_first_line(rows: std.types.List<std.types.String>) -> std.types.String {
+fn w_first_line(rows: std.types.List<String>) -> String {
   match rows |> first {
     std.optional.Present { value: l } => l
     std.optional.Absent => ""
   }
 }
 
-fn w_row_lines(stderr: std.types.String, name: std.types.String) -> std.types.List<std.types.String> {
+fn w_row_lines(stderr: String, name: String) -> std.types.List<String> {
   let needle = concat("[pre-entry] phase=", concat(name, " ms="))
   stderr.split(sep: "\n") |> filter(l => std.algebra.string_contains(s: l, pattern: needle))
 }
 
-fn w_row_once_ms(stderr: std.types.String, name: std.types.String) -> std.types.Int {
+fn w_row_once_ms(stderr: String, name: String) -> std.types.Int {
   let rows = w_row_lines(stderr: stderr, name: name)
   if count(rows) != 1 {
     -1
@@ -140,11 +140,11 @@ fn w_row_once_ms(stderr: std.types.String, name: std.types.String) -> std.types.
   }
 }
 
-fn w_row_once_valid(stderr: std.types.String, name: std.types.String) -> std.types.Bool {
+fn w_row_once_valid(stderr: String, name: String) -> std.types.Bool {
   w_row_once_ms(stderr: stderr, name: name) >= 0
 }
 
-fn w_cpu_row_once_valid(stderr: std.types.String) -> std.types.Bool {
+fn w_cpu_row_once_valid(stderr: String) -> std.types.Bool {
   let rows =
     stderr.split(sep: "\n") |> filter(l => std.algebra.string_contains(s: l, pattern: "[pre-entry] process_cpu user_ms="))
   let line = w_first_line(rows: rows)
@@ -153,11 +153,11 @@ fn w_cpu_row_once_valid(stderr: std.types.String) -> std.types.Bool {
     && w_number(stderr: line, key: " max_rss_kib=") >= 0
 }
 
-fn w_fresh_interval_ms(stderr: std.types.String) -> std.types.Int {
+fn w_fresh_interval_ms(stderr: String) -> std.types.Int {
   w_row_once_ms(stderr: stderr, name: "resolve_entry_graph_inclusive")
 }
 
-fn w_reuse_interval_ms(stderr: std.types.String) -> std.types.Int {
+fn w_reuse_interval_ms(stderr: String) -> std.types.Int {
   let lookup = w_row_once_ms(stderr: stderr, name: "stored_program_lookup")
   let load = w_row_once_ms(stderr: stderr, name: "stored_program_load")
   if lookup < 0 || load < 0 {
@@ -167,14 +167,14 @@ fn w_reuse_interval_ms(stderr: std.types.String) -> std.types.Int {
   }
 }
 
-fn w_fresh_receipt_complete(stderr: std.types.String) -> std.types.Bool {
+fn w_fresh_receipt_complete(stderr: String) -> std.types.Bool {
   w_row_once_valid(stderr: stderr, name: "resolve_entry_graph_inclusive")
     && w_row_once_valid(stderr: stderr, name: "demand_layout_acquire")
     && w_row_once_valid(stderr: stderr, name: "closure_typecheck")
     && w_cpu_row_once_valid(stderr: stderr)
 }
 
-fn w_reuse_receipt_complete(stderr: std.types.String) -> std.types.Bool {
+fn w_reuse_receipt_complete(stderr: String) -> std.types.Bool {
   w_row_once_valid(stderr: stderr, name: "stored_program_lookup")
     && w_row_once_valid(stderr: stderr, name: "stored_program_load")
     && w_cpu_row_once_valid(stderr: stderr)
@@ -187,14 +187,14 @@ fn w_arms_complete(fill: WChild, restart: WChild) -> std.types.Bool {
     && w_reuse_receipt_complete(stderr: restart.stderr)
 }
 
-fn w_restart_took_the_reuse_route(stderr: std.types.String) -> std.types.Bool {
+fn w_restart_took_the_reuse_route(stderr: String) -> std.types.Bool {
   std.algebra.string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
     && std.algebra.string_contains(s: stderr, pattern: "resolve 0 modules, typing 0 functions")
     && !std.algebra.string_contains(s: stderr, pattern: "phase=closure_typecheck")
     && !std.algebra.string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
 }
 
-fn w_start_paid_the_resolve(stderr: std.types.String) -> std.types.Bool {
+fn w_start_paid_the_resolve(stderr: String) -> std.types.Bool {
   std.algebra.string_contains(s: stderr, pattern: "[resolved-program] committed entry key=")
     && std.algebra.string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
     && std.algebra.string_contains(s: stderr, pattern: "phase=closure_typecheck")
@@ -204,12 +204,12 @@ type WPair {
   fill: WChild
   restart: WChild
   staged: std.types.Bool
-  fill_answer: std.types.String
-  restart_answer: std.types.String
+  fill_answer: String
+  restart_answer: String
   receipted: std.types.Bool
 }
 
-fn w_revision() -> std.types.String {
+fn w_revision() -> String {
   let head = git.Inspect.HeadCommit()
   if head.success {
     head.sha
@@ -218,14 +218,14 @@ fn w_revision() -> std.types.String {
   }
 }
 
-fn w_binary_sha256() -> std.types.String {
+fn w_binary_sha256() -> String {
   match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: w_built_binary() as std.types.NonEmptyStr) {
-    extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => x.hex as std.types.String
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => x.hex as String
     extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => ""
   }
 }
 
-fn w_receipt(label: std.types.String, bin: std.types.String, fill: WChild, restart: WChild) -> std.types.Bool {
+fn w_receipt(label: String, bin: String, fill: WChild, restart: WChild) -> std.types.Bool {
   let path = concat(git.Inspect.Toplevel().path, "/target/demand-serve-measure.", label, ".receipt")
   let revision = w_revision()
   let digest = w_binary_sha256()
@@ -238,7 +238,7 @@ fn w_receipt(label: std.types.String, bin: std.types.String, fill: WChild, resta
         concat("revision=", revision),
         concat("binary=", w_built_binary()),
         concat("binary_sha256=", digest),
-        concat("store_directory=", gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: bin as std.types.FilePath) as std.types.String),
+        concat("store_directory=", gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: bin as std.types.FilePath) as String),
         concat("fill exit=", to_string(value: fill.code)),
         concat("restart exit=", to_string(value: restart.code)),
         concat("fill stderr_truncated=", to_string(value: fill.truncated)),
@@ -280,17 +280,17 @@ fn w_receipt(label: std.types.String, bin: std.types.String, fill: WChild, resta
   }
 }
 
-fn w_arm_rows(arm: std.types.String, stderr: std.types.String) -> std.types.List<std.types.String> {
+fn w_arm_rows(arm: String, stderr: String) -> std.types.List<String> {
   stderr.split(sep: "\n")
     |> filter(l => std.algebra.string_contains(s: l, pattern: "[pre-entry]"))
     |> fold(init: [], f: (acc, l) => concat(acc, [concat(arm, " ", l)]))
 }
 
-fn w_join(rows: std.types.List<std.types.String>) -> std.types.String {
+fn w_join(rows: std.types.List<String>) -> String {
   fold(rows, init: "", f: (acc, r) => if acc == "" { r } else { concat(acc, "\n", r) })
 }
 
-fn w_pair(label: std.types.String) -> WPair {
+fn w_pair(label: String) -> WPair {
   let dir = w_dir(label: label)
   let bins = w_dir(label: concat(label, "-bins"))
   let bin = w_bin(dir: bins, store: true)
@@ -336,7 +336,7 @@ test fn the_stored_restart_records_neither_resolve_nor_typing() -> std.types.Boo
     && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
 }
 
-fn canned_fill_receipt() -> std.types.String {
+fn canned_fill_receipt() -> String {
   concat(
     "[resolved-program] committed entry key=abc123\n",
     "[pre-entry] phase=demand_layout_acquire ms=125289 scale=closure\n",
@@ -348,7 +348,7 @@ fn canned_fill_receipt() -> std.types.String {
   )
 }
 
-fn canned_restart_receipt(with_lookup: std.types.Bool) -> std.types.String {
+fn canned_restart_receipt(with_lookup: std.types.Bool) -> String {
   let lookup_row =
     if with_lookup {
       "[pre-entry] phase=stored_program_lookup ms=18415 scale=closure\n"
@@ -364,7 +364,7 @@ fn canned_restart_receipt(with_lookup: std.types.Bool) -> std.types.String {
   )
 }
 
-fn canned_child(receipt: std.types.String) -> WChild {
+fn canned_child(receipt: String) -> WChild {
   WChild { code: 0, stdout: "", stderr: receipt, truncated: false }
 }
 

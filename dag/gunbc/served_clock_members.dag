@@ -9,7 +9,7 @@ module gunbc.served_clock_members
 type ServedClockValueForm
   = DigitsOrNull
   | QuotedDigits
-  | Iso8601UtcInstantOrRefused { refused: std.types.String }
+  | Iso8601UtcInstantOrRefused { refused: String }
 
 type ServedClockSource
   = ClockUnixMillis { read: fn () -> extdeps.clock.ClockUnixMillisRead }
@@ -27,14 +27,14 @@ fn served_clock_source_is_key(source: ServedClockSource) -> std.types.Bool {
 type ServedClockLocation = InJsonDocument | AfterEmitterWord
 
 type ServedClockDerivedMember {
-  route: std.types.String,
-  parent_members: List<std.types.String>,
-  member: std.types.String,
+  route: String,
+  parent_members: List<String>,
+  member: String,
   value_form: ServedClockValueForm,
   source: ServedClockSource,
-  reading_word: std.types.String,
-  emitter_word: std.types.String,
-  follower_word: std.types.String,
+  reading_word: String,
+  emitter_word: String,
+  follower_word: String,
   location: ServedClockLocation,
 }
 
@@ -53,7 +53,7 @@ fn served_clock_is_text_located(member: ServedClockDerivedMember) -> std.types.B
   }
 }
 
-fn served_clock_text_admits(form: ServedClockValueForm, token: std.types.String) -> std.types.Bool {
+fn served_clock_text_admits(form: ServedClockValueForm, token: String) -> std.types.Bool {
   match form {
     Iso8601UtcInstantOrRefused { refused: word } =>
       if token == word {
@@ -70,7 +70,7 @@ fn served_clock_text_admits(form: ServedClockValueForm, token: std.types.String)
 }
 
 fn served_clock_derived_members_for_route(
-  route: std.types.String,
+  route: String,
   declarations: List<ServedClockDerivedMember>,
 ) -> List<ServedClockDerivedMember> {
   declarations |> filter(declaration =>

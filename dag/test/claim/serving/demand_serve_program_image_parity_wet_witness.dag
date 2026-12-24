@@ -10,7 +10,7 @@ module test.claim.serving.demand_serve_program_image_parity_wet_witness
 
 
 
-fn announcement_line(entry: std.types.String) -> std.types.String {
+fn announcement_line(entry: String) -> String {
   concat(
     gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_announcement_prefix(),
     "9",
@@ -24,7 +24,7 @@ fn announcement_line(entry: std.types.String) -> std.types.String {
   )
 }
 
-fn canned_arm_expectation(entry: std.types.String, fixture: std.types.String) -> std.types.Int {
+fn canned_arm_expectation(entry: String, fixture: String) -> std.types.Int {
   if fixture == "held" {
     0
   } else if fixture == "red-boot-exit" {
@@ -72,7 +72,7 @@ fn canned_arm_expectation(entry: std.types.String, fixture: std.types.String) ->
   }
 }
 
-fn canned_arm_note(entry: std.types.String, fixture: std.types.String) -> std.types.String {
+fn canned_arm_note(entry: String, fixture: String) -> String {
   if fixture == "clock-age-only-differs" {
     "served_provenance_age_word"
   } else if fixture == "clock-only-differs" {
@@ -102,7 +102,7 @@ fn canned_arm_note(entry: std.types.String, fixture: std.types.String) -> std.ty
   }
 }
 
-fn canned_arm_lines(entry: std.types.String, fixture: std.types.String, arm: std.types.String) -> std.types.List<std.types.String> {
+fn canned_arm_lines(entry: String, fixture: String, arm: String) -> std.types.List<String> {
   if fixture == "red-boot-exit" {
     ["X"]
   } else {
@@ -117,7 +117,7 @@ fn canned_arm_lines(entry: std.types.String, fixture: std.types.String, arm: std
   }
 }
 
-fn canned_answer_lines(paths: std.types.List<std.types.String>, fixture: std.types.String, arm: std.types.String, at: std.types.Int, so_far: std.types.List<std.types.String>) -> std.types.List<std.types.String> {
+fn canned_answer_lines(paths: std.types.List<String>, fixture: String, arm: String, at: std.types.Int, so_far: std.types.List<String>) -> std.types.List<String> {
   if at >= paths |> std.algebra.length {
     so_far
   } else {
@@ -135,8 +135,8 @@ fn canned_answer_lines(paths: std.types.List<std.types.String>, fixture: std.typ
   }
 }
 
-fn canned_lines_for(path: std.types.String, fixture: std.types.String, arm: std.types.String) -> std.types.List<std.types.String> {
-  let daily_path = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_daily_url_path as std.types.String
+fn canned_lines_for(path: String, fixture: String, arm: String) -> std.types.List<String> {
+  let daily_path = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_daily_url_path as String
   if path == daily_path && fixture == "record-version-moved" && arm == "1" {
     [canned_identity_line(value: "record-version-moved-1"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))]
   } else if path == daily_path && fixture == "record-version-moved" && arm == "2" {
@@ -154,12 +154,12 @@ fn canned_lines_for(path: std.types.String, fixture: std.types.String, arm: std.
   }
 }
 
-fn canned_identity_line(value: std.types.String) -> std.types.String {
+fn canned_identity_line(value: String) -> String {
   join(["H ", value], "")
 }
 
-fn canned_second_pass_lines(paths: std.types.List<std.types.String>, fixture: std.types.String, arm: std.types.String, at: std.types.Int, so_far: std.types.List<std.types.String>) -> std.types.List<std.types.String> {
-  let daily_path = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_daily_url_path as std.types.String
+fn canned_second_pass_lines(paths: std.types.List<String>, fixture: String, arm: String, at: std.types.Int, so_far: std.types.List<String>) -> std.types.List<String> {
+  let daily_path = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_daily_url_path as String
   if at >= paths |> std.algebra.length {
     so_far
   } else {
@@ -180,7 +180,7 @@ fn canned_second_pass_lines(paths: std.types.List<std.types.String>, fixture: st
   }
 }
 
-fn canned_second_pass_lines_for(path: std.types.String, fixture: std.types.String, arm: std.types.String, daily_path: std.types.String) -> std.types.List<std.types.String> {
+fn canned_second_pass_lines_for(path: String, fixture: String, arm: String, daily_path: String) -> std.types.List<String> {
   if path == daily_path {
     [canned_identity_line(value: "settled-final"), canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))]
   } else {
@@ -188,8 +188,8 @@ fn canned_second_pass_lines_for(path: std.types.String, fixture: std.types.Strin
   }
 }
 
-fn canned_line_for(path: std.types.String, fixture: std.types.String, arm: std.types.String) -> std.types.String {
-  let daily_path = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_daily_url_path as std.types.String
+fn canned_line_for(path: String, fixture: String, arm: String) -> String {
+  let daily_path = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_daily_url_path as String
   if path == "/healthz" {
     canned_health_line(fixture: fixture, arm: arm)
   } else if path == "/projection.json" {
@@ -207,7 +207,7 @@ fn canned_line_for(path: std.types.String, fixture: std.types.String, arm: std.t
   }
 }
 
-fn canned_health_line(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_health_line(fixture: String, arm: String) -> String {
   if fixture == "red-clock-other-route" {
     if arm == "1" {
       canned_response(status: 200, body: canned_health_body(clock: "1734567890123"))
@@ -227,7 +227,7 @@ fn canned_health_line(fixture: std.types.String, arm: std.types.String) -> std.t
   }
 }
 
-fn canned_projection_line(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_projection_line(fixture: String, arm: String) -> String {
   if fixture == "freshness-409-fresh" && arm == "1" {
     canned_response(status: 409, body: canned_projection_body(stale: False))
   } else if fixture == "freshness-409-stored" && arm == "2" {
@@ -267,7 +267,7 @@ fn canned_projection_line(fixture: std.types.String, arm: std.types.String) -> s
   }
 }
 
-fn canned_standings_line(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_standings_line(fixture: String, arm: String) -> String {
   if fixture == "freshness-409-fresh-standings" && arm == "1" {
     canned_response(status: 409, body: canned_plain_body(path: "/standings.json"))
   } else if fixture == "freshness-409-stored-standings" && arm == "2" {
@@ -279,14 +279,14 @@ fn canned_standings_line(fixture: std.types.String, arm: std.types.String) -> st
   }
 }
 
-fn canned_standings_stale_body() -> std.types.String {
+fn canned_standings_stale_body() -> String {
   join(
     ["{\"route\": \"/standings.json\", \"surface_bundle_identity\": \"stale-surface-digest\"}"],
     "",
   )
 }
 
-fn canned_observation_line(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_observation_line(fixture: String, arm: String) -> String {
   if fixture == "clock-age-only-differs" && arm == "1" {
     canned_response(status: 200, body: canned_observation_body(age: "805"))
   } else if fixture == "clock-age-only-differs" && arm == "2" {
@@ -296,7 +296,7 @@ fn canned_observation_line(fixture: std.types.String, arm: std.types.String) -> 
   }
 }
 
-fn canned_daily_page_line(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_daily_page_line(fixture: String, arm: String) -> String {
   if fixture == "render-source-only-differs" && arm == "1" {
     canned_response(status: 200, body: canned_daily_page_body(instant: "2026-12-19T00:00:00Z", head: "3d6a7692ccf8207ae05"))
   } else if fixture == "render-source-only-differs" && arm == "2" {
@@ -320,7 +320,7 @@ fn canned_daily_page_line(fixture: std.types.String, arm: std.types.String) -> s
   }
 }
 
-fn canned_daily_page_body(instant: std.types.String, head: std.types.String) -> std.types.String {
+fn canned_daily_page_body(instant: String, head: String) -> String {
   join(
     [
       daily_page_head(),
@@ -338,7 +338,7 @@ fn canned_daily_page_body(instant: std.types.String, head: std.types.String) -> 
   )
 }
 
-fn canned_daily_page_unrecorded_body() -> std.types.String {
+fn canned_daily_page_unrecorded_body() -> String {
   join(
     [
       daily_page_head(),
@@ -349,7 +349,7 @@ fn canned_daily_page_unrecorded_body() -> std.types.String {
   )
 }
 
-fn canned_far_bulk_page_body(instant: std.types.String, head: std.types.String, mark: std.types.String) -> std.types.String {
+fn canned_far_bulk_page_body(instant: String, head: String, mark: String) -> String {
   join(
     [
       daily_page_head(),
@@ -368,7 +368,7 @@ fn canned_far_bulk_page_body(instant: std.types.String, head: std.types.String, 
   )
 }
 
-fn far_bulk_section(mark: std.types.String) -> std.types.String {
+fn far_bulk_section(mark: String) -> String {
   join(
     [
       "<section class=\"far-bulk\">",
@@ -381,15 +381,15 @@ fn far_bulk_section(mark: std.types.String) -> std.types.String {
   )
 }
 
-fn daily_page_head() -> std.types.String {
+fn daily_page_head() -> String {
   "<!doctype html><html><body><main class=\"daily-workspace\">the daily workspace</main><footer class=\"activity-located-reason\">"
 }
 
-fn daily_page_tail() -> std.types.String {
+fn daily_page_tail() -> String {
   "</footer></body></html>"
 }
 
-fn canned_observation_body(age: std.types.String) -> std.types.String {
+fn canned_observation_body(age: String) -> String {
   join(
     [
       "{\"schema\": \"roadmap.served.observation.standing/v1\", \"instance\": \"srv1-live\", \"age_secs\": \"",
@@ -400,7 +400,7 @@ fn canned_observation_body(age: std.types.String) -> std.types.String {
   )
 }
 
-fn canned_instance_line(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_instance_line(fixture: String, arm: String) -> String {
   if fixture == "clock-only-differs" && arm == "2" {
     canned_response(
       status: 200,
@@ -496,14 +496,14 @@ fn canned_instance_line(fixture: std.types.String, arm: std.types.String) -> std
   }
 }
 
-fn canned_plain_body(path: std.types.String) -> std.types.String {
+fn canned_plain_body(path: String) -> String {
   join(
     ["{\"route\": \"", path, "\", \"surface_bundle_identity\": \"surface-digest\"}"],
     "",
   )
 }
 
-fn canned_receipt_lines(entry: std.types.String, fixture: std.types.String, arm: std.types.String) -> std.types.List<std.types.String> {
+fn canned_receipt_lines(entry: String, fixture: String, arm: String) -> std.types.List<String> {
   let announce = join(["R ", announcement_line(entry: entry)], "")
   let store_miss = "R [resolved-program] miss key="
   let store_commit = "R [resolved-program] committed entry key="
@@ -532,7 +532,7 @@ fn canned_receipt_lines(entry: std.types.String, fixture: std.types.String, arm:
   }
 }
 
-fn cost_canned_receipt_lines(fixture: std.types.String, arm: std.types.String, announce: std.types.String) -> std.types.List<std.types.String> {
+fn cost_canned_receipt_lines(fixture: String, arm: String, announce: String) -> std.types.List<String> {
   let resolve_rows = [
     "R [pre-entry] phase=resolve_entry_graph_inclusive ms=612004 files=1781",
     "R [pre-entry] phase=closure_typecheck ms=40311 functions=21604",
@@ -571,14 +571,14 @@ fn cost_canned_receipt_lines(fixture: std.types.String, arm: std.types.String, a
   }
 }
 
-fn canned_response(status: std.types.Int, body: std.types.String) -> std.types.String {
+fn canned_response(status: std.types.Int, body: String) -> String {
   join(
     ["S ", to_string(value: status), " ", to_string(value: octet_count(text: body)), "|", body],
     "",
   )
 }
 
-fn canned_response_with_declared_octets(status: std.types.Int, declared_extra: std.types.Int, body: std.types.String) -> std.types.String {
+fn canned_response_with_declared_octets(status: std.types.Int, declared_extra: std.types.Int, body: String) -> String {
   join(
     [
       "S ",
@@ -592,11 +592,11 @@ fn canned_response_with_declared_octets(status: std.types.Int, declared_extra: s
   )
 }
 
-fn octet_count(text: std.types.String) -> std.types.Int {
+fn octet_count(text: String) -> std.types.Int {
   std.host_text.chars(text: text) |> std.algebra.length
 }
 
-fn canned_health_age_body(age: std.types.String) -> std.types.String {
+fn canned_health_age_body(age: String) -> String {
   join(
     [
       "{\"status\": \"ok\", \"observed_at\": \"stored-product-bytes\", \"age_secs\": \"",
@@ -607,7 +607,7 @@ fn canned_health_age_body(age: std.types.String) -> std.types.String {
   )
 }
 
-fn canned_health_body(clock: std.types.String) -> std.types.String {
+fn canned_health_body(clock: String) -> String {
   if clock == "" {
     "{\"status\": \"ok\", \"service\": \"gunbc-roadmap\", \"surface_bundle_identity\": \"surface-digest\"}"
   } else {
@@ -622,7 +622,7 @@ fn canned_health_body(clock: std.types.String) -> std.types.String {
   }
 }
 
-fn oversize_projection_body(tail: std.types.String) -> std.types.String {
+fn oversize_projection_body(tail: String) -> String {
   join(
     [
       "{\"projection\": \"roadmap\", \"nodes\": [\"demand-serve-program-image\"], \"fill\": \"",
@@ -635,7 +635,7 @@ fn oversize_projection_body(tail: std.types.String) -> std.types.String {
   )
 }
 
-fn fill_beyond_the_frame_loop_bound(seed: std.types.String) -> std.types.String {
+fn fill_beyond_the_frame_loop_bound(seed: String) -> String {
   if octet_count(text: seed) >= 100001 {
     seed
   } else {
@@ -643,7 +643,7 @@ fn fill_beyond_the_frame_loop_bound(seed: std.types.String) -> std.types.String 
   }
 }
 
-fn canned_projection_body(stale: Bool) -> std.types.String {
+fn canned_projection_body(stale: Bool) -> String {
   if stale {
     "{\"projection\": \"roadmap\", \"nodes\": [\"demand-stale-program-image\"]}"
   } else {
@@ -652,12 +652,12 @@ fn canned_projection_body(stale: Bool) -> std.types.String {
 }
 
 fn instance_document(
-  stage: std.types.String,
-  leading: std.types.String,
-  other_clock: std.types.String,
-  clock: std.types.String,
-  nested: std.types.String = "",
-) -> std.types.String {
+  stage: String,
+  leading: String,
+  other_clock: String,
+  clock: String,
+  nested: String = "",
+) -> String {
   join(
     [
       "{\"instance\": \"srv1-live\", \"stage\": \"",
@@ -671,7 +671,7 @@ fn instance_document(
   )
 }
 
-fn role_singletons_object(clock: std.types.String, other_clock: std.types.String, nested: std.types.String = "") -> std.types.String {
+fn role_singletons_object(clock: String, other_clock: String, nested: String = "") -> String {
   join(
     [
       "\"role_singletons\": {",
@@ -686,7 +686,7 @@ fn role_singletons_object(clock: std.types.String, other_clock: std.types.String
   )
 }
 
-fn canned_arm_measurements(entry: std.types.String, fixture: std.types.String, arm: std.types.String) -> std.types.List<std.types.String> {
+fn canned_arm_measurements(entry: String, fixture: String, arm: String) -> std.types.List<String> {
   let rows = [
     "revision=" + gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_release_revision(),
     "door_binary_sha256=" + canned_door_sha(fixture: fixture, arm: arm),
@@ -702,7 +702,7 @@ fn canned_arm_measurements(entry: std.types.String, fixture: std.types.String, a
   rows |> filter(row => std.algebra.string_contains(s: row, pattern: "="))
 }
 
-fn canned_ready_route(entry: std.types.String, fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_ready_route(entry: String, fixture: String, arm: String) -> String {
   if fixture == "cost-red-launch-to-ready-alt-route" {
     if arm == "2" {
       "/healthz"
@@ -714,7 +714,7 @@ fn canned_ready_route(entry: std.types.String, fixture: std.types.String, arm: s
   }
 }
 
-fn canned_door_sha(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_door_sha(fixture: String, arm: String) -> String {
   if fixture == "cost-red-launch-to-ready-sha-short" {
     if arm == "2" {
       "0f3c1a7db2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e4b2e"
@@ -726,7 +726,7 @@ fn canned_door_sha(fixture: std.types.String, arm: std.types.String) -> std.type
   }
 }
 
-fn canned_ready_ms_row(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_ready_ms_row(fixture: String, arm: String) -> String {
   if arm == "2" && (fixture == "cost-red-launch-to-ready-ms-removed" || fixture == "cost-held-answers-without-readings") {
     ""
   } else {
@@ -738,7 +738,7 @@ fn canned_ready_ms_row(fixture: std.types.String, arm: std.types.String) -> std.
   }
 }
 
-fn canned_vm_rss_row(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_vm_rss_row(fixture: String, arm: String) -> String {
   if fixture == "cost-held-answers-without-readings" && arm == "2" {
     ""
   } else {
@@ -750,7 +750,7 @@ fn canned_vm_rss_row(fixture: std.types.String, arm: std.types.String) -> std.ty
   }
 }
 
-fn canned_capture_row(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_capture_row(fixture: String, arm: String) -> String {
   if fixture == "cost-red-records-capture-failed" && arm == "2" {
     "true"
   } else {
@@ -762,7 +762,7 @@ fn canned_capture_row(fixture: std.types.String, arm: std.types.String) -> std.t
   }
 }
 
-fn canned_extra_measurement_row(fixture: std.types.String, arm: std.types.String) -> std.types.String {
+fn canned_extra_measurement_row(fixture: String, arm: String) -> String {
   if fixture == "cost-red-resting-memory-read-twice" && arm == "2" {
     "sampling_method=by a second method nobody named"
   } else {
