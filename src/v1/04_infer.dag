@@ -2541,13 +2541,54 @@ fn declaration_names_kernel_spelling(declaration: std.decl_ref.DeclarationRef, n
   }
 }
 
-fn declared_head_casts_from_kernel(declaration: std.decl_ref.DeclarationRef, actual_name: String) -> Bool {
-  let via_kernel_row = match (std.kernel_spelling.kernel_spelling_rows |> filter(row => (row.declarations |> filter(x => (x.module_path as String) == (declaration.module_path as String) && (x.decl_name as String) == (declaration.decl_name as String)) |> count) > 0) |> first) {
-    std.optional.Present { value: row } => std.coercion.dag_can_cast(source_type: actual_name, target_type: row.spelling)
-    std.optional.Absent => false
+fn kernel_spelling_naming_declaration(declaration: std.decl_ref.DeclarationRef) -> String? {
+  match (std.kernel_spelling.kernel_spelling_rows |> filter(row => (row.declarations |> filter(x => (x.module_path as String) == (declaration.module_path as String) && (x.decl_name as String) == (declaration.decl_name as String)) |> count) > 0) |> first) {
+    std.optional.Present { value: row } => Present { value: row.spelling }
+    std.optional.Absent => none
   }
-  let via_grounded_rule = std.coercion.refinement_cast_rules |> any(r => r.from_type == actual_name && (r.to_declaration.module_path as String) == (declaration.module_path as String) && (r.to_declaration.decl_name as String) == (declaration.decl_name as String))
-  via_kernel_row || via_grounded_rule
+}
+
+fn declared_head_casts_from_kernel(declaration: std.decl_ref.DeclarationRef, actual_name: String) -> Bool {
+  if !std.kernel_spelling.kernel_spelling_holds_home(module_path: declaration.module_path as String, decl_name: declaration.decl_name as String) { false }
+  else {
+    let via_kernel_row = match kernel_spelling_naming_declaration(declaration: declaration) {
+      Present { value: spelling } => std.coercion.dag_can_cast(source_type: actual_name, target_type: spelling)
+      none => false
+    }
+    let via_grounded_rule = std.coercion.refinement_cast_rules |> any(r => r.from_type == actual_name && (r.to_declaration.module_path as String) == (declaration.module_path as String) && (r.to_declaration.decl_name as String) == (declaration.decl_name as String))
+    via_kernel_row || via_grounded_rule
+  }
+}
+
+fn head_matches_kernel_value(declaration: std.decl_ref.DeclarationRef, candidate_names: List<String>) -> Bool {
+  candidate_names |> any(name => declaration_names_kernel_spelling(declaration: declaration, name: name)
+    || declared_head_casts_from_kernel(declaration: declaration, actual_name: name))
+}
+
+fn machine_constraints_compose_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "std.machine_constraints", decl_name: "Compose")
+}
+
+fn declaration_is_compose(declaration: std.decl_ref.DeclarationRef) -> Bool {
+  let compose = machine_constraints_compose_ref()
+  (declaration.module_path as String) == (compose.module_path as String) && (declaration.decl_name as String) == (compose.decl_name as String)
+}
+
+fn container_head_kernel_carrier(n: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  match v1.compiler.infer_env.type_reference_declaration_reading(n: n, source_indices: source_indices, env: type_env) {
+    v1.compiler.infer_env.TypeReferenceNamesDeclaration { declaration: d } => kernel_spelling_naming_declaration(declaration: d)
+    v1.compiler.infer_env.TypeReferenceIsKernelType { name: kernel_formal } => {
+      let spelling = v1.std.core.qualified_last_segment(name: kernel_formal)
+      if std.kernel_spelling.is_kernel_spelling(name: spelling) { Present { value: spelling } } else { none }
+    }
+    v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: _ } => none
+    v1.compiler.infer_env.TypeReferenceUnidentified { authored: _, resolved: _ } => none
+  }
+}
+
+fn kernel_value_candidate_names(actual: v1.std.core.Node, actual_name: String, type_env: v1.compiler.infer_env.TypeEnv) -> List<String> {
+  let caret_actual = is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: peel_where_refinement_base(ty: actual, type_env: type_env))
+  if caret_actual { ["Symbol", "String"] } else { [v1.std.core.qualified_last_segment(name: actual_name)] }
 }
 
 fn kernel_value_declared_head_is_mismatch(
@@ -2559,27 +2600,29 @@ fn kernel_value_declared_head_is_mismatch(
   source_indices: Map<String, v1.std.core.NewlineIndex>,
   depth: Int
 ) -> Bool {
-  let caret_actual = is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: peel_where_refinement_base(ty: actual, type_env: type_env))
-  let actual_last = if caret_actual { "String" } else { v1.std.core.qualified_last_segment(name: actual_name) }
-  if declaration_names_kernel_spelling(declaration: declaration, name: actual_last) { false }
-  else if declared_head_casts_from_kernel(declaration: declaration, actual_name: actual_last) { false }
+  let candidate_names = kernel_value_candidate_names(actual: actual, actual_name: actual_name, type_env: type_env)
+  if head_matches_kernel_value(declaration: declaration, candidate_names: candidate_names) { false }
   else if v1.compiler.infer_env.text_representations_cross(a: argument_text_representation(value: formal, type_env: type_env), b: argument_text_representation(value: actual, type_env: type_env)) { false }
   else {
     match v1.compiler.infer_env.refinement_rhs_of_declaration(item_ref: declaration, env: type_env) {
       std.optional.Present { value: rhs } =>
-        kernel_value_declared_type_mismatch_bounded(formal: rhs, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
+        kernel_value_declared_type_mismatch_bounded(formal: peel_where_refinement_base(ty: rhs, type_env: type_env), actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
       std.optional.Absent =>
-        match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: declaration, env: type_env) {
-          std.optional.Present { value: rhs } =>
-            kernel_value_declared_type_mismatch_bounded(formal: rhs, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
+        match v1.compiler.infer_env.settled_type(n: formal, source_indices: source_indices, env: type_env, fuel: 16) {
+          std.optional.Present { value: settled } =>
+            if declaration_is_compose(declaration: settled.head) {
+              match settled.args |> first {
+                std.optional.Present { value: element } =>
+                  kernel_value_declared_type_mismatch_bounded(formal: element, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
+                std.optional.Absent => true
+              }
+            }
+            else if head_matches_kernel_value(declaration: settled.head, candidate_names: candidate_names) { false }
+            else { true }
           std.optional.Absent =>
-            match v1.compiler.infer_env.settled_type(n: formal, source_indices: source_indices, env: type_env, fuel: 16) {
-              std.optional.Present { value: settled } =>
-                match settled.args |> first {
-                  std.optional.Present { value: element } =>
-                    kernel_value_declared_type_mismatch_bounded(formal: element, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
-                  std.optional.Absent => true
-                }
+            match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: declaration, env: type_env) {
+              std.optional.Present { value: rhs } =>
+                kernel_value_declared_type_mismatch_bounded(formal: rhs, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
               std.optional.Absent => true
             }
         }
@@ -5510,6 +5553,23 @@ fn direct_call_generic_type_argument_inhabitance_diags(
   )
 }
 
+fn container_heads_are_same(
+  formal_carrier: String?,
+  actual_carrier: String?,
+  formal: v1.std.core.Node,
+  actual: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  match formal_carrier {
+    Present { value: formal_name } =>
+      match actual_carrier {
+        Present { value: actual_name } => formal_name == actual_name
+        none => false
+      }
+    none => v1.std.core.authored_name_at(source_indices: source_indices, node: formal) == v1.std.core.authored_name_at(source_indices: source_indices, node: actual)
+  }
+}
+
 fn container_element_nominal_brand_mismatch(
   formal: v1.std.core.Node,
   actual: v1.std.core.Node,
@@ -5517,9 +5577,11 @@ fn container_element_nominal_brand_mismatch(
   module_name: String,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
+  let formal_carrier = container_head_kernel_carrier(n: formal, type_env: type_env, source_indices: source_indices)
+  let actual_carrier = container_head_kernel_carrier(n: actual, type_env: type_env, source_indices: source_indices)
   if v1.compiler.infer_types.node_is_element_collection(n: formal, source_indices: source_indices)
     && v1.compiler.infer_types.node_is_element_collection(n: actual, source_indices: source_indices)
-    && v1.std.core.authored_name_at(source_indices: source_indices, node: formal) == v1.std.core.authored_name_at(source_indices: source_indices, node: actual) {
+    && container_heads_are_same(formal_carrier: formal_carrier, actual_carrier: actual_carrier, formal: formal, actual: actual, source_indices: source_indices) {
     match formal.children |> first {
       Present { value: formal_ch } =>
         match actual.children |> first {
@@ -5527,6 +5589,7 @@ fn container_element_nominal_brand_mismatch(
             let formal_el = v1.compiler.infer_types.child_type_node(ch: formal_ch)
             let actual_el = v1.compiler.infer_types.child_type_node(ch: actual_ch)
             nominal_call_arg_brand_mismatch(formal: formal_el, actual: actual_el, type_env: type_env, source_indices: source_indices)
+              || kernel_value_declared_type_mismatch(formal: formal_el, actual: actual_el, type_env: type_env, source_indices: source_indices)
           Absent => false
         }
       Absent => false
