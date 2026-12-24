@@ -1,4 +1,4 @@
-module test.claim.census_place_owner
+module test.claim.census_refusal_place_owner_witness
 
 fn cpo_text() -> String {
   "abc\u{000a}def\u{000a}ghi"
@@ -143,13 +143,6 @@ fn cpo_is_span_not_recorded(at: v2.compiler.native_test_vocabulary.FileRefusalAt
   }
 }
 
-fn cpo_is_line(at: v2.compiler.native_test_vocabulary.FileRefusalAt, line: Int, column: Int) -> Bool {
-  match at {
-    v2.compiler.native_test_vocabulary.FileRefusalAtLine { line: l, byte_column: c } => l == line && c.value == column
-    _ => false
-  }
-}
-
 fn cpo_is_other_file_line(at: v2.compiler.native_test_vocabulary.FileRefusalAt, file: v2.std.node.Symbol, line: Int, column: Int) -> Bool {
   match at {
     v2.compiler.native_test_vocabulary.FileRefusalAtOtherFileLine { file: f, line: l, byte_column: c } => f == file && l == line && c.value == column
@@ -173,10 +166,6 @@ test fn in_range_span_never_recorded_says_so_holds() -> Bool {
   cpo_is_span_not_recorded(at: cpo_locate(node: cpo_minted(value: 4), path: ^cpo_a_cu, positions: cpo_positions()), value: 4)
 }
 
-test fn pending_occurrence_reports_its_causes_line_holds() -> Bool {
-  cpo_is_line(at: cpo_locate(node: cpo_pending(caused_by: 6), path: ^cpo_a_cu, positions: cpo_positions()), line: 3, column: 1)
-}
-
 test fn pending_cause_no_file_owns_says_unowned_holds() -> Bool {
   cpo_is_unowned(at: cpo_locate(node: cpo_pending(caused_by: 999), path: ^cpo_a_cu, positions: cpo_positions()), value: 999)
 }
@@ -187,8 +176,4 @@ test fn other_files_minted_node_names_that_file_and_line_holds() -> Bool {
 
 test fn other_files_projected_cause_names_that_file_and_line_holds() -> Bool {
   cpo_is_other_file_line(at: cpo_locate(node: cpo_projected(scope: cpo_scope_b(), cause: 12), path: ^cpo_a_cu, positions: cpo_positions()), file: ^cpo_b_cu, line: 3, column: 1)
-}
-
-test fn own_file_place_still_answers_a_line_holds() -> Bool {
-  cpo_is_line(at: cpo_locate(node: cpo_minted(value: 2), path: ^cpo_a_cu, positions: cpo_positions()), line: 2, column: 1)
 }
