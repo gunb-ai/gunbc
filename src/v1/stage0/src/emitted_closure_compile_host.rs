@@ -2532,6 +2532,10 @@ fn discovered_cargo_config_digest(
             reject_unnormalized_cargo_home(home, "CARGO_HOME")?;
             Some(home.to_path_buf())
         }
+        // Both reads mirror how cargo reads them at the pinned commit: cargo resolves its home
+        // through the `home` crate, whose `cargo_home()` reads CARGO_HOME and whose `home_dir()`
+        // reads HOME - both via `env::var_os`, OsString all the way. var_os here is the SAME
+        // way cargo reads, so a non-UTF-8 value is treated identically on both sides.
         None => account_home_fallback(
             std::env::var_os("CARGO_HOME").as_deref(),
             std::env::var_os("HOME").as_deref(),
@@ -2629,7 +2633,13 @@ fn discovered_cargo_config_digest_at(
             )
         })?
     };
-    let stop_at = std::env::var_os("__CARGO_TEST_ROOT").map(PathBuf::from);
+    // Cargo reads this variable as a UTF-8 String (cargo@083ac5135f96
+    // crates/cargo-util/src/paths.rs, PathAncestors::new: `env::var("__CARGO_TEST_ROOT").ok()`),
+    // so a value that is not valid UTF-8 is UNSET for cargo and its ancestor walk reads on
+    // above the named ancestor. A `var_os` read here would STOP this walk where cargo walks
+    // on, folding two different parent configurations into ONE key - a collision, not a miss,
+    // and the same incompleteness this file exists to remove.
+    let stop_at = std::env::var("__CARGO_TEST_ROOT").ok().map(PathBuf::from);
     let mut ancestor_cargo_dirs: Vec<PathBuf> = Vec::new();
     let mut depth = 0usize;
     let mut cursor = build_root;
@@ -4378,6 +4388,46 @@ mod tests {
         assert_ne!(
             a, b,
             "a custom JSON target path must bind its file's definition root"
+        );
+    }
+
+    #[test]
+    fn a_non_utf8_test_root_value_does_not_stop_the_walk() {
+        // Cargo reads __CARGO_TEST_ROOT as a UTF-8 String (cargo@083ac5135f96
+        // crates/cargo-util/src/paths.rs, PathAncestors::new: `env::var(..).ok()`), so a value
+        // that is not valid UTF-8 is UNSET for cargo and its ancestor walk reads configs ABOVE
+        // the named ancestor. A var_os read would stop there and fold two different parent
+        // configurations into one digest: a collision, not a miss.
+        use std::os::unix::ffi::OsStringExt;
+        let scratch = build_probe_scratch("r15-testroot");
+        let anc = scratch.join(std::ffi::OsString::from_vec(b"anc-\xff".to_vec()));
+        let build = anc.join("proj").join("build");
+        std::fs::create_dir_all(&build).expect("build under bytes-named ancestor");
+        std::fs::create_dir_all(anc.join(".cargo")).expect("ancestor .cargo");
+        std::fs::write(anc.join(".cargo/config.toml"), "[build]\njobs = 2\n").expect("anc config");
+        let home = scratch.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::write(home.join("config.toml"), "[build]\njobs = 1\n").expect("home config");
+        let upper = scratch.join(".cargo");
+        std::fs::create_dir_all(&upper).expect("upper .cargo");
+        let stop = std::fs::canonicalize(&anc).expect("canonical ancestor keeps the 0xff byte");
+        std::env::set_var("__CARGO_TEST_ROOT", stop.as_os_str());
+        let digests: Vec<Result<String, String>> = ["[build]\njobs = 3\n", "[build]\njobs = 7\n"]
+            .iter()
+            .map(|content| {
+                std::fs::write(upper.join("config.toml"), content).expect("upper config");
+                probe_build_configuration_for_key_with_roots(&build, Some(&home))
+            })
+            .collect();
+        std::env::remove_var("__CARGO_TEST_ROOT");
+        let mut digests = digests.into_iter().map(|d| {
+            d.expect("a non-UTF-8 stop value is cargo-unset: the walk must mint, not refuse")
+        });
+        let first = digests.next().expect("first fold");
+        let second = digests.next().expect("second fold");
+        assert_ne!(
+            first, second,
+            "two contents above the named ancestor are two effective inputs; var_os folds them to one key"
         );
     }
 
