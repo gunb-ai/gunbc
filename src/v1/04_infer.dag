@@ -1023,22 +1023,58 @@ fn call_admission_pick(scope: InferScope, rr: v1.compiler.infer_items.ResourceRe
   }
 }
 
+fn admission_decl_eq(left: std.decl_ref.DeclarationRef, right: std.decl_ref.DeclarationRef) -> Bool {
+  left.module_path == right.module_path && left.decl_name == right.decl_name
+}
+
+fn admission_option_decl_eq(left: std.decl_ref.DeclarationRef?, right: std.decl_ref.DeclarationRef?) -> Bool {
+  match left {
+    v1.std.core.Absent =>
+      match right {
+        v1.std.core.Absent => true
+        _ => false
+      }
+    v1.std.core.Present { value: l } =>
+      match right {
+        v1.std.core.Absent => false
+        v1.std.core.Present { value: r } => admission_decl_eq(left: l, right: r)
+      }
+  }
+}
+
+fn admission_ordered_identities_at(
+  required: List<std.decl_ref.DeclarationRef?>,
+  bound: List<std.decl_ref.DeclarationRef?>,
+  index: Int,
+  total: Int
+) -> Bool {
+  match index == total {
+    true => true
+    false =>
+      match std.algebra.list_at_optional(list: required, index: index) {
+        v1.std.core.Absent =>
+          match std.algebra.list_at_optional(list: bound, index: index) {
+            v1.std.core.Absent => admission_ordered_identities_at(required: required, bound: bound, index: index + 1, total: total)
+            _ => false
+          }
+        v1.std.core.Present { value: l } =>
+          match std.algebra.list_at_optional(list: bound, index: index) {
+            v1.std.core.Absent => false
+            v1.std.core.Present { value: r } => admission_option_decl_eq(left: l, right: r) && admission_ordered_identities_at(required: required, bound: bound, index: index + 1, total: total)
+          }
+      }
+  }
+}
+
 fn admission_ordered_identities_match(
   required: List<std.decl_ref.DeclarationRef?>,
   bound: List<std.decl_ref.DeclarationRef?>
 ) -> Bool {
-  match required {
-    [] =>
-      match bound {
-        [] => true
-        _ => false
-      }
-    [hr, ...tr] =>
-      match bound {
-        [hb, ...tb] => (hr == hb) && admission_ordered_identities_match(required: tr, bound: tb)
-        _ => false
-      }
-    _ => false
+  let required_count = std.algebra.count(list: required)
+  let bound_count = std.algebra.count(list: bound)
+  match required_count == bound_count {
+    true => admission_ordered_identities_at(required: required, bound: bound, index: 0, total: required_count)
+    false => false
   }
 }
 
