@@ -3880,7 +3880,7 @@ pub fn where_refinement_diags_for_predicate(
                     }
                 }
             } else {
-                if where_refinement_is_deferred_predicate(pname.clone()) {
+                if !where_refinement_is_deferred_predicate(pname.clone()) {
                     Rc::new(vec![where_refinement_unenforced_error(
                         pname.clone(),
                         formal.clone(),
