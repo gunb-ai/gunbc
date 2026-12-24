@@ -197,7 +197,7 @@ test fn bph_row_path_as_field_of_other_module_refuses_unbound() -> Bool {
 
 data bph_peer_std_algebra_with_value_type: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype ShapeValue {\n  n: Int\n}\n"
 
-data bph_subject_uses_peer_type: String = "module p\n\nfn f(x: ShapeValue) -> Int {\n  0\n}\n"
+data bph_subject_uses_peer_type: String = "module p\n\nfn f(x: std.algebra.ShapeValue) -> Int {\n  0\n}\n"
 
 test fn bph_peer_declared_type_in_annotation_admitted() -> Bool {
   bph_admits(subject_src: bph_subject_uses_peer_type, peers: bph_peers(contract_src: bph_peer_std_algebra_with_value_type))
@@ -207,4 +207,10 @@ data bph_subject_param_default_concat: String = "module p\n\nfn join(a: String, 
 
 test fn bph_param_default_concat_admitted_by_roster_row() -> Bool {
   bph_admits(subject_src: bph_subject_param_default_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows))
+}
+
+data bph_subject_uses_peer_type_bare: String = "module p\n\nfn f(x: ShapeValue) -> Int {\n  0\n}\n"
+
+test fn bph_bare_peer_type_in_annotation_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_uses_peer_type_bare, peers: bph_peers(contract_src: bph_peer_std_algebra_with_value_type), reason: ^resolve_reason_unbound_symbol)
 }
