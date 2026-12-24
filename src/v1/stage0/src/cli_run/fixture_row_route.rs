@@ -1923,6 +1923,38 @@ fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
     )
 }
 
+fn hermetic_facts_or_refusal(observed: &Observation) -> Result<&EmissionFacts, CheckVerdict> {
+    let rows = match &observed.census {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return Err(CheckVerdict::Refused(
+                FixtureCheckRefusal::CensusNotRunnable {
+                    cause: cause.clone(),
+                },
+            ));
+        }
+    };
+    let Some(facts) = &observed.emission else {
+        return Err(CheckVerdict::Refused(
+            FixtureCheckRefusal::PositiveControlNotHermetic,
+        ));
+    };
+    if !facts.completed {
+        let blocking: Vec<(String, String, i64)> = rows
+            .iter()
+            .filter(|r| r.blocking)
+            .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
+            .collect();
+        return Err(CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
+            cause: format!(
+                "the fixture compile was refused and emitted nothing, so this check cannot read \
+                 its result; its blocking diagnostics: {blocking:?}"
+            ),
+        }));
+    }
+    Ok(facts)
+}
+
 /// THE HERMETIC TEXT ARM: the emitted `(path, content)` read from the SAME hermetic host outcome the
 /// census and positive control read (the fold rendered every module), compared with the row's
 /// `includes`/`excludes` exactly as the single-source `Text` arm does — the SAME comparison, different
@@ -1936,16 +1968,9 @@ fn run_readout_hermetic_check(
     excludes: &[String],
     observed: &Observation,
 ) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    let facts = match hermetic_facts_or_refusal(observed) {
+        Ok(facts) => facts,
+        Err(verdict) => return verdict,
     };
     check_emitted_text(
         "hermetic_text",
@@ -2007,16 +2032,9 @@ fn run_projection_check(
     compare: &ProjectionCompare,
     observed: &Observation,
 ) -> CheckVerdict {
-    match &observed.census {
-        super::CompileDiagnosticCensus::Observed(_) => {}
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
-                cause: cause.clone(),
-            });
-        }
-    }
-    let Some(facts) = &observed.emission else {
-        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    let facts = match hermetic_facts_or_refusal(observed) {
+        Ok(facts) => facts,
+        Err(verdict) => return verdict,
     };
     let Some(sig) = facts
         .resolved_rust_functions
