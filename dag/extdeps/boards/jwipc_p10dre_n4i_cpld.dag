@@ -209,8 +209,28 @@ data jwipc_p10dre_n4i_cpld_v10_debug_led_codes: DebugLedCodeTable = DebugLedCode
   ],
 }
 
+type P10dreCpldStartOrder {
+  read_from: P10dreCpldImage
+  steps: std.types.List<P10dreSequenceStep>
+}
+
+data jwipc_p10dre_n4i_cpld_v10_start_order: P10dreCpldStartOrder = P10dreCpldStartOrder {
+  read_from: jwipc_p10dre_n4i_cpld_v10,
+  steps: [
+    WaitingForHostStart,
+    SupplyStarting { supply: MainTwelveVolt },
+    SupplyStarting { supply: EveryMemoryBank { rail: Vpp } },
+    SupplyStarting { supply: EveryMemoryBank { rail: Vddq } },
+    SupplyStarting { supply: EveryFittedProcessor { supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccio } },
+    SupplyStarting { supply: EveryFittedProcessor { supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccin } },
+    SupplyStarting { supply: EveryFittedProcessor { supply: extdeps.cpu.intel_xeon_sp_gen2_datasheet.Vccsa } },
+    SuppliesSettling,
+    HostPowered,
+  ],
+}
+
 data jwipc_p10dre_n4i_debug_led_code_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "the V10 debug LED codes are read from the logic of the V10 fuse file and JWIPC states none of them: confirm each step against the vendor's own state list or the board schematic",
+  read_obligation: "the V10 debug LED codes and start order are read from the logic of the V10 fuse file and JWIPC states none of them: confirm each step and the order against the vendor's own state list or the board schematic",
 }
 
 data jwipc_p10dre_n4i_debug_led_code_book: DebugLedCodeBook = DebugLedCodeBook {
