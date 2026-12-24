@@ -142,8 +142,13 @@ data kcs_arms: std.types.List<KcsArm> = [
   KcsArm { name: "galias_ab_at_int", entry: "q.dag", sources: [kcs_src(path: "q.dag", content: "module q.m\ntype Row { v: Int }\ntype Bx<T> { x: T }\ntype Al<T> = List<T>\ntype Ab<T> = Bx<T>\nfn use_int(n: Int) -> Int { n }\nfn use_row(r: Row) -> Int { r.v }\nfn use_list(xs: List<Row>) -> Int { 1 }\nfn use_bx(b: Bx<Row>) -> Int { 1 }\nfn t(v: Ab<Row>) -> Int { use_int(n: v) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
   KcsArm { name: "galias_bx_at_int", entry: "q.dag", sources: [kcs_src(path: "q.dag", content: "module q.m\ntype Row { v: Int }\ntype Bx<T> { x: T }\ntype Al<T> = List<T>\ntype Ab<T> = Bx<T>\nfn use_int(n: Int) -> Int { n }\nfn use_row(r: Row) -> Int { r.v }\nfn use_list(xs: List<Row>) -> Int { 1 }\nfn use_bx(b: Bx<Row>) -> Int { 1 }\nfn t(v: Bx<Row>) -> Int { use_int(n: v) }\n")], expect_blocking: true, expect_classes: kcs_classes_declared_type_not_inhabited(), expect_count: 1 }
   KcsArm { name: "galias_ab_at_bx", entry: "q.dag", sources: [kcs_src(path: "q.dag", content: "module q.m\ntype Row { v: Int }\ntype Bx<T> { x: T }\ntype Al<T> = List<T>\ntype Ab<T> = Bx<T>\nfn use_int(n: Int) -> Int { n }\nfn use_row(r: Row) -> Int { r.v }\nfn use_list(xs: List<Row>) -> Int { 1 }\nfn use_bx(b: Bx<Row>) -> Int { 1 }\nfn t(v: Ab<Row>) -> Int { use_bx(b: v) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
-]
-data kcs_no_arm_probe_source: String = "module kcs_probe_unmatched_lookup\nfn kcs_identity(x: String) -> String { x }\n"
+  KcsArm { name: "ground_own_al_right", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Al = Row\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Al }\ntype Row { b: Int }\nfn want(x: Al) -> Int { 1 }\nfn flow(v: r.a.Row) -> Int { want(x: v) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "ground_own_al_wrong", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Al = Row\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Al }\ntype Row { b: Int }\nfn want(x: Al) -> Int { 1 }\nfn flow(w: Row) -> Int { want(x: w) }\n")], expect_blocking: true, expect_classes: kcs_classes_declared_type_not_inhabited(), expect_count: 1 }
+  KcsArm { name: "ground_plain_al_right", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Al = Row\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Al }\nfn want(x: Al) -> Int { 1 }\nfn flow(v: r.a.Row) -> Int { want(x: v) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "ground_own_bl_right", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Bl = List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Bl }\ntype Row { b: Int }\nfn want(xs: Bl) -> Int { 1 }\nfn flow(vs: List<r.a.Row>) -> Int { want(xs: vs) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "ground_own_bl_wrong", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Bl = List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Bl }\ntype Row { b: Int }\nfn want(xs: Bl) -> Int { 1 }\nfn flow(ws: List<Row>) -> Int { want(xs: ws) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "ground_plain_bl_right", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Bl = List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Bl }\nfn want(xs: Bl) -> Int { 1 }\nfn flow(vs: List<r.a.Row>) -> Int { want(xs: vs) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+]data kcs_no_arm_probe_source: String = "module kcs_probe_unmatched_lookup\nfn kcs_identity(x: String) -> String { x }\n"
 
 fn kcs_unmatched_rows() -> std.types.List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow> {
   [gunbc.instruments.multi_module_compile_fixture.row_count(
@@ -282,9 +287,11 @@ test fn kcs_all_arms_are_enrolled() -> Bool {
     "ground_imported_alias_qualified_a_first", "ground_imported_alias_qualified_a_last",
     "imported_short_wrong", "imported_short_wrong_direct", "qualified_wrong", "qualified_wrong_direct",
     "reexported_wrong", "reexported_wrong_direct", "cross_hardalias_reject", "cross_hard_twin_direct",
-    "galias_al_at_int", "galias_al_at_row", "galias_al_at_list", "galias_ab_at_int", "galias_bx_at_int", "galias_ab_at_bx"
+    "galias_al_at_int", "galias_al_at_row", "galias_al_at_list", "galias_ab_at_int", "galias_bx_at_int", "galias_ab_at_bx",
+    "ground_own_al_right", "ground_own_al_wrong", "ground_plain_al_right",
+    "ground_own_bl_right", "ground_own_bl_wrong", "ground_plain_bl_right"
   ]
-  total == 94 && refusing == 32 && accepting == 62 && refusing + accepting == total
+  total == 100 && refusing == 33 && accepting == 67 && refusing + accepting == total
     && std.algebra.for_all(xs: required, predicate: fn(n) { kcs_count_occurrences(xs: names, wanted: n) == 1 })
 }
 
