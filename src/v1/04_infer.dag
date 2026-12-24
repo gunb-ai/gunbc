@@ -1069,7 +1069,7 @@ fn conformance_ground_type(n: v1.std.core.Node, source_indices: Map<String, v1.s
 }
 
 fn declared_type_kernel_inhabitance_mismatch(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool {
-  if declared.return_cardinality == v1.std.core.CardOptional || produced.return_cardinality == v1.std.core.CardOptional {
+  if declared.return_cardinality == v1.std.core.CardOptional && produced.return_cardinality == v1.std.core.CardOptional {
     false
   } else {
     let declared_required = match v1.compiler.infer_env.lookup_type_for(env: scope.type_env, node: v1.std.core.with_required_cardinality(n: declared)) {
@@ -2569,9 +2569,15 @@ fn machine_constraints_compose_ref() -> std.decl_ref.DeclarationRef {
   std.decl_ref.decl_ref(module_path: "std.machine_constraints", decl_name: "Compose")
 }
 
-fn declaration_is_compose(declaration: std.decl_ref.DeclarationRef) -> Bool {
+fn std_types_optional_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "std.types", decl_name: "Optional")
+}
+
+fn declaration_asks_first_argument_by_identity(declaration: std.decl_ref.DeclarationRef) -> Bool {
   let compose = machine_constraints_compose_ref()
-  (declaration.module_path as String) == (compose.module_path as String) && (declaration.decl_name as String) == (compose.decl_name as String)
+  let optional = std_types_optional_ref()
+  ((declaration.module_path as String) == (compose.module_path as String) && (declaration.decl_name as String) == (compose.decl_name as String))
+    || ((declaration.module_path as String) == (optional.module_path as String) && (declaration.decl_name as String) == (optional.decl_name as String))
 }
 
 fn container_head_kernel_carrier(n: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
@@ -2610,7 +2616,7 @@ fn kernel_value_declared_head_is_mismatch(
       std.optional.Absent =>
         match v1.compiler.infer_env.settled_type(n: formal, source_indices: source_indices, env: type_env, fuel: 16) {
           std.optional.Present { value: settled } =>
-            if declaration_is_compose(declaration: settled.head) {
+            if declaration_asks_first_argument_by_identity(declaration: settled.head) {
               match settled.args |> first {
                 std.optional.Present { value: element } =>
                   kernel_value_declared_type_mismatch_bounded(formal: element, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
