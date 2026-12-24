@@ -4135,28 +4135,9 @@ fn resolve_child_edge(
       if ctx.under_module_root
         && v2.extdeps.languages.dag.dag_resolve_preserve_module_metadata_subtree(node: e.target) {
         ResolveWalkAccepted { value: e.target, diagnostics: v2.std.diagnostic.None, bindings: [], dependencies: [] }
-      } else if resolve_service_mock_arms_edge(e: e) {
-        resolve_node_walk(
-          ctx: resolve_ctx_with_reference_category(ctx: ctx, category: std.occurrence_identity.LexicalValueOccurrence),
-          n: e.target
-        )
       } else {
         resolve_node_walk(ctx: ctx, n: e.target)
       }
-  }
-}
-
-fn resolve_service_status_arms_edge(e: v2.std.node.Edge) -> Bool {
-  match v2.std.grammar.parse_production_emitted_identity_optional(node: e.target) {
-    std.optional.Present { value: id } => id == ^dag_surface_exit_block || id == ^dag_surface_response_block
-    std.optional.Absent => false
-  }
-}
-
-fn resolve_service_mock_arms_edge(e: v2.std.node.Edge) -> Bool {
-  match v2.std.grammar.parse_production_emitted_identity_optional(node: e.target) {
-    std.optional.Present { value: id } => id == ^dag_surface_mock_response_block
-    std.optional.Absent => false
   }
 }
 
@@ -4171,16 +4152,10 @@ fn resolve_labeled_child_edge(ctx: ResolveContext, e: v2.std.node.Edge) -> Resol
     }
     let declaring_edge = resolve_declaring_across_named_edge(declaring: ctx.declaring, e: e)
     let type_ctx = resolve_ctx_with_declaring(
-      ctx: if resolve_service_mock_arms_edge(e: e) {
-        resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence)
-      } else if resolve_service_status_arms_edge(e: e) {
-        resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
-      } else {
-        match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
-          v2.std.symbol_index.TypeDeclChildrenTypeOccurrence =>
-            resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
-          v2.std.symbol_index.TypeDeclChildrenInherited => child_ctx
-        }
+      ctx: match resolve_type_decl_member_child_walk(ctx: ctx, e: e) {
+        v2.std.symbol_index.TypeDeclChildrenTypeOccurrence =>
+          resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.TypeOccurrence)
+        v2.std.symbol_index.TypeDeclChildrenInherited => child_ctx
       },
       declaring: declaring_edge
     )
