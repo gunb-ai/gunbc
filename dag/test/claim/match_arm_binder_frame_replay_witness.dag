@@ -308,6 +308,17 @@ fn mabr_resolved_where_alias_binder() -> v2.std.diagnostic.Outcome<v2.compiler.r
   mabr_assemble(src: "module p\n\nfn lower_hex_64(v: Int) -> Bool { true }\n\ntype W = Int where lower_hex_64\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(W) => W\n    B => 0\n  }\n}\n")
 }
 
+fn mabr_refuses_at_infer(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == reason
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      }
+  }
+}
+
 test fn mabr_shadowing_binder_binds_the_arm() -> Bool {
   mabr_outcome_accepts(o: mabr_resolved_0())
 }
@@ -370,10 +381,7 @@ test fn mabr_binder_spelling_a_non_payload_declared_in_two_modules_binds() -> Bo
 }
 
 test fn mabr_binder_spelling_a_variant_declared_in_two_modules_refuses() -> Bool {
-  mabr_outcome_refuses_with(
-    o: mabr_resolved_two_module_variant(),
-    reason: ^resolve_reason_unbound_symbol
-  )
+  mabr_refuses_at_infer(o: mabr_resolved_two_module_variant(), reason: ^infer_reason_pending_owner_reference_undecided)
 }
 
 test fn mabr_where_alias_is_not_a_record() -> Bool {
@@ -455,9 +463,9 @@ test fn mabr_bare_lowercase_payload_stays_a_constructor() -> Bool {
 }
 
 test fn mabr_absence_literal_pattern_refuses_rather_than_binding() -> Bool {
-  mabr_outcome_refuses_with(o: mabr_resolved_bare_none(), reason: ^resolve_reason_unbound_symbol)
-    && mabr_outcome_refuses_with(o: mabr_resolved_bare_null(), reason: ^resolve_reason_unbound_symbol)
-    && mabr_outcome_refuses_with(o: mabr_resolved_field_null(), reason: ^resolve_reason_unbound_symbol)
+  mabr_refuses_at_infer(o: mabr_resolved_bare_none(), reason: ^infer_reason_pending_owner_reference_not_a_variant)
+    && mabr_refuses_at_infer(o: mabr_resolved_bare_null(), reason: ^infer_reason_pending_owner_reference_not_a_variant)
+    && mabr_refuses_at_infer(o: mabr_resolved_field_null(), reason: ^infer_reason_pending_owner_reference_undecided)
 }
 
 test fn mabr_unread_catch_all_binder_refuses() -> Bool {
