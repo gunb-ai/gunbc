@@ -1820,6 +1820,14 @@ mod closure_parse_once_controls {
             .collect()
     }
 
+    fn rendered_texts(rendered: &v1_compiler_compile::PipelineResult) -> Vec<(String, String)> {
+        rendered
+            .files
+            .iter()
+            .map(|file| (file.path.clone(), file.content.clone()))
+            .collect()
+    }
+
     fn assert_each_source_parsed_once(route: &str) {
         let spellings = parsed_spellings();
         assert!(
@@ -1861,9 +1869,12 @@ mod closure_parse_once_controls {
             .expect("fixture closure");
         let read_path =
             crate::v1_compiler_emit_rust::rust_module_emit_path("efr_member".to_string());
-        let rendered =
-            compile_fixture_rendering_only_what_is_read(sources, Some(read_path.as_str()), &pool)
-                .expect("row route compile");
+        let rendered = compile_fixture_rendering_only_what_is_read(
+            sources.clone(),
+            Some(read_path.as_str()),
+            &pool,
+        )
+        .expect("row route compile");
         assert!(
             rendered.files.iter().any(|f| f.path.contains("efr_member")),
             "the row route rendered {:?} for read path {read_path}",
@@ -1874,6 +1885,18 @@ mod closure_parse_once_controls {
                 .collect::<Vec<String>>()
         );
         assert_each_source_parsed_once("row text route");
+        let fresh_pool = HashMap::<String, String>::new();
+        let fresh_rendered = compile_fixture_rendering_only_what_is_read(
+            sources,
+            Some(read_path.as_str()),
+            &fresh_pool,
+        )
+        .expect("the same sources rendered through a fresh front end");
+        assert_eq!(
+            rendered_texts(&rendered),
+            rendered_texts(&fresh_rendered),
+            "the acquisition's retained front end changed the rendered text"
+        );
     }
 
     #[test]
