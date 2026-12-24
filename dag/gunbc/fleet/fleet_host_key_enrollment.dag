@@ -1,291 +1,5 @@
 module gunbc.fleet.fleet_host_key_enrollment
 
-
-type HostKeyEnrollmentProvenance
-  = ScannedFirstContact { scanned_from: std.types.NonEmptyStr }
-  | IndependentlyAnchored { authority: std.types.NonEmptyStr }
-  | ConsolePerBoot { boot_id: std.types.NonEmptyStr, channel: std.types.NonEmptyStr }
-  | ProvisionedInstall { install_client_mac: extdeps.network.mac.Eui48Address, install_attempt: std.types.NonEmptyStr, authority: std.types.NonEmptyStr }
-
-type KnownHostKeyRow {
-  host: product.host_identity.HostIdentity
-  address: extdeps.network.endpoint.SocketAddress
-  key_type: String
-  public_key_base64: String
-  sha256_fingerprint: String
-  provenance: HostKeyEnrollmentProvenance
-}
-
-data host_key_enrollment_transcription_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
-  dissolves_to: std.disposition.SingleAuthority,
-  bind: std.decl_ref.DeclarationRef {
-    module_path: "gunbc.fleet.fleet_host_key_enrollment",
-    decl_name: "fleet_host_key_enrollments",
-    field: std.decl_ref.WholeDeclaration,
-  }
-}
-
-fn fleet_name_at_ssh_port(labels: std.types.List<extdeps.dns.domain_name.DnsLabel>) -> extdeps.network.endpoint.SocketAddress {
-  extdeps.network.endpoint.socket_address(
-    host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: labels }, qualification: extdeps.dns.domain_name.PartiallyQualified }),
-    port: extdeps.ssh.known_hosts.openssh_standard_port,
-  )
-}
-
-type EnrolledNameRoute = EnrolledLanName | EnrolledTailnetName
-
-fn named_host_key_row(
-  machine: gunbc.hostname_allocation.HostnameAllocation,
-  route: EnrolledNameRoute,
-  key_type: String,
-  public_key_base64: String,
-  sha256_fingerprint: String,
-  provenance: HostKeyEnrollmentProvenance,
-) -> KnownHostKeyRow {
-  let labels = match route {
-    EnrolledLanName => [gunbc.host.host_name_resolution.fleet_lan_name(machine: machine)]
-    EnrolledTailnetName => gunbc.fleet.fleet_tailnet.fleet_tailnet_name(machine: machine)
-  }
-  KnownHostKeyRow {
-    host: machine.fleet_slot,
-    address: fleet_name_at_ssh_port(labels: labels),
-    key_type: key_type,
-    public_key_base64: public_key_base64,
-    sha256_fingerprint: sha256_fingerprint,
-    provenance: provenance,
-  }
-}
-
-data fleet_host_key_enrollments: std.types.List<KnownHostKeyRow> = std.algebra.list_append(
-  left: [
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_srv1,
-    route: EnrolledLanName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIErU2itxhvGPRx1UxiuCYkikYIV9DtuXiELy64bQpAXL",
-    sha256_fingerprint: "SHA256:hIxG0YT2jIxXbxs4XGqwehgoA63kxD4xKP2j6YjG86w",
-    provenance: ScannedFirstContact { scanned_from: "srv1 via ssh-keyscan -t ed25519 from the LAN probe position; no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_srv1,
-    route: EnrolledTailnetName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIErU2itxhvGPRx1UxiuCYkikYIV9DtuXiELy64bQpAXL",
-    sha256_fingerprint: "SHA256:hIxG0YT2jIxXbxs4XGqwehgoA63kxD4xKP2j6YjG86w",
-    provenance: ScannedFirstContact { scanned_from: "2026-10-09 srv2 ssh-keyscan of srv1.tailecbe08.ts.net matched the existing srv1 enrollment byte-for-byte; the authenticated srv1 SSH session independently reported this DNSName through tailscale status" },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_srv2,
-    route: EnrolledLanName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIOcg37ZIA2yVtNBV6dbVIvHjrNxzOI7gEOAF6uGAAJ48",
-    sha256_fingerprint: "SHA256:XbC63cRNKr8kCy4UoXD20QKCNLNY4iMV1B61HMDHFno",
-    provenance: ScannedFirstContact { scanned_from: "srv2 via ssh-keyscan -t ed25519 from the LAN probe position; no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_srv2,
-    route: EnrolledTailnetName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIOcg37ZIA2yVtNBV6dbVIvHjrNxzOI7gEOAF6uGAAJ48",
-    sha256_fingerprint: "SHA256:XbC63cRNKr8kCy4UoXD20QKCNLNY4iMV1B61HMDHFno",
-    provenance: IndependentlyAnchored { authority: "2026-12-22 a session running on srv2 itself read /etc/ssh/ssh_host_ed25519_key.pub from the local filesystem and took its fingerprint with ssh-keygen -lf, a channel that does not cross the network the key is presented on; ssh-keyscan -t ed25519 of srv2.tailecbe08.ts.net from srv2 returned the same key, and it equals the srv2 LAN-name enrollment above; enrolled so the fleet-converge gunbc_client_install mode (executor srv1) can reach srv2 by its tailnet name, which refused with no ED25519 host key known for srv2.tailecbe08.ts.net in fleet-converge run 50941410173" },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_srv3,
-    route: EnrolledLanName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFLymLSidHDQS5dyzq/KZTXsFsTxjZSmDUbSBqHUuWTN",
-    sha256_fingerprint: "SHA256:y3Uq5S1Ibtd6RoN+bzyk79jKqhWVVoM37oL6lQg4tgk",
-    provenance: ScannedFirstContact { scanned_from: "srv3 via ssh-keyscan -t ed25519 from the LAN probe position; the operator's DHCP-table MAC is prose in fleet_intent_network, not a cited carrier row, so no external key authority" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_srv4,
-    route: EnrolledLanName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAID5/OXS9/f1VdH5sOKS+RL5MDKrfGtwFtFDJDvSz+IPB",
-    sha256_fingerprint: "SHA256:nU6X9fCjhRYdvvvuKCbS7egf9CJMbJI6vYJ/Wgf5zxI",
-    provenance: ScannedFirstContact { scanned_from: "srv4 via ssh-keyscan -t ed25519 from the LAN probe position; host address still a DHCP lease (not reserved), no cited external key authority" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_ken,
-    route: EnrolledTailnetName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIGmwHT6TB01o//nxJr0cmpxRdbPz3aS5Zz8jN3WNM7kA",
-    sha256_fingerprint: "SHA256:rS86bHoHXcFgifCUhrKDi6+vmjgL8GVz+MhHkd/Pb0o",
-    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44804781923 (mode fleet_host_key_scan, executor srv1, 2026-11-20): ssh-keyscan -t ed25519 of ken.tailecbe08.ts.net returned outcome=observed; no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_dan,
-    route: EnrolledTailnetName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFpmyYOTpbQidiwXkQF1ThNabHhLaGFSfrnsTLWbPCvu",
-    sha256_fingerprint: "SHA256:LvQKeiSBufRQ9T/syVG7h+INuCzdGTnciHrMy1HXqDY",
-    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 48928352910 (mode fleet_host_key_scan, executor srv1, --ref main at 95ded17a52d, 2026-12-12): ssh-keyscan -t ed25519 of dan.tailecbe08.ts.net returned outcome=observed, receipt artifact fleet-host-key-scan-receipt sha256:e851bb8a1ac76540c4fa87d04f74e08b3c8d8d005e9b30bc1770f697335a411c; the fingerprint equals the one strict-checked sessions to this host had already pinned before enrollment; no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_butch,
-    route: EnrolledTailnetName,
-    key_type: srv14_first_contact_key.key_type,
-    public_key_base64: srv14_first_contact_key.public_key_base64,
-    sha256_fingerprint: srv14_first_contact_key.sha256_fingerprint,
-    provenance: ScannedFirstContact { scanned_from: "fleet_host_key_scan run 44955108058 (mode fleet_host_key_scan, executor srv1, --ref main, 2026-11-21): ssh-keyscan -t ed25519 of butch.tailecbe08.ts.net returned outcome=observed; the scanned key and fingerprint are byte-equal to srv14_first_contact_key (host keys are transport-independent; re-verified by the operator at the 192.168.1.238 lease 2026-11-17T22:36Z, msg_0ac59f6c); the tag:ci grant the scan reached port 22 through is the operator's 2026-11-21 Machines-list read ('butch is now tagged tag:ci and shows that tag in the Machines list; ... it's still online'); no cited reservation, procurement, or external key authority exists" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_sam,
-    route: EnrolledTailnetName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIN8d+kaBiQC5WQaIZJjhBftdAvk4Fur7sPADD6mlN/uq",
-    sha256_fingerprint: "SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4",
-    provenance: IndependentlyAnchored { authority: "2026-12-16 sam (host-33d28b, board serial BR80S6102300017) first boot after its PXE autoinstall: cloud-init printed this ed25519 key and its fingerprint SHA256:Fnfof+Jzeho5GmsdBslj5PqEDE75cuSRqaD/sOR2Qd4 on the serial console, read through the BMC host console at 13:09Z, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system matched it byte-for-byte; the operator approved (2026-12-16, relayed) one read-only probe pinned to this key alone, which connected to sam.tailecbe08.ts.net with StrictHostKeyChecking=yes and HostKeyAlias=sam and was answered by hostname sam, tailnet DNSName sam.tailecbe08.ts.net, tag:ci; sam's tailnet host key equals its LAN host key. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_bobo,
-    route: EnrolledTailnetName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAINrYlt8Dik52mfyTKY3zGDs00W8T5nOvj5PxSuondVVD",
-    sha256_fingerprint: "SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA",
-    provenance: IndependentlyAnchored { authority: "2026-12-16 bobo (srv15, board serial BR80S6102300049 read in-band) first boot after its PXE autoinstall (install #2 14:45-15:02Z, first disk boot 15:05Z): cloud-init printed this ed25519 key and its fingerprint SHA256:oej9SKH+v2AsEoWdEykkO54rEXMgLAd64APX7orPfkA on the serial console, read through the BMC host console, a channel independent of the network path the key is presented on; an ssh-keyscan of the installed system at its LAN lease 192.168.0.53, found by sweeping the /24 for that printed key, matched it; after the hand tailnet join (bobo.tailecbe08.ts.net, tag:ci) its tailnet host key equals its LAN host key; one read-only probe of 2026-12-16 at the tailnet name under StrictHostKeyChecking=yes with a known_hosts holding only this key connected and read bobo; the operator ruled (2026-12-16, relayed) that the console-verified keys of sam and bobo are approved. The install was rendered by hand from the model's seed renderers, not by the modeled install route, so this is not a ProvisionedInstall pin" as std.types.NonEmptyStr },
-  ),
-  named_host_key_row(
-    machine: gunbc.hostname_allocation.fleet_machine_john_tok,
-    route: EnrolledTailnetName,
-    key_type: "ssh-ed25519",
-    public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAICox3qN8DcKsecNwrbOEbfSdGMoSmrCDAA728uWOyICc",
-    sha256_fingerprint: "SHA256:D8PC2/7sV9Ws3jQ0cZmUI6k0fttksJfvXu1cXCROQa0",
-    provenance: IndependentlyAnchored { authority: "2026-12-17 john-tok (host-c7692b) first boot after its PXE autoinstall from srv4: the install session read this ed25519 key from cloud-init's print on the serial console through the BMC host console, a channel independent of the network path the key is presented on, and found the same key presented over the LAN (192.168.0.57) and the tailnet (john-tok.tailecbe08.ts.net, tag:ci), relayed by the coordinating session 2026-12-17; one read-only probe of 2026-12-17T10:58:57Z at the tailnet name, under StrictHostKeyChecking=yes and HostKeyAlias=john-tok with a known_hosts holding only this key, connected and was answered by hostname john-tok, tailnet DNSName john-tok.tailecbe08.ts.net, tag:ci. The fingerprint is ssh-keygen -l of the relayed key. This is not a ProvisionedInstall pin: no install receipt of the modeled install route is cited" as std.types.NonEmptyStr },
-  ),
-  ],
-  right: lan_endpoint_host_key_rows(),
-)
-
-type LanEndpointHostKey {
-  host: product.host_identity.HostIdentity
-  key_type: String
-  public_key_base64: String
-  sha256_fingerprint: String
-  provenance: HostKeyEnrollmentProvenance
-}
-
-data lan_endpoint_host_keys: std.types.List<LanEndpointHostKey> = []
-
-data srv14_first_contact_key: LanEndpointHostKey = LanEndpointHostKey {
-  host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
-  key_type: "ssh-ed25519",
-  public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAICGsQWUBtO/2m0sIIe+nsQQHaeYwuAtW5P7qbY9dwvDT",
-  sha256_fingerprint: "SHA256:HkgfTNVU7UyX2NJHYg4wziWO0F9rHTsE0muUjN9N5Uc",
-  provenance: ScannedFirstContact { scanned_from: "2026-11-10: `cat /etc/ssh/ssh_host_ed25519_key.pub` and `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on 192.168.1.205 over ssh opened with StrictHostKeyChecking=accept-new (key material + fingerprint reproduced by that command). The ssh session proved who WE are to the host (fleet-automation key), not WHICH machine we reached -- whatever answered at .205 was trusted on first contact, so reading its own file reports what that machine says about itself. DHCP lease, not reserved; no cited external key authority. 2026-11-17T22:36Z: the operator session re-verified this exact key at the MOVED lease 192.168.1.238 (msg_0ac59f6c) -- host keys are transport-independent; the tailnet row of the flip PR carries this same key." as std.types.NonEmptyStr },
-}
-
-data first_contact_lan_keys: std.types.List<LanEndpointHostKey> = []
-
-fn lan_endpoint_host_key_row(observation: LanEndpointHostKey) -> KnownHostKeyRow? {
-  match gunbc.fleet.fleet_intent_network.host_lan_address(host: observation.host) {
-    Absent => none
-    Present { value: a } =>
-      match extdeps.network.endpoint.parse_network_host(raw: a as String) {
-        extdeps.network.endpoint.NetworkHostRefused { refusal: _ } => none
-        extdeps.network.endpoint.NetworkHostParsed { host: h } =>
-          Present {
-            value: KnownHostKeyRow {
-              host: observation.host,
-              address: extdeps.network.endpoint.socket_address(host: h, port: extdeps.ssh.known_hosts.openssh_standard_port),
-              key_type: observation.key_type,
-              public_key_base64: observation.public_key_base64,
-              sha256_fingerprint: observation.sha256_fingerprint,
-              provenance: observation.provenance,
-            },
-          }
-      }
-  }
-}
-
-fn lan_endpoint_host_key_rows() -> std.types.List<KnownHostKeyRow> {
-  flat_map(lan_endpoint_host_keys, o => match lan_endpoint_host_key_row(observation: o) {
-    Present { value: r } => [r]
-    Absent => []
-  })
-}
-
-fn enrolled_fingerprint_for(host: String) -> String? {
-  fold(fleet_host_key_enrollments, init: none, f: fn(acc, k) {
-    match acc {
-      Present { value: _ } => acc
-      Absent => if (k.host as String) == host { Present { value: k.sha256_fingerprint } } else { none }
-    }
-  })
-}
-
-fn known_host_row_field(k: KnownHostKeyRow) -> String {
-  extdeps.ssh.known_hosts.known_hosts_host_field(address: k.address) as String
-}
-
-fn known_hosts_line(k: KnownHostKeyRow) -> String {
-  join([known_host_row_field(k: k), " ", k.key_type, " ", k.public_key_base64], "")
-}
-
-fn host_key_provenance_label(p: HostKeyEnrollmentProvenance) -> String {
-  match p {
-    ScannedFirstContact { scanned_from: _ } => "scanned-first-contact"
-    IndependentlyAnchored { authority: _ } => "independently-anchored"
-    ConsolePerBoot { boot_id: _, channel: _ } => "console-per-boot"
-    ProvisionedInstall { install_client_mac: _, install_attempt: _, authority: _ } => "provisioned-install"
-  }
-}
-
-type PublicHalfGroup {
-  half: String?
-  host: product.host_identity.HostIdentity?
-  attempt: std.types.NonEmptyStr?
-  broken: Bool
-}
-
-fn public_half_provisioned_attempt(p: HostKeyEnrollmentProvenance) -> std.types.NonEmptyStr? {
-  match p {
-    ProvisionedInstall { install_client_mac: _, install_attempt: attempt, authority: _ } => Present { value: attempt }
-    ScannedFirstContact { scanned_from: _ } => Absent
-    IndependentlyAnchored { authority: _ } => Absent
-    ConsolePerBoot { boot_id: _, channel: _ } => Absent
-  }
-}
-
-fn fleet_host_key_public_halves_are_unique(rows: std.types.List<KnownHostKeyRow>) -> Bool {
-  let slots_clear = std.optional.optional_is_absent(opt: std.list.first_duplicate_by_key(xs: rows, key: k => k.public_key_base64 + " " + (k.host as String) + " " + known_host_row_field(k: k)))
-  let groups = fold(std.algebra.list_sort_by_key(xs: rows, key: k => k.public_key_base64, order: std.algebra.string_total_order()), init: PublicHalfGroup { half: Absent, host: Absent, attempt: Absent, broken: false }, f: (acc, row) => {
-      let same_half = match acc.half {
-        Absent => false
-        Present { value: seen_half } => seen_half == row.public_key_base64
-      }
-      let host_clash = same_half
-        && match acc.host {
-          Absent => true
-          Present { value: owner } => !product.host_identity.host_identity_eq(a: owner, b: row.host)
-        }
-      let attempt = public_half_provisioned_attempt(p: row.provenance)
-      let attempt_clash = same_half
-        && match acc.attempt {
-          Absent => false
-          Present { value: recorded } => match attempt {
-            Absent => false
-            Present { value: this_one } => (recorded as String) != (this_one as String)
-          }
-        }
-      PublicHalfGroup {
-        half: Present { value: row.public_key_base64 },
-        host: if same_half { acc.host } else { Present { value: row.host } },
-        attempt: if same_half {
-          match acc.attempt {
-            Absent => attempt
-            Present { value: recorded } => Present { value: recorded }
-          }
-        } else {
-          attempt
-        },
-        broken: acc.broken || host_clash || attempt_clash,
-      }
-    })
-  slots_clear && !groups.broken
-}
-
 data fleet_host_key_scan_receipt_path: String = "target/fleet-host-key-scan-receipt.txt"
 
 fn authorized_keys_admits_line(content: String, line: String) -> Bool {
@@ -368,12 +82,12 @@ data fleet_host_key_enroll_receipt_path: String = "target/fleet-host-key-enroll-
 
 fn fleet_host_key_enroll_apply(home: String) -> String
 {
-  if length(fleet_host_key_enrollments) == 0 {
+  if length(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments) == 0 {
     "enroll outcome=refused cause=registry-empty\n"
   } else {
-    let fragment = join(map(fleet_host_key_enrollments, k => concat(known_hosts_line(k: k), "\n")), "")
+    let fragment = join(map(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => concat(gunbc.fleet.fleet_host_keys.known_hosts_line(k: k), "\n")), "")
     let staged = "target/fleet-known-hosts-fragment"
-    let endpoints = join(map(fleet_host_key_enrollments, k => extdeps.network.endpoint.render_network_host(host: k.address.host) as String), " ")
+    let endpoints = join(map(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => extdeps.network.endpoint.render_network_host(host: k.address.host) as String), " ")
     let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged, content: fragment)
     if w.success {
       if home == "" {
@@ -482,14 +196,14 @@ fn cwd_capture_stdout(outcome: extdeps.shell.exec.ProcessOutcome) -> String {
 }
 
 fn pin_readback_block(staged: String) -> String {
-  join(map(fleet_host_key_enrollments, k => {
+  join(map(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, k => {
     let f = gunbc.command_runner.run_shell_command_capture(
-      command: extdeps.ssh.openssh_client_commands.ssh_keygen_known_hosts_find_command(host: known_host_row_field(k: k), known_hosts_file: staged),
+      command: extdeps.ssh.openssh_client_commands.ssh_keygen_known_hosts_find_command(host: gunbc.fleet.fleet_host_keys.known_host_row_field(k: k), known_hosts_file: staged),
       transport: extdeps.exec.command.LocalExec,
     )
     join([
-      "enroll host=", k.host as String, " endpoint=", known_host_row_field(k: k),
-      " provenance=", host_key_provenance_label(p: k.provenance),
+      "enroll host=", k.host as String, " endpoint=", gunbc.fleet.fleet_host_keys.known_host_row_field(k: k),
+      " provenance=", gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: k.provenance),
       if gunbc.command_runner.process_outcome_admitted(outcome: f) { " readback=found-in-pinned-fragment" } else { " readback=ABSENT" }, "\n",
     ], "")
   }), "")
