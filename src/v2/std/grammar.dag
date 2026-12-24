@@ -2900,77 +2900,41 @@ fn grammar_relation_row_reverse_parse_selection_not_found_diagnostic(emitted: v2
   }
 }
 
-fn grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
-  v2.std.diagnostic.Diagnostic {
-    reason: ^grammar_relation_row_backward_selection_ambiguous,
-    at: v2.std.diagnostic.node_locus(node: emitted),
-    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-  }
-}
-
-fn grammar_relation_row_backward_selection_state(
-  productions: std.types.List<FormalProduction>,
-  rules: v2.std.node.Node,
-  emitted: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<BackwardRowSelection> {
-  match rules.kind {
-    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      v2.std.diagnostic.outcome_accepted(
-        fold(
-          rules.children,
-          init: BackwardRowNone,
-          f: fn(acc, edge) {
-            match edge.label {
-              v2.std.node.Authored { name: n } =>
-                if n == ^grammar_relation_rules_formal_productions {
-                  acc
-                } else {
-                  backward_row_select_step(
-                    acc: acc,
-                    productions: productions,
-                    emitted: emitted,
-                    row: edge.target
-                  )
-                }
-              v2.std.node.Positional => acc
-              v2.std.node.StructuralLabel { label: _ } => acc
-            }
-          }
-        )
-      )
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => grammar_relation_row_backward_selection_otherwise(emitted: emitted)
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => grammar_relation_row_backward_selection_otherwise(emitted: emitted)
-    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => grammar_relation_row_backward_selection_otherwise(emitted: emitted)
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => grammar_relation_row_backward_selection_otherwise(emitted: emitted)
-    v2.std.node.ComputationNode { behavior: _ } => grammar_relation_row_backward_selection_otherwise(emitted: emitted)
-  }
-}
-
-fn grammar_relation_row_backward_selection_otherwise(emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<BackwardRowSelection> {
-  v2.std.diagnostic.bind_outcome(
-    o: grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted),
-    f: fn(row) {
-      v2.std.diagnostic.outcome_accepted(value: BackwardRowOne { row: row })
-    }
-  )
-}
-
 fn grammar_relation_row_reverse_parse_selection(rules: v2.std.node.Node, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   v2.std.diagnostic.bind_outcome(
     o: grammar_relation_rules_formal_productions(rules: rules),
     f: fn(productions) {
-      v2.std.diagnostic.bind_outcome(
-        o: grammar_relation_row_backward_selection_state(
-          productions: productions,
-          rules: rules,
-          emitted: emitted
-        ),
-        f: fn(selection) {
-          match selection {
+      match rules.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+          match fold(
+            rules.children,
+            init: BackwardRowNone,
+            f: fn(acc, edge) {
+              match edge.label {
+                v2.std.node.Authored { name: n } =>
+                  if n == ^grammar_relation_rules_formal_productions {
+                    acc
+                  } else {
+                    backward_row_select_step(
+                      acc: acc,
+                      productions: productions,
+                      emitted: emitted,
+                      row: edge.target
+                    )
+                  }
+                v2.std.node.Positional => acc
+                v2.std.node.StructuralLabel { label: _ } => acc
+              }
+            }
+          ) {
             BackwardRowOne { row: row } => v2.std.diagnostic.outcome_accepted(value: row)
             BackwardRowMany =>
               v2.std.diagnostic.outcome_rejected(
-                grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
+                v2.std.diagnostic.Diagnostic {
+                  reason: ^grammar_relation_row_backward_selection_ambiguous,
+                  at: v2.std.diagnostic.node_locus(node: emitted),
+                  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+                }
               )
             BackwardRowNone =>
               grammar_relation_row_derived_from_productions(
@@ -2978,8 +2942,12 @@ fn grammar_relation_row_reverse_parse_selection(rules: v2.std.node.Node, emitted
                 emitted: emitted
               )
           }
-        }
-      )
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
+        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
+        v2.std.node.ComputationNode { behavior: _ } => grammar_relation_row_reverse_parse_selection_otherwise(emitted: emitted)
+      }
     }
   )
 }

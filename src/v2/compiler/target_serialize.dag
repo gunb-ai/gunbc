@@ -175,43 +175,16 @@ fn translate_serialize_recursion_limit_exhausted_diagnostic(emitted: v2.std.node
 fn grammar_relation_row_tokens_root(row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   conj_named_child(parent: row, edge_name: ^grammar_relation_field_tokens)
 }
-fn grammar_relation_row_refusal_or_not_found(r: v2.std.diagnostic.NonEmptyDiagnostics, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  if v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^grammar_relation_row_backward_selection_ambiguous {
-    v2.std.diagnostic.Rejected { diagnostics: r }
-  } else {
-    v2.std.diagnostic.outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
-  }
-}
-
 fn grammar_relation_row_for_emitted(rules: v2.std.node.Node, emitted: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
-  match v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules) {
-    v2.std.diagnostic.Accepted { value: productions, diagnostics: _ } =>
-      match v2.std.grammar.grammar_relation_row_backward_selection_state(
-        productions: productions,
-        rules: rules,
-        emitted: emitted
-      ) {
-        v2.std.diagnostic.Accepted { value: v2.std.grammar.BackwardRowOne { row: row }, diagnostics: d } =>
-          v2.std.diagnostic.Accepted { value: row, diagnostics: d }
-        v2.std.diagnostic.Accepted { value: v2.std.grammar.BackwardRowMany, diagnostics: _ } =>
-          v2.std.diagnostic.outcome_rejected(
-            v2.std.grammar.grammar_relation_row_backward_selection_ambiguous_diagnostic(emitted: emitted)
-          )
-        v2.std.diagnostic.Accepted { value: v2.std.grammar.BackwardRowNone, diagnostics: _ } =>
-          match v2.std.grammar.grammar_relation_row_derived_from_productions(
-            productions: productions,
-            emitted: emitted
-          ) {
-            v2.std.diagnostic.Accepted { value: derived, diagnostics: d } =>
-              v2.std.diagnostic.Accepted { value: derived, diagnostics: d }
-            v2.std.diagnostic.Rejected { diagnostics: r } =>
-              grammar_relation_row_refusal_or_not_found(r: r, emitted: emitted)
-          }
-        v2.std.diagnostic.Rejected { diagnostics: r } =>
-          grammar_relation_row_refusal_or_not_found(r: r, emitted: emitted)
-      }
+  match v2.std.grammar.grammar_relation_row_reverse_parse_selection(rules: rules, emitted: emitted) {
+    v2.std.diagnostic.Accepted { value: row, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: row, diagnostics: d }
     v2.std.diagnostic.Rejected { diagnostics: r } =>
-      grammar_relation_row_refusal_or_not_found(r: r, emitted: emitted)
+      if v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^grammar_relation_row_backward_selection_ambiguous {
+        v2.std.diagnostic.Rejected { diagnostics: r }
+      } else {
+        v2.std.diagnostic.outcome_rejected(translate_grammar_relation_row_not_found_diagnostic(emitted: emitted))
+      }
   }
 }
 
@@ -2453,20 +2426,24 @@ fn translate_target_function_signature_realization_for_boundary(
               ) {
                 v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.NoPassingCandidate, diagnostics: _ } =>
                   v2.std.diagnostic.outcome_accepted(std.optional.optional_absent())
-                v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row }, diagnostics: _ } =>
-                  v2.std.diagnostic.outcome_accepted(std.optional.optional_present(row))
-                _ =>
-                  match v2.std.compilers.target_model.target_function_signature_realization_lookup_in_catalog_node(
-                    catalog: catalog,
-                    source_carrier: translate_boundary_source_carrier_node(binding: binding),
-                    boundary_site: boundary_site,
-                    host_target_model: target
-                  ) {
-                    v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
-                      v2.std.diagnostic.outcome_accepted(std.optional.optional_present(row))
-                    v2.std.diagnostic.Rejected { diagnostics: r } =>
-                      v2.std.diagnostic.Rejected { diagnostics: r }
+                v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row }, diagnostics: d } =>
+                  v2.std.diagnostic.outcome_with_diagnostics(
+                    value: std.optional.optional_present(row),
+                    diagnostics: d
+                  )
+                v2.std.diagnostic.Accepted { value: v2.std.passing_candidate_fold.ManyPassingCandidates, diagnostics: d } =>
+                  v2.std.diagnostic.Rejected {
+                    diagnostics: v2.std.diagnostic.rejected_with_pending(
+                      pending: d,
+                      rejected: v2.std.diagnostic.diagnostics_singleton(
+                        d: v2.std.compilers.target_model.target_function_signature_realization_lookup_ambiguous_diagnostic(
+                          source_carrier: translate_boundary_source_carrier_node(binding: binding)
+                        )
+                      )
+                    )
                   }
+                v2.std.diagnostic.Rejected { diagnostics: r } =>
+                  v2.std.diagnostic.Rejected { diagnostics: r }
               }
             }
           )
