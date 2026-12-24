@@ -332,7 +332,8 @@ fn produced_module_bodies_declare_members(root: v2.std.node.Node) -> Bool {
     && fold(bodies, init: true, f: fn(acc, b) { acc && (count(module_body_member_edges(body: b)) > 0) })
 }
 
-fn emit_module_body_members(tree: v2.compiler.inferred_tree.InferredTree, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, declarations: v2.std.symbol_index.SymbolIndex, resolved_declarations: Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+fn emit_module_body_members(program: v2.compiler.checked_program.CheckedProgram, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, declarations: v2.std.symbol_index.SymbolIndex, resolved_declarations: Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  let tree = v2.compiler.checked_program.checked_program_carrier(program: program)
   let members = fold(module_bodies_in_tree(node: tree.root, acc: []), init: [], f: fn(acc, b) {
     concat(acc, module_body_member_edges(body: b))
   })
