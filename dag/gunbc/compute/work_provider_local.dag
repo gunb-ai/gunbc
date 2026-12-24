@@ -7,7 +7,7 @@ fn compute_reserve_termed(instance: gunbc.roadmap.roadmap_dashboard_instance.Hos
       if !gunbc.compute.compute_seat_term.compute_seat_term_open_at(expires_at: term_expires_at, now: now) {
         gunbc.compute.host_capacity.ComputeReservationRefused { detail: join(["the work deadline of the producer's term, which expires at ", to_string(value: term_expires_at), ", has passed (now ", to_string(value: now), "), so no seat is taken for it"], "") }
       } else {
-        gunbc.compute.host_capacity.compute_reserve(instance: instance, reference: reference, term: TermUntil { expires_at: term_expires_at }, request: request)
+        gunbc.compute.host_capacity.compute_reserve(instance: instance, reference: reference, term: gunbc.compute.host_capacity.TermUntil { expires_at: term_expires_at }, request: request)
       }
   }
 }
@@ -55,7 +55,7 @@ fn compute_layout_in(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDash
 
 type ComputeUnitRunReading
   = ComputeUnitRunExecuted { run: ComputeUnitRun }
-  | ComputeUnitRunRefused { cause: SystemdRunOptionWordsRefusedCause }
+  | ComputeUnitRunRefused { cause: extdeps.systemd.systemd_run.SystemdRunOptionWordsRefusedCause }
   | ComputeUnitStopObservationRefused { cause: String }
   | ComputeUnitLeaseSpentAtLaunch { expires_at: std.types.EpochSecs, now: std.types.EpochSecs }
   | ComputeUnitLeaseRefused { cause: String }
@@ -851,7 +851,7 @@ fn compute_unit_sccache_setenv(user_runtime_dir: std.types.FilePath) -> std.type
 type ComputeUnitStopObservation
   = NoStopObservation
   | SccacheStatsAtStop
-  | AttemptExitRecordAtStop { store: gunbc.compute.host_capacity.PartitionedSpoolStore, identity: String, reference: String, record_owner: PosixOwnerNames }
+  | AttemptExitRecordAtStop { store: gunbc.compute.host_capacity.PartitionedSpoolStore, identity: String, reference: String, record_owner: extdeps.posix.identity.PosixOwnerNames }
 
 type StopObservationRendering
   = StopObservationProperty { property: extdeps.systemd.SystemdUnitProperty, value: std.types.NonEmptyStr }
@@ -1059,7 +1059,7 @@ fn compute_seat_stop_record(instance: gunbc.roadmap.roadmap_dashboard_instance.H
   }
 }
 
-fn compute_seat_stop_record_from_listing(identity_hex: String, reference: String, listing: SpoolListing) -> SeatStopRecord {
+fn compute_seat_stop_record_from_listing(identity_hex: String, reference: String, listing: gunbc.spool_queue.SpoolListing) -> SeatStopRecord {
   let named = gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_record_matching_worded(
     matches: s => match s {
       gunbc.roadmap.roadmap_attempt_exit_spool.ComputeEntrySubject { identity, attempt, invocation_id: _ } =>
@@ -1092,7 +1092,7 @@ fn compute_seat_stop_record_from_listing(identity_hex: String, reference: String
   }
 }
 
-fn seat_stop_record_of(observation: AttemptExitRecordObservation) -> SeatStopRecord {
+fn seat_stop_record_of(observation: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordObservation) -> SeatStopRecord {
   match observation {
     gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordFound { record } =>
       SeatStopRecordFound { invocation_id: record.invocation_id, end: seat_stop_record_end_wire(end: record.end) }
@@ -2299,6 +2299,7 @@ fn compute_unstage(parts: std.types.List<extdeps.realization.materialization_sto
 
 type ComputeDependencyRead
   = ComputeDependencyResolved { dependency: ComputeDependency }
+  | ComputeDependencyAbsent
   | ComputeDependencyRefused { detail: String }
 
 fn compute_dependency_read(store: ComputeStore, build: std.materialization_provider.ArtifactRequest) -> ComputeDependencyRead {
@@ -2313,9 +2314,11 @@ fn compute_dependency_read(store: ComputeStore, build: std.materialization_provi
   }
 }
 
+data compute_dependency_evicted_ending: String = "succeeded, but the build this request depends on succeeded and its record is not in the store (evicted between the build and this read)"
+
 fn compute_dependency_decide(read: extdeps.realization.materialization_store_local.LocalStorePartsLookup) -> ComputeDependencyRead {
   match read.lookup {
-    std.materialization_object.StoreLookupMiss { key: _ } => ComputeDependencyRefused { detail: "the build this request depends on succeeded but its record is not in the store (evicted between the build and this read)" }
+    std.materialization_object.StoreLookupMiss { key: _ } => ComputeDependencyAbsent
     std.materialization_object.StoreLookupRefused { key: _, refusal } => ComputeDependencyRefused { detail: join(["the build this request depends on did not verify: ", compute_store_lookup_refusal_detail(r: refusal)], "") }
     std.materialization_object.StoreLookupHit { artifact: _, payloads: _, blobs, receipt: _, evaluation_identity: _ } =>
       match compute_verified_binary(blobs: blobs, parts: read.parts, b: gunbc.compute.work_request.GunbcDriver) {
@@ -3502,6 +3505,10 @@ fn compute_provide_dependent(store: ComputeStore, instance: gunbc.roadmap.roadma
       ComputeDependencyRefused { detail } =>
         provide_result_with_host_record(
           r: compute_fresh(outcome: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: identity, cause: gunbc.compute.work_request.DependencyNotSucceeded { dependency_identity: build_identity, ending: join(["succeeded, but ", detail], "") } }, subject: subject, op: op),
+          carried: provide_result_host_record(r: build))
+      ComputeDependencyAbsent =>
+        provide_result_with_host_record(
+          r: compute_fresh(outcome: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: identity, cause: gunbc.compute.work_request.DependencyNotSucceeded { dependency_identity: build_identity, ending: compute_dependency_evicted_ending } }, subject: subject, op: op),
           carried: provide_result_host_record(r: build))
       ComputeDependencyResolved { dependency } =>
         provide_result_with_host_record(
