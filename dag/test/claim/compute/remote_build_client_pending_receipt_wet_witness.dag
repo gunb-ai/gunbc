@@ -248,6 +248,7 @@ test fn a_refused_pending_record_releases_the_staged_payload() -> Bool {
   let payload_path = join([stage.directory, "/source.bundle"], "")
   stage.success
     && w_write(path: payload_path, content: "the staged bundle")
+    && w_dir_exists(directory: stage.directory)
     && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_build_client_pending_refusal(refusal: "the pending send record could not be created", dir: stage.directory as std.types.FilePath), pattern: "the staged payload was released")
     && !w_dir_exists(directory: stage.directory)
 }
