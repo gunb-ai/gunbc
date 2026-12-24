@@ -8528,7 +8528,7 @@ pub fn resolved_graph_from_sources_for_test(
 ) -> Result<
     (
         Rc<crate::v1_compiler_compile::ResolvedGraph>,
-        Rc<std::collections::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
         Vec<Rc<crate::v1_std_core::ErrorNode>>,
     ),
     String,
@@ -9610,10 +9610,8 @@ fn finish_resolved_graph_assembly(
     };
     resolve_stage_slot_add(|s| s.assembly_services += services_started.elapsed().as_nanos());
     let diagnostics_started = std::time::Instant::now();
-    // ONE AUTHORITY, CALLED NOT MIRRORED: this typed-cache assembly builds its own ResolvedGraph
-    // without passing through reconcile_scoped, so the caller-resource admission pass runs here
-    // too -- on the expanded registry, after acquisition, before emission -- and the REWRITTEN
-    // modules are carried forward so every later reader carries the admission evidence.
+    // The typed-cache assembly route builds its ResolvedGraph without reconcile_scoped, so the
+    // caller-resource admission pass runs here too, and the rewritten modules go forward.
     let call_admission = v1_compiler_infer::call_admission_pass_modules(
         modules.clone(),
         expanded_registry.clone(),

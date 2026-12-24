@@ -91,9 +91,12 @@ fn closure(dir: &std::path::Path, caller: &str) -> Vec<Rc<SourceFile>> {
         .unwrap_or_else(|e| panic!("compile closure: {e}"))
 }
 
-fn count_class(diags: &[Rc<ErrorNode>], class: fn(&CompilerDiagnostic) -> bool) -> usize {
+fn count_class<'a>(
+    diags: impl IntoIterator<Item = &'a Rc<ErrorNode>>,
+    class: fn(&CompilerDiagnostic) -> bool,
+) -> usize {
     diags
-        .iter()
+        .into_iter()
         .filter(|d| class(d.diagnostic.as_ref()))
         .count()
 }
@@ -205,7 +208,7 @@ fn handoff_plain_call(
         expr_data: Rc::new(ExprData::ExprCall {
             call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
                 target: target.clone(),
-                admission,
+                admission: Rc::new(admission),
             })),
             descent_evidence: None,
         }),
@@ -306,8 +309,7 @@ fn compile_green(
     (graph, source_indices)
 }
 
-/// The typed-cache route refuses on BOTH runs, with exact totals, and the probe counter proves
-/// the second run was served from the typed cache.
+/// The typed-cache route refuses on BOTH runs; the probe counter proves the cached run's service.
 #[test]
 fn the_typed_cache_route_refuses_both_runs_and_the_probe_counter_proves_service() {
     let dir = scratch_dir("typed-cache");
@@ -452,15 +454,15 @@ fn the_pass_admits_a_handed_call_and_stores_the_ordered_bindings() {
             call_semantics: Some(cs),
             ..
         } => match cs.as_ref() {
-            CallSemantics::PlainCallSemantics {
-                admission: CallAdmissionEvidence::Admitted { bindings },
-                ..
-            } => assert_eq!(
-                bindings.len(),
-                1,
-                "the callee requires exactly one resource"
-            ),
-            other => panic!("the admitted call must carry Admitted evidence, got {other:?}"),
+            CallSemantics::PlainCallSemantics { admission, .. } => match admission.as_ref() {
+                CallAdmissionEvidence::Admitted { bindings } => assert_eq!(
+                    bindings.len(),
+                    1,
+                    "the callee requires exactly one resource"
+                ),
+                other => panic!("the admitted call must carry Admitted evidence, got {other:?}"),
+            },
+            other => panic!("the handed call must still be a plain call, got {other:?}"),
         },
         other => panic!("the handed call must still be an ExprCall, got {other:?}"),
     }
@@ -783,11 +785,11 @@ fn the_emission_gate_refuses_a_corrupted_binding_name_with_the_right_identity() 
             call_semantics: Some(cs),
             ..
         } => match cs.as_ref() {
-            CallSemantics::PlainCallSemantics {
-                admission: CallAdmissionEvidence::Admitted { bindings },
-                ..
-            } => bindings.clone(),
-            other => panic!("the passed call must carry Admitted evidence, got {other:?}"),
+            CallSemantics::PlainCallSemantics { admission, .. } => match admission.as_ref() {
+                CallAdmissionEvidence::Admitted { bindings } => bindings.clone(),
+                other => panic!("the passed call must carry Admitted evidence, got {other:?}"),
+            },
+            other => panic!("the passed call must be a plain call, got {other:?}"),
         },
         other => panic!("the passed call must be an ExprCall, got {other:?}"),
     };
