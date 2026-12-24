@@ -20,60 +20,23 @@ data empty_set_subject: String =
 data empty_map_subject: String =
   "module emptymapemit\n\nimport std.algebra { empty_map }\nimport std.types { Int, Map, String }\n\nfn nothing() -> Map<String, Int> {\n  empty_map()\n}\n"
 
-fn subject_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)
-  )
-}
-
-fn emitted_call(
-  source: String,
-  emitted_file: String,
-  includes: std.types.List<String>,
-  excludes: std.types.List<String>
-) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    subject_fixture(source), emitted_file, includes, excludes
-  )
-}
-
 test data member_method_emits_the_membership_carrier_with_receiver_then_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_call(member_method_subject, "src/memberemit.rs",
-    ["v1_rt::set_contains(&s", "\"ab\""],
-    ["v1_rt::set_contains(&\"ab\"", ".member(\"ab\")"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(member_method_subject)), "src/memberemit.rs", ["v1_rt::set_contains(&s", "\"ab\""], ["v1_rt::set_contains(&\"ab\"", ".member(\"ab\")"])
 
 test data member_on_a_set_of_int_emits_the_carrier_without_stringifying_the_element: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_call(member_int_subject, "src/memberint.rs",
-    ["v1_rt::set_contains(&s", "3)"],
-    ["set_contains(&s, \"3\"", "\"3\".to_string()", "to_string("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(member_int_subject)), "src/memberint.rs", ["v1_rt::set_contains(&s", "3)"], ["set_contains(&s, \"3\"", "\"3\".to_string()", "to_string("])
 
 test data the_free_set_contains_spelling_emits_the_same_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_call(free_set_contains_subject, "src/setcontainsemits.rs",
-    ["v1_rt::set_contains(&s", "\"ab\""],
-    ["v1_rt::set_contains(&\"ab\""])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(free_set_contains_subject)), "src/setcontainsemits.rs", ["v1_rt::set_contains(&s", "\"ab\""], ["v1_rt::set_contains(&\"ab\""])
 
 test data a_receiver_that_carries_its_own_member_field_is_not_sent_to_the_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_call(member_field_subject, "src/memberfieldown.rs",
-    ["(c.member)(k)"],
-    ["v1_rt::set_contains("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(member_field_subject)), "src/memberfieldown.rs", ["(c.member)(k)"], ["v1_rt::set_contains("])
 
 test data empty_set_emits_the_carrier_its_bridge_row_names: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_call(empty_set_subject, "src/emptysetemit.rs",
-    ["v1_rt::rc_empty_set("],
-    ["v1_rt::rc_empty_map("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(empty_set_subject)), "src/emptysetemit.rs", ["v1_rt::rc_empty_set("], ["v1_rt::rc_empty_map("])
 
 test data empty_map_still_emits_the_carrier_beside_it: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_call(empty_map_subject, "src/emptymapemit.rs",
-    ["v1_rt::rc_empty_map("],
-    ["v1_rt::rc_empty_set("])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(empty_map_subject)), "src/emptymapemit.rs", ["v1_rt::rc_empty_map("], ["v1_rt::rc_empty_set("])
 
 test data http_semantics_emits_the_string_length_carrier_for_a_bare_length: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(
-        read_from: "dag/extdeps/ietf/http_semantics.dag"
-      )
-    ),
-    "src/extdeps/ietf/http_semantics.rs",
-    ["v1_rt::string_length(&"],
-    ["v1_rt::length(", "unrealized_primitive"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/extdeps/ietf/http_semantics.dag")), "src/extdeps/ietf/http_semantics.rs", ["v1_rt::string_length(&"], ["v1_rt::length(", "unrealized_primitive"])
