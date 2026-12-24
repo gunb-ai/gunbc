@@ -1,0 +1,520 @@
+module gunbc.instruments.muse_glimmer_t10
+
+type Artifact {
+  url: String
+  file: String
+  sha256: String
+}
+
+data root: String = "/home/ubuntu/muse-b13678"
+data gpu: String = "GPU-c0409f0b-1f5f-7492-c389-004674f1d67e"
+data model: Artifact = Artifact {
+  url: "https://huggingface.co/unsloth/Muse-Glimmer-1.5-30B-GGUF/resolve/3fd47b689ebdc2e160b537717cae869a85e1811a/Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf",
+  file: "Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf",
+  sha256: "8a52c27e22b8b87391d601a379ba122d27dc7e23b97ac7a477e85ea34cf8e5e0",
+}
+
+data q4: Artifact = Artifact {
+  url: "https://huggingface.co/ggml-org/Muse-Glimmer-1.5-30B-GGUF/resolve/4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa/Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+  file: "Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+  sha256: "46f1b94507d91fe7ffe943504e99e6c82dd763ba7cb380de85d9f6cbca16719a",
+}
+data engine: Artifact = Artifact {
+  url: "https://github.com/ggml-org/llama.cpp/releases/download/b13678/llama-b13678-bin-ubuntu-cuda-12.8-x64.tar.gz",
+  file: "llama.tar.gz",
+  sha256: "acfbe9ca73460c745743c13c8198fde579be4a53fcda75280e1f81b747de52a9",
+}
+data cuda: Artifact = Artifact {
+  url: "https://github.com/ggml-org/llama.cpp/releases/download/b13678/cudart-llama-b13678-bin-ubuntu-cuda-12.8-x64.tar.gz",
+  file: "cuda.tar.gz",
+  sha256: "9d0f275d7e84fb08d458937f2c365a01836c5335de4173eff15d2312a510f41e",
+}
+
+fn path(file: String) -> String { join([root, "/", file], "") }
+
+type Step {
+  argv: std.types.List<String>
+  payload: String
+  completion: Bool
+}
+
+fn command(argv: std.types.List<String>) -> Step {
+  Step { payload: "", completion: false, argv: argv }
+}
+
+fn deadline() -> std.measure.Second? { std.optional.Present { value: std.measure.second(count: 3600) } }
+
+fn execute(anchor: String, step: Step) -> extdeps.ssh.session.SshSessionExecResult {
+  let opts = ["-oBatchMode=yes", "-oStrictHostKeyChecking=yes", concat("-oUserKnownHostsFile=", anchor), "-i", "~/.ssh/fleet-automation", "ubuntu@dan.tailecbe08.ts.net"]
+  extdeps.ssh.session.ssh_session_exec_portable_words_with_stdin(
+    client_args: concat(opts, step.argv),
+    stdin_payload: step.payload,
+    wall_deadline: deadline(),
+  )
+}
+
+type Outcome = Completed { output: String } | Failed { command: String, reason: String }
+
+fn apply_steps(steps: std.types.List<Step>) -> Outcome {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: "muse-t10") {
+    std.optional.Absent => Failed { command: "ssh", reason: "invalid attempt" }
+    std.optional.Present { value: attempt } => {
+      let trust = gunbc.fleet.fleet_known_hosts_anchor.materialize_fleet_known_hosts_anchor(attempt: attempt)
+      match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_of(outcome: trust) {
+        std.optional.Absent => Failed { command: "ssh", reason: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_materialization_receipt(outcome: trust) }
+        std.optional.Present { value: pin } => run_steps(anchor: pin.path as String, steps: steps)
+      }
+    }
+  }
+}
+
+fn run_steps(anchor: String, steps: std.types.List<Step>) -> Outcome {
+  fold(steps, init: Completed { output: "" }, f: (acc, step) =>
+    match acc {
+      Failed { command: _, reason: _ } => acc
+      Completed { output: previous } => {
+        if !all(step.argv, token => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: token) || token == clock_range || token == qwen_clock_range) {
+          Failed { command: "invalid argv", reason: join(step.argv, " ") }
+        } else {
+          let result = execute(anchor: anchor, step: step)
+          if result.success && !result.overran {
+            if step.completion && !valid_completion(body: result.stdout) {
+              Failed { command: "chat completion", reason: result.stdout }
+            } else {
+              Completed { output: join([previous, result.stdout, "\n"], "") }
+            }
+          } else {
+            Failed { command: join(step.argv, " "), reason: join([previous, result.stderr, result.stdout], "\n") }
+          }
+        }
+      }
+    }
+  )
+}
+
+fn verify(a: Artifact) -> Step {
+  Step { completion: false, argv: ["sha256sum", "--check", "-"], payload: join([a.sha256, "  ", path(file: a.file), "\n"], "") }
+}
+
+fn fetch(a: Artifact) -> std.types.List<Step> {
+  [
+    command(argv: ["curl", "-fsSL", "--retry", "3", "-C", "-", "-o", path(file: a.file), a.url]),
+    verify(a: a),
+  ]
+}
+
+fn while_stopped(steps: std.types.List<Step>) -> Outcome {
+  match apply_steps(steps: [command(argv: ["systemctl", "show", "-p", "ActiveState", "--value", unit])]) {
+    Failed { command: cmd, reason: why } => Failed { command: cmd, reason: why }
+    Completed { output: state } =>
+      if std.algebra.trim(s: state) == "inactive" { apply_steps(steps: steps) }
+      else { Failed { command: unit, reason: concat("expected inactive before changing files, got ", state) } }
+  }
+}
+
+fn prepare_result() -> Outcome {
+  while_stopped(steps: concat([
+    command(argv: ["nvidia-smi", "-i", gpu, "--query-gpu=name", "--format=csv"]),
+    command(argv: ["mkdir", "-p", root]),
+  ], concat(fetch(a: model), concat(fetch(a: engine), fetch(a: cuda)))))
+}
+
+data unit: String = "gunbc-muse-glimmer-t10.service"
+data alias_name: String = "muse-glimmer-1.5-30b"
+data port: String = "18085"
+data gpu_options: std.types.List<String> = ["--n-gpu-layers", "all", "--fit", "off", "--load-mode", "none", "--override-tensor", "token_embd.weight=CUDA0", "--verbosity", "4", "--flash-attn", "on", "--cache-type-k", "q4_0", "--cache-type-v", "q4_0", "--metrics"]
+data context: String = "262144"
+
+fn extract(a: Artifact) -> Step {
+  command(argv: ["tar", "-xzf", path(file: a.file), "--strip-components=1", "-C", root])
+}
+
+fn launch(weights: Artifact, options: std.types.List<String>) -> Step {
+  command(argv: concat([
+    "sudo", "-n", "systemd-run", "--collect", "--service-type=exec",
+    "--unit", unit, "--uid=ubuntu", "--working-directory", root,
+    "--property=NoNewPrivileges=yes", "--property=Nice=10",
+    concat("--setenv=CUDA_VISIBLE_DEVICES=", gpu), concat("--setenv=LD_LIBRARY_PATH=", root),
+    path(file: "llama-server"), "--model", path(file: weights.file), "--alias", alias_name,
+    "--host", "127.0.0.1", "--port", port, "--ctx-size", if weights.file == q4.file { "4096" } else { context },
+    "--parallel", "1", "--threads", "12",
+  ], options))
+}
+
+fn endpoint(route: String) -> String { join(["http://127.0.0.1:", port, route], "") }
+
+fn health() -> Step {
+  command(argv: ["curl", "-fsS", "--retry", "60", "--retry-connrefused", "--retry-delay", "3", "--max-time", "5", endpoint(route: "/health")])
+}
+
+fn install(weights: Artifact, options: std.types.List<String>) -> Outcome {
+  while_stopped(steps: [
+    verify(a: weights), verify(a: engine), verify(a: cuda),
+    extract(a: engine), extract(a: cuda), launch(weights: weights, options: options), health(),
+    command(argv: ["systemctl", "is-active", unit]),
+    command(argv: ["nvidia-smi", "-i", gpu]),
+  ])
+}
+
+fn status_result() -> Outcome {
+  apply_steps(steps: [
+    command(argv: ["sudo", "-n", "journalctl", "-u", unit, "-n", "40", "--no-pager"]),
+    command(argv: ["systemctl", "is-active", unit]),
+    health(),
+    command(argv: ["curl", "-fsS", endpoint(route: "/v1/models")]),
+  ])
+}
+
+fn stop_result() -> Outcome {
+  apply_steps(steps: [command(argv: ["sudo", "-n", "systemctl", "stop", unit])])
+}
+
+fn generate() -> Step {
+  Step {
+    argv: ["curl", "-fsS", "--max-time", "180", "--json", "@-", endpoint(route: "/v1/chat/completions")],
+    completion: true,
+    payload: join(["{\"model\":\"", alias_name, "\",\"messages\":[{\"role\":\"user\",\"content\":\"List the first ten positive integers in order. Return just the list.\"}],\"temperature\":0,\"max_tokens\":512,\"chat_template_kwargs\":{\"reasoning_effort\":\"low\"},\"cache_prompt\":false}"], ""),
+  }
+}
+
+fn idle() -> Step {
+  command(argv: ["curl", "-fsS", "--max-time", "30", "--get", "--data", "fail_on_no_slot=1", "--output", "/dev/null", endpoint(route: "/slots")])
+}
+
+fn benchmark_result() -> Outcome {
+  apply_steps(steps: [
+    command(argv: ["systemctl", "is-active", unit]), health(),
+    idle(), generate(), idle(), generate(), idle(), generate(),
+    command(argv: ["nvidia-smi", "-i", gpu]),
+  ])
+}
+
+fn field(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field(obj: obj, key: key)) {
+    std.optional.Absent => extdeps.languages.json.emit.JsonNull
+    std.optional.Present { value: v } => v
+  }
+}
+
+fn visible_answer(obj: extdeps.languages.json.emit.JsonValue) -> Bool {
+  match field(obj: obj, key: "choices") {
+    extdeps.languages.json.emit.JsonArray { elements: choices } =>
+      match std.algebra.list_head(xs: choices) {
+        std.optional.Absent => false
+        std.optional.Present { value: choice } =>
+          match field(obj: field(obj: choice, key: "message"), key: "content") {
+            extdeps.languages.json.emit.JsonString { value: answer } => std.algebra.trim(s: answer) != ""
+            _ => false
+          }
+      }
+    _ => false
+  }
+}
+
+fn valid_completion(body: String) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: obj } =>
+      match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: obj, key: "model")) {
+        std.optional.Absent => false
+        std.optional.Present { value: served } => served == alias_name && visible_answer(obj: obj) &&
+          match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field(obj: obj, key: "timings")) {
+            std.optional.Absent => false
+            std.optional.Present { value: timings } =>
+              match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_int(obj: timings, key: "predicted_n")) {
+                std.optional.Absent => false
+                std.optional.Present { value: tokens } => tokens > 0
+              }
+          }
+      }
+  }
+}
+
+fn checks_pass() -> Bool {
+  valid_completion(body: "{\"model\":\"muse-glimmer-1.5-30b\",\"choices\":[{\"message\":{\"content\":\"one\"}}],\"timings\":{\"predicted_n\":64}}")
+    && !valid_completion(body: "{\"model\":\"other\",\"choices\":[{\"message\":{\"content\":\"one\"}}],\"timings\":{\"predicted_n\":64}}")
+    && !valid_completion(body: "{\"model\":\"muse-glimmer-1.5-30b\",\"choices\":[{\"message\":{\"content\":\"one\"}}],\"timings\":{\"predicted_n\":0}}")
+    && !valid_completion(body: "{\"model\":\"muse-glimmer-1.5-30b\",\"choices\":[{\"message\":{\"content\":\"\"}}],\"timings\":{\"predicted_n\":64}}")
+    && !valid_completion(body: "{}")
+    && all(launch(weights: model, options: gpu_options).argv, token => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: token))
+}
+
+fn prepare() -> std.process.ProcessExit { report(action: "prepare", result: prepare_result()) }
+
+fn deploy() -> std.process.ProcessExit {
+  match report(action: "deploy", result: install(weights: model, options: gpu_options)) {
+    std.process.ExitSuccess => placement()
+    other => other
+  }
+}
+
+fn stop() -> std.process.ProcessExit { report(action: "stop", result: stop_result()) }
+
+fn status() -> std.process.ProcessExit { report(action: "status", result: status_result()) }
+
+fn benchmark() -> std.process.ProcessExit { report(action: "benchmark", result: benchmark_result()) }
+
+fn report(action: String, result: Outcome) -> std.process.ProcessExit {
+  match result {
+    Failed { command: cmd, reason: why } => std.process.exit_failure(reason: join([cmd, why], "\n"))
+    Completed { output: body } => {
+      let receipt = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join(["target/muse-", action, ".txt"], ""), content: body)
+      if receipt.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: "receipt write failed") }
+    }
+  }
+}
+
+fn check() -> std.process.ProcessExit {
+  if checks_pass() { std.process.ExitSuccess } else { std.process.exit_failure(reason: "completion or launch checks failed") }
+}
+
+fn stage_q3() -> std.process.ProcessExit {
+  report(action: "stage-q3", result: apply_steps(steps: fetch(a: model)))
+}
+
+fn rollback_q4() -> std.process.ProcessExit {
+  report(action: "rollback-q4", result: install(weights: q4, options: ["--n-gpu-layers", "36"]))
+}
+
+fn log_match(id: String, pattern: String) -> Step {
+  command(argv: ["sudo", "-n", "journalctl", "--no-pager", "-o", "cat", concat("_SYSTEMD_INVOCATION_ID=", id), concat("--grep=", pattern)])
+}
+
+fn gpu_resident(log: String) -> Bool {
+  string_contains(s: log, pattern: model.file)
+    && string_contains(s: log, pattern: "offloaded 53/53 layers to GPU")
+    && string_contains(s: log, pattern: concat("n_ctx_slot = ", context))
+    && count(split(s: log, delimiter: "CUDA0 KV buffer size")) == 3
+    && string_contains(s: log, pattern: "CUDA0 model buffer size")
+    && all(split(s: log, delimiter: "\n"), line =>
+      !(string_contains(s: line, pattern: "model buffer size") || string_contains(s: line, pattern: "KV buffer size"))
+      || string_contains(s: line, pattern: "CUDA0 "))
+}
+
+fn placement_result() -> Outcome {
+  match apply_steps(steps: [command(argv: ["systemctl", "show", "-p", "InvocationID", "--value", unit])]) {
+    Failed { command: cmd, reason: why } => Failed { command: cmd, reason: why }
+    Completed { output: raw } => {
+      let id = std.algebra.trim(s: raw)
+      if string_length(s: id) != 32 { Failed { command: unit, reason: "missing live invocation" } }
+      else {
+        apply_steps(steps: [
+          log_match(id: id, pattern: "load_tensors"),
+          log_match(id: id, pattern: "llama_kv_cache"),
+          log_match(id: id, pattern: "load_model"),
+        ])
+      }
+    }
+  }
+}
+
+fn placement() -> std.process.ProcessExit {
+  match placement_result() {
+    Failed { command: cmd, reason: why } => std.process.exit_failure(reason: concat(cmd, why))
+    Completed { output: log } => if gpu_resident(log: log) {
+      report(action: "placement", result: Completed { output: log })
+    } else { std.process.exit_failure(reason: concat("Q3 CUDA placement unverified\n", log)) }
+  }
+}
+
+fn kit_check() -> std.process.ProcessExit {
+  if extdeps.gpu_bench.kit_source.pinned_v4() != "" { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: "Cannot verify gpu-bench v4. Check gh access to gunb-ai/gunbc-private and the pinned source digest.") }
+}
+
+data workload: gunbc.serving.serving_benchmark.ServingBenchmarkWorkload = gunbc.serving.serving_benchmark.serving_benchmark_v1.workload
+
+fn run_kit(source: String, output: String, kit_ctx: String, rounds: String, limit: String) -> Outcome {
+  let probe = Step {
+    argv: [
+      "env", concat("DELTA_TOKENS=", to_string(std.measure.token_count_value(t: workload.tool_delta))),
+      concat("MAX_TOKENS=", limit), concat("ROUNDS=", rounds),
+      concat("ENGINE_CGROUP=/sys/fs/cgroup/system.slice/", unit),
+      "python3", "-", endpoint(route: ""), "x", alias_name, output, kit_ctx, "120", "1",
+    ],
+    payload: source, completion: false,
+  }
+  match apply_steps(steps: [probe]) {
+    Failed { command: cmd, reason: why } => Failed { command: cmd, reason: concat(output, why) }
+    Completed { output: _ } => apply_steps(steps: [command(argv: ["cat", output])])
+  }
+}
+
+fn kit(kit_ctx: String, rounds: String, limit: String) -> Outcome {
+  let source = extdeps.gpu_bench.kit_source.pinned_v4()
+  if source == "" { Failed { command: "longctx", reason: "unverified v4 kit" } }
+  else {
+    match apply_steps(steps: [command(argv: ["systemctl", "is-active", "--quiet", unit]), idle(), command(argv: ["mktemp", path(file: "gpu-bench-XXXXXXXX.jsonl")])]) {
+      Failed { command: cmd, reason: why } => Failed { command: cmd, reason: why }
+      Completed { output: file } => run_kit(source: source, output: std.algebra.trim(s: file), kit_ctx: kit_ctx, rounds: rounds, limit: limit)
+    }
+  }
+}
+
+data cal_rounds: std.nat.Nat = 1
+data cal_limit: std.nat.Nat = 128
+
+fn measured(action: String, full: Bool) -> std.process.ProcessExit {
+  match placement() {
+    std.process.ExitSuccess => {
+      let limit = if full { std.measure.token_count_value(t: workload.max_output) } else { cal_limit }
+      let rounds = if full { workload.rounds_per_level } else { cal_rounds }
+      let result = kit(kit_ctx: if full { "258700" } else { "8000" }, rounds: to_string(rounds), limit: to_string(limit))
+      match report(action: action, result: result) {
+        std.process.ExitSuccess => score_file(action: action, full: full)
+        other => other
+      }
+    }
+    other => other
+  }
+}
+
+fn calibrate() -> std.process.ProcessExit { measured(action: "calibrate", full: false) }
+
+fn longctx() -> std.process.ProcessExit { measured(action: "longctx", full: true) }
+
+fn token_value(tokens: std.measure.TokenCount?) -> std.nat.Nat {
+  match tokens {
+    std.optional.Absent => 0
+    std.optional.Present { value: t } => std.measure.token_count_value(t: t)
+  }
+}
+
+fn score_rows(rows: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>, full: Bool) -> Outcome {
+  let rounds = if full { workload.rounds_per_level } else { cal_rounds }
+  let limit = if full { std.measure.token_count_value(t: workload.max_output) } else { cal_limit }
+  let prime = filter(rows, r => gunbc.serving.serving_benchmark_run_receipt.is_prime(r: r))
+  let warm = filter(rows, r => !gunbc.serving.serving_benchmark_run_receipt.is_prime(r: r))
+  let prompt = fold(prime, init: 0, f: (acc, r) => acc + token_value(tokens: r.prompt_tokens))
+  let timed = gunbc.serving.serving_benchmark_run_receipt.timed_requests(requests: warm)
+  let shape = count(gunbc.serving.serving_benchmark_run_receipt.run_shape_gaps(requests: rows)) == 0 &&
+    count(prime) == 1 && count(warm) == rounds && prompt > 0 &&
+    all(rows, r => r.session == 0 && r.retained == 1 && r.n_active == 1 &&
+      match r.status { extdeps.gpu_bench.request_v2.GpuBenchRequestOk => true _ => false }) &&
+    all(prime, r => r.round == 0 && token_value(tokens: r.completion_tokens) == 1) &&
+    all(warm, r => r.round > 0 && r.round <= rounds && token_value(tokens: r.cached_tokens) > 0 &&
+      token_value(tokens: r.cached_tokens) + std.measure.token_count_value(t: workload.tool_delta_template_allowance) >= prompt &&
+      std.measure.token_count_value(t: r.delta_tokens) == std.measure.token_count_value(t: workload.tool_delta) &&
+      std.measure.token_count_value(t: r.max_tokens) == limit && token_value(tokens: r.completion_tokens) == limit)
+  if !shape || count(timed.gaps) > 0 || count(timed.requests) != rounds {
+    Failed { command: "gpu-bench v4", reason: "Missing or failed request, cache reuse, timing, engine counters or workload mismatch" }
+  } else if full && !gunbc.serving.serving_benchmark_run_receipt.within_band(observed: prompt, target: std.measure.token_count_value(t: workload.retained_context), band_bp: std.measure.basis_point_count(bp: workload.retained_context_band)) {
+    Failed { command: "retained context outside workload band", reason: to_string(prompt) }
+  } else {
+    match gunbc.serving.serving_benchmark_run_receipt.serving_level_result(requests: timed.requests, active: 1, warmup: 0) {
+      gunbc.serving.serving_benchmark_run_receipt.LevelRefused { gaps: _ } => Failed { command: "gpu-bench", reason: "invalid warm round windows" }
+      gunbc.serving.serving_benchmark_run_receipt.LevelRead { result: level } =>
+        Completed { output: join([
+          "sessions=1", "prime_tokens=", to_string(prompt), "rounds=", to_string(level.rounds),
+          "end_to_end_milli_tokens_per_second=", to_string(std.measure.milli_tokens_per_second_count(r: level.aggregate_end_to_end)),
+          "aggregate_decode_milli_tokens_per_second=", to_string(gunbc.serving.aggregate_decode.from_timed(rows: timed.requests)),
+          "decode_median_milli_tokens_per_second=", to_string(std.measure.milli_tokens_per_second_count(r: level.decode_median)),
+          "turns_per_hour=", to_string(std.measure.events_per_hour_count(r: level.completed_turns_per_hour)),
+        ], " ") }
+    }
+  }
+}
+
+fn score(text: String, full: Bool) -> Outcome {
+  match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: text) {
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: n, cause: why } => Failed { command: to_string(n), reason: why as String }
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rows } => score_rows(rows: rows, full: full)
+  }
+}
+
+fn score_file(action: String, full: Bool) -> std.process.ProcessExit {
+  let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join(["target/muse-", action, ".txt"], ""))
+  if file.success { report(action: concat(action, "-score"), result: score(text: file.content, full: full)) }
+  else { std.process.exit_failure(reason: "missing benchmark receipt") }
+}
+
+fn score_calibration() -> std.process.ProcessExit { score_file(action: "calibrate", full: false) }
+fn score_longctx() -> std.process.ProcessExit { score_file(action: "longctx", full: true) }
+
+fn progress() -> std.process.ProcessExit {
+  report(action: "progress", result: apply_steps(steps: [
+    command(argv: ["systemctl", "is-active", unit]),
+    command(argv: ["sudo", "-n", "journalctl", "-u", unit, "--no-pager", "-o", "cat", "--grep=print_timing", "-n", "4"]),
+    command(argv: ["nvidia-smi", "-i", gpu]),
+    command(argv: ["nvidia-smi", "-i", gpu, "-q", "-d", "TEMPERATURE"]),
+    command(argv: ["nvidia-smi", "-i", gpu, "-q", "-d", "PERFORMANCE"]),
+  ]))
+}
+
+data clock_range: String = "--lock-gpu-clocks=300,405"
+data qwen_clock_range: String = "--lock-gpu-clocks=300,450"
+
+fn thermal_steps() -> std.types.List<Step> {
+  [
+    command(argv: ["date", "--utc"]),
+    command(argv: ["sudo", "-n", "ipmitool", "raw", "0x30", "0x70", "0x66", "0x00", "0x01"]),
+    command(argv: ["sudo", "-n", "ipmitool", "sensor"]),
+    command(argv: ["nvidia-smi", "-i", gpu, "-q", "-d", "UTILIZATION"]),
+    command(argv: ["nvidia-smi", "-i", gpu, "-q", "-d", "CLOCK"]),
+    command(argv: ["nvidia-smi", "-i", gpu, "-q", "-d", "POWER"]),
+    command(argv: ["nvidia-smi", "-i", gpu, "-q", "-d", "TEMPERATURE"]),
+    command(argv: ["nvidia-smi", "-i", gpu, "-q", "-d", "PERFORMANCE"]),
+  ]
+}
+
+fn thermal() -> std.process.ProcessExit {
+  report(action: "thermal", result: apply_steps(steps: thermal_steps()))
+}
+
+fn cap_clock() -> std.process.ProcessExit {
+  match placement() {
+    std.process.ExitSuccess => report(action: "cap-clock", result: apply_steps(steps: concat(thermal_steps(), [
+      command(argv: ["sudo", "-n", "nvidia-smi", "-i", gpu, clock_range]),
+    ])))
+    other => other
+  }
+}
+
+fn reset_clock() -> std.process.ProcessExit {
+  report(action: "reset-clock", result: apply_steps(steps: [
+    command(argv: ["sudo", "-n", "nvidia-smi", "-i", gpu, "--reset-gpu-clocks"]),
+  ]))
+}
+
+fn replay_us(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Int {
+  match extdeps.gpu_bench.request_v4.epoch_seconds(obj: obj, key: key) {
+    extdeps.gpu_bench.request_v4.EpochSecondsRead { value: std.optional.Present { value: d } } =>
+      match gunbc.serving.serving_benchmark_run_receipt.micros_of_seconds(d: d) {
+        std.optional.Present { value: m } => std.measure.microsecond_count(m: m)
+        _ => -1
+      }
+    _ => -1
+  }
+}
+
+fn replay_window(line: String) -> std.types.List<gunbc.serving.aggregate_decode.Window> {
+  match extdeps.languages.json.parse.parse_json_document(s: line) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: obj } =>
+      match field(obj: obj, key: "phase") {
+        extdeps.languages.json.emit.JsonString { value: phase } => if phase == "serve" {
+          let end = replay_us(obj: obj, key: "t")
+          let wall = replay_us(obj: obj, key: "wall_s")
+          let first = replay_us(obj: obj, key: "ttft_s")
+          match extdeps.languages.json.parse.json_field_int(obj: obj, key: "gen") {
+            extdeps.languages.json.parse.FieldRead { value: n } => if first < 0 || wall <= first { [] } else {
+              [gunbc.serving.aggregate_decode.Window { first_us: end - wall + first, end_us: end, generated: n }]
+            }
+            _ => []
+          }
+        } else { [] }
+        _ => []
+      }
+    _ => []
+  }
+}
+
+fn compare_replay() -> std.process.ProcessExit {
+  let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "fixtures/gpu_bench/qwen4_t10/replay-slotpatch-s2-20261210T075506Z.jsonl")
+  let windows = flat_map(split(s: file.content, delimiter: "\n"), line => replay_window(line: line))
+  let rate = gunbc.serving.aggregate_decode.rate(windows: windows)
+  let span = gunbc.serving.aggregate_decode.pooled(windows: windows)
+  if !file.success || count(windows) != 31 || rate <= 0 { std.process.exit_failure(reason: "incomplete Qwen4 replay") }
+  else {
+    report(action: "qwen4-replay", result: Completed { output: join(["tokens", to_string(span.tokens), "busy_us", to_string(span.busy), "aggregate_decode_milli_tokens_per_second", to_string(rate)], " ") })
+  }
+}
