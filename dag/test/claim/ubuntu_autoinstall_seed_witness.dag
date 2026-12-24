@@ -707,11 +707,11 @@ test fn the_h11ssl_amd64_seed_renders_from_its_rows() -> Bool {
                      gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
                      gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: payload, content: content } =>
                        document_names_no_password_field(content: content)
-                         && !content.contains(needle: "identity")
-                         && content.contains(needle: "lock_passwd: true")
-                         && content.contains(needle: "allow-pw: false")
-                         && content.contains(needle: extdeps.ssh.keys.ssh_public_key_canonical_line(k: provisioning_key))
-                         && !content.contains(needle: extdeps.ssh.keys.ssh_public_key_line(k: provisioning_key))
+                         && !std.algebra.string_contains(s: content, pattern: "identity")
+                         && std.algebra.string_contains(s: content, pattern: "lock_passwd: true")
+                         && std.algebra.string_contains(s: content, pattern: "allow-pw: false")
+                         && std.algebra.string_contains(s: content, pattern: extdeps.ssh.keys.ssh_public_key_canonical_line(k: provisioning_key))
+                         && !std.algebra.string_contains(s: content, pattern: extdeps.ssh.keys.ssh_public_key_line(k: provisioning_key))
                          && (match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed( client_mac: x86_client_mac(), user_data: gunbc.os_install_emit.autoinstall_user_data_document(payload: payload), ) {
                               gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: minted } =>
                                 gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: minted).contains(needle: "lock_passwd: true")
@@ -1667,8 +1667,8 @@ test fn the_refusal_names_the_package_in_its_archive_spelling() -> Bool {
       match gunbc.provisioning.ubuntu_autoinstall_seed.audit_ubuntu_autoinstall_seed( network: network_posture, install_packages: unseeded_tzdata_packages, late_packages: [], locale: gunbc.provisioning.ubuntu_autoinstall_seed.EnUsUtf8, entry: entry, strategy: gunbc.boot_artifact_delivery.BootFromRemovableMedia, client_arch: none, architecture: extdeps.toolchain.types.Aarch64, credential: seeded_handle, ) {
         gunbc.provisioning.ubuntu_autoinstall_seed.SeedRefused { cause: gunbc.provisioning.ubuntu_autoinstall_seed.PackagePrompts { name: named, question: asked } } =>
           named == "tzdata" as std.types.NonEmptyStr
-            && asked.contains("tzdata/Areas")
-            && asked.contains("tzdata/Zones/")
+            && std.algebra.string_contains(s: asked, pattern: "tzdata/Areas")
+            && std.algebra.string_contains(s: asked, pattern: "tzdata/Zones/")
             && gunbc.provisioning.ubuntu_autoinstall_seed.known_prompting_package_name(package: gunbc.provisioning.ubuntu_autoinstall_seed.TzdataPackage) == named
         _ => false
       }
@@ -2095,9 +2095,9 @@ test fn a_seed_with_no_password_locks_the_account_instead_of_setting_a_default()
             gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
             gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: _, content: content } =>
               document_names_no_password_field(content: content)
-                && !content.contains(password_lock_marker)
-                && content.contains(needle: "lock_passwd: true")
-                && content.contains(needle: "allow-pw: false")
+                && !std.algebra.string_contains(s: content, pattern: password_lock_marker)
+                && std.algebra.string_contains(s: content, pattern: "lock_passwd: true")
+                && std.algebra.string_contains(s: content, pattern: "allow-pw: false")
           }
       }
   }
@@ -2870,7 +2870,7 @@ test fn everything_the_shipping_library_accepted_is_accepted_here_too() -> Bool 
     && stored_hash_gap_row_count() == 4
     && refused_row_count() == 13
     && std.algebra.length(xs: gunbc.provisioning.ubuntu_autoinstall_seed.crypt_library_acceptance.observed_on) == 3
-    && gunbc.provisioning.ubuntu_autoinstall_seed.crypt_library_acceptance.observed_build.contains("4.4.36-4build1")
+    && std.algebra.string_contains(s: gunbc.provisioning.ubuntu_autoinstall_seed.crypt_library_acceptance.observed_build, pattern: "4.4.36-4build1")
 }
 
 test fn everything_the_shipping_library_refused_is_refused_here_by_the_matching_arm() -> Bool {
@@ -3209,7 +3209,7 @@ fn archive_authority() -> extdeps.external_authority.ExternalAuthority {
 test fn the_measurement_states_the_cause_it_could_not_observe() -> Bool {
   match gunbc.provisioning.ubuntu_autoinstall_seed.crypt_library_acceptance.owed {
     std.optional.Absent => false
-    std.optional.Present { value: owed } => owed.contains("*0") && owed.contains("errno=22")
+    std.optional.Present { value: owed } => std.algebra.string_contains(s: owed, pattern: "*0") && std.algebra.string_contains(s: owed, pattern: "errno=22")
   }
 }
 
@@ -3268,12 +3268,12 @@ test fn the_binding_digests_the_bytes_the_renderer_produced_not_a_summary_of_its
       match gunbc.provisioning.ubuntu_autoinstall_seed.seed_document(seed: pair.seed) {
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentRefused { reason: _ } => false
         gunbc.provisioning.ubuntu_autoinstall_seed.DocumentBuilt { payload: payload, content: content } =>
-          content.contains("#cloud-config")
-            && content.contains("autoinstall")
-            && content.contains("gunbc-admin")
-            && content.contains("allow-pw")
-            && content.contains(rig_credential_digest)
-            && !content.contains("changeme")
+          std.algebra.string_contains(s: content, pattern: "#cloud-config")
+            && std.algebra.string_contains(s: content, pattern: "autoinstall")
+            && std.algebra.string_contains(s: content, pattern: "gunbc-admin")
+            && std.algebra.string_contains(s: content, pattern: "allow-pw")
+            && std.algebra.string_contains(s: content, pattern: rig_credential_digest)
+            && !std.algebra.string_contains(s: content, pattern: "changeme")
             && document_digest_matches_content(binding_digest: pair.binding.document_digest, content: content)
             && document_body_is_the_emitters_own(payload: payload, body: content)
       }
@@ -3901,8 +3901,8 @@ test fn the_served_document_installs_the_ssh_server_exactly_when_the_package_set
       match binding_with_packages(packages: packages_without_openssh()) {
         std.optional.Absent => false
         std.optional.Present { value: without_ssh } =>
-          with_ssh.served.user_data.contains(needle: "install-server")
-            && !without_ssh.served.user_data.contains(needle: "install-server")
+          std.algebra.string_contains(s: with_ssh.served.user_data, pattern: "install-server")
+            && !std.algebra.string_contains(s: without_ssh.served.user_data, pattern: "install-server")
       }
   }
 }
