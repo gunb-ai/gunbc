@@ -32,10 +32,10 @@ fn network_install_store_journal_commit(store: NetworkInstallStore, completion: 
     proposed: join([completion.completed_at as String], "") as std.types.NonEmptyStr,
   ) {
     gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
-    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: product.superchip_assembly_qualification.verified } => match gunbc.durable_cas_file_store.file_compare_and_set(
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } => match gunbc.durable_cas_file_store.file_compare_and_set(
       root: store.root,
       publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly,
-      verified: product.superchip_assembly_qualification.verified,
+      verified: verified,
     ) {
       std.durable_compare_and_set.CasCommitted { committed: _ } => true
       std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => false
@@ -136,7 +136,7 @@ fn network_install_edge_file_settled(standing: NetworkInstallEdgeFileStanding) -
 }
 
 fn network_install_edge_file_standing(
-  files: List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult>,
+  files: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult>,
   subject: std.types.NonEmptyStr,
 ) -> NetworkInstallEdgeFileStanding {
   fold(files, init: EdgeFileNotAmongTheRun { subject: subject }, f: (acc, r) => match acc {
@@ -163,7 +163,7 @@ fn network_install_edge_file_standing(
 }
 
 fn network_install_edge_install_admitted(
-  installs: List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
+  installs: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
   mac: extdeps.network.mac.Eui48Address,
 ) -> Bool {
   fold(installs, init: false, f: (acc, s) => match s {

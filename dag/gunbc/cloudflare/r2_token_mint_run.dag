@@ -584,8 +584,8 @@ fn store_minted_token(
                   concat(cause as String, " -- disable that version rather than rewriting it")) as std.types.NonEmptyStr,
                 custody: VersionLandedUnverified { version: version as std.types.NonEmptyStr },
               }
-            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedAndVerified { verified: product.superchip_assembly_qualification.verified }, running: _ } =>
-              R2CredentialStoredAt { version_resource: gunbc.secret_provision_actuator.verified_exact_ref(product.superchip_assembly_qualification.verified) as String }
+            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedAndVerified { verified: verified }, running: _ } =>
+              R2CredentialStoredAt { version_resource: gunbc.secret_provision_actuator.verified_exact_ref(verified) as String }
       }
     }
   }
@@ -942,8 +942,8 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: gunbc.clo
             listing: list_account_tokens(bootstrap: bootstrap, account_id: account_id),
             intended_name: request.name,
           ) {
-            std.delivery.Uncertain { cause: gunbc.primitive_egress.disposition.unresolved } =>
-              std.process.exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN. ", gunbc.primitive_egress.disposition.unresolved as String))
+            std.delivery.Uncertain { cause: unresolved } =>
+              std.process.exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN. ", unresolved as String))
             std.delivery.ProvenNotSent { cause: not_sent } =>
               std.process.exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", not_sent as String))
             std.delivery.Answered { answer: settled } => match settled {

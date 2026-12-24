@@ -73,7 +73,7 @@ test fn workflow_dispatch_empty_inputs_preserve_null_projection() -> Bool {
   }
 }
 
-fn mode_input_has_choice_options(v: extdeps.languages.yaml.types.YamlValue, expected: List<String>) -> Bool {
+fn mode_input_has_choice_options(v: extdeps.languages.yaml.types.YamlValue, expected: std.types.List<String>) -> Bool {
   match v {
     extdeps.languages.yaml.types.YamlMapping { entries } =>
       fold(entries, init: false, f: fn(acc, entry) {
@@ -134,32 +134,32 @@ test fn workflow_dispatch_choice_input_projects_options_list() -> Bool {
     && mode_input_has_choice_options(v: entry.value, expected: ["plan", "apply"])
 }
 
-fn fleet_converge_expected_job_ids() -> List<String> {
+fn fleet_converge_expected_job_ids() -> std.types.List<String> {
   concat([gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job_id as String, gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_branch_run_grant_await_job_id as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_request_job_id as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_gcp_iam_bootstrap_job_id as String],
     map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: m) as String))
 }
 
-fn fleet_converge_job_roster_missing(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: List<String>) -> List<String> {
+fn fleet_converge_job_roster_missing(edges: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: std.types.List<String>) -> std.types.List<String> {
   filter(expected, x => !any(edges, e => (e.id as String) == x))
 }
 
-fn fleet_converge_job_roster_extra(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: List<String>) -> List<String> {
+fn fleet_converge_job_roster_extra(edges: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: std.types.List<String>) -> std.types.List<String> {
   filter(map(edges, e => e.id as String), id => !any(expected, x => x == id))
 }
 
-fn fleet_converge_job_roster_duplicated(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>) -> List<String> {
+fn fleet_converge_job_roster_duplicated(edges: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>) -> std.types.List<String> {
   filter(map(edges, e => e.id as String), id => std.algebra.length(filter(edges, e => (e.id as String) == id)) > 1)
 }
 
-fn fleet_converge_jobs_without_a_release_pack() -> List<String> {
+fn fleet_converge_jobs_without_a_release_pack() -> std.types.List<String> {
   [gunbc.fleet.fleet_converge_workflow.fleet_converge_branch_run_grant_await_job_id as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: gunbc.fleet.fleet_converge_workflow.FleetKeypairMint) as String, gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: gunbc.fleet.fleet_converge_workflow.QualificationFloor) as String]
 }
 
-fn fleet_converge_pair_job_needs_hold(e: gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge, expected: List<String>) -> Bool {
+fn fleet_converge_pair_job_needs_hold(e: gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge, expected: std.types.List<String>) -> Bool {
   all(e.needs, n => n != (gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String) && n != (e.id as String) && any(expected, x => x == n))
 }
 
-fn fleet_converge_job_edges_hold(edges: List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: List<String>) -> Bool {
+fn fleet_converge_job_edges_hold(edges: std.types.List<gunbc.fleet.fleet_converge_workflow.FleetConvergeJobEdge>, expected: std.types.List<String>) -> Bool {
   let build = [gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String]
   fleet_converge_job_roster_missing(edges: edges, expected: expected) == []
     && fleet_converge_job_roster_extra(edges: edges, expected: expected) == []
@@ -375,7 +375,7 @@ test fn the_host_reset_return_job_is_gated_by_the_admissions_gate() -> Bool {
   }
 }
 
-fn step_env_binds(env: List<extdeps.languages.yaml.types.YamlKeyValue>?, key: String, input: String) -> Bool {
+fn step_env_binds(env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?, key: String, input: String) -> Bool {
   match env {
     std.optional.Present { value: kvs } =>
       any(kvs, p => p.key == key && match p.value { extdeps.languages.yaml.types.YamlString { value: v } => v == input  _ => false })
@@ -499,7 +499,7 @@ fn step_id_text(step: extdeps.github.actions.Step) -> String {
   }
 }
 
-fn step_id_of(step_o: Outcome<extdeps.github.actions.Step>) -> String {
+fn step_id_of(step_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>) -> String {
   match v2.std.diagnostic.outcome_accepted_value(step_o) {
     std.optional.Present { value: step } => step_id_text(step: step)
     std.optional.Absent => ""
