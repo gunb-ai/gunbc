@@ -23,6 +23,10 @@ data sdaw_entry_nested_binder_visible_other: String = "module sdaw_entry\n\ntype
 data sdaw_entry_nested_qualified: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.Wrap { inner: sdaw_owner.U.Mark { code } } => code\n    sdaw_owner.Wrap { inner: _ } => 2\n    sdaw_owner.Leaf { code } => 0\n  }\n}\n"
 
 
+data sdaw_entry_emit_bare: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up => 1\n    Down { code } => code\n  }\n}\n"
+
+data sdaw_entry_emit_bare_field: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up { code } => code\n    Down { code } => 0\n  }\n}\n"
+
 data sdaw_owner_trivial: String = "module sdaw_owner"
 
 data sdaw_entry_own_match: String = "module sdaw_entry
@@ -248,6 +252,41 @@ test fn sdaw_red_owner_own_match_ambiguous_leaf_refuses_undecided_program() -> s
     reading: sdaw_reading_with_owner(owner: sdaw_owner_trivial, entry: sdaw_entry_own_match_ambiguous_leaf),
     reason_prefix: "infer_reason_pending_owner_reference_undecided"
   )
+}
+
+fn sdaw_emission_exit(entry: String) -> std.process.ProcessExit {
+  match sdaw_resolves(entry: entry) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      std.process.exit_failure(reason: "assemble: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
+          std.process.exit_failure(reason: "infer: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+            inferred: inferred,
+            target: v2.extdeps.languages.rust.rust_target_model(),
+            declarations: tree.resolved_declarations
+          ) {
+            v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
+              std.process.exit_failure(reason: "emitted: " + candidate.source.carried)
+            v2.std.diagnostic.Rejected { diagnostics: r } =>
+              if std.list.list_member(xs: sdaw_reasons(r: r), x: "pending_owner_reference", eq: fn(s, n) { std.host_text.contains(s: s, sub: n) }) {
+                std.process.ExitSuccess
+              } else {
+                std.process.exit_failure(reason: "emit: " + sdaw_reason_text(reasons: sdaw_reasons(r: r)))
+              }
+          }
+      }
+  }
+}
+
+test fn sdaw_red_emit_bare_arm_refuses_program() -> std.process.ProcessExit {
+  sdaw_emission_exit(entry: sdaw_entry_emit_bare)
+}
+
+test fn sdaw_red_emit_bare_field_arm_refuses_program() -> std.process.ProcessExit {
+  sdaw_emission_exit(entry: sdaw_entry_emit_bare_field)
 }
 
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {
