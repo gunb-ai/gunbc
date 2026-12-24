@@ -104,19 +104,15 @@ fn pattern(text: &str) -> TargetPattern {
 }
 
 #[cfg(test)]
-fn label(text: &str) -> Label {
-    match labels::parse_label(text.to_string()).as_ref() {
+fn instrument_label(target: &str) -> Label {
+    let text = format!("//gunbc/instruments:{target}");
+    match labels::parse_label(text.clone()).as_ref() {
         labels::LabelParse::LabelParsed { label } => label.clone(),
         labels::LabelParse::LabelRefused { cause } => panic!(
             "{text} is not a label: {}",
             labels::label_refusal_text(cause.clone())
         ),
     }
-}
-
-#[cfg(test)]
-fn instrument_label(target: &str) -> Label {
-    label(&format!("//gunbc/instruments:{target}"))
 }
 
 /// `gunbc.target_invocation` refusal vocabulary AT THIS SEAM, narrowed twice, deliberately.
@@ -8459,17 +8455,29 @@ mod test_batch_admission_controls {
 
     #[test]
     fn a_package_wide_all_selects_the_package_on_the_claim_route() {
+        let package = Rc::new(labels::PackageName::PackagePath {
+            segments: Rc::new(
+                vec!["test".to_string(), "claim".to_string(), "x".to_string()].into(),
+            ),
+        });
         for operand in ["//test/claim/x:all", "//test/claim/x:*"] {
             let all = admitted(&[operand]);
             assert_eq!(all.claim.len(), 1, "{operand}");
             assert_eq!(
-                all.claim[0].clone(),
-                pattern("//test/claim/x:all"),
+                all.claim[0].as_ref(),
+                &patterns::TargetPattern::PackageTargets {
+                    package: package.clone(),
+                },
                 "{operand}"
             );
         }
         let subtree = admitted(&["//test/claim/x/..."]);
         assert_eq!(subtree.claim.len(), 1);
+        assert_eq!(
+            subtree.claim[0].as_ref(),
+            &patterns::TargetPattern::SubtreeTargets { package },
+            "//test/claim/x/..."
+        );
     }
 
     #[test]
