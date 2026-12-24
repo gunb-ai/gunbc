@@ -2,38 +2,37 @@ module v2.extdeps.languages.bash_orch_if
 
 
 
-data bash_path_operand_unquoted_alphabet: v2.std.text.String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-@"
+data bash_path_operand_unquoted_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-@"
 
-fn bash_dirname_ascent_target_ok(target: v2.std.text.String) -> Bool {
+fn bash_dirname_ascent_target_ok(target: String) -> Bool {
   extdeps.posix.shell_command_language.posix_name_ok(name: target)
 }
 
-fn bash_path_unquoted_ok(path: v2.std.text.String) -> Bool {
-  match path {
-    std.algebra.Empty => false
-    std.algebra.Cons { head: _, tail: _ } =>
-      v2.std.text.string_all_chars_in(s: path, alphabet: bash_path_operand_unquoted_alphabet)
-  }
+fn bash_path_unquoted_ok(path: String) -> Bool {
+  path != "" && v2.std.text.string_all_chars_in(
+    s: std.coercion.unicode_scalar_unfold(s: path),
+    alphabet: std.coercion.unicode_scalar_unfold(s: bash_path_operand_unquoted_alphabet)
+  )
 }
 
-fn bash_relative_parts_text(parts: std.types.FilePathParts) -> v2.std.text.String {
+fn bash_relative_parts_text(parts: std.types.FilePathParts) -> String {
   fold(parts.segments, init: "", f: fn(acc, seg) {
-    let seg_text = seg as v2.std.text.String
+    let seg_text = seg as String
     if acc == "" { seg_text } else { concat(acc, concat("/", seg_text)) }
   })
 }
 
-fn bash_absolute_parts_text(parts: std.types.FilePathParts) -> v2.std.text.String {
+fn bash_absolute_parts_text(parts: std.types.FilePathParts) -> String {
   concat("/", bash_relative_parts_text(parts: parts))
 }
 
-fn bash_path_intent_text(path: std.path_intent.PathIntent) -> v2.std.diagnostic.Outcome<v2.std.text.String> {
+fn bash_path_intent_text(path: std.path_intent.PathIntent) -> v2.std.diagnostic.Outcome<String> {
   match path {
     std.path_intent.PathRef { name: n } =>
-      if !extdeps.posix.shell_command_language.posix_name_ok(name: n as v2.std.text.String) {
+      if !extdeps.posix.shell_command_language.posix_name_ok(name: n as String) {
         v2.std.diagnostic.outcome_rejected(bash_path_intent_invalid_diagnostic())
       } else {
-        v2.std.diagnostic.outcome_accepted(concat("$", n as v2.std.text.String))
+        v2.std.diagnostic.outcome_accepted(concat("$", n as String))
       }
     std.path_intent.PathLiteral { parts: p } =>
       if !bash_path_unquoted_ok(path: bash_absolute_parts_text(parts: p)) {
@@ -55,14 +54,14 @@ fn bash_path_intent_text(path: std.path_intent.PathIntent) -> v2.std.diagnostic.
   }
 }
 
-fn bash_path_operand_quoted_text(path: std.path_intent.PathIntent) -> v2.std.diagnostic.Outcome<v2.std.text.String> {
+fn bash_path_operand_quoted_text(path: std.path_intent.PathIntent) -> v2.std.diagnostic.Outcome<String> {
   v2.std.diagnostic.bind_outcome(
     o: bash_path_intent_text(path: path),
     f: fn(text) { v2.std.diagnostic.outcome_accepted(concat("\"", concat(text, "\""))) }
   )
 }
 
-fn bash_test_path_kind_op(kind: std.filesystem.types.EntryKind) -> v2.std.diagnostic.Outcome<v2.std.text.String> {
+fn bash_test_path_kind_op(kind: std.filesystem.types.EntryKind) -> v2.std.diagnostic.Outcome<String> {
   match kind {
     RegularFile => v2.std.diagnostic.outcome_accepted("-f ")
     Directory => v2.std.diagnostic.outcome_accepted("-d ")
@@ -107,14 +106,14 @@ fn bash_test_path_kind_translation_rules_node() -> v2.std.node.Node {
 data bash_test_path_kind_translation_rules_node_carried: v2.std.node.Node = bash_test_path_kind_translation_rules_node()
 
 
-fn bash_test_path_kind_binding_spellings(op: v2.std.text.String, operand: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_test_path_kind_binding_spellings(op: String, operand: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(
     std.algebra.map_insert(std.algebra.empty_map(), ^bash_test_path_kind_op, op),
     ^bash_test_path_kind_operand, operand
   )
 }
 
-fn bash_test_path_kind_target_model(op: v2.std.text.String, operand: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_test_path_kind_target_model(op: String, operand: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_test_path_kind_tokens_carried,
@@ -225,21 +224,21 @@ fn bash_path_predicate_target_model(predicate: std.path_intent.PathPredicate) ->
 fn bash_dirname_ascent_target_model(ascent: std.path_intent.DirnameAscent) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   match ascent.path {
     std.path_intent.PathRef { name: n } =>
-      if !bash_dirname_ascent_target_ok(target: ascent.target as v2.std.text.String) {
+      if !bash_dirname_ascent_target_ok(target: ascent.target as String) {
         v2.std.diagnostic.outcome_rejected(bash_path_intent_invalid_diagnostic())
-      } else if !extdeps.posix.shell_command_language.posix_name_ok(name: n as v2.std.text.String) {
+      } else if !extdeps.posix.shell_command_language.posix_name_ok(name: n as String) {
         v2.std.diagnostic.outcome_rejected(bash_path_intent_invalid_diagnostic())
       } else {
         v2.std.diagnostic.outcome_accepted(
           v2.extdeps.languages.bash_orch_tier2.orch_cmdsubst_assign_call_target_model(
             name: ascent.target,
             callee: "dirname",
-            args_spelling: concat("\"", concat(concat("$", n as v2.std.text.String), "\""))
+            args_spelling: concat("\"", concat(concat("$", n as String), "\""))
           )
         )
       }
     std.path_intent.PathLiteral { parts: p } =>
-      if !bash_dirname_ascent_target_ok(target: ascent.target as v2.std.text.String) {
+      if !bash_dirname_ascent_target_ok(target: ascent.target as String) {
         v2.std.diagnostic.outcome_rejected(bash_path_intent_invalid_diagnostic())
       } else if !bash_path_unquoted_ok(path: bash_absolute_parts_text(parts: p)) {
         v2.std.diagnostic.outcome_rejected(bash_path_intent_invalid_diagnostic())
@@ -256,7 +255,7 @@ fn bash_dirname_ascent_target_model(ascent: std.path_intent.DirnameAscent) -> v2
       v2.std.diagnostic.bind_outcome(
         o: bash_path_intent_text(path: std.path_intent.PathJoin { base: b, suffix: s }),
         f: fn(text) {
-          if !bash_dirname_ascent_target_ok(target: ascent.target as v2.std.text.String) {
+          if !bash_dirname_ascent_target_ok(target: ascent.target as String) {
             v2.std.diagnostic.outcome_rejected(bash_path_intent_invalid_diagnostic())
           } else {
             v2.std.diagnostic.outcome_accepted(
@@ -313,10 +312,10 @@ data bash_stmt_if_else_translation_rules_node_carried: v2.std.node.Node = bash_s
 
 
 fn bash_stmt_if_else_binding_spellings(
-  cond: v2.std.text.String,
-  then_body: v2.std.text.String,
-  else_body: v2.std.text.String
-) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+  cond: String,
+  then_body: String,
+  else_body: String
+) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(
     std.algebra.map_insert(
       std.algebra.map_insert(std.algebra.empty_map(), ^bash_stmt_if_cond, cond),
@@ -326,7 +325,7 @@ fn bash_stmt_if_else_binding_spellings(
   )
 }
 
-fn bash_stmt_if_else_target_model(cond: v2.std.text.String, then_body: v2.std.text.String, else_body: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_stmt_if_else_target_model(cond: String, then_body: String, else_body: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_stmt_if_else_tokens_carried,
@@ -397,7 +396,7 @@ fn bash_stmt_if_else_block_translation_rules_node() -> v2.std.node.Node {
 data bash_stmt_if_else_block_translation_rules_node_carried: v2.std.node.Node = bash_stmt_if_else_block_translation_rules_node()
 
 
-fn bash_stmt_if_else_block_target_model(cond: v2.std.text.String, then_body: v2.std.text.String, else_body: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_stmt_if_else_block_target_model(cond: String, then_body: String, else_body: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_stmt_if_else_block_tokens_carried,
@@ -465,14 +464,14 @@ fn bash_test_str_eq_translation_rules_node() -> v2.std.node.Node {
 data bash_test_str_eq_translation_rules_node_carried: v2.std.node.Node = bash_test_str_eq_translation_rules_node()
 
 
-fn bash_test_str_eq_binding_spellings(lhs: v2.std.text.String, rhs: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_test_str_eq_binding_spellings(lhs: String, rhs: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(
     std.algebra.map_insert(std.algebra.empty_map(), ^bash_test_str_eq_lhs, lhs),
     ^bash_test_str_eq_rhs, rhs
   )
 }
 
-fn bash_test_str_eq_target_model(lhs: v2.std.text.String, rhs: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_test_str_eq_target_model(lhs: String, rhs: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_test_str_eq_tokens_carried,
@@ -532,14 +531,14 @@ fn bash_test_str_not_eq_translation_rules_node() -> v2.std.node.Node {
 data bash_test_str_not_eq_translation_rules_node_carried: v2.std.node.Node = bash_test_str_not_eq_translation_rules_node()
 
 
-fn bash_test_str_not_eq_binding_spellings(lhs: v2.std.text.String, rhs: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_test_str_not_eq_binding_spellings(lhs: String, rhs: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(
     std.algebra.map_insert(std.algebra.empty_map(), ^bash_test_str_not_eq_lhs, lhs),
     ^bash_test_str_not_eq_rhs, rhs
   )
 }
 
-fn bash_test_str_not_eq_target_model(lhs: v2.std.text.String, rhs: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_test_str_not_eq_target_model(lhs: String, rhs: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_test_str_not_eq_tokens_carried,
@@ -596,11 +595,11 @@ fn bash_test_str_empty_translation_rules_node() -> v2.std.node.Node {
 data bash_test_str_empty_translation_rules_node_carried: v2.std.node.Node = bash_test_str_empty_translation_rules_node()
 
 
-fn bash_test_str_empty_binding_spellings(operand: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_test_str_empty_binding_spellings(operand: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(std.algebra.empty_map(), ^bash_test_str_empty_operand, operand)
 }
 
-fn bash_test_str_empty_target_model(operand: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_test_str_empty_target_model(operand: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_test_str_empty_tokens_carried,
@@ -657,11 +656,11 @@ fn bash_test_str_nonempty_translation_rules_node() -> v2.std.node.Node {
 data bash_test_str_nonempty_translation_rules_node_carried: v2.std.node.Node = bash_test_str_nonempty_translation_rules_node()
 
 
-fn bash_test_str_nonempty_binding_spellings(operand: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_test_str_nonempty_binding_spellings(operand: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(std.algebra.empty_map(), ^bash_test_str_nonempty_operand, operand)
 }
 
-fn bash_test_str_nonempty_target_model(operand: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_test_str_nonempty_target_model(operand: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_test_str_nonempty_tokens_carried,
@@ -719,14 +718,14 @@ fn bash_log_matches_grep_translation_rules_node() -> v2.std.node.Node {
 data bash_log_matches_grep_translation_rules_node_carried: v2.std.node.Node = bash_log_matches_grep_translation_rules_node()
 
 
-fn bash_log_matches_grep_binding_spellings(pattern: v2.std.text.String, source: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_log_matches_grep_binding_spellings(pattern: String, source: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(
     std.algebra.map_insert(std.algebra.empty_map(), ^bash_log_matches_pattern, pattern),
     ^bash_log_matches_source, source
   )
 }
 
-fn bash_log_matches_grep_target_model(pattern: v2.std.text.String, source: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_log_matches_grep_target_model(pattern: String, source: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_log_matches_grep_tokens_carried,
@@ -781,11 +780,11 @@ fn bash_stmt_or_ignore_fail_translation_rules_node() -> v2.std.node.Node {
 data bash_stmt_or_ignore_fail_translation_rules_node_carried: v2.std.node.Node = bash_stmt_or_ignore_fail_translation_rules_node()
 
 
-fn bash_stmt_or_ignore_fail_binding_spellings(stmt: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_stmt_or_ignore_fail_binding_spellings(stmt: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(std.algebra.empty_map(), ^bash_stmt_or_ignore_fail_stmt, stmt)
 }
 
-fn bash_stmt_or_ignore_fail_target_model(stmt: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_stmt_or_ignore_fail_target_model(stmt: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_stmt_or_ignore_fail_tokens_carried,
@@ -808,19 +807,19 @@ fn bash_stmt_or_ignore_fail_target_model(stmt: v2.std.text.String) -> v2.std.dia
   )
 }
 
-fn orch_if_target_model(cond: v2.std.text.String, body: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn orch_if_target_model(cond: String, body: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.extdeps.languages.bash.bash_stmt_if_target_model(cond: cond, body: body)
 }
 
-fn orch_if_else_target_model(cond: v2.std.text.String, then_body: v2.std.text.String, else_body: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn orch_if_else_target_model(cond: String, then_body: String, else_body: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   bash_stmt_if_else_target_model(cond: cond, then_body: then_body, else_body: else_body)
 }
 
-fn orch_if_block_target_model(cond: v2.std.text.String, body: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn orch_if_block_target_model(cond: String, body: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.extdeps.languages.bash.bash_stmt_if_block_target_model(cond: cond, body: body)
 }
 
-fn orch_if_else_block_target_model(cond: v2.std.text.String, then_body: v2.std.text.String, else_body: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn orch_if_else_block_target_model(cond: String, then_body: String, else_body: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   bash_stmt_if_else_block_target_model(cond: cond, then_body: then_body, else_body: else_body)
 }
 
@@ -861,14 +860,14 @@ fn bash_stmt_while_translation_rules_node() -> v2.std.node.Node {
 data bash_stmt_while_translation_rules_node_carried: v2.std.node.Node = bash_stmt_while_translation_rules_node()
 
 
-fn bash_stmt_while_binding_spellings(cond: v2.std.text.String, body: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_stmt_while_binding_spellings(cond: String, body: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(
     std.algebra.map_insert(std.algebra.empty_map(), ^bash_stmt_while_cond, cond),
     ^bash_stmt_while_body, body
   )
 }
 
-fn bash_stmt_while_target_model(cond: v2.std.text.String, body: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_stmt_while_target_model(cond: String, body: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_stmt_while_tokens_carried,
@@ -891,7 +890,7 @@ fn bash_stmt_while_target_model(cond: v2.std.text.String, body: v2.std.text.Stri
   )
 }
 
-fn orch_while_target_model(cond: v2.std.text.String, body: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn orch_while_target_model(cond: String, body: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   bash_stmt_while_target_model(cond: cond, body: body)
 }
 
@@ -932,14 +931,14 @@ fn bash_test_int_ne_translation_rules_node() -> v2.std.node.Node {
 data bash_test_int_ne_translation_rules_node_carried: v2.std.node.Node = bash_test_int_ne_translation_rules_node()
 
 
-fn bash_test_int_ne_binding_spellings(lhs: v2.std.text.String, rhs: v2.std.text.String) -> std.types.Map<v2.std.node.Symbol, v2.std.text.String> {
+fn bash_test_int_ne_binding_spellings(lhs: String, rhs: String) -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(
     std.algebra.map_insert(std.algebra.empty_map(), ^bash_test_int_ne_lhs, lhs),
     ^bash_test_int_ne_rhs, rhs
   )
 }
 
-fn bash_test_int_ne_target_model(lhs: v2.std.text.String, rhs: v2.std.text.String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
+fn bash_test_int_ne_target_model(lhs: String, rhs: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetModel> {
   v2.std.diagnostic.bind_outcome(
     o: v2.std.compilers.target_model.bound_tokens_source_text(
       tokens: bash_test_int_ne_tokens_carried,
