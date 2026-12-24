@@ -29,7 +29,7 @@ fn sh_ok2(script: String, arg: String, arg2: String) -> Bool {
     command: extdeps.posix.sh_invocation.posix_sh_program_command(script: sh_positional_script2(script: script, arg: arg, arg2: arg2)),
     transport: extdeps.exec.command.LocalExec,
   ) {
-    ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
     _ => true
   }
 }
@@ -454,7 +454,8 @@ test fn the_pair_lane_refuses_a_destination_link_and_hands_a_file_destination_to
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: serve1).content == old_bytes
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root1, "/sentinel"], "")).content == sentinel_body
     && sh_ok2(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"", arg: receipt1, arg2: root1)
-    && sh_ok2(script: "test ! -e \"$1\" && test -f \"$2\"", arg: staged1, arg2: slot1)
+    && sh_ok2(script: "test -L \"$1\" && test \"$(readlink \"$1\")\" = \"$2/sentinel\"", arg: staged1, arg2: root1)
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: slot1).content == minted_body(revision: rev_a(), digest: "1111111111111111111111111111111111111111111111111111111111111111")
   let root2 = second.path as String
   let instance2 = isolated_instance(root: root2)
   let serve2 = instance2.serve_binary as String
