@@ -9516,6 +9516,18 @@ fn product_versus_coproduct_name_path(
     }
 }
 
+fn nominal_head_name_excluded(head: String) -> bool {
+    (((((((head.clone() == "Bool".to_string()
+        || head.clone() == "Empty".to_string())
+        || head.clone() == "Optional".to_string())
+        || head.clone() == "Json".to_string())
+        || head.clone() == "Secret".to_string())
+        || head.clone() == "List".to_string())
+        || head.clone() == "FreeMonoid".to_string())
+        || head.clone() == "FreeSemigroup".to_string())
+        || head.clone() == "FinitelySupportedFunction".to_string()
+}
+
 fn coproduct_head_names_disagree(
     position: DeclaredTypePosition,
     declared_head: String,
@@ -9600,8 +9612,8 @@ pub fn coproduct_declared_head_rejects_foreign_coproduct(
 }
 
 struct SettledDeclarationReading {
-    head: Rc<Node>,
-    declaration: Rc<DeclarationRef>,
+    head: Rc<crate::std_decl_ref::DeclarationRef>,
+    declaration: Rc<crate::v1_std_core::Node>,
 }
 
 fn settled_declaration_reading(
@@ -9609,32 +9621,54 @@ fn settled_declaration_reading(
     env: Rc<TypeEnv>,
 ) -> Option<SettledDeclarationReading> {
     {
-        let head = crate::v1_04_types::settled_type(n.clone(), env.clone())?;
-        let declaration = crate::v1_03_types::symbol_index_lookup(env, head)?;
-        if crate::v1_04_types::is_where_refinement_type(head.clone()) {
-            return std::option::Option::None;
+        match crate::v1_compiler_infer_env::settled_type(
+            n.clone(),
+            env.source_indices.clone(),
+            env.clone(),
+            16,
+        ) {
+            Some(settled) => {
+                let head = settled.head.clone();
+                match crate::v1_compiler_infer_env::symbol_index_lookup(
+                    env.symbol_index.clone(),
+                    v1_rt::concat(
+                        v1_rt::concat(head.module_path.clone(), ".".to_string()),
+                        head.decl_name.clone(),
+                    ),
+                ) {
+                    Some(declaration) => {
+                        if is_where_refinement_type(declaration.clone()) {
+                            std::option::Option::None
+                        } else {
+                            Some(SettledDeclarationReading {
+                                head: head,
+                                declaration: declaration,
+                            })
+                        }
+                    }
+                    std::option::Option::None => std::option::Option::None,
+                }
+            }
+            std::option::Option::None => std::option::Option::None,
         }
-        Some(SettledDeclarationReading {
-            head: head,
-            declaration: declaration,
-        })
     }
 }
 
 fn settled_head_is_known_excluded_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     match settled_declaration_reading(n.clone(), env.clone()) {
         Some(reading) => {
-            (reading.head.module.clone() == "std.types" && reading.head.name.clone() == "Bool")
-                || (reading.head.module.clone() == "std.algebra"
-                    && reading.head.name.clone() == "FreeMonoid")
-                || (reading.head.module.clone() == "std.algebra"
-                    && reading.head.name.clone() == "FreeSemigroup")
-                || (reading.head.module.clone() == "std.algebra"
-                    && reading.head.name.clone() == "FinitelySupportedFunction")
-                || (reading.head.module.clone() == "std.optional"
-                    && reading.head.name.clone() == "Optional")
+            (reading.head.module_path.clone() == "std.types".to_string()
+                && reading.head.decl_name.clone() == "Bool".to_string())
+                || (reading.head.module_path.clone() == "std.algebra".to_string()
+                    && reading.head.decl_name.clone() == "FreeMonoid".to_string())
+                || (reading.head.module_path.clone() == "std.algebra".to_string()
+                    && reading.head.decl_name.clone() == "FreeSemigroup".to_string())
+                || (reading.head.module_path.clone() == "std.algebra".to_string()
+                    && reading.head.decl_name.clone() == "FinitelySupportedFunction".to_string())
+                || (reading.head.module_path.clone() == "std.optional".to_string()
+                    && reading.head.decl_name.clone() == "Optional".to_string())
         }
-        None => false,
+        std::option::Option::None => false,
     }
 }
 
