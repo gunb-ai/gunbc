@@ -580,10 +580,22 @@ fn a_provider_admitted_only_by_its_located_directory_misses_the_store_when_that_
         Some(package.store.as_path()),
     );
     match warm_again {
-        Err(_) => {}
-        Ok(_) => panic!(
+        Err(refusal) => {
+            let said = refusal.to_string();
+            assert!(
+                said.contains(provider.as_str()),
+                "the refusal must be about the provider whose directory escaped, not an unrelated \
+                 failure: {said}"
+            );
+            assert!(
+                said.contains("source root"),
+                "the refusal must say no source root holds the provider's file: {said}"
+            );
+        }
+        Ok(loaded) => panic!(
             "the store served a provider the cold acquisition refuses: the containment dependency \
-             of the located directory is missing from the read set"
+             of the located directory is missing from the read set (stored: {})",
+            stored(&loaded)
         ),
     }
 }
@@ -676,9 +688,10 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
         "the retargeted link answers the second referent"
     );
 
-    // Back to the first referent's original bytes. A commit writes at its own address and evicts
-    // nothing, so the manifest the unchanged tree was served from is still there and the load is
-    // served warm again.
+    // Back to the first referent's original bytes. A commit writes at its own address;
+    // `bound_to_budget` sweeps oldest first only once the family passes `FAMILY_BUDGET_BYTES`, so
+    // nothing is evicted within the budget and the manifest the unchanged tree was served from is
+    // still there.
     std::fs::remove_file(root_b.join("p.dag")).expect("the second link leaves");
     std::os::unix::fs::symlink(&referent, root_b.join("p.dag"))
         .expect("the file link points at the first referent again");
@@ -688,16 +701,22 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
         .expect("the same unchanged tree replays warm once more");
     assert!(
         stored(&again),
-        "the address is (scope, closure), so a tree that returns to bytes it was resolved at          replays warm from the manifest committed then; a commit keeps its neighbours"
+        "the address is (scope, closure), so a tree that returns to bytes it was resolved at \
+         replays warm from the manifest committed then; a commit evicts nothing within the budget, \
+         so its neighbours stay"
     );
 
-    // The root's own directory is renamed and the root becomes a link to it. `source_root_identity`
-    // canonicalises, so the walked root's identity is that same directory before and after;
-    // `census_candidate_under_walked_root` therefore still admits the candidate, `finish_scope`
-    // folds the roots as they were given, and the bytes are unchanged -- neither the scope nor the
-    // closure moves, and the addressed program is served. Containment was decided once about the
-    // located spelling and that decision has not changed, so refusing here would refuse a lawful
-    // read.
+    // The root's own directory is renamed and the root becomes a link to it. The load is still
+    // ACCEPTED: `source_root_identity` canonicalises, so the walked root's identity is that same
+    // directory before and after and `census_candidate_under_walked_root` still admits the
+    // candidate -- refusing here would refuse a lawful read. But the CLOSURE moves. The provider
+    // went through `under_source_roots`, which records ("contain", spelled) observed at
+    // `containment_observation` -- the canonicalised parent -- and `closure_digest` hashes kind,
+    // observation and path of every fact while `manifest_holds` observes each one again. So
+    // `.../B` becoming `.../B-moved` is a changed closure fact: the manifest no longer holds, the
+    // lookup misses and the entry resolves afresh. Not stored, and another program than the one the
+    // unchanged tree replayed -- an unneeded miss, the safe side; nothing is served that the tree
+    // no longer justifies.
     let moved = tree.path().join("B-moved");
     std::fs::rename(&root_b, &moved).expect("the directory leaves");
     std::os::unix::fs::symlink(&moved, &root_b).expect("the directory itself becomes a link");
@@ -705,9 +724,14 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
     let after_move = load_with(&sixth, entry(), &functions, Some(package.store.as_path()))
         .expect("the root still names the file: its identity is the directory the link leads to");
     assert!(
-        stored(&after_move),
-        "renaming the root's directory and linking back to it changes neither the scope nor the \
-         closure, so the addressed program is served"
+        !stored(&after_move),
+        "the contain fact is observed at the canonical parent, which the rename moved, so the \
+         manifest no longer holds and the entry resolves afresh"
+    );
+    assert_ne!(
+        again.subject, after_move.subject,
+        "the moved containment observation is a closure fact, so the fresh resolution is another \
+         program than the one the unchanged tree replayed"
     );
 }
 
