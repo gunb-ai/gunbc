@@ -30,6 +30,49 @@ fn tp_op(input: v2.std.node.Symbol) -> v2.std.node.Node {
   tp_conj(children: [tp_positional(target: tp_conj(children: [tp_named(name: input, target: tp_atom(id: ^String))]))])
 }
 
+fn tp_int(lexeme: String) -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => n
+    v2.std.diagnostic.Rejected { diagnostics: _ } => tp_atom(id: ^int_literal_fixture_unreadable)
+  }
+}
+
+fn tp_transport(kind: String, fields: std.types.List<v2.std.node.Edge>) -> v2.std.node.Edge {
+  tp_named(name: v2.std.service_realization_labels.realization_transport_label(), target: tp_conj(children: std.algebra.Cons { head: tp_named(name: v2.std.service_realization_labels.realization_transport_kind_label(), target: tp_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: kind))), tail: fields }))
+}
+
+fn tp_arm(pat: v2.std.node.Node) -> v2.std.node.Node {
+  tp_conj(children: [tp_named(name: v2.std.service_realization_labels.realization_arm_pattern_label(), target: pat), tp_named(name: v2.std.service_realization_labels.realization_arm_payload_label(), target: tp_atom(id: ^Unit))])
+}
+
+fn tp_code(lexeme: String) -> v2.std.node.Node {
+  tp_conj(children: [tp_named(name: v2.std.service_realization_labels.realization_status_code_label(), target: tp_int(lexeme: lexeme))])
+}
+
+fn tp_arms(arms: std.types.List<v2.std.node.Node>) -> v2.std.node.Edge {
+  tp_named(name: v2.std.service_realization_labels.realization_status_arms_label(), target: tp_list(elements: arms))
+}
+
+fn tp_projection(field: v2.std.node.Symbol, key: String) -> v2.std.node.Edge {
+  tp_named(name: v2.std.service_realization_labels.realization_projection_label(), target: tp_conj(children: [tp_named(name: field, target: tp_string(value: key))]))
+}
+
+fn tp_shell_entry(argv: v2.std.node.Node) -> v2.std.node.Node {
+  tp_conj(children: [tp_transport(kind: "shell", fields: [tp_named(name: ^argv, target: argv)]), tp_arms(arms: [tp_arm(pat: tp_code(lexeme: "0")), tp_arm(pat: tp_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "nonzero")))]), tp_projection(field: ^out, key: "stdout")])
+}
+
+fn tp_operation(input: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.arrow_signature.declared_signature_arrow(params: [v2.std.node_query.binder_edge(name: input, type_node: tp_atom(id: ^String))], codomain: tp_conj(children: [v2.std.node_query.binder_edge(name: ^out, type_node: tp_atom(id: ^Int))]), source: tp_atom(id: ^Run))
+}
+
+fn tp_two_operation_interface() -> v2.std.node.Node {
+  tp_conj(children: [tp_named(name: ^A, target: tp_operation(input: ^other)), tp_named(name: ^B, target: tp_operation(input: ^pool))])
+}
+
+fn tp_realization(op: v2.std.node.Symbol, argv: v2.std.node.Node) -> v2.std.node.Node {
+  tp_conj(children: [tp_named(name: op, target: tp_shell_entry(argv: argv))])
+}
+
 fn tp_cause_tag(c: std.operation_argv.ArgvRefusalCause) -> String {
   match c {
     std.operation_argv.OperationNotFound => "OperationNotFound"
@@ -94,9 +137,16 @@ test fn a_rest_path_placeholder_naming_its_own_input_binds_holds() -> Bool {
   }
 }
 
-test fn an_argv_placeholder_naming_a_sibling_input_refuses_holds() -> Bool {
-  match v2.compiler.service_realization.shell_argv_cause(inputs: [^other], argv: tp_list(elements: [tp_string(value: "git"), tp_atom(id: ^pool)])) {
-    std.optional.Present { value: c } => tp_cause_tag(c: c) == "UndeclaredInputBound:pool"
+test fn an_argv_placeholder_naming_a_sibling_input_refuses_by_name_holds() -> Bool {
+  match v2.compiler.service_realization.service_realization_refusal(interface: tp_two_operation_interface(), realization: tp_realization(op: ^A, argv: tp_list(elements: [tp_string(value: "git"), tp_atom(id: ^pool)]))) {
+    std.optional.Present { value: r } => tp_refusal_names(r: r, expected: "UndeclaredInputBound:pool")
     std.optional.Absent => false
+  }
+}
+
+test fn an_argv_placeholder_naming_the_operations_own_input_binds_holds() -> Bool {
+  match v2.compiler.service_realization.service_realization_refusal(interface: tp_two_operation_interface(), realization: tp_realization(op: ^B, argv: tp_list(elements: [tp_string(value: "git"), tp_atom(id: ^pool)]))) {
+    std.optional.Absent => true
+    std.optional.Present { value: r } => false
   }
 }
