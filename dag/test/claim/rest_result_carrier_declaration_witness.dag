@@ -34,11 +34,13 @@ fn bare_carrierless_fixture() -> gunbc.instruments.multi_module_compile_fixture.
 
 data foreign_restresult_source: String = "module a\n\ntype RestResult<T> = Good { value: T } | Bad\n"
 
-data alias_only_carrier_source: String = "module extdeps.transports.rest\n\ntype RestResult = a.RestResult\n"
+data alias_only_carrier_source: String = "module extdeps.transports.rest\n\nalias RestResult = a.RestResult.Good\n"
 
 fn alias_foreign_carrier_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype HttpStatus = Int\n\ntype NonEmptyStr = String"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/access.dag", content: "module std.access\n\ntype AccessRefusal = AccessNotAdmitted {\n  detail: String\n}"),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a.dag", content: foreign_restresult_source),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: alias_only_carrier_source),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: bare_caller_source)
@@ -86,7 +88,7 @@ test data a_rest_call_emits_the_caller_referring_to_the_carrier_by_path: gunbc.i
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     carrier_fixture(entry_path: "rcdw/qualified.dag", entry_source: qualified_arms_source),
     "src/rcdw_qualified.rs",
-    ["extdeps", "transports", "rest", "RestResult"],
+    ["crate::extdeps_transports_rest::RestResult", "crate::extdeps_transports_rest::RestResult::RestAnswered", "crate::extdeps_transports_rest::RestResult::RestRefused"],
     []
   )
 
@@ -94,7 +96,7 @@ test data a_rest_carrier_emits_the_real_refusal_shape: gunbc.instruments.multi_m
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     carrier_fixture(entry_path: "rcdw/qualified.dag", entry_source: qualified_arms_source),
     "src/extdeps_transports_rest.rs",
-    ["RestRefusal", "RestStatusRefused", "RestTransportRefused", "RestBodyUndecodable", "RestCredentialRefused", "RestResult"],
+    ["pub enum RestRefusal", "RestStatusRefused", "RestTransportRefused", "RestBodyUndecodable", "RestCredentialRefused", "pub enum RestResult"],
     []
   )
 
@@ -114,7 +116,7 @@ test data a_malformed_carrier_declaration_refusal_blames_no_receiver: gunbc.inst
     0
   )
 
-test data a_carrier_alias_to_a_foreign_declaration_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_carrier_type_alias_to_a_foreign_declaration_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   rcdw_count(
     alias_foreign_carrier_fixture(),
     gunbc.instruments.multi_module_compile_fixture.class_is("UnresolvedType"),
@@ -122,7 +124,7 @@ test data a_carrier_alias_to_a_foreign_declaration_is_refused: gunbc.instruments
     1
   )
 
-test data a_carrier_alias_to_a_foreign_declaration_blames_no_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_carrier_type_alias_to_a_foreign_declaration_blames_no_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   rcdw_count(
     alias_foreign_carrier_fixture(),
     gunbc.instruments.multi_module_compile_fixture.class_any(),
