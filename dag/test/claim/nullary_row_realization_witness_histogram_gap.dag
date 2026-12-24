@@ -56,8 +56,10 @@ fn type_parameter_probe_source() -> String {
 fn uri_scheme_probe_source() -> String {
   concat(test.claim.nullary_row_realization_witness.probe_prelude, "import v2.std.network { UriScheme }\nfn probe_discriminant(value: UriScheme) -> Symbol { ^UriScheme }\nfn probe_read() -> Outcome<List<UriScheme>> {\n  coproduct_nullary_inhabitants(type_name: ^UriScheme, discriminant_of: probe_discriminant)\n}\n")
 }
-fn refuses_at_exactly(red_source: String, target_class: String, target_subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  let green_source = test.claim.nullary_row_realization_witness.all_nullary_probe_source()
+fn uri_scheme_green_source() -> String {
+  concat(test.claim.nullary_row_realization_witness.probe_prelude, "import v2.std.network { UriScheme }\nfn probe_discriminant(value: RustCapability) -> Symbol { ^RustDebug }\nfn probe_read() -> Outcome<List<RustCapability>> {\n  coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: probe_discriminant)\n}\n")
+}
+fn refuses_at_exactly(red_source: String, target_class: String, target_subject: String, green_source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(concat([
       gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(red_source)), diagnostic_class: target_class, subject_name: target_subject, k: 1),
       gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
@@ -74,28 +76,28 @@ fn refuses_at_exactly(red_source: String, target_class: String, target_subject: 
 }
 
 test fn witness_nullary_row_refuses_a_payload_bearing_sum() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_at_exactly(red_source: payload_arm_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.payload_arm_subject)
+  refuses_at_exactly(red_source: payload_arm_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.payload_arm_subject, green_source: test.claim.nullary_row_realization_witness.all_nullary_probe_source())
 }
 test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_at_exactly(red_source: requested_a_context_b_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.requested_a_subject)
+  refuses_at_exactly(red_source: requested_a_context_b_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.requested_a_subject, green_source: test.claim.nullary_row_realization_witness.all_nullary_probe_source())
 }
 test fn witness_connective_nullary_inhabitants_fail_closed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_at_exactly(red_source: connective_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.connective_payload_subject)
+  refuses_at_exactly(red_source: connective_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.connective_payload_subject, green_source: test.claim.nullary_row_realization_witness.all_nullary_probe_source())
 }
 test fn witness_nullary_row_refuses_a_type_that_is_not_a_coproduct() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_at_exactly(red_source: record_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.not_a_coproduct_subject)
+  refuses_at_exactly(red_source: record_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.not_a_coproduct_subject, green_source: test.claim.nullary_row_realization_witness.all_nullary_probe_source())
 }
 test fn witness_nullary_row_refuses_a_type_parameter_type_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_at_exactly(red_source: type_parameter_probe_source(), target_class: test.claim.nullary_row_realization_witness.type_parameter_class, target_subject: test.claim.nullary_row_realization_witness.type_parameter_subject)
+  refuses_at_exactly(red_source: type_parameter_probe_source(), target_class: test.claim.nullary_row_realization_witness.type_parameter_class, target_subject: test.claim.nullary_row_realization_witness.type_parameter_subject, green_source: test.claim.nullary_row_realization_witness.all_nullary_probe_source())
 }
 test fn witness_synthesis_and_refusal_are_the_same_rows_apart() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.nullary_row_realization_witness.all_nullary_probe_source())), diagnostic_class: test.claim.nullary_row_realization_witness.mismatch_class, subject_name: test.claim.nullary_row_realization_witness.payload_arm_subject, k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.nullary_row_realization_witness.all_nullary_probe_source())), diagnostic_class: test.claim.nullary_row_realization_witness.type_parameter_class, subject_name: test.claim.nullary_row_realization_witness.type_parameter_subject, k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.nullary_row_realization_witness.all_nullary_probe_source())), diagnostic_class: test.claim.nullary_row_realization_witness.mismatch_class, subject_name: test.claim.nullary_row_realization_witness.connective_payload_subject, k: 0),
-    refuses_at_exactly(red_source: payload_arm_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.payload_arm_subject)
+    refuses_at_exactly(red_source: payload_arm_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: test.claim.nullary_row_realization_witness.payload_arm_subject, green_source: test.claim.nullary_row_realization_witness.all_nullary_probe_source())
   ])
 }
 test fn witness_nullary_row_refuses_an_imported_record_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_at_exactly(red_source: uri_scheme_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: uri_scheme_subject)
+  refuses_at_exactly(red_source: uri_scheme_probe_source(), target_class: test.claim.nullary_row_realization_witness.mismatch_class, target_subject: uri_scheme_subject, green_source: uri_scheme_green_source())
 }
