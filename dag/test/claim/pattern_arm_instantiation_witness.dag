@@ -1,0 +1,225 @@
+module test.claim.pattern_arm_instantiation_witness
+
+
+data alias_sum_source: String = "module ms78pai_alias_sum\n\ntype Row { v: Int }\n\ntype Rows = std.types.List<Row>\n\nfn ms78pai_alias_total(rows: Rows, acc: Int) -> Int {\n  match rows {\n    std.algebra.Empty => acc\n    std.algebra.Cons { head: t, tail: rest } => ms78pai_alias_total(rows: rest, acc: acc + t.v)\n  }\n}\n"
+
+data alias_sum_unknown_arm_source: String = "module ms78pai_alias_unknown\n\ntype Row { v: Int }\n\ntype Rows = std.types.List<Row>\n\nfn ms78pai_alias_unknown_total(rows: Rows, acc: Int) -> Int {\n  match rows {\n    std.algebra.Empty => acc\n    ms78pai_other.Unknown { v: _ } => 0\n    std.algebra.Cons { head: t, tail: rest } => ms78pai_alias_unknown_total(rows: rest, acc: acc + t.v)\n  }\n}\n"
+
+data alias_record_source: String = "module ms78pai_alias_rec\n\ntype Cell<a> { cell: a }\n\ntype Box = Cell<Int>\n\nfn ms78pai_alias_field(b: Box) -> Int {\n  match b {\n    ms78pai_alias_rec.Cell { cell: c } => c\n  }\n}\n"
+
+data alias_record_two_fields_source: String = "module ms78pai_alias_pair\n\ntype Pair<a, b> { left: a, right: b }\n\ntype Both = Pair<Int, Int>\n\nfn ms78pai_pair_sum(p: Both) -> Int {\n  match p {\n    ms78pai_alias_pair.Pair { left: l, right: r } => l + r\n  }\n}\n"
+
+data alias_two_parameter_sum_source: String = "module ms78pai_alias_sum2\n\ntype Shape<a, b> = Square { side: a } | Wide { width: a, height: b }\n\ntype Size = Shape<Int, Int>\n\nfn ms78pai_shape_area(s: Size) -> Int {\n  match s {\n    ms78pai_alias_sum2.Square { side: k } => k * k\n    ms78pai_alias_sum2.Wide { width: w, height: h } => w * h\n  }\n}\n"
+
+data bare_generic_alias_source: String = "module ms78pai_bare_generic\n\ntype Bare = std.algebra.FreeMonoid\n\nfn ms78pai_bare_total(rows: Bare) -> Int {\n  match rows {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: _, tail: _ } => 1\n  }\n}\n"
+
+data bare_generic_alias_wildcard_source: String = "module ms78pai_bare_wild\n\ntype Bare = std.algebra.FreeMonoid\n\nfn ms78pai_bare_wild_total(rows: Bare) -> Int {\n  match rows {\n    _ => 1\n  }\n}\n"
+
+data undecided_payload_wildcard_source: String = "module ms78pai_undecided_wild\n\ntype Bare = std.algebra.FreeMonoid\n\ntype Holder { slot: Bare }\n\nfn ms78pai_holder_wild(h: Holder) -> Int {\n  match h {\n    ms78pai_undecided_wild.Holder { slot: _ } => 1\n  }\n}\n"
+
+data undecided_payload_taken_apart_source: String = "module ms78pai_undecided_apart\n\ntype Bare = std.algebra.FreeMonoid\n\ntype Holder { slot: Bare }\n\nfn ms78pai_holder_apart(h: Holder) -> Int {\n  match h {\n    ms78pai_undecided_apart.Holder { slot: inner } => ms78pai_holder_apart(h: inner)\n  }\n}\n"
+
+data optional_aliased_subject_source: String = "module ms78pai_optional_alias\n\ntype Row { v: Int }\n\ntype MaybeRows = std.types.List<Row>?\n\nfn ms78pai_maybe_count(rows: MaybeRows) -> Int {\n  match rows {\n    std.optional.Absent => 0\n    std.optional.Present { value: xs } => ms78pai_maybe_tail(rows: xs)\n  }\n}\n\nfn ms78pai_maybe_tail(rows: std.types.List<Row>) -> Int {\n  match rows {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: _, tail: rest } => ms78pai_maybe_tail(rows: rest)\n  }\n}\n"
+
+data present_payload_over_alias_source: String = "module ms78pai_present_alias\n\ntype Row { v: Int }\n\nfn ms78pai_present_line(xs: std.types.List<Row>) -> String {\n  let o = std.optional.Present { value: xs }\n  match o {\n    std.optional.Absent => \"\"\n    std.optional.Present { value: rs } => ms78pai_present_fold(rs: rs, acc: \"\")\n  }\n}\n\nfn ms78pai_present_fold(rs: std.types.List<Row>, acc: String) -> String {\n  match rs {\n    std.algebra.Empty => acc\n    std.algebra.Cons { head: r, tail: rest } => ms78pai_present_fold(rs: rest, acc: acc)\n  }\n}\n"
+
+data present_payload_over_set_source: String = "module ms78pai_present_set\n\nfn ms78pai_present_seen(k: String) -> Bool {\n  let o = std.optional.Present { value: std.collections.empty_set() }\n  match o {\n    std.optional.Absent => false\n    std.optional.Present { value: seen } => set_contains(seen, k)\n  }\n}\n"
+
+data foreign_record_lib_before: String = "module ms78pai_ala_lib\n\ntype Box<a> { v: a }\n"
+
+data foreign_record_user_before: String = "module ms78pai_ala_user\n\nfn ms78pai_ala_unbox(b: ms78pai_ala_lib.Box<Int>) -> Int {\n  match b {\n    ms78pai_ala_lib.Box { v: k } => k\n  }\n}\n"
+
+data foreign_record_lib_after: String = "module ms78pai_zza_lib\n\ntype Box<a> { v: a }\n"
+
+data foreign_record_user_after: String = "module ms78pai_zzz_user\n\nfn ms78pai_zza_unbox(b: ms78pai_zza_lib.Box<Int>) -> Int {\n  match b {\n    ms78pai_zza_lib.Box { v: k } => k\n  }\n}\n"
+
+data kernel_scalar_match_source: String = "module ms78pai_kernel_bool\n\nfn ms78pai_bool_match(b: Bool) -> Int {\n  match b {\n    true => 1\n    false => 0\n  }\n}\n"
+
+data own_list_lib_source: String = "module ms78pai_own_list\n\ntype List<a> = Nil {} | Cons { head: a, tail: OwnTail<a> }\n\ntype OwnTail<a> = std.types.List<a>\n"
+
+data own_list_user_source: String = "module ms78pai_own_list_user\n\nfn ms78pai_own_head(xs: ms78pai_own_list.List<Int>) -> Int {\n  match xs {\n    ms78pai_own_list.Nil {} => 0\n    ms78pai_own_list.Cons { head: h, tail: _ } => h\n  }\n}\n"
+
+data own_list_monoid_arm_source: String = "module ms78pai_own_list_monoid\n\nfn ms78pai_own_monoid_head(xs: ms78pai_own_list.List<Int>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: h, tail: _ } => h\n  }\n}\n"
+
+fn single_source_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+fn two_module_fixture(lib_path: String, lib_source: String, user_path: String, user_source: String, entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(lib_path, lib_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(user_path, user_source)
+    ],
+    entry
+  )
+}
+
+test data an_alias_of_a_sum_reveals_the_monoid_arms: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(alias_sum_source),
+    "src/ms78pai_alias_sum.rs",
+    ["pub fn ms78pai_alias_total("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data an_alias_of_a_sum_refuses_an_unknown_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(alias_sum_unknown_arm_source),
+    "src/ms78pai_alias_unknown.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "ms78pai_other.Unknown")]
+  )
+
+test data an_alias_of_a_record_reveals_its_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(alias_record_source),
+    "src/ms78pai_alias_rec.rs",
+    ["pub fn ms78pai_alias_field("],
+    ["no field", "compile_error!"]
+  )
+
+test data a_record_alias_with_two_parameters_and_two_fields: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(alias_record_two_fields_source),
+    "src/ms78pai_alias_pair.rs",
+    ["pub fn ms78pai_pair_sum("],
+    ["no field", "compile_error!"]
+  )
+
+test data a_parameterless_alias_of_a_two_parameter_sum_answers_both_arms: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(alias_two_parameter_sum_source),
+    "src/ms78pai_alias_sum2.rs",
+    ["pub fn ms78pai_shape_area("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_bare_generic_alias_use_site_refuses_as_undecided: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(bare_generic_alias_source),
+    "src/ms78pai_bare_generic.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "PatternArmInstantiationUndecided", subject: "std.algebra.Empty")]
+  )
+
+test data a_wildcard_arm_on_an_unsettled_subject_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(bare_generic_alias_wildcard_source),
+    "src/ms78pai_bare_wild.rs",
+    ["pub fn ms78pai_bare_wild_total("],
+    ["compile_error!"]
+  )
+
+test data a_sum_with_an_undecided_payload_matched_by_wildcard_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(undecided_payload_wildcard_source),
+    "src/ms78pai_undecided_wild.rs",
+    ["pub fn ms78pai_holder_wild("],
+    ["compile_error!"]
+  )
+
+test data a_sum_with_an_undecided_payload_taken_apart_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(undecided_payload_taken_apart_source),
+    "src/ms78pai_undecided_apart.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "PatternArmInstantiationUndecided", subject: "ms78pai_undecided_apart.Holder")]
+  )
+
+test data an_optional_alias_subject_closes_on_its_arms: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(optional_aliased_subject_source),
+    "src/ms78pai_optional_alias.rs",
+    ["pub fn ms78pai_maybe_count(", "pub fn ms78pai_maybe_tail("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_present_payload_over_an_aliased_list_folds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(present_payload_over_alias_source),
+    "src/ms78pai_present_alias.rs",
+    ["pub fn ms78pai_present_line("],
+    ["compile_error!"]
+  )
+
+test data a_present_payload_over_an_aliased_set_is_searched: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(present_payload_over_set_source),
+    "src/ms78pai_present_set.rs",
+    ["pub fn ms78pai_present_seen("],
+    ["compile_error!"]
+  )
+
+test data a_foreign_generic_record_with_its_qualified_arm_before_the_consumer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    two_module_fixture("ms78pai/ala/lib.dag", foreign_record_lib_before, "ms78pai/ala/user.dag", foreign_record_user_before, "ms78pai/ala/user.dag"),
+    "src/ms78pai_ala_user.rs",
+    ["pub fn ms78pai_ala_unbox("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_foreign_generic_record_with_its_qualified_arm_after_the_consumer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    two_module_fixture("ms78pai/zza/lib.dag", foreign_record_lib_after, "ms78pai/zzz/user.dag", foreign_record_user_after, "ms78pai/zzz/user.dag"),
+    "src/ms78pai_zzz_user.rs",
+    ["pub fn ms78pai_zza_unbox("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_kernel_scalar_match_without_its_home_module_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(kernel_scalar_match_source),
+    "src/ms78pai_kernel_bool.rs",
+    ["pub fn ms78pai_bool_match("],
+    ["could not instantiate arm", "compile_error!"]
+  )
+
+test data an_own_type_named_list_keeps_its_own_arms: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    two_module_fixture("ms78pai/own/list.dag", own_list_lib_source, "ms78pai/own/list_user.dag", own_list_user_source, "ms78pai/own/list_user.dag"),
+    "src/ms78pai_own_list_user.rs",
+    ["pub fn ms78pai_own_head("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data an_own_type_named_list_refuses_the_monoid_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    two_module_fixture("ms78pai/own/list.dag", own_list_lib_source, "ms78pai/own/list_monoid.dag", own_list_monoid_arm_source, "ms78pai/own/list_monoid.dag"),
+    "src/ms78pai_own_list_monoid.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Empty")]
+  )
+
+data present_set_payload_source: String = "module ms78pai_present_set\n\nfn ms78pai_present_seen(ks: std.types.List<String>) -> Bool {\n  let acc = fold(\n    ks,\n    init: Present { value: empty_set() as std.types.Set<String> },\n    f: (acc, k) => match acc {\n      Absent => none\n      Present { value: seen } =>\n        if set_contains(seen, k) {\n          none\n        } else {\n          Present { value: set_insert(seen, k) }\n        }\n    },\n  )\n  match acc {\n    Absent => false\n    Present { value: _ } => true\n  }\n}\n"
+
+data present_list_payload_source: String = "module ms78pai_present_list\n\ntype Ms78paiRow { n: Int }\n\nfn ms78pai_present_entry(e: ms78pai_present_list.Ms78paiRow) -> Int {\n  e.n\n}\n\nfn ms78pai_present_total(xs: std.types.List<Int>) -> Int {\n  let acc = fold(\n    xs,\n    init: Present { value: [] as std.types.List<ms78pai_present_list.Ms78paiRow> },\n    f: (a, x) => match a {\n      Absent => none\n      Present { value: so_far } => Present { value: list_push(so_far, ms78pai_present_list.Ms78paiRow { n: x }) }\n    },\n  )\n  match acc {\n    Absent => 0\n    Present { value: entries } => fold(entries, init: 0, f: (s, e) => s + ms78pai_present_entry(e: e))\n  }\n}\n"
+
+data present_wrong_element_source: String = "module ms78pai_present_wrong\n\nfn ms78pai_present_wrong_seen(ks: std.types.List<String>) -> Bool {\n  let start: std.types.Set<Int>? = Present { value: empty_set() }\n  let acc = fold(\n    ks,\n    init: start,\n    f: (acc, k) => match acc {\n      Absent => none\n      Present { value: seen } =>\n        if set_contains(seen, k) {\n          none\n        } else {\n          Present { value: set_insert(seen, k) }\n        }\n    },\n  )\n  match acc {\n    Absent => false\n    Present { value: _ } => true\n  }\n}\n"
+
+data present_param_control_source: String = "module ms78pai_present_param\n\ntype Ms78paiEntry { n: Int }\n\nfn ms78pai_present_param_one(e: ms78pai_present_param.Ms78paiEntry) -> Int {\n  e.n\n}\n\nfn ms78pai_present_param_total(xs: std.types.List<Int>, r0: std.types.List<ms78pai_present_param.Ms78paiEntry>) -> Int {\n  let acc = fold(\n    xs,\n    init: Present { value: r0 },\n    f: (a, x) => match a {\n      Absent => none\n      Present { value: so_far } => Present { value: list_push(so_far, ms78pai_present_param.Ms78paiEntry { n: x }) }\n    },\n  )\n  match acc {\n    Absent => 0\n    Present { value: entries } => fold(entries, init: 0, f: (s, e) => s + ms78pai_present_param_one(e: e))\n  }\n}\n"
+
+test data a_set_carried_in_a_present_payload_is_searched: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(present_set_payload_source),
+    "src/ms78pai_present_set.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "RefusedStructuredAtScalar", subject: "")]
+  )
+
+test data a_list_carried_in_a_present_payload_folds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(present_list_payload_source),
+    "src/ms78pai_present_list.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "RefusedProductCoproductHeadMismatch", subject: "")]
+  )
+
+test data a_present_payload_of_the_wrong_element_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(present_wrong_element_source),
+    "src/ms78pai_present_wrong.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "")]
+  )
+
+test data a_present_payload_from_a_parameter_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(present_param_control_source),
+    "src/ms78pai_present_param.rs",
+    ["pub fn ms78pai_present_param_total("],
+    ["compile_error!"]
+  )
