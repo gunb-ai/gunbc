@@ -25,14 +25,14 @@ fn classify_present_bucket(
     )
   } else {
     match observed.jurisdiction {
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         r2_ensure_refuse(
           verdict: std.upsert_decision.UnknownRefused,
           reason: join(["bucket ", desired_name as String, " exists and its jurisdiction was not returned, so it cannot be compared to the declared ", extdeps.cloudflare.r2.r2_jurisdiction_wire(jurisdiction: desired)], ""),
         )
       Present { value: raw } =>
         match extdeps.cloudflare.r2.parse_r2_jurisdiction(raw: raw) {
-          std.upsert_decision.Absent =>
+          std.optional.Absent =>
             r2_ensure_refuse(
               verdict: std.upsert_decision.UnknownRefused,
               reason: join(["bucket ", desired_name as String, " reports jurisdiction ", raw, ", which is not in the published value set"], ""),
@@ -107,7 +107,7 @@ fn r2_ensure_signing_locus(credential: gunbc.cloudflare.r2_origin.OriginCredenti
   }
 }
 
-fn r2_ensure_credentials() -> R2EnsureCredentials uses net: Network {
+fn r2_ensure_credentials() -> R2EnsureCredentials uses net: std.resources.Network {
   match gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing() {
     gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated { company: _, intervention: intervention } =>
       R2EnsureCredentialsRefused { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", intervention.instruction as String) as std.types.NonEmptyStr }
@@ -140,7 +140,7 @@ fn r2_ensure_credentials() -> R2EnsureCredentials uses net: Network {
   }
 }
 
-fn read_r2_bucket(admin: Secret, account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId, bucket_name: std.types.NonEmptyStr) -> extdeps.cloudflare.r2_buckets.R2BucketRead uses net: Network {
+fn read_r2_bucket(admin: Secret, account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId, bucket_name: std.types.NonEmptyStr) -> extdeps.cloudflare.r2_buckets.R2BucketRead uses net: std.resources.Network {
   extdeps.cloudflare.r2_buckets.classify_r2_bucket_get(
     outcome: match extdeps.cloudflare.r2_buckets.cloudflare.R2Buckets.Get(
       auth_token: admin,
@@ -175,7 +175,7 @@ fn apply_r2_bucket_create(
   account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
   observed: std.upsert_decision.UpsertClassification<R2BucketCreatePlan>,
   plan: R2BucketCreatePlan,
-) -> R2PurposeEnsureOutcome uses net: Network {
+) -> R2PurposeEnsureOutcome uses net: std.resources.Network {
   let created = extdeps.cloudflare.r2_buckets.cloudflare.R2Buckets.Create(
     auth_token: admin,
     account_id: account_id as String,
@@ -188,7 +188,7 @@ fn apply_r2_bucket_create(
   )
   let requested = match plan.location_hint {
     Present { value: l } => concat(" (locationHint requested ", concat(extdeps.cloudflare.r2.r2_bucket_location_wire(location: l), ")"))
-    std.upsert_decision.Absent => " (no locationHint)"
+    std.optional.Absent => " (no locationHint)"
   }
   let create_outcome = match created {
     extdeps.transports.rest.RestAnswered { answer: _ } => "create ok"
@@ -238,7 +238,7 @@ fn classify_r2_lifecycle(desired: std.types.List<extdeps.cloudflare.r2_lifecycle
   }
 }
 
-fn read_r2_lifecycle(admin: Secret, account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId, bucket_name: std.types.NonEmptyStr) -> extdeps.cloudflare.r2_lifecycle.R2LifecycleRead uses net: Network {
+fn read_r2_lifecycle(admin: Secret, account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId, bucket_name: std.types.NonEmptyStr) -> extdeps.cloudflare.r2_lifecycle.R2LifecycleRead uses net: std.resources.Network {
   extdeps.cloudflare.r2_lifecycle.r2_lifecycle_read(outcome: match extdeps.cloudflare.r2_lifecycle.cloudflare.R2BucketLifecycle.GetRaw(
     auth_token: admin,
     account_id: account_id as String,
@@ -254,7 +254,7 @@ fn ensure_r2_purpose_lifecycle(
   admin: Secret,
   account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
   bucket_name: std.types.NonEmptyStr,
-) -> R2PurposeEnsureOutcome uses net: Network {
+) -> R2PurposeEnsureOutcome uses net: std.resources.Network {
   let desired = gunbc.cloudflare.r2_origin.bucket_purpose_lifecycle_rules(purpose: purpose)
   let classified = classify_r2_lifecycle(desired: desired, read: read_r2_lifecycle(admin: admin, account_id: account_id, bucket_name: bucket_name))
   let label = concat(gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: purpose), "/lifecycle")
@@ -293,7 +293,7 @@ fn ensure_r2_purpose(
   purpose: gunbc.cloudflare.r2_origin.BucketPurpose,
   admin: Secret,
   account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
-) -> std.types.List<R2PurposeEnsureOutcome> uses net: Network {
+) -> std.types.List<R2PurposeEnsureOutcome> uses net: std.resources.Network {
   let bucket = ensure_r2_purpose_bucket(purpose: purpose, admin: admin, account_id: account_id)
   if gunbc.cloudflare.r2_origin.bucket_purpose_lifecycle_rules(purpose: purpose).length() == 0 || !bucket.held {
     [bucket]
@@ -311,7 +311,7 @@ fn r2_bucket_read_location_text(read: extdeps.cloudflare.r2_buckets.R2BucketRead
     extdeps.cloudflare.r2_buckets.R2BucketPresent { bucket: bucket } =>
       match bucket.location {
         Present { value: raw } => concat("location=", raw)
-        std.upsert_decision.Absent => "location=unreported"
+        std.optional.Absent => "location=unreported"
       }
     extdeps.cloudflare.r2_buckets.R2BucketAbsent => "location=unreported"
     extdeps.cloudflare.r2_buckets.R2AccountNotEntitled => "location=unreported"
@@ -323,14 +323,14 @@ fn ensure_r2_purpose_bucket(
   purpose: gunbc.cloudflare.r2_origin.BucketPurpose,
   admin: Secret,
   account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
-) -> R2PurposeEnsureOutcome uses net: Network {
+) -> R2PurposeEnsureOutcome uses net: std.resources.Network {
   let desired = gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: purpose)
   let name = match desired {
     gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } => Present { value: bucket.bucket_name }
     gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => none
   }
   match name {
-    std.upsert_decision.Absent =>
+    std.optional.Absent =>
       R2PurposeEnsureOutcome {
         line: purpose_line(
           purpose: purpose,
@@ -366,7 +366,7 @@ fn ensure_r2_purpose_bucket(
 
 data r2_bucket_ensure_receipt_path: String = "target/r2-bucket-ensure-receipt.txt"
 
-fn ensure() -> std.process.ProcessExit uses net: Network {
+fn ensure() -> std.process.ProcessExit uses net: std.resources.Network {
   match r2_ensure_credentials() {
     R2EnsureCredentialsRefused { cause: cause } => std.process.exit_failure(reason: cause as String)
     R2EnsureCredentialsReady { account_id: account_id, admin: admin } => {

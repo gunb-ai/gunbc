@@ -402,8 +402,9 @@ fn identical_answers_from_a_different_compiler_image_refuse_the_pairing() {
 #[test]
 fn body_edits_change_some_compiler_answers_and_preserve_others() {
     use std::rc::Rc;
+    use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
     use v1_compiler::v1_compiler_compile::{
-        compile_to_resolved, dag_parse_environment, front_end_sources, FrontendResult, SourceFile,
+        compile_to_resolved, front_end_sources, FrontendResult, SourceFile,
     };
     use v1_compiler::v1_compiler_normalize::normalize_graph;
     use v1_compiler::v1_compiler_tokenize::tokenize_artifact;

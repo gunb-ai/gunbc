@@ -28,6 +28,9 @@ data w_ag_bare: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=
 data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=HostEffectRefused detail=\"NewOwnerOnly\" eval_steps=10 cpu_ms=8"
 data w_bh_fixture_check_refused: String = "//test/claim/b_witness:h UNOBSERVED outcome=FixtureCheckRefused cause=positive_control_not_hermetic detail=\"a completed/emitted/module-count positive control was asked of the measure-armed single-source fold\" eval_steps=146 cpu_ms=3269"
 data w_bh_unknown_word: String = "//test/claim/b_witness:h UNOBSERVED outcome=MadeUpOutcomeKind eval_steps=10 cpu_ms=8"
+data w_stray_unknown_word: String = "//test/claim/c_witness:k UNOBSERVED outcome=FuturePass eval_steps=1 cpu_ms=1"
+data w_never_started_unknown_word: String = "//test/claim/b_witness:h UNOBSERVED outcome=NeverStartedOutcome eval_steps=1 cpu_ms=1"
+data w_bh_cache_namespace_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=CacheNamespaceUnobserved eval_steps=10 cpu_ms=8"
 
 fn w_recorded(labels: std.types.List<String>, status: Int) -> String {
   join(concat(
@@ -42,6 +45,8 @@ fn w_killed_by(labels: std.types.List<String>, signal: Int) -> String {
 
 fn w_ra(status: Int) -> String { w_recorded(labels: ["//test/claim/a_witness:f", "//test/claim/a_witness:g"], status: status) }
 fn w_rb(status: Int) -> String { w_recorded(labels: ["//test/claim/b_witness:h"], status: status) }
+
+fn w_trace_a() -> String { gunbc.compute.restricted_compile_units.restricted_compile_claim_trace_line(labels: ["//test/claim/a_witness:f", "//test/claim/a_witness:g"]) }
 
 fn w_body(lines: std.types.List<String>) -> String {
   join(concat([w_build_output], lines), "\n")
@@ -58,7 +63,7 @@ fn w_is_no_result(o: gunbc.compute.restricted_compile_serve.RestrictedClaimRunOu
   match o {
     std.optional.Absent => false
     std.optional.Present { value: v } => match v {
-      gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _ } => true
+      gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _, output: _ } => true
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunNoResult { exit_status: _, reason: _ } => true
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunDecided { modules: _ } => false
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunCutShort { finished: _, killed: _, not_run: _ } => false
@@ -85,7 +90,7 @@ fn w_decided_words(o: gunbc.compute.restricted_compile_serve.RestrictedClaimRunO
   match o {
     std.optional.Absent => "unread"
     std.optional.Present { value: v } => match v {
-      gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _ } => "ended-without-answer"
+      gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _, output: _ } => "ended-without-answer"
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunNoResult { exit_status: _, reason } => concat("no-result: ", reason)
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunDecided { modules } => w_modules_words(modules: modules)
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunCutShort { finished, killed, not_run } =>
@@ -93,6 +98,20 @@ fn w_decided_words(o: gunbc.compute.restricted_compile_serve.RestrictedClaimRunO
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunCutShortUnread { ending: _, reason } => concat("cut-short-unread: ", reason)
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunRunnerEnded { runner: _ } => "runner-ended"
     }
+  }
+}
+
+fn w_answer_word(c: gunbc.compute.restricted_compile_serve.RestrictedClaimVerdict) -> String {
+  join([c.label, gunbc.target_invocation.claim_route_verdict_word(verdict: c.verdict), match c.outcome { std.optional.Present { value: w } => w  std.optional.Absent => "no-outcome" }], " ")
+}
+
+fn w_answer_words(o: gunbc.compute.restricted_compile_serve.RestrictedClaimRunOutcomes?) -> String {
+  match o {
+    std.optional.Present { value: v } => match v {
+      gunbc.compute.restricted_compile_serve.RestrictedClaimRunDecided { modules } => join(map(modules, m => join(map(m.verdicts, c => w_answer_word(c: c)), "; ")), "; ")
+      _ => "undecided"
+    }
+    std.optional.Absent => "unread"
   }
 }
 
@@ -151,19 +170,112 @@ test fn a_fixture_check_refused_line_is_located_as_unobserved() -> Bool {
   let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_fixture_check_refused, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
   !w_is_no_result(o: o)
     && w_decided_words(o: o) == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
+    && w_answer_words(o: o) == "//test/claim/a_witness:f HELD Pass; //test/claim/a_witness:g HELD Pass; //test/claim/b_witness:h UNOBSERVED FixtureCheckRefused"
 }
 
 test fn an_unknown_outcome_word_is_named_in_the_refusal_with_its_text() -> Bool {
   let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_unknown_word, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
   w_is_no_result(o: o)
     && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: MadeUpOutcomeKind")
-    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "//test/claim/b_witness:h UNOBSERVED outcome=MadeUpOutcomeKind")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: w_bh_unknown_word)
 }
 
 test fn an_unknown_word_beside_a_located_line_for_the_same_label_is_no_result() -> Bool {
   let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_bh_unknown_word, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0")
   w_is_no_result(o: o)
     && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: MadeUpOutcomeKind")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: w_bh_unknown_word)
+}
+
+test fn an_unknown_outcome_word_on_a_stray_label_is_no_result() -> Bool {
+  let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0), w_stray_unknown_word], service_result: "success", exit_code: "exited", exit_status: "0")
+  w_is_no_result(o: o)
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: FuturePass")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: w_stray_unknown_word)
+}
+
+test fn an_unknown_outcome_word_for_a_module_that_never_started_is_no_result() -> Bool {
+  let o = w_outcomes(lines: [w_trace_a(), w_af_held, w_ag_held, w_ra(status: 0), w_never_started_unknown_word], service_result: "timeout", exit_code: "killed", exit_status: "TERM")
+  w_is_no_result(o: o)
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "a module that never started")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: NeverStartedOutcome")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: w_never_started_unknown_word)
+}
+
+test fn an_unknown_word_before_any_module_started_names_the_line_instead_of_answering_nothing() -> Bool {
+  let o = w_outcomes(lines: [w_never_started_unknown_word], service_result: "timeout", exit_code: "killed", exit_status: "TERM")
+  w_is_no_result(o: o)
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "a module that never started")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: NeverStartedOutcome")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: w_never_started_unknown_word)
+}
+
+test fn a_located_line_before_any_module_started_names_the_label_it_answers() -> Bool {
+  let o = w_outcomes(lines: [w_af_held], service_result: "timeout", exit_code: "killed", exit_status: "TERM")
+  w_is_no_result(o: o)
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "a located line answers a module that never started: //test/claim/a_witness:f")
+}
+
+fn w_body_handed_over(service_result: String, exit_code: String, exit_status: String) -> Bool {
+  let line = "   Compiling an-unlisted-dep v0.9.9"
+  match w_outcomes(lines: [line], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    std.optional.Present { value: v } => match v {
+      gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _, output } => output == w_body(lines: [line])
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_body_without_any_verdict_shaped_line_hands_over_its_output() -> Bool {
+  w_body_handed_over(service_result: "signal", exit_code: "killed", exit_status: "KILL")
+}
+
+test fn a_time_grant_stop_before_any_answer_hands_over_the_whole_body() -> Bool {
+  w_body_handed_over(service_result: "timeout", exit_code: "killed", exit_status: "TERM")
+}
+
+test fn an_oom_kill_before_any_answer_hands_over_the_whole_body() -> Bool {
+  w_body_handed_over(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL")
+}
+
+fn w_client_names_the_cut_short_reason(ending: gunbc.compute.restricted_compile_serve.RestrictedUnitEnding, reason: String) -> Bool {
+  let cause = gunbc.compute.restricted_compile_serve.restricted_unit_ended_without_result(ending: ending, reason: std.optional.Present { value: reason })
+  let refused = gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "identity-b", cause: cause }
+  match gunbc.compute.restricted_compile_serve.restricted_compile_claims_document(modules: [gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult {
+    entry: "dag/test/claim/b_witness.dag",
+    result: gunbc.compute.work_provider_local.ProvideFresh { outcome: refused, document: gunbc.compute.work_request.work_outcome_wire_unresolved(o: refused, op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/b_witness.dag" as std.types.FilePath, functions: "h" as std.types.NonEmptyStr, hermetic: false, window: none }), host_record: gunbc.compute.work_provider_local.HostRecordWritten },
+    verdicts: [],
+    consumption: "",
+  }]) {
+    std.optional.Absent => false
+    std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [gunbc.compute.remote_build.RemoteClaimModule { entry: "dag/test/claim/b_witness.dag" as std.types.FilePath, functions: ["h" as std.types.NonEmptyStr] }], text: served) {
+      gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+        std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause: cause_text } } => word == gunbc.compute.work_request.work_refusal_kind_word(r: cause)
+          && std.algebra.string_contains(s: cause_text, pattern: "label //test/claim/b_witness:h answered with unknown outcome word: NeverStartedOutcome")
+          && std.algebra.string_contains(s: cause_text, pattern: w_never_started_unknown_word)
+        _ => false
+      }
+      gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+    }
+  }
+}
+
+test fn the_cut_short_reason_reaches_the_client_inside_the_cause() -> Bool {
+  match gunbc.compute.restricted_compile_serve.restricted_unit_ending_of_markers(service_result: "timeout", exit_code: "killed", exit_status: "TERM") {
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingUnread { reason: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingRead { ending } => match gunbc.compute.restricted_compile_serve.restricted_claim_run_outcomes(members: w_members(), body: w_body(lines: [w_never_started_unknown_word]), ending: ending) {
+      gunbc.compute.restricted_compile_serve.RestrictedClaimRunCutShortUnread { ending: e, reason } => w_client_names_the_cut_short_reason(ending: e, reason: reason)
+      _ => false
+    }
+  }
+}
+
+test fn a_cache_namespace_unobserved_line_is_located_as_unobserved() -> Bool {
+  let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_cache_namespace_unobserved, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
+  !w_is_no_result(o: o)
+    && w_decided_words(o: o) == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
+    && w_answer_words(o: o) == "//test/claim/a_witness:f HELD Pass; //test/claim/a_witness:g HELD Pass; //test/claim/b_witness:h UNOBSERVED CacheNamespaceUnobserved"
 }
 
 test fn an_ordinary_log_line_is_still_ignored() -> Bool {
@@ -192,10 +304,10 @@ fn w_time() -> gunbc.compute.restricted_compile_serve.RestrictedUnitTimeGrant {
 }
 
 fn w_refusal_of(service_result: String, exit_code: String, exit_status: String) -> gunbc.compute.work_request.WorkInfrastructureRefusal? {
-  match w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0)], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+  match w_outcomes(lines: [], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
     std.optional.Present { value: o } => match o {
       gunbc.compute.restricted_compile_serve.RestrictedClaimRunRunnerEnded { runner } => std.optional.Present { value: gunbc.compute.restricted_compile_serve.restricted_compile_runner_ended(runner: runner) }
-      gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending } =>
+      gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending, output: _ } =>
         match w_members() |> first {
           std.optional.Present { value: m } => std.optional.Present { value: gunbc.compute.restricted_compile_serve.restricted_unit_ending_refusal(ending: ending, op: m.op, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), time: w_time(), peak: gunbc.compute.work_request.UnitMemoryPeakUnread { reason: "the fixture supplies no memory reading" }) }
           std.optional.Absent => none
@@ -349,11 +461,11 @@ test fn trace_lines_out_of_order_or_an_answer_from_an_unstarted_module_is_unread
 }
 
 test fn a_kill_before_any_module_or_another_ending_is_not_read_by_module() -> Bool {
-  (match w_oom(lines: []) { std.optional.Present { value: o } => match o { gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _ } => true  _ => false }  std.optional.Absent => false })
+  (match w_oom(lines: []) { std.optional.Present { value: o } => match o { gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _, output: _ } => true  _ => false }  std.optional.Absent => false })
     && match gunbc.compute.restricted_compile_serve.restricted_unit_ending_of_markers(service_result: "signal", exit_code: "killed", exit_status: "KILL") {
       gunbc.compute.restricted_compile_serve.RestrictedUnitEndingUnread { reason: _ } => false
       gunbc.compute.restricted_compile_serve.RestrictedUnitEndingRead { ending } => match gunbc.compute.restricted_compile_serve.restricted_claim_run_outcomes(members: w_three(), body: w_body(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)]), ending: ending) {
-        gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _ } => true
+        gunbc.compute.restricted_compile_serve.RestrictedClaimRunEndedWithoutAnswer { ending: _, output: _ } => true
         _ => false
       }
     }
