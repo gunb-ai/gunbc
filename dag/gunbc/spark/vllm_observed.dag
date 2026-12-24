@@ -242,11 +242,8 @@ fn vllm_models_route_token_count(v: extdeps.languages.json.emit.JsonValue) -> Vl
         extdeps.languages.json.number.JsonNumberOutsideExactFragment { lexeme: _, refusal: why } =>
           ContextLengthOutsideExactFragment { refusal: extdeps.languages.json.number.json_number_fragment_refusal_text(r: why) }
         extdeps.languages.json.number.JsonNumberExact { value: d } =>
-          if d.fraction_digits == 0 {
-            match std.checked_arithmetic.checked_int_to_nat(n: d.units) {
-              std.optional.Present { value: units } => ContextLengthRead { tokens: std.measure.token_count(count: units) }
-              std.optional.Absent => ContextLengthNotWholeCount { units: d.units, fraction_digits: d.fraction_digits }
-            }
+          if d.fraction_digits == 0 && d.units >= 0 {
+            ContextLengthRead { tokens: std.measure.token_count(count: std.checked_arithmetic.nat_magnitude(a: d.units)) }
           } else {
             ContextLengthNotWholeCount { units: d.units, fraction_digits: d.fraction_digits }
           }
