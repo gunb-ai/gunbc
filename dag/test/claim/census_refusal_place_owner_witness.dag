@@ -152,6 +152,13 @@ fn cpo_is_span_not_recorded(at: v2.compiler.native_test_vocabulary.FileRefusalAt
   }
 }
 
+fn cpo_is_other_file(at: v2.compiler.native_test_vocabulary.FileRefusalAt, file: v2.std.node.Symbol) -> Bool {
+  match at {
+    v2.compiler.native_test_vocabulary.FileRefusalAtOtherFile { file: f } => f == file
+    _ => false
+  }
+}
+
 fn cpo_is_other_file_line(at: v2.compiler.native_test_vocabulary.FileRefusalAt, file: v2.std.node.Symbol, line: Int, column: Int) -> Bool {
   match at {
     v2.compiler.native_test_vocabulary.FileRefusalAtOtherFileLine { file: f, line: l, byte_column: c } => f == file && l == line && c.value == column
@@ -171,8 +178,8 @@ test fn owner_range_without_its_file_names_the_file_holds() -> Bool {
   cpo_is_file_not_absorbed(at: cpo_locate(node: cpo_minted(value: 2), path: ^cpo_a_cu, positions: cpo_positions_without_files()), file: ^cpo_a_cu)
 }
 
-test fn in_range_span_never_recorded_names_its_file_holds() -> Bool {
-  cpo_is_span_not_recorded(at: cpo_locate(node: cpo_minted(value: 4), path: ^cpo_a_cu, positions: cpo_positions()), value: 4, file: ^cpo_a_cu)
+test fn unrecorded_span_of_another_files_occurrence_names_that_file_holds() -> Bool {
+  cpo_is_span_not_recorded(at: cpo_locate(node: cpo_minted(value: 11), path: ^cpo_a_cu, positions: cpo_positions()), value: 11, file: ^cpo_b_cu)
 }
 
 test fn pending_cause_no_file_owns_says_unowned_holds() -> Bool {
@@ -234,4 +241,15 @@ test fn projected_claim_from_another_scope_names_it_unowned_holds() -> Bool {
 
 test fn projected_claim_crossing_scopes_names_it_unowned_holds() -> Bool {
   cpo_is_unowned(at: cpo_locate(node: cpo_projected(scope: cpo_scope_b(), cause: 4), path: ^cpo_a_cu, positions: cpo_positions()), value: 4)
+}
+
+test fn foreign_whole_file_names_that_file_holds() -> Bool {
+  cpo_is_other_file(
+    at: cpo_locate_at(
+      at: v2.std.diagnostic.Textual { file: ^cpo_b_cu, extent: v2.std.diagnostic.WholeFile },
+      path: ^cpo_a_cu,
+      positions: cpo_positions()
+    ),
+    file: ^cpo_b_cu
+  )
 }

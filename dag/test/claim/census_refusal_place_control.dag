@@ -95,3 +95,26 @@ test fn minted_node_gives_its_span_to_a_provenance_reader_holds() -> Bool {
       }
   }
 }
+
+fn cpc_locate_extent(extent: v2.std.diagnostic.Extent, file: v2.std.node.Symbol) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
+  v2.compiler.source_root_eval.native_census_locate(
+    at: v2.std.diagnostic.Textual { file: file, extent: extent },
+    path: ^cpo_a_cu,
+    positions: cpc_positions()
+  )
+}
+
+test fn own_file_whole_extent_answers_whole_file_holds() -> Bool {
+  match cpc_locate_extent(extent: v2.std.diagnostic.WholeFile, file: ^cpo_a_cu) {
+    v2.compiler.native_test_vocabulary.FileRefusalAtWholeFile => true
+    _ => false
+  }
+}
+
+test fn own_file_textual_extent_answers_a_line_holds() -> Bool {
+  cpc_is_line(
+    at: cpc_locate_extent(extent: v2.std.diagnostic.ByteRange { start: 4, end: 6 }, file: ^cpo_a_cu),
+    line: 2,
+    column: 1
+  )
+}

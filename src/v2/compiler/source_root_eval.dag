@@ -372,7 +372,6 @@ fn native_file_refusal_textual(file: v2.std.node.Symbol, extent: v2.std.diagnost
 type NativeCensusFileSpans {
   spans: v2.std.provenance.SpanIndex
   lines: v2.std.source_position.SourcePositionIndex
-  scope: std.optional.Optional<std.content_hash.Fnv1a64Structural>
 }
 
 type NativeCensusIdRange {
@@ -436,7 +435,7 @@ fn native_census_positions_absorb_accepted(
   spans: v2.std.provenance.SpanIndex,
   text: String
 ) -> NativeCensusPositionTable {
-  let files = std.algebra.map_insert(m: table.files, key: path, value: NativeCensusFileSpans { spans: spans, lines: v2.std.source_position.source_position_index(text: text), scope: spans.scope })
+  let files = std.algebra.map_insert(m: table.files, key: path, value: NativeCensusFileSpans { spans: spans, lines: v2.std.source_position.source_position_index(text: text) })
   match native_census_id_bounds(spans: spans) {
     std.optional.Absent => NativeCensusPositionTable { owners: table.owners, owner_strides: table.owner_strides, last_owned: table.last_owned, files: files }
     std.optional.Present { value: b } =>
@@ -466,10 +465,9 @@ fn native_census_owner_key(node: v2.std.node.Node) -> std.optional.Optional<std.
 fn native_census_owner_proves_claim(file: NativeCensusFileSpans, node: v2.std.node.Node) -> Bool {
   match node.occurrence_id {
     std.occurrence_identity.OccurrenceProjected { id: _, caused_by: cause } =>
-      match file.scope {
-        std.optional.Present { value: scope } =>
-          std.occurrence_identity.scoped_occurrence_ref_in_scope(occurrence_ref: cause, scope: scope)
+      match v2.std.provenance.node_authored_projected_cause_in_index(cause: cause, index: file.spans) {
         std.optional.Absent => false
+        std.optional.Present { value: _ } => true
       }
     std.occurrence_identity.OccurrenceMinted { id: _ } => true
     std.occurrence_identity.OccurrenceSynthetic => true
@@ -507,17 +505,12 @@ fn native_census_locate(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol, p
 fn native_census_locate_textual(file: v2.std.node.Symbol, extent: v2.std.diagnostic.Extent, path: v2.std.node.Symbol, positions: NativeCensusPositionTable) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
   match std.algebra.map_lookup(positions.files, file) {
     std.optional.Present { value: stored } =>
-      if file == path {
-        native_file_refusal_textual(file: file, extent: extent, path: path, lines: stored.lines)
-      } else {
-        match extent {
-          v2.std.diagnostic.WholeFile => v2.compiler.native_test_vocabulary.FileRefusalAtOtherFile { file: file }
-          v2.std.diagnostic.ByteRange { start: st, end: _ } => {
-            let place = v2.std.source_position.source_line_col_in(index: stored.lines, offset: st)
-            v2.compiler.native_test_vocabulary.FileRefusalAtOtherFileLine { file: file, line: place.line, byte_column: place.byte_column }
-          }
-        }
-      }
+      native_census_owner_located(
+        at: v2.std.diagnostic.Textual { file: file, extent: extent },
+        path: path,
+        owner_path: file,
+        file: stored
+      )
     std.optional.Absent => v2.compiler.native_test_vocabulary.FileRefusalAtFileNotAbsorbed { file: file }
   }
 }
