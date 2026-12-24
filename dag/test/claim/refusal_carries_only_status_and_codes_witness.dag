@@ -89,3 +89,46 @@ test fn actuator_read_back_transport_refusal_drops_cause_text() -> Bool {
   !text.contains("ZQXV7T")
     && text.contains("transport refused (cause withheld on a credential path)")
 }
+
+data credential_refusal_fixture: std.access.AccessRefusal = std.access.AccessRefusal {
+  cause: std.access.AccessPolicyRefused { reason: "the store access policy refused account ZQXV7T" },
+  location: std.access.AccessRefusalLocation { profile: "custody", subject: "fleet", action: "add", object: "credential" },
+}
+
+data undecodable_cause_with_marker: std.types.NonEmptyStr = "expected value at line 1 column 1, near ZQXV7T"
+
+data credential_withheld_text: String = "not sent, the credential was refused before dispatch (cause withheld on a credential path)"
+
+data undecodable_withheld_text: String = "status 500 undecodable (cause withheld on a credential path)"
+
+test fn rest_refusal_text_withholds_undecodable_cause() -> Bool {
+  extdeps.transports.rest.rest_refusal_text(o: extdeps.transports.rest.RestBodyUndecodable { status: 500, cause: undecodable_cause_with_marker }) == undecodable_withheld_text
+}
+
+test fn rest_refusal_text_withholds_credential_cause() -> Bool {
+  extdeps.transports.rest.rest_refusal_text(o: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal_fixture }) == credential_withheld_text
+}
+
+test fn read_back_refusal_withholds_undecodable_cause() -> Bool {
+  gunbc.tools.bmc_onboard.bmc_read_back_refusal_text(refusal: extdeps.transports.rest.RestBodyUndecodable { status: 500, cause: undecodable_cause_with_marker }) == undecodable_withheld_text
+}
+
+test fn read_back_refusal_withholds_credential_cause() -> Bool {
+  gunbc.tools.bmc_onboard.bmc_read_back_refusal_text(refusal: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal_fixture }) == credential_withheld_text
+}
+
+test fn actuator_read_back_refusal_withholds_undecodable_cause() -> Bool {
+  gunbc.secret_provision_actuator.read_back_refusal_text(refusal: extdeps.transports.rest.RestBodyUndecodable { status: 500, cause: undecodable_cause_with_marker }) == undecodable_withheld_text
+}
+
+test fn actuator_read_back_refusal_withholds_credential_cause() -> Bool {
+  gunbc.secret_provision_actuator.read_back_refusal_text(refusal: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal_fixture }) == credential_withheld_text
+}
+
+test fn add_version_refusal_of_undecodable_keeps_unknown_and_withholds_cause() -> Bool {
+  gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestBodyUndecodable { status: 500, cause: undecodable_cause_with_marker }) == concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", undecodable_withheld_text)
+}
+
+test fn add_version_credential_refusal_says_not_sent_without_unknown() -> Bool {
+  gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal_fixture }) == concat("store: AddVersion was not sent and nothing was sent to the BMC: ", credential_withheld_text)
+}

@@ -101,16 +101,16 @@ fn bmc_call_failure_reason(outcome: BmcAuthenticatedCall, rejected_prefix: Strin
 
 type BmcReadbackTarget
   = BmcReadbackAddressed { identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity, version: std.types.NonEmptyStr }
-  | BmcReadbackUnaddressable { supplied: String }
+  | BmcReadbackUnaddressable
 
 fn bmc_readback_target(stored_name: String) -> BmcReadbackTarget {
   match extdeps.cloud.gcp.secret_manager.decode_sm_resolved_version_identity_wire(name: stored_name) {
     extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecodeRefused { cause: _ } =>
-      BmcReadbackUnaddressable { supplied: stored_name }
+      BmcReadbackUnaddressable
     extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentityDecoded { identity: identity } =>
       match extdeps.cloud.gcp.secret_manager.sm_resolved_version_id(identity: identity) {
-        extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: supplied } =>
-          BmcReadbackUnaddressable { supplied: supplied }
+        extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: _ } =>
+          BmcReadbackUnaddressable
         extdeps.cloud.gcp.secret_manager.SmVersionIdProjected { version: v } =>
           BmcReadbackAddressed { identity: identity, version: v }
       }
@@ -148,6 +148,8 @@ fn bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestRefusal) 
       } else {
         concat("store: Secret Manager refused to add the credential version; nothing was sent to the BMC: ", extdeps.cloud.gcp.error_info.gcp_safe_status_and_codes(status: status, body: body))
       }
+    extdeps.transports.rest.RestCredentialRefused { refusal: _ } =>
+      concat("store: AddVersion was not sent and nothing was sent to the BMC: ", extdeps.transports.rest.rest_refusal_text(o: refusal))
     _ => concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", extdeps.transports.rest.rest_refusal_text(o: refusal))
   }
 }
@@ -173,8 +175,8 @@ fn bmc_store_credential_verified(secret_id: std.types.NonEmptyStr, token: Secret
           return BmcCustodyRefused { reason: bmc_add_version_refusal_reason(refusal: refusal) }
         extdeps.transports.rest.RestAnswered { answer: stored } =>
           match bmc_readback_target(stored_name: stored.name as String) {
-            BmcReadbackUnaddressable { supplied: supplied } =>
-              return BmcCustodyRefused { reason: concat("store: AddVersion returned a name this run cannot address a read-back against: ", supplied) }
+            BmcReadbackUnaddressable =>
+              return BmcCustodyRefused { reason: "store: AddVersion returned a name this run cannot address a read-back against; the name is not shown" }
             BmcReadbackAddressed { identity: stored_identity, version: stored_version } =>
               match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.AccessVersion(
                 access_token: token,
