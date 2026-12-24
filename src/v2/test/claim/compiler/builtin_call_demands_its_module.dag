@@ -34,6 +34,24 @@ data bcd_local_named_count: String =
 data bcd_plain: String =
   "module v2.test.subject\n\nfn subject(a: Bool) -> Bool {\n  a\n}\n"
 
+data bcd_to_string_in_value_position: String =
+  "module v2.test.subject\n\nfn apply_it(f: fn(Int) -> String, a: Int) -> String {\n  f(a)\n}\n\nfn subject(a: Int) -> String {\n  apply_it(to_string, a)\n}\n"
+
+data bcd_unknown_call_head: String =
+  "module v2.test.subject\n\nfn subject(s: String) -> String {\n  brnad(s)\n}\n"
+
+data bcd_peer_declares_unknown: String =
+  "module v2.bcd.peer_brnad\n\nfn brnad(s: String) -> String {\n  s\n}\n"
+
+data bcd_brand_in_where_clause: String =
+  "module v2.test.subject\n\nfn subject(s: String) -> String {\n  s\n}\n\ntype Branded = String where brand(\"Branded\")\n"
+
+data bcd_contract_head_in_where_clause: String =
+  "module v2.test.subject\n\nfn subject(s: String) -> String {\n  s\n}\n\ntype Branded = String where replace(\"Branded\")\n"
+
+data bcd_primitives_declared: String =
+  "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n}\n\ndata replace_contract: PrimitiveContract = {\n  name: \"replace\"\n  work: \"none\"\n  output_size: \"1\"\n}\n"
+
 
 fn bcd_demands(content: String) -> std.types.List<v2.compiler.builtin_call_demand.BuiltinDemand> {
   match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
@@ -237,8 +255,20 @@ test fn a_let_named_like_a_builtin_demands_nothing() -> Bool {
   bcd_owes_nothing(content: bcd_let_named_concat)
 }
 
-test fn a_builtin_head_in_value_position_demands_nothing() -> Bool {
-  bcd_owes_nothing(content: bcd_replace_in_value_position)
+test fn a_head_used_as_a_value_owes_its_module_like_a_call() -> Bool {
+  bcd_owes(
+    content: bcd_replace_in_value_position,
+    module: bcd_primitives_module(),
+    declaration: concat(bcd_primitives_module(), ".replace_contract")
+  )
+}
+
+test fn a_second_head_used_as_a_value_owes_its_module_by_the_same_rule() -> Bool {
+  bcd_owes(
+    content: bcd_to_string_in_value_position,
+    module: bcd_primitives_module(),
+    declaration: concat(bcd_primitives_module(), ".to_string_contract")
+  )
 }
 
 test fn a_function_declared_under_a_builtin_name_demands_nothing() -> Bool {
@@ -327,4 +357,32 @@ test fn a_head_the_roster_does_not_own_still_binds_to_its_contract_row() -> Bool
     std.optional.Present { value: fatal } => fatal.reason != ^resolve_reason_unbound_symbol
     std.optional.Absent => true
   }
+}
+
+test fn a_head_with_no_contract_row_owes_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_unknown_call_head)
+}
+
+test fn an_unknown_call_head_is_refused_by_its_own_name() -> Bool {
+  match bcd_fatal(subject: bcd_unknown_call_head, peer_rows: bcd_primitives_declared) {
+    std.optional.Present { value: fatal } => fatal.reason == ^resolve_reason_unbound_symbol
+    std.optional.Absent => false
+  }
+}
+
+test fn an_unknown_call_head_owes_nothing_when_another_module_declares_that_name() -> Bool {
+  bcd_owes_nothing(content: bcd_unknown_call_head)
+    && match bcd_fatal(subject: bcd_unknown_call_head, peer_rows: bcd_peer_declares_unknown) {
+         std.optional.Present { value: fatal } => fatal.reason == ^resolve_reason_unbound_symbol
+         std.optional.Absent => false
+       }
+}
+
+test fn a_where_predicate_owes_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_brand_in_where_clause)
+}
+
+test fn a_contract_head_written_as_a_where_predicate_owes_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_contract_head_in_where_clause)
+    && bcd_owes(content: bcd_replace_call, module: bcd_primitives_module(), declaration: concat(bcd_primitives_module(), ".replace_contract"))
 }
