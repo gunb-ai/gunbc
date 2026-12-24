@@ -59,17 +59,6 @@ fn inh_is_hex40(value: String) -> Bool {
   sh_ok(script: "test \"$(printf '%s' \"$1\" | wc -c)\" -eq 40", arg: value)
 }
 
-fn inh_reason_probe(reason: String) -> Bool {
-  match gunbc.command_runner.run_shell_command_capture(
-    command: extdeps.posix.sh_invocation.posix_sh_program_command(script: concat("set -- '", concat(reason, "'; exit 127"))),
-    transport: extdeps.exec.command.LocalExec,
-  ) {
-    ProcessOutputPresent { text: _ } => false
-    ProcessRefused { exit_code: _, stderr: _ } => false
-    _ => false
-  }
-}
-
 fn isolated_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
     deployment: gunbc.deployment_risk.deployment_id(name: "leaf-b-inhabitance" as std.types.NonEmptyStr),
@@ -242,7 +231,7 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
       ExitSuccess => "SUCCESS"
       ExitFailure { code: _, reason: reason } => reason as String
     }
-    let first_leg_ran = (std.algebra.string_contains(s: leg1_reason, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: leg1_reason))
+    let first_leg_ran = (std.algebra.string_contains(s: leg1_reason, pattern: "restart of the serve unit was refused"))
       && readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_a
       && sibling_says(serve_binary: serve_binary, revision: head_a_str, digest: digest_a)
     let plan_b = plan_for(base_root: root, serving: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
@@ -250,7 +239,7 @@ test fn the_production_installed_leg_delivers_second_pair_forward_and_the_launch
       ExitSuccess => "SUCCESS"
       ExitFailure { code: _, reason: reason } => reason as String
     }
-    let second_leg_ran = std.algebra.string_contains(s: leg2_reason, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: leg2_reason)
+    let second_leg_ran = std.algebra.string_contains(s: leg2_reason, pattern: "restart of the serve unit was refused")
     let receipt_names_b = sibling_says(serve_binary: serve_binary, revision: head_b_str, digest: digest_b)
     let selector_moved_forward = readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_b
     let member_b_is_pack = digest_b != "" && sha256_first(path: join([locus_b, "/gunbc"], "")) == digest_b
@@ -304,7 +293,7 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
       ExitSuccess => "SUCCESS"
       ExitFailure { code: _, reason: reason } => reason as String
     }
-    let first_leg_ran = (std.algebra.string_contains(s: f5leg1_reason, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: f5leg1_reason))
+    let first_leg_ran = (std.algebra.string_contains(s: f5leg1_reason, pattern: "restart of the serve unit was refused"))
       && readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_a
     let plan_b = plan_for(base_root: root, serving: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: head_a }, head: head_b, pack: pack_b, digest: digest_b)
     let staging_planted = sh_ok(script: concat("ln -s \"", concat(locus_b, concat("\" \"", concat(gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: root), "\"")))), arg: root)
@@ -315,7 +304,6 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
         (std.algebra.string_contains(s: reason as String, pattern: "the selector rename was refused")
           && std.algebra.string_contains(s: reason as String, pattern: "selector was not moved")
           && std.algebra.string_contains(s: reason as String, pattern: "no rollback"))
-          || inh_reason_probe(reason: reason as String)
       ExitSuccess => false
     }
     let unlocked = sh_ok(script: "chmod 0755 \"$1/serving\"", arg: root)
@@ -326,7 +314,7 @@ test fn a_refused_selector_rename_converges_forward_on_the_next_tick_without_rol
     }
     let retry_leg = gunbc.live_deploy.release_pair_deliver_cli.release_pair_deliver_installed_leg(base_root: root, serve_unit: inh_serve_unit() as String, repo_root: repo, instance: isolated_instance(root: root), plan: plan_b)
     let retry_ran_forward = match retry_leg {
-      ExitFailure { code: _, reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "restart of the serve unit was refused") || inh_reason_probe(reason: reason as String)
+      ExitFailure { code: _, reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "restart of the serve unit was refused")
       ExitSuccess => false
     }
     let selector_converged = readlink_of(path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_path(base_root: root)) == locus_b
