@@ -538,8 +538,8 @@ fn org_runner_route_on_executor(gh_absence: gunbc.host.host_cli_dependency.HostC
 
 fn organization_runner_read_route() -> OrgRunnerRouteAdmission {
   let gh_absence = gunbc.host.host_cli_dependency.first_absent_gh_cli_operation_host_cli_dependency()
-  let admin_token = shell.Env.Get(name: gunbc.fleet.org_actions_inspection.org_admin_token_env_name).value
-  let gh_token = shell.Env.Get(name: gh_token_env_name).value
+  let admin_token = extdeps.shell.shell.Env.Get(name: gunbc.fleet.org_actions_inspection.org_admin_token_env_name).value
+  let gh_token = extdeps.shell.shell.Env.Get(name: gh_token_env_name).value
   org_runner_route_on_executor(
     gh_absence: gh_absence,
     bindings: org_runner_route_from_bindings(
@@ -827,7 +827,7 @@ fn parse_runner_id_probes(raw: String) -> RunnerIdProbeParse {
 }
 
 fn runner_id_probe_request() -> RunnerIdProbeParse {
-  match shell.Env.Get(name: runner_id_probes_env_name).value {
+  match extdeps.shell.shell.Env.Get(name: runner_id_probes_env_name).value {
     Absent => RunnerIdProbesParsed { ids: [] }
     Present { value: raw } => parse_runner_id_probes(raw: raw)
   }
@@ -910,7 +910,7 @@ fn organization_runner_roster_observe_wet() -> std.process.ProcessExit {
   match runner_id_probe_request() {
     RunnerIdProbesUnparsable { tokens } =>
       std.process.exit_failure(reason: concat("OrgRunnerIdProbesUnparsable: runner_ids carries tokens that are not non-negative integer ids: ", join(tokens, ",")))
-    RunnerIdProbesParsed { ids } => match roster_page_size_from(raw: shell.Env.Get(name: roster_page_size_env_name).value) {
+    RunnerIdProbesParsed { ids } => match roster_page_size_from(raw: extdeps.shell.shell.Env.Get(name: roster_page_size_env_name).value) {
       RosterPageSizeRefused { reason } => std.process.exit_failure(reason: concat("OrgRunnerRosterPageSizeRefused: ", reason as String))
       RosterPageSizeRequested { size } => organization_runner_roster_observe_with_probes(runner_ids: ids, page_size: size)
     }

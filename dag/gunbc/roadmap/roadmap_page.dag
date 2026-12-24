@@ -1230,6 +1230,7 @@ fn issue_event_payload(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope
     Blocked { reason } => join(["blocked: ", reason as String], "")
     HandedBack { reason } => join(["handed back: ", reason as String], "")
     Retired { reason } => join(["retired: ", reason as String], "")
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action, payload: _ } => action as String
     ReceiptReferenced { obligation, address, verdict } =>
       join(["receipt ", obligation as String, " at ", address as String, ": ", verdict as String], "")
     RedTreeRecorded { observation } => match observation {
@@ -1372,7 +1373,7 @@ type IssueStreamEntry
 
 fn issue_stream_entries(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> List<IssueStreamEntry> {
   let comments = map(gunbc.roadmap.roadmap_event_log.roadmap_issue_comments(envs: envs), c => StreamComment { comment: c })
-  let publications = map(filter(envs, e => match e.event.kind { gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: _, claim: _, outcome: _ } => true  Claimed { assignee: _, return_to: _ } => false  Released => false  Progress { note: _ } => false  Blocked { reason: _ } => false  HandedBack { reason: _ } => false  Retired { reason: _ } => false  gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => false  gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false  ReceiptReferenced { obligation: _, address: _, verdict: _ } => false  RedTreeRecorded { observation: _ } => false  PullRequestMergedEvent { merge: _ } => false  CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false  CommentEdited { comment: _, body: _ } => false  CommentDeleted { comment: _ } => false }), e => StreamPublication { env: e })
+  let publications = map(filter(envs, e => match e.event.kind { gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: _, claim: _, outcome: _ } => true  Claimed { assignee: _, return_to: _ } => false  Released => false  Progress { note: _ } => false  Blocked { reason: _ } => false  HandedBack { reason: _ } => false  Retired { reason: _ } => false  gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => false  gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => false  PieceTransition { action: _, payload: _ } => false ReceiptReferenced { obligation: _, address: _, verdict: _ } => false  RedTreeRecorded { observation: _ } => false  PullRequestMergedEvent { merge: _ } => false  CommentCreated { comment: _, body: _, visibility: _, parent_comment: _ } => false  CommentEdited { comment: _, body: _ } => false  CommentDeleted { comment: _ } => false }), e => StreamPublication { env: e })
   issue_entries_sort_ascending(concat(comments, publications))
 }
 
@@ -1460,6 +1461,8 @@ fn issue_publication_entry_row_node(node_id: String, envs: List<gunbc.roadmap.ro
     HandedBack { reason: _ } =>
       gunbc.site.markup.el_class("div", "issue-comment-body", [ gunbc.site.markup.txt("") ])
     Retired { reason: _ } =>
+      gunbc.site.markup.el_class("div", "issue-comment-body", [ gunbc.site.markup.txt("") ])
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } =>
       gunbc.site.markup.el_class("div", "issue-comment-body", [ gunbc.site.markup.txt("") ])
     ReceiptReferenced { obligation: _, address: _, verdict: _ } =>
       gunbc.site.markup.el_class("div", "issue-comment-body", [ gunbc.site.markup.txt("") ])
