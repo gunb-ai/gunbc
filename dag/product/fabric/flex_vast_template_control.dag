@@ -15,7 +15,7 @@ type FlexTemplateListing
   = FlexTemplateListed { rows: std.types.List<extdeps.cloud.vast_ai.VastAiTemplateRow> }
   | FlexTemplateListRefused { cause: String }
 
-fn flex_template_list(api_key: Secret, filter: String) -> FlexTemplateListing uses net: Network {
+fn flex_template_list(api_key: Secret, filter: String) -> FlexTemplateListing uses net: std.resources.Network {
   match extdeps.cloud.vast_ai.vast_ai.Templates.Search(api_key: api_key, select_filters: filter, select_cols: "[\"*\"]") {
     extdeps.transports.rest.RestAnswered { answer: a } => FlexTemplateListed { rows: a.templates }
     extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: status, body: _ } } =>
@@ -29,7 +29,7 @@ fn flex_template_list(api_key: Secret, filter: String) -> FlexTemplateListing us
   }
 }
 
-fn flex_template_create(api_key: Secret, spec: product.fabric.flex_vast_template.FlexTemplateSpec) -> String uses net: Network {
+fn flex_template_create(api_key: Secret, spec: product.fabric.flex_vast_template.FlexTemplateSpec) -> String uses net: std.resources.Network {
   match product.fabric.flex_vast_template.flex_vast_template_env_standing(env: product.fabric.flex_vast_template.flex_template_env(spec: spec)) {
     product.fabric.flex_vast_template.FlexTemplateEnvOverBound { chars: chars, max: max } =>
       join(["REFUSED: the template env is ", std.integer.int_to_decimal_string(value: chars), " characters; Vast caps it at ", std.integer.int_to_decimal_string(value: max)], "")
@@ -88,7 +88,7 @@ fn flex_template_outcome_line(outcome: FlexTemplateOutcome) -> String {
   }
 }
 
-fn flex_template_run(api_key: Secret) -> std.process.ProcessExit uses net: Network {
+fn flex_template_run(api_key: Secret) -> std.process.ProcessExit uses net: std.resources.Network {
   let spec = product.fabric.flex_vast_template.flex_vast_template_spec
   let first = flex_template_list(api_key: api_key, filter: flex_template_name_filter(name: spec.name))
   match first {
@@ -117,7 +117,7 @@ fn flex_template_run(api_key: Secret) -> std.process.ProcessExit uses net: Netwo
   }
 }
 
-fn ensure() -> std.process.ProcessExit uses net: Network {
+fn ensure() -> std.process.ProcessExit uses net: std.resources.Network {
   match gunbc.fleet.flex_pass_run.flex_vast_key() {
     gunbc.fleet.flex_pass_run.FlexVastKeyRefused { cause: cause } => std.process.exit_failure(reason: cause as String)
     gunbc.fleet.flex_pass_run.FlexVastKeyReady { key: key, resolved_version: _ } => flex_template_run(api_key: key)

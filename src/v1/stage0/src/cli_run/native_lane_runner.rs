@@ -899,8 +899,20 @@ fn prepare_emitted_compiler_for_entry(
     );
     // An entry with a complete, still-current read set can try its product
     // before resolving. Missing evidence and all fresh runs use the cold route.
+    let build_location = super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+    std::fs::create_dir_all(&build_location).map_err(|e| {
+        PreparationRefusal::from(format!(
+            "V2-NATIVE REFUSAL cause=BuildLocationUnprepared — {build_location:?}: {e}"
+        ))
+    })?;
     let early = store.as_ref().and_then(|root| {
-        super::native_product_cache::probe_entry(root, &workspace, source_roots, entry)
+        super::native_product_cache::probe_entry(
+            root,
+            &workspace,
+            &build_location,
+            source_roots,
+            entry,
+        )
     });
     let prepare = || {
         let resolve =
@@ -919,8 +931,13 @@ fn prepare_emitted_compiler_for_entry(
         let key = store
             .as_ref()
             .map(|_| {
-                super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                    .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
+                super::native_product_cache::derive_key(
+                    &prepared.sources,
+                    entry,
+                    &workspace,
+                    &build_location,
+                )
+                .map_err(|cause| format!("V2-NATIVE REFUSAL cause={cause}"))
             })
             .transpose()?;
         let inputs = match (&store, &key, reads) {
@@ -1435,9 +1452,14 @@ fn prepare_emitted_compiler_for_entry(
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "unset(GITHUB_SHA absent: an operator-local run)".to_string());
-        let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
+        let build_location =
+            super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+        let toolchain =
+            super::emitted_closure_compile_host::toolchain_axis_for_key(&build_location)?;
         let build_configuration =
-            super::emitted_closure_compile_host::probe_build_configuration_for_key();
+            super::emitted_closure_compile_host::probe_build_configuration_for_key(
+                &build_location,
+            )?;
         eprintln!(
             "v2-native-route: FRESH PRODUCT RECEIPT entry={entry} realization=fresh \
              source_tree={source_tree} closure_identity={closure_identity} \
@@ -7032,9 +7054,24 @@ mod native_served_fixture {
             Ok(prepared) => prepared,
             Err(_) => panic!("seed preparation"),
         };
-        let key =
-            super::super::native_product_cache::derive_key(&prepared.sources, entry, &workspace)
-                .expect("seed key");
+        let probe_base = std::env::temp_dir().join(format!(
+            "native_served_probe_{}_{}",
+            std::process::id(),
+            entry.replace('/', "_")
+        ));
+        let probe_root =
+            super::super::emitted_closure_compile_host::create_private_probe_root(&probe_base)
+                .expect("seed probe root");
+        let build_location =
+            super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
+        std::fs::create_dir_all(&build_location).expect("seed build location");
+        let key = super::super::native_product_cache::derive_key(
+            &prepared.sources,
+            entry,
+            &workspace,
+            &build_location,
+        )
+        .expect("seed key");
         let inputs = super::super::native_product_cache::capture_entry_inputs(
             &root, &workspace, roots, entry, &key, &prepared, &reads,
         )
@@ -7096,9 +7133,14 @@ mod native_served_fixture {
         };
         super::super::native_product_cache::commit(&root, &key, &product_binary, &manifest)
             .expect("seed commit");
-        let early =
-            super::super::native_product_cache::probe_entry(&root, &workspace, roots, entry)
-                .expect("the seeded product is eligible before acquisition");
+        let early = super::super::native_product_cache::probe_entry(
+            &root,
+            &workspace,
+            &build_location,
+            roots,
+            entry,
+        )
+        .expect("the seeded product is eligible before acquisition");
         assert_eq!(early.key.digest, key.digest);
         SeedProduct {
             store,
