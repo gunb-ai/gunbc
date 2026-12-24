@@ -357,7 +357,82 @@ fn constructor_declaration_for_admission(
   }
 }
 
-fn census_qualified_return_type(type_env: v1.compiler.infer_env.TypeEnv, owner_module_path: String, node: v1.std.core.Node, raw_return: v1.std.core.Node) -> v1.std.core.Node {
+fn stamp_child_type_uses(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, tp_names: List<String>) -> List<v1.std.core.Node> {
+  n.children |> map(c => stamp_borrowed_return_use(n: c, env: env, tp_names: tp_names))
+}
+
+fn stamp_param_type_uses(p: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, tp_names: List<String>) -> v1.std.core.Node {
+  v1.compiler.infer_env.node_with_children(n: p, children: match p.children |> first {
+    Present { value: head } => std.algebra.list_append(left: [stamp_borrowed_return_use(n: head, env: env, tp_names: tp_names)], right: p.children |> skip(1))
+    Absent => []
+  })
+}
+
+fn stamp_callable_node(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, tp_names: List<String>) -> v1.std.core.Node {
+  let stamped_params = n.params |> map(p => stamp_param_type_uses(p: p, env: env, tp_names: tp_names))
+  let stamped_result = match n.inferred {
+    Present { value: v1.std.core.Resolved { node: ret } } => Present { value: v1.std.core.Resolved { node: stamp_borrowed_return_use(n: ret, env: env, tp_names: tp_names) } }
+    _ => n.inferred
+  }
+  let stamped_annotation = match n.type_annotation {
+    Present { value: ta } => Present { value: stamp_borrowed_return_use(n: ta, env: env, tp_names: tp_names) }
+    Absent => none
+  }
+  v1.std.core.Node {
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
+    children: stamp_child_type_uses(n: n, env: env, tp_names: tp_names), connective: n.connective, params: stamped_params,
+    inferred: stamped_result, return_cardinality: n.return_cardinality, uses: n.uses,
+    body: n.body, transport: n.transport, properties: n.properties,
+    type_annotation: stamped_annotation, is_self_recursive: n.is_self_recursive,
+    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
+    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+  }
+}
+
+fn stamp_borrowed_return_use(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, tp_names: List<String>) -> v1.std.core.Node {
+  let authored = v1.std.core.authored_name_at(source_indices: env.source_indices, node: n)
+  let is_leaf = (n.children |> count) == 0 && n.connective == v1.std.core.NoConnective && (n.params |> count) == 0
+  if is_leaf && (tp_names |> any(tp => tp == authored)) {
+    n
+  } else if n.connective == v1.std.core.Arrow {
+    stamp_callable_node(n: n, env: env, tp_names: tp_names)
+  } else if n.connective != v1.std.core.NoConnective {
+    n
+  } else {
+    let head = v1.compiler.infer_resolve.reference_with_declaration(n: n, env: env)
+    v1.compiler.infer_env.node_with_children(n: head, children: stamp_child_type_uses(n: head, env: env, tp_names: tp_names))
+  }
+}
+
+fn borrowed_return_type_in_env(env: v1.compiler.infer_env.TypeEnv, owner_module_path: String, raw_return: v1.std.core.Node, tp_names: List<String>) -> v1.std.core.Node {
+  let r = v1.compiler.infer_resolve.resolve_node(n: raw_return, env: env, module_name: owner_module_path)
+  if !(r.diagnostics |> any(d => v1.std.core.is_error_diagnostic(d: d.diagnostic))) {
+    let preserved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
+      identity: raw_return,
+      structural: r.resolved,
+      brand_name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: raw_return),
+      source_indices: env.source_indices,
+      env: env
+    )
+    let by_ref = stamp_borrowed_return_use(n: preserved, env: env, tp_names: tp_names)
+    match by_ref.declaration {
+      Present { value: _ } => by_ref
+      Absent =>
+        match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: r.resolved, source_indices: env.source_indices, env: env) {
+          Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: by_ref, declaration: d)
+          Absent =>
+            match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: raw_return, source_indices: env.source_indices, env: env) {
+              Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: by_ref, declaration: d)
+              Absent => by_ref
+            }
+        }
+    }
+  } else {
+    v1.std.core.error_type
+  }
+}
+
+fn borrowed_return_type_in_owner_env(type_env: v1.compiler.infer_env.TypeEnv, owner_module_path: String, node: v1.std.core.Node, raw_return: v1.std.core.Node) -> v1.std.core.Node {
   let tp_names = v1.compiler.infer_resolve.fn_type_param_names(item: node, source_indices: type_env.source_indices)
   let env = v1.compiler.infer_env.census_declaration_type_env(
     census: type_env.symbol_index,
@@ -365,33 +440,11 @@ fn census_qualified_return_type(type_env: v1.compiler.infer_env.TypeEnv, owner_m
     tp_names: tp_names,
     source_indices: type_env.source_indices
   )
-  let r = v1.compiler.infer_resolve.resolve_node(n: raw_return, env: env, module_name: owner_module_path)
-  if !(r.diagnostics |> any(d => v1.std.core.is_error_diagnostic(d: d.diagnostic))) {
-    let preserved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
-      identity: raw_return,
-      structural: r.resolved,
-      brand_name: v1.std.core.authored_name_at(source_indices: type_env.source_indices, node: raw_return),
-      source_indices: type_env.source_indices,
-      env: env
-    )
-    let typed = match preserved.declaration {
-      Present { value: _ } => preserved
-      Absent =>
-        match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: r.resolved, source_indices: type_env.source_indices, env: env) {
-          Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: preserved, declaration: d)
-          Absent =>
-            match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: raw_return, source_indices: type_env.source_indices, env: env) {
-              Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: preserved, declaration: d)
-              Absent => preserved
-            }
-        }
-    }
-    typed
-  } else if v1.compiler.infer_env.qualified_all_but_last(name: v1.std.core.authored_name_at(source_indices: type_env.source_indices, node: raw_return)) != "" {
-    v1.std.core.error_type
-  } else {
-    raw_return
-  }
+  borrowed_return_type_in_env(env: env, owner_module_path: owner_module_path, raw_return: raw_return, tp_names: tp_names)
+}
+
+fn census_qualified_return_type(type_env: v1.compiler.infer_env.TypeEnv, owner_module_path: String, node: v1.std.core.Node, raw_return: v1.std.core.Node) -> v1.std.core.Node {
+  borrowed_return_type_in_owner_env(type_env: type_env, owner_module_path: owner_module_path, node: node, raw_return: raw_return)
 }
 
 fn callable_candidate_from_declaration(type_env: v1.compiler.infer_env.TypeEnv, name: String, owner_module_path: String, node: v1.std.core.Node) -> v1.compiler.infer_sigs.CallableCandidate {
@@ -456,7 +509,7 @@ fn census_declaration_bound_formals(type_env: v1.compiler.infer_env.TypeEnv, own
     |> filter(p => !(tp_names |> any(tp => tp == v1.std.core.param_node_name_at(n: p, source_indices: type_env.source_indices))))
     |> map(p => {
       let declared_type = nullary_owner_import_stamp(
-        n: v1.compiler.infer_resolve.reference_with_declaration(n: v1.std.core.param_node_type_expr(n: p), env: declaration_env),
+        n: stamp_borrowed_return_use(n: v1.std.core.param_node_type_expr(n: p), env: declaration_env, tp_names: tp_names),
         owner_module_path: owner_module_path,
         census: type_env.symbol_index,
         source_indices: type_env.source_indices)
@@ -501,7 +554,6 @@ fn func_sig_from_global_bare(type_env: v1.compiler.infer_env.TypeEnv, name: Stri
       match callable_kind_admits(node: node, admit_data_values: false) && ((node.params |> count) > 0 || node.inferred != none || node.type_annotation != none) {
         false => v1.compiler.infer_sigs.FuncSigUnresolved
         true =>
-        let excluded = v1.compiler.infer_env.borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
         let raw_return = match node.inferred {
           Present { value: v1.std.core.Resolved { node: inferred } } => inferred
           _ => match node.type_annotation {
@@ -519,7 +571,7 @@ fn func_sig_from_global_bare(type_env: v1.compiler.infer_env.TypeEnv, name: Stri
             variant_provenance: empty_map()
           }, declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: bd.owner_module_path, decl_name: v1.std.core.qualified_last_segment(name: name) } }
         } else {
-          let qualified_return = v1.compiler.infer_env.qualify_borrowed_type_names(n: raw_return, owner_module_path: bd.owner_module_path, env: type_env, excluded: excluded, keep_existing_occurrence: false)
+          let qualified_return = borrowed_return_type_in_owner_env(type_env: type_env, owner_module_path: bd.owner_module_path, node: node, raw_return: raw_return)
           v1.compiler.infer_sigs.FuncSigResolved { sig: v1.compiler.infer_sigs.ResolvedFuncSig {
             name: name,
             params: node.params,

@@ -15946,23 +15946,12 @@ fn census_upgrade_sig_binding(binding: v1.compiler.infer_env.TypeBinding, module
     match node.inferred {
       Present { value: v1.std.core.Resolved { node: raw_ret } } =>
         let env = v1.compiler.infer_env.census_declaration_type_env(census: census, module_path: module_path, tp_names: tp_names, source_indices: source_indices)
-        let ret_result = v1.compiler.infer_resolve.resolve_node(n: raw_ret, env: env, module_name: module_path)
-        if (ret_result.diagnostics |> count) == 0 {
-          let preserved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: v1.std.core.authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices, env: env)
-          let branded = match preserved.declaration {
-            Present { value: _ } => preserved
-            Absent =>
-              match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: raw_ret, source_indices: source_indices, env: env) {
-                Present { value: d } => v1.compiler.infer_resolve.node_with_declaration(n: preserved, declaration: d)
-                Absent => preserved
-              }
-          }
-          v1.compiler.infer_env.TypeBinding {
-            name: binding.name,
-            resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: Present { value: v1.std.core.Resolved { node: branded } }),
-            provenance: binding.provenance, alias_rhs: binding.alias_rhs
-          }
-        } else { binding }
+        let stamped = v1.compiler.infer_lookup.borrowed_return_type_in_env(env: env, owner_module_path: module_path, raw_return: raw_ret, tp_names: tp_names)
+        v1.compiler.infer_env.TypeBinding {
+          name: binding.name,
+          resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: Present { value: v1.std.core.Resolved { node: stamped } }),
+          provenance: binding.provenance, alias_rhs: binding.alias_rhs
+        }
       _ => binding
     }
   } else { binding }
@@ -16070,10 +16059,7 @@ fn census_upgrade_type_expr(raw: v1.std.core.Node, env: v1.compiler.infer_env.Ty
     )
     v1.compiler.infer_env.node_with_children(n: raw, children: fields2)
   } else {
-    let r = v1.compiler.infer_resolve.resolve_node(n: raw, env: env, module_name: module_path)
-    if (r.diagnostics |> count) == 0 {
-      v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(identity: raw, structural: r.resolved, brand_name: v1.std.core.authored_name_at(source_indices: source_indices, node: raw), source_indices: source_indices, env: env)
-    } else { raw }
+    v1.compiler.infer_lookup.borrowed_return_type_in_env(env: env, owner_module_path: module_path, raw_return: raw, tp_names: [])
   }
 }
 
