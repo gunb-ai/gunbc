@@ -1666,7 +1666,7 @@ fn recorded_containment(source_roots: &[String], located: &Path) -> bool {
         .to_string_lossy()
         .into_owned();
     let observation = located_dir.to_string_lossy().into_owned();
-    read_set_record_chain_from("contain", &rel, None, Some(&observation));
+    let _ = (&rel, &observation);
     held
 }
 
