@@ -358,6 +358,31 @@ pub fn run_bootstrap_dag_operation_from_running_binary(
     })
 }
 
+/// The word a local-admission line carries for this client. The branch that admits it is keyed on
+/// the module, not the operation, and `gunbc.compute.remote_build_client` hosts the compile
+/// operation, the test operation and the declared-operation rows alike -- so the word cannot be a
+/// constant: it comes from the `operation` operand the client was dispatched with, the one
+/// `remote_build_operator_cli_entry` takes. A test run or a declared row names the command its own
+/// declaration spells (`gunbc.cli_dispatch_surface::gunbc_cli_test_command`); any other operation,
+/// and a dispatch that carried no operation at all, names the route rather than a command nobody
+/// asked for. `main.rs` `RemoteVerb` is what supplies this operand ("test", "compile").
+fn remote_client_command(public_operands: &[(String, String)]) -> String {
+    match public_operands
+        .iter()
+        .find(|(name, _)| name == "operation")
+        .map(|(_, value)| value.as_str())
+    {
+        Some(operation) if operation == "test" => gunbc_cli_test_command(),
+        _ => "remote-build client".to_string(),
+    }
+}
+
+/// One place renders a refused local admission: `<command>: REFUSED: <cause>`. The command is
+/// already complete, so no call site may prefix it with the binary name a second time.
+fn remote_client_refusal_line(command: &str, why: &str) -> String {
+    format!("{command}: REFUSED: {why}")
+}
+
 fn exit_without_teardown(status: i32) -> ! {
     use std::io::Write;
     let _ = std::io::stdout().flush();
@@ -380,10 +405,11 @@ pub fn execute_dag_verb(mut spec: DagVerbSpec<'_>) -> ! {
         std::process::exit(2);
     }
     let _remote_client_slots = if spec.declaration_module == REMOTE_BUILD_CLIENT_MODULE {
-        match admit_remote_client(&gunbc_cli_test_command()) {
+        let command = remote_client_command(&spec.public_operands);
+        match admit_remote_client(&command) {
             Ok(slots) => slots,
             Err(why) => {
-                eprintln!("gunbc {}: REFUSED: {why}", gunbc_cli_test_command());
+                eprintln!("{}", remote_client_refusal_line(&command, &why));
                 std::process::exit(2);
             }
         }
@@ -1066,5 +1092,39 @@ mod tests {
             &|n: &str| (n == "GITHUB_ACTIONS").then(|| "true".to_string())
         ));
         assert!(!exempt(&|_: &str| None));
+    }
+
+    /// The command a person was told to run appears in its own refusal exactly once. The retired
+    /// call site prefixed the declared command with the binary name a second time, which rendered
+    /// as `gunbc gunbc test: REFUSED:`. The word also comes from the operation the client was
+    /// dispatched with: a client that was not asked to run a test does not call itself `gunbc test`.
+    #[test]
+    fn a_refused_local_admission_names_one_command_exactly_once() {
+        let cases = [
+            (
+                vec![("operation".to_string(), "test".to_string())],
+                gunbc_cli_test_command(),
+            ),
+            (
+                vec![("operation".to_string(), "compile".to_string())],
+                "remote-build client".to_string(),
+            ),
+            (vec![], "remote-build client".to_string()),
+        ];
+        for (operands, command) in cases {
+            assert_eq!(
+                remote_client_command(&operands),
+                command,
+                "the word comes from the operation the client was dispatched with"
+            );
+            let line = remote_client_refusal_line(&command, "no local client slot is free");
+            assert!(line.starts_with(&format!("{command}: REFUSED: ")), "{line}");
+            assert_eq!(line.matches(command.as_str()).count(), 1, "{line}");
+            assert_eq!(
+                line.matches("gunbc ").count(),
+                usize::from(command.starts_with("gunbc ")),
+                "{line}"
+            );
+        }
     }
 }
