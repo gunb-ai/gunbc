@@ -3,10 +3,6 @@ module test.claim.fleet.fleet_revision_relation_wet_matrix
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data fixture_repository_path: String = "target/test-fixtures/fleet-revision-relation"
-
-data non_repository_path: String = "target/test-fixtures/not-a-repository"
-
 data revision_a_hex: String = "3728e5635c811256194971bcaed367914a6040e6"
 
 data revision_b_hex: String = "3ad80d79bd1f64a7f75e121d7323aed053a81f0b"
@@ -16,6 +12,106 @@ data revision_c_hex: String = "d0d3a7f6e323428bd771a32b1a19554481e1ae7c"
 data revision_d_hex: String = "8286843fce4511d0157573ba33b48ba46e48958a"
 
 data revision_absent_hex: String = "1111111111111111111111111111111111111111"
+
+data author_name: String = "fixture"
+
+data author_email: String = "fixture@invalid"
+
+data commit_date: String = "2020-01-01T00:00:00+0000"
+
+fn env_words(home: String) -> std.types.List<String> {
+  [
+    "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE",
+    concat("HOME=", home),
+    "GIT_CONFIG_GLOBAL=/dev/null",
+    "GIT_CONFIG_NOSYSTEM=1",
+    concat("GIT_AUTHOR_NAME=", author_name),
+    concat("GIT_AUTHOR_EMAIL=", author_email),
+    concat("GIT_COMMITTER_NAME=", author_name),
+    concat("GIT_COMMITTER_EMAIL=", author_email),
+    concat("GIT_AUTHOR_DATE=", commit_date),
+    concat("GIT_COMMITTER_DATE=", commit_date)
+  ]
+}
+
+fn env_git(workdir: std.types.FilePath, home: String, repo: String, argv: std.types.List<String>) -> Bool {
+  extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: workdir,
+    bin_path: "/usr/bin/env" as std.types.FilePath,
+    args: env_words(home) ++ (["git", "-C", repo] ++ argv)
+  ).success
+}
+
+fn env_git_stdout(workdir: std.types.FilePath, home: String, repo: String, argv: std.types.List<String>) -> String {
+  std.algebra.trim(s: extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: workdir,
+    bin_path: "/usr/bin/env" as std.types.FilePath,
+    args: env_words(home) ++ (["git", "-C", repo] ++ argv)
+  ).stdout)
+}
+
+fn plain_mkdir(workdir: std.types.FilePath, path: String) -> Bool {
+  extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: workdir,
+    bin_path: "mkdir" as std.types.FilePath,
+    args: ["-p", path]
+  ).success
+}
+
+fn plain_write(workdir: std.types.FilePath, file: String, content: String) -> Bool {
+  extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: workdir,
+    bin_path: "/bin/sh" as std.types.FilePath,
+    args: ["-c", concat(concat(concat("printf ", content), "\\n > "), concat("\"", concat(file, "\"")))]
+  ).success
+}
+
+fn build_repository_under(base: std.types.FilePath, base_str: String) -> Bool {
+  let home = base_str
+  let repo = concat(base_str, "/repo")
+  let non_repo = concat(base_str, "/not-a-repository")
+  let made_repo = plain_mkdir(base, repo)
+  let made_non_repo = plain_mkdir(base, non_repo)
+  let init = env_git(base, home, repo, ["init", "-q", "-b", "main"])
+  let wrote_a = plain_write(base, concat(repo, "/f"), "a")
+  let add_a = env_git(base, home, repo, ["add", "-A"])
+  let commit_a = env_git(base, home, repo, ["commit", "-q", "-m", "A"])
+  let branch_a = env_git(base, home, repo, ["branch", "base-a"])
+  let wrote_b = plain_write(base, concat(repo, "/f"), "b")
+  let add_b = env_git(base, home, repo, ["add", "-A"])
+  let commit_b = env_git(base, home, repo, ["commit", "-q", "-m", "B"])
+  let checkout_sibling = env_git(base, home, repo, ["checkout", "-q", "-b", "sibling", "base-a"])
+  let wrote_c = plain_write(base, concat(repo, "/f"), "c")
+  let add_c = env_git(base, home, repo, ["add", "-A"])
+  let commit_c = env_git(base, home, repo, ["commit", "-q", "-m", "C"])
+  let checkout_orphan = env_git(base, home, repo, ["checkout", "-q", "--orphan", "orphan"])
+  let reset_orphan_index = env_git(base, home, repo, ["rm", "-r", "--cached", "-q", "--", "."])
+  let wrote_d = plain_write(base, concat(repo, "/f"), "d")
+  let add_d = env_git(base, home, repo, ["add", "-A"])
+  let commit_d = env_git(base, home, repo, ["commit", "-q", "-m", "D"])
+  let back_main = env_git(base, home, repo, ["checkout", "-q", "main"])
+  let built_a = env_git_stdout(base, home, repo, ["rev-parse", "base-a"])
+  let built_b = env_git_stdout(base, home, repo, ["rev-parse", "main"])
+  let built_c = env_git_stdout(base, home, repo, ["rev-parse", "sibling"])
+  let built_d = env_git_stdout(base, home, repo, ["rev-parse", "orphan"])
+  let ids_match = built_a == revision_a_hex
+    && built_b == revision_b_hex
+    && built_c == revision_c_hex
+    && built_d == revision_d_hex
+  made_repo && made_non_repo && init && wrote_a && add_a && commit_a && branch_a
+    && wrote_b && add_b && commit_b && checkout_sibling
+    && wrote_c && add_c && commit_c
+    && checkout_orphan && reset_orphan_index && wrote_d && add_d && commit_d
+    && back_main && ids_match
+}
+
+fn repo_of(base: std.types.FilePath) -> String {
+  concat(base as String, "/repo")
+}
+
+fn non_repo_of(base: std.types.FilePath) -> String {
+  concat(base as String, "/not-a-repository")
+}
 
 fn rev(hex: String) -> extdeps.git.object_store.GitObjectId? { extdeps.git.object_store.git_sha1_object_id(hex: hex) }
 
@@ -35,6 +131,7 @@ fn relation_in(repository_path: String, current_hex: String, accepted_hex: Strin
               } else {
                 none
               }
+            _ => none
           }
         none => none
       }
@@ -62,56 +159,20 @@ fn is_diverged(r: gunbc.live_deploy.revision.DeployRevisionRelation?) -> Bool {
   match r { Present { value: gunbc.live_deploy.revision.DivergedHistories } => true  _ => false }
 }
 
-fn is_unverifiable(r: gunbc.live_deploy.revision.DeployRevisionRelation?) -> Bool {
+fn is_unverifiable_with_cause(r: gunbc.live_deploy.revision.DeployRevisionRelation?) -> Bool {
   match r {
+    Present { value: gunbc.live_deploy.revision.RelationUnverifiable { cause: "" } } => false
     Present { value: gunbc.live_deploy.revision.RelationUnverifiable { cause: _ } } => true
     _ => false
   }
 }
 
-test fn identical_revisions_are_converged_without_dispatching_a_probe() -> Bool {
-  is_same(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_b_hex))
-}
-
-test fn identical_revisions_converge_even_when_the_path_is_not_a_repository() -> Bool {
-  is_same(r: relation_in(repository_path: non_repository_path, current_hex: revision_b_hex, accepted_hex: revision_b_hex))
-}
-
-test fn an_ancestor_current_is_a_forward_advance() -> Bool {
-  is_deployed_ancestor(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_a_hex, accepted_hex: revision_b_hex))
-}
-
-test fn an_ancestor_accepted_is_superseded() -> Bool {
-  is_candidate_ancestor(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_a_hex))
-}
-
-test fn siblings_sharing_an_ancestor_are_neither_ancestor_of_the_other() -> Bool {
-  is_diverged(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_c_hex))
-}
-
-test fn an_orphan_root_has_no_common_ancestor() -> Bool {
-  is_unrelated(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_d_hex))
-}
-
-test fn an_absent_object_is_unverifiable_not_unrelated() -> Bool {
-  is_unverifiable(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_absent_hex))
-}
-
-test fn a_non_repository_path_is_unverifiable_rather_than_answering() -> Bool {
-  is_unverifiable(r: relation_in(repository_path: non_repository_path, current_hex: revision_b_hex, accepted_hex: revision_c_hex))
-}
-
-test fn no_merge_base_and_could_not_look_stay_distinguishable() -> Bool {
-  is_unrelated(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_d_hex))
-    && is_unverifiable(r: relation_in(repository_path: fixture_repository_path, current_hex: revision_b_hex, accepted_hex: revision_absent_hex))
-}
-
-fn fixture_landed_standing(local_hex: String) -> gunbc.fleet.origin_main_revision_observe.LandedOnAdmittedStanding? {
+fn landed_standing_in(base: std.types.FilePath, local_hex: String) -> gunbc.fleet.origin_main_revision_observe.LandedOnAdmittedStanding? {
   match rev(hex: local_hex) {
     Present { value: local } =>
       Present {
         value: gunbc.fleet.origin_main_revision_observe.landed_on_admitted_standing(
-          repo: fixture_repository_path as std.types.FilePath,
+          repo: repo_of(base) as std.types.FilePath,
           remote: ".",
           ref_name: gunbc.fleet.fleet_main_revision.fleet_landed_main_ref_name as std.types.GitRef,
           local: local,
@@ -121,28 +182,138 @@ fn fixture_landed_standing(local_hex: String) -> gunbc.fleet.origin_main_revisio
   }
 }
 
+test fn identical_revisions_are_converged_without_dispatching_a_probe() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_same(r: relation_in(repository_path: repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_b_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
+test fn identical_revisions_converge_even_when_the_path_is_not_a_repository() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_same(r: relation_in(repository_path: non_repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_b_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
+test fn an_ancestor_current_is_a_forward_advance() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_deployed_ancestor(r: relation_in(repository_path: repo_of(base), current_hex: revision_a_hex, accepted_hex: revision_b_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
+test fn an_ancestor_accepted_is_superseded() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_candidate_ancestor(r: relation_in(repository_path: repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_a_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
+test fn siblings_sharing_an_ancestor_are_neither_ancestor_of_the_other() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_diverged(r: relation_in(repository_path: repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_c_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
+test fn an_orphan_root_has_no_common_ancestor() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_unrelated(r: relation_in(repository_path: repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_d_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
+test fn an_absent_object_is_unverifiable_not_unrelated() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_unverifiable_with_cause(r: relation_in(repository_path: repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_absent_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
+test fn a_non_repository_path_is_unverifiable_rather_than_answering() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_unverifiable_with_cause(r: relation_in(repository_path: non_repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_c_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
+test fn no_merge_base_and_could_not_look_stay_distinguishable() -> Bool {
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && is_unrelated(r: relation_in(repository_path: repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_d_hex))
+    && is_unverifiable_with_cause(r: relation_in(repository_path: repo_of(base), current_hex: revision_b_hex, accepted_hex: revision_absent_hex))
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
+}
+
 test fn landed_standing_inhabits_an_ancestor_as_landed() -> Bool {
-  match fixture_landed_standing(local_hex: revision_a_hex) {
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: adm } } =>
-      match rev(hex: revision_b_hex) {
-        Present { value: main } => extdeps.git.object_store.git_object_id_eq(left: adm, right: main)
-        none => false
-      }
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: _ } } => false
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: _ } } => false
-    none => false
-  }
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && match landed_standing_in(base: base, local_hex: revision_a_hex) {
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: adm } } =>
+        match rev(hex: revision_b_hex) {
+          Present { value: main_oid } => extdeps.git.object_store.git_object_id_eq(left: adm, right: main_oid)
+          none => false
+        }
+      _ => false
+    }
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
 }
 
 test fn landed_standing_inhabits_a_sibling_as_not_landed() -> Bool {
-  match fixture_landed_standing(local_hex: revision_c_hex) {
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: adm } } =>
-      match rev(hex: revision_b_hex) {
-        Present { value: main } => extdeps.git.object_store.git_object_id_eq(left: adm, right: main)
-        none => false
-      }
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: _ } } => false
-    Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: _ } } => false
-    none => false
-  }
+  let made = extdeps.shell.shell.Mktemp.Dir()
+  let base = made.path
+  let base_str = base as String
+  let usable = made.success && base_str != ""
+  let verdict = usable && build_repository_under(base, base_str)
+    && match landed_standing_in(base: base, local_hex: revision_c_hex) {
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: adm } } =>
+        match rev(hex: revision_b_hex) {
+          Present { value: main_oid } => extdeps.git.object_store.git_object_id_eq(left: adm, right: main_oid)
+          none => false
+        }
+      _ => false
+    }
+  let cleaned = if usable { extdeps.shell.shell.Remove.RecursiveForce(path: base).success } else { true }
+  verdict && cleaned
 }
