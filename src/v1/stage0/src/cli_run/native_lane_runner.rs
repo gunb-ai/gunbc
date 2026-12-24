@@ -7375,7 +7375,11 @@ mod native_served_restore_tests {
             },
         );
         let root = seed.root;
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        let outcome = prepare_emitted_compiler_for_entry(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            ServedSource::PerHostProbe,
+        );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
             "a product recorded by a differing seed is admitted: the seed is provenance, not a \
@@ -7414,7 +7418,11 @@ mod native_served_restore_tests {
             },
         );
         let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        let outcome = prepare_emitted_compiler_for_entry(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            ServedSource::PerHostProbe,
+        );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
             "an incompatible entry falls through to the cold-production path, not a refusal",
@@ -7601,7 +7609,11 @@ mod native_served_workspace_tests {
         let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
         let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, SeedOpts::default());
         let expected_parse_identity = seed.expected_parse_identity;
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        let outcome = prepare_emitted_compiler_for_entry(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            ServedSource::PerHostProbe,
+        );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
         assert!(
@@ -7678,7 +7690,11 @@ mod native_served_workspace_tests {
             },
         );
         let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
+        let outcome = prepare_emitted_compiler_for_entry(
+            &roots,
+            V2_NATIVE_CLI_ENTRY,
+            ServedSource::PerHostProbe,
+        );
         std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared =
             outcome.expect("an incompatible serve falls to the cold path, not a refusal");
