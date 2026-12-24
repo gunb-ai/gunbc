@@ -1,74 +1,37 @@
 module test.claim.training_observation_cut_witness
 
-import product.training.observation_cut {
-  TrainingRunReadbackCut, SweepStarted, TerminalsEnumerated, OutputsEnumerated,
-  ManifestsEnumerated, CheckpointsEnumerated,
-  begin_sweep, enumerate_terminals, enumerate_outputs, enumerate_manifests,
-  enumerate_checkpoints, enumerate_processes_and_seal,
-  CrossAxisTemporalRelation, ObservedInOrder, ObservedOutOfOrder,
-  CrossAxisTemporalRelationUnobserved,
-  cross_axis_relation, output_enumeration_follows_terminal,
-  execution_enumeration_follows_terminal,
-}
-import product.training.readback {
-  TrainingRunSubject, subject_of_desired, TrainingReadbackAxis,
-  ExecutionReadbackAxis, CheckpointReadbackAxis, TerminalReadbackAxis,
-  OutputReadbackAxis, EffectiveManifestReadbackAxis,
-}
-import product.training.resolution {
-  AxisResolution, AxisResolved, ResolvedAxis,
-  TrainingResolution, TrainingResolved, TrainingResolutionRefused,
-  TrainingResolutionObservations,
-  DropoutPermille, DropoutPermilleAdmitted, DropoutPermilleOutOfRange, dropout_permille,
-  Bf16, NoPacking, MaskPromptTokens,
-  TrainingRunDesired, TrainingRunDesiredAdmitted, TrainingRunDesiredRefused,
-  resolve_training, training_work_for, admit_training_run_desired,
-}
-import product.fabric.work { ExecutionRequirements, Shape, HardRequirements, CustomerExecutableCapacity , WarmResidencyRequired }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.envelope { ResourceEnvelope }
-import product.fabric.demand { Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, admission_terms, debt_payoff_objective }
-import product.fabric.identity {
-  FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, fabric_identity_eq,
-}
-import std.content_hash { ContentHash, content_hash_of_value }
-import extdeps.currency.currency { Usd }
-import std.measure { money_amount_micro, hardware_thread_count }
-import std.nat { Nat }
-import std.types { NonEmptyStr, Bool, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn h(s: NonEmptyStr) -> ContentHash {
-  content_hash_of_value(value: s)
+fn h(s: std.types.NonEmptyStr) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: s)
 }
 
-fn ax<T>(v: T) -> AxisResolution<T> {
-  AxisResolved { resolved: ResolvedAxis { value: v, receipt: "obs-graph" } }
+fn ax<T>(v: T) -> product.training.resolution.AxisResolution<T> {
+  product.training.resolution.AxisResolved { resolved: product.training.resolution.ResolvedAxis { value: v, receipt: "obs-graph" } }
 }
 
-fn dp(n: Nat) -> DropoutPermille? {
-  match dropout_permille(permille: n) {
-    DropoutPermilleAdmitted { value: v } => Present { value: v }
-    DropoutPermilleOutOfRange { offered: _ } => none
+fn dp(n: std.nat.Nat) -> product.training.resolution.DropoutPermille? {
+  match product.training.resolution.dropout_permille(permille: n) {
+    product.training.resolution.DropoutPermilleAdmitted { value: v } => Present { value: v }
+    product.training.resolution.DropoutPermilleOutOfRange { offered: _ } => none
   }
 }
 
-data fixture_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: CustomerExecutableCapacity,
-  shape: Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: 8) },
-    envelope: ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
+data fixture_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.CustomerExecutableCapacity,
+  shape: product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 8) },
+    envelope: product.fabric.envelope.ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
   },
   capabilities: "linux-arm64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
-  TrainingResolutionObservations {
+fn fixture_observations(d: product.training.resolution.DropoutPermille) -> product.training.resolution.TrainingResolutionObservations {
+  product.training.resolution.TrainingResolutionObservations {
     base_artifact: ax(v: h(s: "base-A")),
     dataset_manifest: ax(v: h(s: "dataset-1")),
     tokenizer: ax(v: h(s: "tok-1")),
@@ -82,12 +45,12 @@ fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
     scaling: ax(v: 32),
     dropout_permille: ax(v: d),
     sequence_length: ax(v: 4096),
-    packing: ax(v: NoPacking),
-    loss_mask: ax(v: MaskPromptTokens),
+    packing: ax(v: product.training.resolution.NoPacking),
+    loss_mask: ax(v: product.training.resolution.MaskPromptTokens),
     mixture: ax(v: h(s: "mix-1")),
     micro_batch: ax(v: 2),
     gradient_accumulation: ax(v: 8),
-    numeric_format: ax(v: Bf16),
+    numeric_format: ax(v: product.training.resolution.Bf16),
     seed: ax(v: 7),
     data_order_seed: ax(v: 99),
     checkpoint_format: ax(v: h(s: "ckpt-v1")),
@@ -95,23 +58,23 @@ fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
   }
 }
 
-fn demand_for(work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
-  Demand {
-    id: FabricIdentity { principal: "brian", key: "demand-1" },
-    work: FabricIdentity { principal: "gunbai", key: work_key },
+fn demand_for(work_key: std.types.NonEmptyStr) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
+    id: product.fabric.identity.FabricIdentity { principal: "brian", key: "demand-1" },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbai", key: work_key },
     origin: "gunbc.observation.training-graph",
     submitted_at: "2026-08-28T00:00:00Z",
-    admission: admission_terms(
-      buy: BuyTerms {
+    admission: product.fabric.demand.admission_terms(
+      buy: product.fabric.demand.BuyTerms {
         budget_account: "training",
-        currency: Usd,
-        reservation_price: money_amount_micro(count: 1),
-        maximum_buy_order: money_amount_micro(count: 1000),
+        currency: extdeps.currency.currency.Usd,
+        reservation_price: std.measure.money_amount_micro(count: 1),
+        maximum_buy_order: std.measure.money_amount_micro(count: 1000),
       },
       deadline: none,
-      objective: debt_payoff_objective,
+      objective: product.fabric.demand.debt_payoff_objective,
     ),
-    satisfaction: SatisfactionRequirement {
+    satisfaction: product.fabric.demand.SatisfactionRequirement {
       terminal_receipt_may_satisfy: true,
       new_attempt_required: false,
       step_reuse_permitted: true,
@@ -119,59 +82,59 @@ fn demand_for(work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
   }
 }
 
-fn subject_from(demand_key: NonEmptyStr, dropout: Nat) -> TrainingRunSubject<NonEmptyStr>? {
+fn subject_from(demand_key: std.types.NonEmptyStr, dropout: std.nat.Nat) -> product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>? {
   match dp(n: dropout) {
     none => none
     Present { value: d } =>
-      match resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
-        TrainingResolutionRefused { axis: _, cause: _ } => none
-        TrainingResolved { resolved: r } => {
-          let k = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          let dm = Demand {
-            id: FabricIdentity { principal: "brian", key: demand_key },
-            work: FabricIdentity { principal: "gunbai", key: k as NonEmptyStr },
+      match product.training.resolution.resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => none
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let k = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          let dm = product.fabric.demand.Demand {
+            id: product.fabric.identity.FabricIdentity { principal: "brian", key: demand_key },
+            work: product.fabric.identity.FabricIdentity { principal: "gunbai", key: k as std.types.NonEmptyStr },
             origin: "gunbc.observation.training-cut",
             submitted_at: "2026-08-28T00:00:00Z",
-            admission: admission_terms(
-              buy: BuyTerms {
+            admission: product.fabric.demand.admission_terms(
+              buy: product.fabric.demand.BuyTerms {
                 budget_account: "training",
-                currency: Usd,
-                reservation_price: money_amount_micro(count: 1),
-                maximum_buy_order: money_amount_micro(count: 1000),
+                currency: extdeps.currency.currency.Usd,
+                reservation_price: std.measure.money_amount_micro(count: 1),
+                maximum_buy_order: std.measure.money_amount_micro(count: 1000),
               },
               deadline: none,
-              objective: debt_payoff_objective,
+              objective: product.fabric.demand.debt_payoff_objective,
             ),
-            satisfaction: SatisfactionRequirement {
+            satisfaction: product.fabric.demand.SatisfactionRequirement {
               terminal_receipt_may_satisfy: true,
               new_attempt_required: false,
               step_reuse_permitted: true,
             },
           }
-          match admit_training_run_desired(demand: dm, resolved: r) {
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
-            TrainingRunDesiredAdmitted { desired: dd } => Present { value: subject_of_desired(desired: dd) }
+          match product.training.resolution.admit_training_run_desired(demand: dm, resolved: r) {
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: dd } => Present { value: product.training.readback.subject_of_desired(desired: dd) }
           }
         }
       }
   }
 }
 
-fn other_run_subject() -> TrainingRunSubject<NonEmptyStr>? {
+fn other_run_subject() -> product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>? {
   subject_from(demand_key: "demand-OTHER", dropout: 60)
 }
 
-fn subject_fixture() -> TrainingRunSubject<NonEmptyStr>? {
+fn subject_fixture() -> product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>? {
   match dp(n: 50) {
     none => none
     Present { value: d } =>
-      match resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
-        TrainingResolutionRefused { axis: _, cause: _ } => none
-        TrainingResolved { resolved: r } => {
-          let k = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          match admit_training_run_desired(demand: demand_for(work_key: k as NonEmptyStr), resolved: r) {
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
-            TrainingRunDesiredAdmitted { desired: dd } => Present { value: subject_of_desired(desired: dd) }
+      match product.training.resolution.resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => none
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let k = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          match product.training.resolution.admit_training_run_desired(demand: demand_for(work_key: k as std.types.NonEmptyStr), resolved: r) {
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: dd } => Present { value: product.training.readback.subject_of_desired(desired: dd) }
           }
         }
       }
@@ -179,12 +142,12 @@ fn subject_fixture() -> TrainingRunSubject<NonEmptyStr>? {
 }
 
 
-fn full_sweep(s: TrainingRunSubject<NonEmptyStr>) -> TrainingRunReadbackCut<NonEmptyStr> {
-  enumerate_processes_and_seal(
-    prior: enumerate_checkpoints(
-      prior: enumerate_manifests(
-        prior: enumerate_outputs(
-          prior: enumerate_terminals(started: begin_sweep(subject: s), receipt: "obs.term"),
+fn full_sweep(s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>) -> product.training.observation_cut.TrainingRunReadbackCut<std.types.NonEmptyStr> {
+  product.training.observation_cut.enumerate_processes_and_seal(
+    prior: product.training.observation_cut.enumerate_checkpoints(
+      prior: product.training.observation_cut.enumerate_manifests(
+        prior: product.training.observation_cut.enumerate_outputs(
+          prior: product.training.observation_cut.enumerate_terminals(started: product.training.observation_cut.begin_sweep(subject: s), receipt: "obs.term"),
           receipt: "obs.out",
         ),
         receipt: "obs.manifest",
@@ -196,11 +159,11 @@ fn full_sweep(s: TrainingRunSubject<NonEmptyStr>) -> TrainingRunReadbackCut<NonE
   )
 }
 
-fn relation_name(r: CrossAxisTemporalRelation) -> NonEmptyStr {
+fn relation_name(r: product.training.observation_cut.CrossAxisTemporalRelation) -> std.types.NonEmptyStr {
   match r {
-    ObservedInOrder { earlier: _, later: _ } => "in-order"
-    ObservedOutOfOrder { earlier: _, later: _ } => "out-of-order"
-    CrossAxisTemporalRelationUnobserved { reason: _ } => "unobserved"
+    product.training.observation_cut.ObservedInOrder { earlier: _, later: _ } => "in-order"
+    product.training.observation_cut.ObservedOutOfOrder { earlier: _, later: _ } => "out-of-order"
+    product.training.observation_cut.CrossAxisTemporalRelationUnobserved { reason: _ } => "unobserved"
   }
 }
 
@@ -208,7 +171,7 @@ test fn with_no_cut_the_relation_is_unobserved_not_negative() -> Bool {
   match subject_fixture() {
     none => false
     Present { value: s } => {
-      let r = output_enumeration_follows_terminal(cut: none, subject: s)
+      let r = product.training.observation_cut.output_enumeration_follows_terminal(cut: none, subject: s)
       relation_name(r: r) == "unobserved" && relation_name(r: r) != "out-of-order"
     }
   }
@@ -219,8 +182,8 @@ test fn a_completed_sweep_orders_outputs_and_processes_after_terminals() -> Bool
     none => false
     Present { value: s } => {
       let cut = full_sweep(s: s)
-      relation_name(r: output_enumeration_follows_terminal(cut: Present { value: cut }, subject: s)) == "in-order"
-        && relation_name(r: execution_enumeration_follows_terminal(cut: Present { value: cut }, subject: s)) == "in-order"
+      relation_name(r: product.training.observation_cut.output_enumeration_follows_terminal(cut: Present { value: cut }, subject: s)) == "in-order"
+        && relation_name(r: product.training.observation_cut.execution_enumeration_follows_terminal(cut: Present { value: cut }, subject: s)) == "in-order"
     }
   }
 }
@@ -230,11 +193,11 @@ test fn the_reverse_pair_is_reported_out_of_order() -> Bool {
     none => false
     Present { value: s } =>
       relation_name(
-        r: cross_axis_relation(
+        r: product.training.observation_cut.cross_axis_relation(
           cut: Present { value: full_sweep(s: s) },
           subject: s,
-          earlier: ExecutionReadbackAxis,
-          later: TerminalReadbackAxis,
+          earlier: product.training.readback.ExecutionReadbackAxis,
+          later: product.training.readback.TerminalReadbackAxis,
         ),
       ) == "out-of-order"
   }
@@ -247,9 +210,9 @@ test fn a_cut_belonging_to_another_run_does_not_order_this_ones_reads() -> Bool 
       match other_run_subject() {
         none => false
         Present { value: foreign } =>
-          relation_name(r: output_enumeration_follows_terminal(cut: Present { value: full_sweep(s: foreign) }, subject: s))
+          relation_name(r: product.training.observation_cut.output_enumeration_follows_terminal(cut: Present { value: full_sweep(s: foreign) }, subject: s))
             == "unobserved"
-          && relation_name(r: output_enumeration_follows_terminal(cut: Present { value: full_sweep(s: s) }, subject: s))
+          && relation_name(r: product.training.observation_cut.output_enumeration_follows_terminal(cut: Present { value: full_sweep(s: s) }, subject: s))
             == "in-order"
       }
   }
@@ -262,10 +225,10 @@ test fn the_cut_records_every_axis_exactly_once_in_stage_order() -> Bool {
       let swept = full_sweep(s: s).swept
       swept.length() == 5
         && relation_name(
-             r: cross_axis_relation(cut: Present { value: full_sweep(s: s) }, subject: s, earlier: TerminalReadbackAxis, later: CheckpointReadbackAxis),
+             r: product.training.observation_cut.cross_axis_relation(cut: Present { value: full_sweep(s: s) }, subject: s, earlier: product.training.readback.TerminalReadbackAxis, later: product.training.readback.CheckpointReadbackAxis),
            ) == "in-order"
         && relation_name(
-             r: cross_axis_relation(cut: Present { value: full_sweep(s: s) }, subject: s, earlier: CheckpointReadbackAxis, later: ExecutionReadbackAxis),
+             r: product.training.observation_cut.cross_axis_relation(cut: Present { value: full_sweep(s: s) }, subject: s, earlier: product.training.readback.CheckpointReadbackAxis, later: product.training.readback.ExecutionReadbackAxis),
            ) == "in-order"
     }
   }

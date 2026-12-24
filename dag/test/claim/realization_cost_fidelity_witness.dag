@@ -1,145 +1,79 @@
 module test.claim.realization_cost_fidelity_witness
 
-import std.algebra { Equal, Greater, Less, ShapeIterateBody, ShapeLinearScan, ShapeSortBody }
-import std.induction {
-  ConstantBound,
-  ForeverBound,
-  ErrorBound,
-  CostBound,
-  CallerBodyCost,
-  LogCost,
-  PolyCost,
-  ProductBound,
-  SumBound,
-  SumOfProductsBound,
-  GrowthNotOrderable,
-  OrderableGrowth,
-  cost_bound_growth_in_param,
-  cost_bound_to_shape,
-  cost_graph_linear,
-  cost_iterate_body,
-  cost_linear,
-  cost_log,
-  cost_nlogn,
-  cost_sqrt,
-  param_growth_order,
-  poly_exp_degree_one,
-  shape_for_param_growth,
-}
-import std.realization_cost_fidelity {
-  ModeledCostPreserved,
-  ModeledCostNotStructured,
-  ModeledCostCarrierUnselected,
-  CostGrowthNotOrderable,
-  RealizationCostBodyDependent,
-  FidelityInputRefused,
-  FidelityRows,
-  RealizationCostFact,
-  RealizationCostFidelityReport,
-  PrimitiveDuplicatedInSubjects,
-  count_cost_facts_contradicted,
-  count_cost_carrier_unselected,
-  cost_fidelity_counts,
-  RealizationCostUnknown,
-  RealizationDivergesByOperand,
-  RealizationFasterThanModeled,
-  RealizationSlowerThanModeled,
-  cost_fidelity_of,
-  count_cost_body_dependent,
-  count_cost_not_orderable,
-  count_cost_fidelity_findings,
-  count_cost_fidelity_unmeasured,
-  count_cost_model_unmigrated,
-  realization_cost_fidelity_rows,
-}
-import std.primitive_identity {
-  CarrierCostReading,
-  CarrierSensitiveCost,
-  CoarseCostOnly,
-  CostParamNotRecoverableFromSignature,
-  EmitRust,
-  InterpreterHost,
-  PrimitiveCostFact,
-  PrimitiveCostStructureUnavailable,
-  PrimitiveModeledCost,
-  StructuredCost,
-}
-import std.primitive_projection { PrimitiveIdentity }
-import std.types { Bool, List, NonEmptyStr, String }
 
-fn concat_modeled_cost() -> CostBound {
-  cost_graph_linear(v_param: "left", e_param: "right")
+fn concat_modeled_cost() -> std.induction.CostBound {
+  std.induction.cost_graph_linear(v_param: "left", e_param: "right")
 }
 
-fn concat_realized_cost() -> CostBound {
-  cost_linear(param: "right")
+fn concat_realized_cost() -> std.induction.CostBound {
+  std.induction.cost_linear(param: "right")
 }
 
-fn log_squared(param: String) -> CostBound {
-  ProductBound { factors: [LogCost { param: param }, LogCost { param: param }] }
+fn log_squared(param: String) -> std.induction.CostBound {
+  std.induction.ProductBound { factors: [std.induction.LogCost { param: param }, std.induction.LogCost { param: param }] }
 }
 
-fn quadratic(param: String) -> CostBound {
-  ProductBound { factors: [
-    PolyCost { param: param, exponent: poly_exp_degree_one() },
-    PolyCost { param: param, exponent: poly_exp_degree_one() }
+fn quadratic(param: String) -> std.induction.CostBound {
+  std.induction.ProductBound { factors: [
+    std.induction.PolyCost { param: param, exponent: std.induction.poly_exp_degree_one() },
+    std.induction.PolyCost { param: param, exponent: std.induction.poly_exp_degree_one() }
   ] }
 }
 
-data probe_no_structure_cause: PrimitiveCostStructureUnavailable = CostParamNotRecoverableFromSignature {
-    signature_reason: "probe fixture: this primitive's parameter is deliberately unrecoverable" as NonEmptyStr,
+data probe_no_structure_cause: std.primitive_identity.PrimitiveCostStructureUnavailable = std.primitive_identity.CostParamNotRecoverableFromSignature {
+    signature_reason: "probe fixture: this primitive's parameter is deliberately unrecoverable" as std.types.NonEmptyStr,
   }
 
-fn probe_coarse(p: PrimitiveIdentity) -> PrimitiveCostFact {
-  PrimitiveCostFact { primitive: p, cost: CoarseCostOnly { shape: ShapeLinearScan, cause: probe_no_structure_cause } }
+fn probe_coarse(p: std.primitive_projection.PrimitiveIdentity) -> std.primitive_identity.PrimitiveCostFact {
+  std.primitive_identity.PrimitiveCostFact { primitive: p, cost: std.primitive_identity.CoarseCostOnly { shape: std.algebra.ShapeLinearScan, cause: probe_no_structure_cause } }
 }
 
-fn rows_of(report: RealizationCostFidelityReport) -> List<RealizationCostFidelityRow> {
+fn rows_of(report: std.realization_cost_fidelity.RealizationCostFidelityReport) -> std.types.List<RealizationCostFidelityRow> {
   match report {
-    FidelityRows { rows: r } => r
-    FidelityInputRefused { cause: _ } => []
+    std.realization_cost_fidelity.FidelityRows { rows: r } => r
+    std.realization_cost_fidelity.FidelityInputRefused { cause: _ } => []
   }
 }
 
-fn refusal_kind(report: RealizationCostFidelityReport) -> String {
+fn refusal_kind(report: std.realization_cost_fidelity.RealizationCostFidelityReport) -> String {
   match report {
-    FidelityRows { rows: _ } => "rows"
-    FidelityInputRefused { cause: c } =>
+    std.realization_cost_fidelity.FidelityRows { rows: _ } => "rows"
+    std.realization_cost_fidelity.FidelityInputRefused { cause: c } =>
       match c {
-        PrimitiveDuplicatedInSubjects { primitive: _ } => "primitive-duplicated"
+        std.realization_cost_fidelity.PrimitiveDuplicatedInSubjects { primitive: _ } => "primitive-duplicated"
       }
   }
 }
 
 test fn concat_model_over_prices_the_left_operand() -> Bool {
-  match cost_fidelity_of(modeled: concat_modeled_cost(), realized: concat_realized_cost()) {
-    RealizationFasterThanModeled => true
-    ModeledCostPreserved => false
-    RealizationSlowerThanModeled => false
-    RealizationDivergesByOperand => false
-    RealizationCostBodyDependent => false
-    CostGrowthNotOrderable => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: concat_modeled_cost(), realized: concat_realized_cost()) {
+    std.realization_cost_fidelity.RealizationFasterThanModeled => true
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.RealizationCostBodyDependent => false
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn the_rank_only_reading_cannot_see_the_concat_divergence() -> Bool {
-  match cost_bound_to_shape(b: concat_modeled_cost()) {
+  match std.induction.cost_bound_to_shape(b: concat_modeled_cost()) {
     Present { value: _ } => false
     Absent =>
-      match cost_bound_growth_in_param(b: concat_modeled_cost(), param: "right") {
-        GrowthNotOrderable => false
-        OrderableGrowth { rank: modeled_rank } =>
-          match cost_bound_growth_in_param(b: concat_realized_cost(), param: "right") {
-            GrowthNotOrderable => false
-            OrderableGrowth { rank: realized_rank } =>
-              match param_growth_order(a: modeled_rank, b: realized_rank) {
-                Equal => true
-                Less => false
-                Greater => false
+      match std.induction.cost_bound_growth_in_param(b: concat_modeled_cost(), param: "right") {
+        std.induction.GrowthNotOrderable => false
+        std.induction.OrderableGrowth { rank: modeled_rank } =>
+          match std.induction.cost_bound_growth_in_param(b: concat_realized_cost(), param: "right") {
+            std.induction.GrowthNotOrderable => false
+            std.induction.OrderableGrowth { rank: realized_rank } =>
+              match std.induction.param_growth_order(a: modeled_rank, b: realized_rank) {
+                std.algebra.Equal => true
+                std.algebra.Less => false
+                std.algebra.Greater => false
               }
           }
       }
@@ -147,478 +81,478 @@ test fn the_rank_only_reading_cannot_see_the_concat_divergence() -> Bool {
 }
 
 test fn slower_realization_is_reported() -> Bool {
-  match cost_fidelity_of(modeled: cost_linear(param: "n"), realized: cost_nlogn(param: "n")) {
-    RealizationSlowerThanModeled => true
-    ModeledCostPreserved => false
-    RealizationFasterThanModeled => false
-    RealizationDivergesByOperand => false
-    RealizationCostBodyDependent => false
-    CostGrowthNotOrderable => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: std.induction.cost_linear(param: "n"), realized: std.induction.cost_nlogn(param: "n")) {
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => true
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.RealizationCostBodyDependent => false
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn identical_costs_are_preserved() -> Bool {
-  match cost_fidelity_of(modeled: concat_modeled_cost(), realized: concat_modeled_cost()) {
-    ModeledCostPreserved => true
-    RealizationSlowerThanModeled => false
-    RealizationFasterThanModeled => false
-    RealizationDivergesByOperand => false
-    RealizationCostBodyDependent => false
-    CostGrowthNotOrderable => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: concat_modeled_cost(), realized: concat_modeled_cost()) {
+    std.realization_cost_fidelity.ModeledCostPreserved => true
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.RealizationCostBodyDependent => false
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn per_operand_tradeoff_is_its_own_verdict() -> Bool {
-  match cost_fidelity_of(
-    modeled: SumOfProductsBound { terms: [
-      [PolyCost { param: "left", exponent: poly_exp_degree_one() }, LogCost { param: "left" }],
-      [PolyCost { param: "right", exponent: poly_exp_degree_one() }]
-    ] },
-    realized: SumOfProductsBound { terms: [
-      [PolyCost { param: "left", exponent: poly_exp_degree_one() }],
-      [PolyCost { param: "right", exponent: poly_exp_degree_one() }, LogCost { param: "right" }]
-    ] },
+  match std.realization_cost_fidelity.cost_fidelity_of(
+    modeled: (std.induction.SumOfProductsBound { terms: [
+      [(std.induction.PolyCost { param: "left", exponent: std.induction.poly_exp_degree_one() }), (std.induction.LogCost { param: "left" })],
+      [(std.induction.PolyCost { param: "right", exponent: std.induction.poly_exp_degree_one() })]
+    ] }),
+    realized: (std.induction.SumOfProductsBound { terms: [
+      [(std.induction.PolyCost { param: "left", exponent: std.induction.poly_exp_degree_one() })],
+      [(std.induction.PolyCost { param: "right", exponent: std.induction.poly_exp_degree_one() }), (std.induction.LogCost { param: "right" })]
+    ] }),
   ) {
-    RealizationDivergesByOperand => true
-    ModeledCostPreserved => false
-    RealizationSlowerThanModeled => false
-    RealizationFasterThanModeled => false
-    RealizationCostBodyDependent => false
-    CostGrowthNotOrderable => false
-    RealizationCostUnknown => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => true
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationCostBodyDependent => false
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn log_squared_and_linear_do_not_collide() -> Bool {
-  match cost_fidelity_of(modeled: log_squared(param: "n"), realized: cost_linear(param: "n")) {
-    RealizationSlowerThanModeled => true
-    ModeledCostPreserved => false
-    RealizationFasterThanModeled => false
-    RealizationDivergesByOperand => false
-    RealizationCostBodyDependent => false
-    CostGrowthNotOrderable => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: log_squared(param: "n"), realized: std.induction.cost_linear(param: "n")) {
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => true
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.RealizationCostBodyDependent => false
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn log_squared_has_no_shape() -> Bool {
-  match cost_bound_to_shape(b: log_squared(param: "n")) {
+  match std.induction.cost_bound_to_shape(b: log_squared(param: "n")) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn quadratic_in_one_operand_has_no_shape() -> Bool {
-  match cost_bound_to_shape(b: quadratic(param: "n")) {
+  match std.induction.cost_bound_to_shape(b: quadratic(param: "n")) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn logarithmic_cost_has_no_shape_and_does_not_round_to_constant() -> Bool {
-  match cost_bound_to_shape(b: cost_log(param: "n")) {
+  match std.induction.cost_bound_to_shape(b: std.induction.cost_log(param: "n")) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn linear_and_sorting_single_operand_costs_still_project() -> Bool {
-  match cost_bound_to_shape(b: cost_linear(param: "n")) {
+  match std.induction.cost_bound_to_shape(b: std.induction.cost_linear(param: "n")) {
     Absent => false
     Present { value: linear } =>
-      match cost_bound_to_shape(b: cost_nlogn(param: "n")) {
+      match std.induction.cost_bound_to_shape(b: std.induction.cost_nlogn(param: "n")) {
         Absent => false
-        Present { value: sorting } => linear == ShapeLinearScan && sorting == ShapeSortBody
+        Present { value: sorting } => linear == std.algebra.ShapeLinearScan && sorting == std.algebra.ShapeSortBody
       }
   }
 }
 
 test fn iterate_body_and_linear_scan_project_to_different_arms() -> Bool {
-  match cost_bound_to_shape(b: cost_iterate_body(param: "n")) {
+  match std.induction.cost_bound_to_shape(b: std.induction.cost_iterate_body(param: "n")) {
     Absent => false
     Present { value: with_body } =>
-      match cost_bound_to_shape(b: cost_linear(param: "n")) {
+      match std.induction.cost_bound_to_shape(b: std.induction.cost_linear(param: "n")) {
         Absent => false
         Present { value: without_body } =>
-          with_body == ShapeIterateBody && without_body == ShapeLinearScan
+          with_body == std.algebra.ShapeIterateBody && without_body == std.algebra.ShapeLinearScan
       }
   }
 }
 
 test fn a_per_element_body_difference_is_undecided_not_preserved() -> Bool {
-  match cost_fidelity_of(modeled: cost_linear(param: "n"), realized: cost_iterate_body(param: "n")) {
-    RealizationCostBodyDependent => true
-    CostGrowthNotOrderable => false
-    ModeledCostPreserved => false
-    RealizationSlowerThanModeled => false
-    RealizationFasterThanModeled => false
-    RealizationDivergesByOperand => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: std.induction.cost_linear(param: "n"), realized: std.induction.cost_iterate_body(param: "n")) {
+    std.realization_cost_fidelity.RealizationCostBodyDependent => true
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn an_opposing_body_and_growth_delta_is_body_dependent() -> Bool {
-  match cost_fidelity_of(modeled: cost_iterate_body(param: "n"), realized: cost_nlogn(param: "n")) {
-    RealizationCostBodyDependent => true
-    RealizationSlowerThanModeled => false
-    ModeledCostPreserved => false
-    RealizationFasterThanModeled => false
-    RealizationDivergesByOperand => false
-    CostGrowthNotOrderable => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: std.induction.cost_iterate_body(param: "n"), realized: std.induction.cost_nlogn(param: "n")) {
+    std.realization_cost_fidelity.RealizationCostBodyDependent => true
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn an_opposing_body_does_not_make_a_realization_faster() -> Bool {
-  match cost_fidelity_of(modeled: quadratic(param: "n"), realized: cost_iterate_body(param: "n")) {
-    RealizationCostBodyDependent => true
-    RealizationFasterThanModeled => false
-    ModeledCostPreserved => false
-    RealizationSlowerThanModeled => false
-    RealizationDivergesByOperand => false
-    CostGrowthNotOrderable => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: quadratic(param: "n"), realized: std.induction.cost_iterate_body(param: "n")) {
+    std.realization_cost_fidelity.RealizationCostBodyDependent => true
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn an_agreeing_body_and_growth_delta_stays_decided() -> Bool {
-  let worse = ProductBound { factors: [
-    PolyCost { param: "n", exponent: poly_exp_degree_one() },
-    LogCost { param: "n" },
-    CallerBodyCost { param: "n" },
+  let worse = std.induction.ProductBound { factors: [
+    std.induction.PolyCost { param: "n", exponent: std.induction.poly_exp_degree_one() },
+    std.induction.LogCost { param: "n" },
+    std.induction.CallerBodyCost { param: "n" },
   ] }
-  match cost_fidelity_of(modeled: cost_linear(param: "n"), realized: worse) {
-    RealizationSlowerThanModeled => true
-    RealizationCostBodyDependent => false
-    ModeledCostPreserved => false
-    RealizationFasterThanModeled => false
-    RealizationDivergesByOperand => false
-    CostGrowthNotOrderable => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: std.induction.cost_linear(param: "n"), realized: worse) {
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => true
+    std.realization_cost_fidelity.RealizationCostBodyDependent => false
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 
 test fn a_body_in_a_losing_term_is_not_dropped() -> Bool {
-  match cost_fidelity_of(
+  match std.realization_cost_fidelity.cost_fidelity_of(
     modeled: quadratic(param: "n"),
-    realized: SumOfProductsBound { terms: [
-      [PolyCost { param: "n", exponent: poly_exp_degree_one() },
-       PolyCost { param: "n", exponent: poly_exp_degree_one() }],
-      [CallerBodyCost { param: "n" }]
-    ] },
+    realized: (std.induction.SumOfProductsBound { terms: [
+      [(std.induction.PolyCost { param: "n", exponent: std.induction.poly_exp_degree_one() }),
+       (std.induction.PolyCost { param: "n", exponent: std.induction.poly_exp_degree_one() })],
+      [(std.induction.CallerBodyCost { param: "n" })]
+    ] }),
   ) {
-    RealizationCostBodyDependent => true
-    CostGrowthNotOrderable => false
-    ModeledCostPreserved => false
-    RealizationSlowerThanModeled => false
-    RealizationFasterThanModeled => false
-    RealizationDivergesByOperand => false
-    RealizationCostUnknown => false
+    std.realization_cost_fidelity.RealizationCostBodyDependent => true
+    std.realization_cost_fidelity.CostGrowthNotOrderable => false
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
-data probe_primitive_a: PrimitiveIdentity = PrimitiveIdentity { slug: "cost_fidelity_probe_a" }
-data probe_primitive_b: PrimitiveIdentity = PrimitiveIdentity { slug: "cost_fidelity_probe_b" }
+data probe_primitive_a: std.primitive_projection.PrimitiveIdentity = std.primitive_projection.PrimitiveIdentity { slug: "cost_fidelity_probe_a" }
+data probe_primitive_b: std.primitive_projection.PrimitiveIdentity = std.primitive_projection.PrimitiveIdentity { slug: "cost_fidelity_probe_b" }
 
 test fn unmeasured_and_unmigrated_are_counted_separately() -> Bool {
-  let rows = rows_of(report: realization_cost_fidelity_rows(
-    modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: concat_modeled_cost() } }, probe_coarse(p: probe_primitive_b)],
-    target: EmitRust,
+  let rows = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
+    modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: concat_modeled_cost() } }, probe_coarse(p: probe_primitive_b)],
+    target: std.primitive_identity.EmitRust,
     facts: [],
   ))
-  count_cost_fidelity_unmeasured(rows: rows) == 1
-    && count_cost_model_unmigrated(rows: rows) == 1
-    && count_cost_fidelity_findings(rows: rows) == 0
+  std.realization_cost_fidelity.count_cost_fidelity_unmeasured(rows: rows) == 1
+    && std.realization_cost_fidelity.count_cost_model_unmigrated(rows: rows) == 1
+    && std.realization_cost_fidelity.count_cost_fidelity_findings(rows: rows) == 0
 }
 
 test fn realization_fact_does_not_cross_targets() -> Bool {
-  let rows = rows_of(report: realization_cost_fidelity_rows(
-    modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: concat_modeled_cost() } }],
-    target: EmitRust,
+  let rows = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
+    modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: concat_modeled_cost() } }],
+    target: std.primitive_identity.EmitRust,
     facts: [
-      RealizationCostFact {
+      std.realization_cost_fidelity.RealizationCostFact {
         primitive: probe_primitive_a,
-        target: InterpreterHost,
+        target: std.primitive_identity.InterpreterHost,
         cost: concat_realized_cost(),
       },
     ],
   ))
-  count_cost_fidelity_unmeasured(rows: rows) == 1 && count_cost_fidelity_findings(rows: rows) == 0
+  std.realization_cost_fidelity.count_cost_fidelity_unmeasured(rows: rows) == 1 && std.realization_cost_fidelity.count_cost_fidelity_findings(rows: rows) == 0
 }
 
 test fn measured_target_reports_the_finding() -> Bool {
-  let rows = rows_of(report: realization_cost_fidelity_rows(
-    modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: concat_modeled_cost() } }],
-    target: InterpreterHost,
+  let rows = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
+    modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: concat_modeled_cost() } }],
+    target: std.primitive_identity.InterpreterHost,
     facts: [
-      RealizationCostFact {
+      std.realization_cost_fidelity.RealizationCostFact {
         primitive: probe_primitive_a,
-        target: InterpreterHost,
+        target: std.primitive_identity.InterpreterHost,
         cost: concat_realized_cost(),
       },
     ],
   ))
-  count_cost_fidelity_findings(rows: rows) == 1 && count_cost_fidelity_unmeasured(rows: rows) == 0
+  std.realization_cost_fidelity.count_cost_fidelity_findings(rows: rows) == 1 && std.realization_cost_fidelity.count_cost_fidelity_unmeasured(rows: rows) == 0
 }
 
 test fn the_undecided_arm_appears_in_a_reported_population() -> Bool {
-  let rows = rows_of(report: realization_cost_fidelity_rows(
-    modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: cost_linear(param: "n") } }],
-    target: InterpreterHost,
+  let rows = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
+    modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: std.induction.cost_linear(param: "n") } }],
+    target: std.primitive_identity.InterpreterHost,
     facts: [
-      RealizationCostFact {
+      std.realization_cost_fidelity.RealizationCostFact {
         primitive: probe_primitive_a,
-        target: InterpreterHost,
-        cost: cost_iterate_body(param: "n"),
+        target: std.primitive_identity.InterpreterHost,
+        cost: std.induction.cost_iterate_body(param: "n"),
       },
     ],
   ))
-  count_cost_body_dependent(rows: rows) == 1
-    && count_cost_fidelity_findings(rows: rows) == 0
-    && count_cost_fidelity_unmeasured(rows: rows) == 0
-    && count_cost_model_unmigrated(rows: rows) == 0
+  std.realization_cost_fidelity.count_cost_body_dependent(rows: rows) == 1
+    && std.realization_cost_fidelity.count_cost_fidelity_findings(rows: rows) == 0
+    && std.realization_cost_fidelity.count_cost_fidelity_unmeasured(rows: rows) == 0
+    && std.realization_cost_fidelity.count_cost_model_unmigrated(rows: rows) == 0
 }
 
 test fn a_fractional_exponent_is_not_rounded_to_a_shape() -> Bool {
-  match cost_bound_to_shape(b: cost_sqrt(param: "n")) {
+  match std.induction.cost_bound_to_shape(b: std.induction.cost_sqrt(param: "n")) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn a_fractional_exponent_is_not_ordered_as_cheaper_than_linear() -> Bool {
-  match cost_fidelity_of(modeled: cost_linear(param: "n"), realized: cost_sqrt(param: "n")) {
-    CostGrowthNotOrderable => true
-    RealizationFasterThanModeled => false
-    ModeledCostPreserved => false
-    RealizationSlowerThanModeled => false
-    RealizationDivergesByOperand => false
-    RealizationCostBodyDependent => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: std.induction.cost_linear(param: "n"), realized: std.induction.cost_sqrt(param: "n")) {
+    std.realization_cost_fidelity.CostGrowthNotOrderable => true
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.RealizationCostBodyDependent => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn an_unbounded_cost_is_not_preserved_against_a_constant() -> Bool {
-  match cost_fidelity_of(modeled: ForeverBound, realized: ConstantBound) {
-    CostGrowthNotOrderable => true
-    ModeledCostPreserved => false
-    RealizationFasterThanModeled => false
-    RealizationSlowerThanModeled => false
-    RealizationDivergesByOperand => false
-    RealizationCostBodyDependent => false
-    RealizationCostUnknown => false
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: std.induction.ForeverBound, realized: std.induction.ConstantBound) {
+    std.realization_cost_fidelity.CostGrowthNotOrderable => true
+    std.realization_cost_fidelity.ModeledCostPreserved => false
+    std.realization_cost_fidelity.RealizationFasterThanModeled => false
+    std.realization_cost_fidelity.RealizationSlowerThanModeled => false
+    std.realization_cost_fidelity.RealizationDivergesByOperand => false
+    std.realization_cost_fidelity.RealizationCostBodyDependent => false
+    std.realization_cost_fidelity.RealizationCostUnknown => false
     RealizationCostFactsContradict { count: _ } => false
-    ModeledCostNotStructured => false
-    ModeledCostCarrierUnselected => false
+    std.realization_cost_fidelity.ModeledCostNotStructured => false
+    std.realization_cost_fidelity.ModeledCostCarrierUnselected => false
   }
 }
 
 test fn a_malformed_bound_is_not_orderable() -> Bool {
-  match cost_fidelity_of(modeled: cost_linear(param: "n"), realized: ErrorBound) {
-    CostGrowthNotOrderable => true
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: std.induction.cost_linear(param: "n"), realized: std.induction.ErrorBound) {
+    std.realization_cost_fidelity.CostGrowthNotOrderable => true
     _ => false
   }
 }
 
 test fn two_constants_still_compare_as_preserved() -> Bool {
-  match cost_fidelity_of(modeled: ConstantBound, realized: ConstantBound) {
-    ModeledCostPreserved => true
+  match std.realization_cost_fidelity.cost_fidelity_of(modeled: std.induction.ConstantBound, realized: std.induction.ConstantBound) {
+    std.realization_cost_fidelity.ModeledCostPreserved => true
     _ => false
   }
 }
 
 test fn the_unorderable_arm_appears_in_a_reported_population() -> Bool {
-  let rows = rows_of(report: realization_cost_fidelity_rows(
-    modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: cost_linear(param: "n") } }],
-    target: InterpreterHost,
+  let rows = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
+    modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: std.induction.cost_linear(param: "n") } }],
+    target: std.primitive_identity.InterpreterHost,
     facts: [
-      RealizationCostFact {
+      std.realization_cost_fidelity.RealizationCostFact {
         primitive: probe_primitive_a,
-        target: InterpreterHost,
-        cost: cost_sqrt(param: "n"),
+        target: std.primitive_identity.InterpreterHost,
+        cost: std.induction.cost_sqrt(param: "n"),
       },
     ],
   ))
-  count_cost_not_orderable(rows: rows) == 1
-    && count_cost_fidelity_findings(rows: rows) == 0
-    && count_cost_body_dependent(rows: rows) == 0
-    && count_cost_fidelity_unmeasured(rows: rows) == 0
-    && count_cost_model_unmigrated(rows: rows) == 0
+  std.realization_cost_fidelity.count_cost_not_orderable(rows: rows) == 1
+    && std.realization_cost_fidelity.count_cost_fidelity_findings(rows: rows) == 0
+    && std.realization_cost_fidelity.count_cost_body_dependent(rows: rows) == 0
+    && std.realization_cost_fidelity.count_cost_fidelity_unmeasured(rows: rows) == 0
+    && std.realization_cost_fidelity.count_cost_model_unmigrated(rows: rows) == 0
 }
 
 test fn a_fractional_exponent_growth_has_no_rank() -> Bool {
-  match cost_bound_growth_in_param(b: cost_sqrt(param: "n"), param: "n") {
-    GrowthNotOrderable => true
-    OrderableGrowth { rank: _ } => false
+  match std.induction.cost_bound_growth_in_param(b: std.induction.cost_sqrt(param: "n"), param: "n") {
+    std.induction.GrowthNotOrderable => true
+    std.induction.OrderableGrowth { rank: _ } => false
   }
 }
 
 test fn an_unbounded_growth_has_no_rank() -> Bool {
-  match cost_bound_growth_in_param(b: ForeverBound, param: "n") {
-    GrowthNotOrderable => true
-    OrderableGrowth { rank: _ } => false
+  match std.induction.cost_bound_growth_in_param(b: std.induction.ForeverBound, param: "n") {
+    std.induction.GrowthNotOrderable => true
+    std.induction.OrderableGrowth { rank: _ } => false
   }
 }
 
 test fn a_linear_growth_has_a_rank() -> Bool {
-  match cost_bound_growth_in_param(b: cost_linear(param: "n"), param: "n") {
-    OrderableGrowth { rank: r } => r.degree == 1 && r.logs == 0 && r.bodies == 0
-    GrowthNotOrderable => false
+  match std.induction.cost_bound_growth_in_param(b: std.induction.cost_linear(param: "n"), param: "n") {
+    std.induction.OrderableGrowth { rank: r } => r.degree == 1 && r.logs == 0 && r.bodies == 0
+    std.induction.GrowthNotOrderable => false
   }
 }
 
 test fn an_unorderable_factor_absorbs_the_whole_bound() -> Bool {
-  let mixed = SumBound { terms: [cost_linear(param: "n"), cost_sqrt(param: "n")] }
-  match cost_bound_growth_in_param(b: mixed, param: "n") {
-    GrowthNotOrderable => true
-    OrderableGrowth { rank: _ } => false
+  let mixed = std.induction.SumBound { terms: [std.induction.cost_linear(param: "n"), std.induction.cost_sqrt(param: "n")] }
+  match std.induction.cost_bound_growth_in_param(b: mixed, param: "n") {
+    std.induction.GrowthNotOrderable => true
+    std.induction.OrderableGrowth { rank: _ } => false
   }
 }
 
 test fn an_unorderable_growth_projects_to_no_shape() -> Bool {
-  match shape_for_param_growth(growth: cost_bound_growth_in_param(b: cost_sqrt(param: "n"), param: "n")) {
+  match std.induction.shape_for_param_growth(growth: std.induction.cost_bound_growth_in_param(b: std.induction.cost_sqrt(param: "n"), param: "n")) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
-fn contradicted_report(first: CostBound, second: CostBound) -> RealizationCostFidelityReport {
-  realization_cost_fidelity_rows(
-    modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: cost_linear(param: "n") } }],
-    target: InterpreterHost,
+fn contradicted_report(first: std.induction.CostBound, second: std.induction.CostBound) -> std.realization_cost_fidelity.RealizationCostFidelityReport {
+  std.realization_cost_fidelity.realization_cost_fidelity_rows(
+    modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: std.induction.cost_linear(param: "n") } }],
+    target: std.primitive_identity.InterpreterHost,
     facts: [
-      RealizationCostFact { primitive: probe_primitive_a, target: InterpreterHost, cost: first },
-      RealizationCostFact { primitive: probe_primitive_a, target: InterpreterHost, cost: second },
+      std.realization_cost_fidelity.RealizationCostFact { primitive: probe_primitive_a, target: std.primitive_identity.InterpreterHost, cost: first },
+      std.realization_cost_fidelity.RealizationCostFact { primitive: probe_primitive_a, target: std.primitive_identity.InterpreterHost, cost: second },
     ],
   )
 }
 
 test fn two_facts_for_one_key_contradict_in_either_order() -> Bool {
-  let forward = rows_of(report: contradicted_report(first: cost_linear(param: "n"), second: quadratic(param: "n")))
-  let reversed = rows_of(report: contradicted_report(first: quadratic(param: "n"), second: cost_linear(param: "n")))
-  count_cost_facts_contradicted(rows: forward) == 1
-    && count_cost_facts_contradicted(rows: reversed) == 1
-    && count_cost_fidelity_findings(rows: forward) == count_cost_fidelity_findings(rows: reversed)
-    && count_cost_fidelity_unmeasured(rows: forward) == 0
-    && count_cost_fidelity_unmeasured(rows: reversed) == 0
+  let forward = rows_of(report: contradicted_report(first: std.induction.cost_linear(param: "n"), second: quadratic(param: "n")))
+  let reversed = rows_of(report: contradicted_report(first: quadratic(param: "n"), second: std.induction.cost_linear(param: "n")))
+  std.realization_cost_fidelity.count_cost_facts_contradicted(rows: forward) == 1
+    && std.realization_cost_fidelity.count_cost_facts_contradicted(rows: reversed) == 1
+    && std.realization_cost_fidelity.count_cost_fidelity_findings(rows: forward) == std.realization_cost_fidelity.count_cost_fidelity_findings(rows: reversed)
+    && std.realization_cost_fidelity.count_cost_fidelity_unmeasured(rows: forward) == 0
+    && std.realization_cost_fidelity.count_cost_fidelity_unmeasured(rows: reversed) == 0
 }
 
-data probe_carrier_cost: PrimitiveModeledCost = CarrierSensitiveCost {
-  ephemeral: CarrierCostReading { worst_case: cost_linear(param: "n"), amortized: none },
-  persistent: CarrierCostReading { worst_case: cost_log(param: "n"), amortized: none },
+data probe_carrier_cost: std.primitive_identity.PrimitiveModeledCost = std.primitive_identity.CarrierSensitiveCost {
+  ephemeral: std.primitive_identity.CarrierCostReading { worst_case: std.induction.cost_linear(param: "n"), amortized: none },
+  persistent: std.primitive_identity.CarrierCostReading { worst_case: std.induction.cost_log(param: "n"), amortized: none },
 }
 
-fn carrier_report(facts: List<RealizationCostFact>) -> RealizationCostFidelityReport {
-  realization_cost_fidelity_rows(
-    modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: probe_carrier_cost }],
-    target: InterpreterHost,
+fn carrier_report(facts: std.types.List<std.realization_cost_fidelity.RealizationCostFact>) -> std.realization_cost_fidelity.RealizationCostFidelityReport {
+  std.realization_cost_fidelity.realization_cost_fidelity_rows(
+    modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: probe_carrier_cost }],
+    target: std.primitive_identity.InterpreterHost,
     facts: facts,
   )
 }
 
-fn carrier_fact(cost: CostBound) -> RealizationCostFact {
-  RealizationCostFact { primitive: probe_primitive_a, target: InterpreterHost, cost: cost }
+fn carrier_fact(cost: std.induction.CostBound) -> std.realization_cost_fidelity.RealizationCostFact {
+  std.realization_cost_fidelity.RealizationCostFact { primitive: probe_primitive_a, target: std.primitive_identity.InterpreterHost, cost: cost }
 }
 
 test fn two_facts_for_a_carrier_sensitive_key_contradict_in_either_order() -> Bool {
-  let forward = rows_of(report: carrier_report(facts: [carrier_fact(cost: cost_linear(param: "n")), carrier_fact(cost: quadratic(param: "n"))]))
-  let reversed = rows_of(report: carrier_report(facts: [carrier_fact(cost: quadratic(param: "n")), carrier_fact(cost: cost_linear(param: "n"))]))
-  count_cost_facts_contradicted(rows: forward) == 1
-    && count_cost_facts_contradicted(rows: reversed) == 1
-    && count_cost_carrier_unselected(rows: forward) == 0
-    && count_cost_carrier_unselected(rows: reversed) == 0
+  let forward = rows_of(report: carrier_report(facts: [carrier_fact(cost: std.induction.cost_linear(param: "n")), carrier_fact(cost: quadratic(param: "n"))]))
+  let reversed = rows_of(report: carrier_report(facts: [carrier_fact(cost: quadratic(param: "n")), carrier_fact(cost: std.induction.cost_linear(param: "n"))]))
+  std.realization_cost_fidelity.count_cost_facts_contradicted(rows: forward) == 1
+    && std.realization_cost_fidelity.count_cost_facts_contradicted(rows: reversed) == 1
+    && std.realization_cost_fidelity.count_cost_carrier_unselected(rows: forward) == 0
+    && std.realization_cost_fidelity.count_cost_carrier_unselected(rows: reversed) == 0
 }
 
 test fn one_fact_for_a_carrier_sensitive_key_stays_carrier_unselected() -> Bool {
-  let rows = rows_of(report: carrier_report(facts: [carrier_fact(cost: cost_log(param: "n"))]))
-  count_cost_carrier_unselected(rows: rows) == 1 && count_cost_facts_contradicted(rows: rows) == 0
+  let rows = rows_of(report: carrier_report(facts: [carrier_fact(cost: std.induction.cost_log(param: "n"))]))
+  std.realization_cost_fidelity.count_cost_carrier_unselected(rows: rows) == 1 && std.realization_cost_fidelity.count_cost_facts_contradicted(rows: rows) == 0
 }
 
 test fn no_fact_for_a_carrier_sensitive_key_stays_carrier_unselected() -> Bool {
   let rows = rows_of(report: carrier_report(facts: []))
-  count_cost_carrier_unselected(rows: rows) == 1 && count_cost_facts_contradicted(rows: rows) == 0
+  std.realization_cost_fidelity.count_cost_carrier_unselected(rows: rows) == 1 && std.realization_cost_fidelity.count_cost_facts_contradicted(rows: rows) == 0
 }
 
 test fn two_facts_for_a_coarse_key_contradict_in_either_order() -> Bool {
-  let forward = rows_of(report: realization_cost_fidelity_rows(
+  let forward = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
     modeled: [probe_coarse(p: probe_primitive_a)],
-    target: InterpreterHost,
-    facts: [carrier_fact(cost: cost_linear(param: "n")), carrier_fact(cost: quadratic(param: "n"))],
+    target: std.primitive_identity.InterpreterHost,
+    facts: [carrier_fact(cost: std.induction.cost_linear(param: "n")), carrier_fact(cost: quadratic(param: "n"))],
   ))
-  let reversed = rows_of(report: realization_cost_fidelity_rows(
+  let reversed = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
     modeled: [probe_coarse(p: probe_primitive_a)],
-    target: InterpreterHost,
-    facts: [carrier_fact(cost: quadratic(param: "n")), carrier_fact(cost: cost_linear(param: "n"))],
+    target: std.primitive_identity.InterpreterHost,
+    facts: [carrier_fact(cost: quadratic(param: "n")), carrier_fact(cost: std.induction.cost_linear(param: "n"))],
   ))
-  count_cost_facts_contradicted(rows: forward) == 1
-    && count_cost_facts_contradicted(rows: reversed) == 1
-    && count_cost_model_unmigrated(rows: forward) == 0
-    && count_cost_model_unmigrated(rows: reversed) == 0
+  std.realization_cost_fidelity.count_cost_facts_contradicted(rows: forward) == 1
+    && std.realization_cost_fidelity.count_cost_facts_contradicted(rows: reversed) == 1
+    && std.realization_cost_fidelity.count_cost_model_unmigrated(rows: forward) == 0
+    && std.realization_cost_fidelity.count_cost_model_unmigrated(rows: reversed) == 0
 }
 
 test fn one_fact_for_a_coarse_key_stays_unmigrated() -> Bool {
-  let rows = rows_of(report: realization_cost_fidelity_rows(
+  let rows = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
     modeled: [probe_coarse(p: probe_primitive_a)],
-    target: InterpreterHost,
-    facts: [carrier_fact(cost: cost_linear(param: "n"))],
+    target: std.primitive_identity.InterpreterHost,
+    facts: [carrier_fact(cost: std.induction.cost_linear(param: "n"))],
   ))
-  count_cost_model_unmigrated(rows: rows) == 1 && count_cost_facts_contradicted(rows: rows) == 0
+  std.realization_cost_fidelity.count_cost_model_unmigrated(rows: rows) == 1 && std.realization_cost_fidelity.count_cost_facts_contradicted(rows: rows) == 0
 }
 
 test fn a_contradicted_key_is_not_counted_as_unmeasured() -> Bool {
-  let rows = rows_of(report: contradicted_report(first: cost_linear(param: "n"), second: quadratic(param: "n")))
-  count_cost_facts_contradicted(rows: rows) == 1 && count_cost_fidelity_unmeasured(rows: rows) == 0
+  let rows = rows_of(report: contradicted_report(first: std.induction.cost_linear(param: "n"), second: quadratic(param: "n")))
+  std.realization_cost_fidelity.count_cost_facts_contradicted(rows: rows) == 1 && std.realization_cost_fidelity.count_cost_fidelity_unmeasured(rows: rows) == 0
 }
 
 test fn a_single_fact_for_one_key_still_compares() -> Bool {
-  let rows = rows_of(report: realization_cost_fidelity_rows(
-    modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: cost_linear(param: "n") } }],
-    target: InterpreterHost,
+  let rows = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
+    modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: std.induction.cost_linear(param: "n") } }],
+    target: std.primitive_identity.InterpreterHost,
     facts: [
-      RealizationCostFact { primitive: probe_primitive_a, target: InterpreterHost, cost: cost_nlogn(param: "n") },
+      std.realization_cost_fidelity.RealizationCostFact { primitive: probe_primitive_a, target: std.primitive_identity.InterpreterHost, cost: std.induction.cost_nlogn(param: "n") },
     ],
   ))
-  count_cost_facts_contradicted(rows: rows) == 0 && count_cost_fidelity_findings(rows: rows) == 1
+  std.realization_cost_fidelity.count_cost_facts_contradicted(rows: rows) == 0 && std.realization_cost_fidelity.count_cost_fidelity_findings(rows: rows) == 1
 }
 
 test fn one_primitive_carrying_both_a_structured_and_a_coarse_row_refuses() -> Bool {
   refusal_kind(
-    report: realization_cost_fidelity_rows(
-      modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: cost_linear(param: "n") } }, probe_coarse(p: probe_primitive_a)],
-      target: InterpreterHost,
+    report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
+      modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: std.induction.cost_linear(param: "n") } }, probe_coarse(p: probe_primitive_a)],
+      target: std.primitive_identity.InterpreterHost,
       facts: [],
     )
   ) == "primitive-duplicated"
@@ -626,12 +560,12 @@ test fn one_primitive_carrying_both_a_structured_and_a_coarse_row_refuses() -> B
 
 test fn a_primitive_duplicated_across_two_structured_rows_refuses() -> Bool {
   refusal_kind(
-    report: realization_cost_fidelity_rows(
+    report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
       modeled: [
-        PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: cost_linear(param: "n") } },
-        PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: quadratic(param: "n") } },
+        std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: std.induction.cost_linear(param: "n") } },
+        std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: quadratic(param: "n") } },
       ],
-      target: InterpreterHost,
+      target: std.primitive_identity.InterpreterHost,
       facts: [],
     )
   ) == "primitive-duplicated"
@@ -639,9 +573,9 @@ test fn a_primitive_duplicated_across_two_structured_rows_refuses() -> Bool {
 
 test fn a_primitive_duplicated_across_two_coarse_rows_refuses() -> Bool {
   refusal_kind(
-    report: realization_cost_fidelity_rows(
+    report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
       modeled: [probe_coarse(p: probe_primitive_b), probe_coarse(p: probe_primitive_b)],
-      target: InterpreterHost,
+      target: std.primitive_identity.InterpreterHost,
       facts: [],
     )
   ) == "primitive-duplicated"
@@ -649,24 +583,24 @@ test fn a_primitive_duplicated_across_two_coarse_rows_refuses() -> Bool {
 
 test fn distinct_primitives_across_both_arms_still_report_rows() -> Bool {
   refusal_kind(
-    report: realization_cost_fidelity_rows(
-      modeled: [PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: cost_linear(param: "n") } }, probe_coarse(p: probe_primitive_b)],
-      target: InterpreterHost,
+    report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
+      modeled: [std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: std.induction.cost_linear(param: "n") } }, probe_coarse(p: probe_primitive_b)],
+      target: std.primitive_identity.InterpreterHost,
       facts: [],
     )
   ) == "rows"
 }
 
 test fn the_reported_populations_exhaust_the_rows() -> Bool {
-  let rows = rows_of(report: realization_cost_fidelity_rows(
+  let rows = rows_of(report: std.realization_cost_fidelity.realization_cost_fidelity_rows(
     modeled: [
-      PrimitiveCostFact { primitive: probe_primitive_a, cost: StructuredCost { bound: cost_linear(param: "n") } }, probe_coarse(p: probe_primitive_b)],
-    target: InterpreterHost,
+      std.primitive_identity.PrimitiveCostFact { primitive: probe_primitive_a, cost: std.primitive_identity.StructuredCost { bound: std.induction.cost_linear(param: "n") } }, probe_coarse(p: probe_primitive_b)],
+    target: std.primitive_identity.InterpreterHost,
     facts: [
-      RealizationCostFact { primitive: probe_primitive_a, target: InterpreterHost, cost: cost_nlogn(param: "n") },
+      std.realization_cost_fidelity.RealizationCostFact { primitive: probe_primitive_a, target: std.primitive_identity.InterpreterHost, cost: std.induction.cost_nlogn(param: "n") },
     ],
   ))
-  let c = cost_fidelity_counts(rows: rows)
+  let c = std.realization_cost_fidelity.cost_fidelity_counts(rows: rows)
   c.preserved + c.findings + c.body_dependent + c.not_orderable + c.contradicted + c.unmeasured + c.unmigrated + c.carrier_unselected
     == count(rows)
 }

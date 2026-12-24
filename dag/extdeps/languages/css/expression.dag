@@ -1,15 +1,9 @@
 module extdeps.languages.css.expression
 
-import std.types { String, Int, List, Bool }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.css.values {
-  CssVarRef, CssHsl, CssDecimalLength, css_decimal_length_wire, css_number_wire, css_var_ref_wire, css_hsl_wire,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/css-values-4/"
   }
 }
@@ -61,16 +55,16 @@ type CssValue
   = ValIdent { ident: String }
   | ValString { text: String }
   | ValNumber { milli: Int }
-  | ValLength { length: CssDecimalLength }
+  | ValLength { length: extdeps.languages.css.values.CssDecimalLength }
   | ValTime { milli: Int, unit: CssTimeUnit }
   | ValAngle { milli: Int, unit: CssAngleUnit }
   | ValFlex { milli: Int }
-  | ValVar { reference: CssVarRef }
-  | ValHsl { color: CssHsl }
-  | ValCall { function: CssFunctionName, args: List<CssValue> }
+  | ValVar { reference: extdeps.languages.css.values.CssVarRef }
+  | ValHsl { color: extdeps.languages.css.values.CssHsl }
+  | ValCall { function: CssFunctionName, args: std.types.List<CssValue> }
   | ValOperator { operator: CssOperator }
-  | ValSpaceList { items: List<CssValue> }
-  | ValCommaList { items: List<CssValue> }
+  | ValSpaceList { items: std.types.List<CssValue> }
+  | ValCommaList { items: std.types.List<CssValue> }
 
 fn css_operator_token(o: CssOperator) -> String {
   match o {
@@ -83,13 +77,13 @@ fn css_value_wire(v: CssValue) -> String {
   match v {
     ValIdent { ident: i } => i
     ValString { text: t } => join(["\"", t, "\""], "")
-    ValNumber { milli: m } => css_number_wire(milli: m)
-    ValLength { length: l } => css_decimal_length_wire(l: l)
-    ValTime { milli: m, unit: u } => join([css_number_wire(milli: m), css_time_unit_token(u: u)], "")
-    ValAngle { milli: m, unit: u } => join([css_number_wire(milli: m), css_angle_unit_token(u: u)], "")
-    ValFlex { milli: m } => join([css_number_wire(milli: m), "fr"], "")
-    ValVar { reference: r } => css_var_ref_wire(v: r)
-    ValHsl { color: c } => css_hsl_wire(c: c)
+    ValNumber { milli: m } => extdeps.languages.css.values.css_number_wire(milli: m)
+    ValLength { length: l } => extdeps.languages.css.values.css_decimal_length_wire(l: l)
+    ValTime { milli: m, unit: u } => join([extdeps.languages.css.values.css_number_wire(milli: m), css_time_unit_token(u: u)], "")
+    ValAngle { milli: m, unit: u } => join([extdeps.languages.css.values.css_number_wire(milli: m), css_angle_unit_token(u: u)], "")
+    ValFlex { milli: m } => join([extdeps.languages.css.values.css_number_wire(milli: m), "fr"], "")
+    ValVar { reference: r } => extdeps.languages.css.values.css_var_ref_wire(v: r)
+    ValHsl { color: c } => extdeps.languages.css.values.css_hsl_wire(c: c)
     ValCall { function: f, args: a } => join([css_function_name_token(f: f), "(", join(map(a, x => css_value_wire(v: x)), ", "), ")"], "")
     ValOperator { operator: o } => css_operator_token(o: o)
     ValSpaceList { items: xs } => join(map(xs, x => css_value_wire(v: x)), " ")

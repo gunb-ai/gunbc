@@ -1,28 +1,21 @@
 module test.claim.auth.gcp_iam_bootstrap_publication_finality_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.transports.rest { RestRefusal, RestStatusRefused, RestTransportRefused, RestBodyUndecodable, rest_credential_absent }
-import gunbc.auth.gcp_iam_bootstrap_authority {
-  bootstrap_authority_publication_refused, bootstrap_deny_retry_admitted, bootstrap_authority_action,
-  AuthorityAbsent, AuthoritySettled, AuthorityRefused,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data unsent_publication: RestRefusal = rest_credential_absent(evidence: "GCP access token" as NonEmptyStr, profile: "gunbc.auth.gcp_iam_bootstrap", action: "publish the bootstrap authority")
+data unsent_publication: extdeps.transports.rest.RestRefusal = extdeps.transports.rest.rest_credential_absent(evidence: "GCP access token" as std.types.NonEmptyStr, profile: "gunbc.auth.gcp_iam_bootstrap", action: "publish the bootstrap authority")
 
 test fn an_unsent_publication_is_final_and_not_retried() -> Bool {
-  bootstrap_authority_publication_refused(refusal: unsent_publication)
-    && !bootstrap_deny_retry_admitted(refusal: unsent_publication, admitted_status: 403, remaining: 3, live: true)
-    && bootstrap_authority_publication_refused(refusal: RestStatusRefused { status: 403, body: "permission denied" })
-    && !bootstrap_authority_publication_refused(refusal: RestTransportRefused { cause: "connection lost" })
-    && !bootstrap_authority_publication_refused(refusal: RestBodyUndecodable { status: 200, cause: "lost success body" })
+  gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_publication_refused(refusal: unsent_publication)
+    && !gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_deny_retry_admitted(refusal: unsent_publication, admitted_status: 403, remaining: 3, live: true)
+    && gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_publication_refused(refusal: extdeps.transports.rest.RestStatusRefused { status: 403, body: "permission denied" })
+    && !gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_publication_refused(refusal: extdeps.transports.rest.RestTransportRefused { cause: "connection lost" })
+    && !gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_publication_refused(refusal: extdeps.transports.rest.RestBodyUndecodable { status: 200, cause: "lost success body" })
 }
 
 test fn an_unsent_publication_settles_on_withdrawal_and_a_lost_one_does_not() -> Bool {
-  let unsent_closed = bootstrap_authority_publication_refused(refusal: unsent_publication)
-  let lost_closed = bootstrap_authority_publication_refused(refusal: RestTransportRefused { cause: "connection lost" })
-  bootstrap_authority_action(observed: AuthorityAbsent, publication_elected: true, publication_closed: unsent_closed, retired: false, withdrawing: true, live: false) == AuthoritySettled
-    && bootstrap_authority_action(observed: AuthorityAbsent, publication_elected: true, publication_closed: lost_closed, retired: false, withdrawing: true, live: false) == AuthorityRefused
+  let unsent_closed = gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_publication_refused(refusal: unsent_publication)
+  let lost_closed = gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_publication_refused(refusal: extdeps.transports.rest.RestTransportRefused { cause: "connection lost" })
+  gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_action(observed: gunbc.auth.gcp_iam_bootstrap_authority.AuthorityAbsent, publication_elected: true, publication_closed: unsent_closed, retired: false, withdrawing: true, live: false) == gunbc.auth.gcp_iam_bootstrap_authority.AuthoritySettled
+    && gunbc.auth.gcp_iam_bootstrap_authority.bootstrap_authority_action(observed: gunbc.auth.gcp_iam_bootstrap_authority.AuthorityAbsent, publication_elected: true, publication_closed: lost_closed, retired: false, withdrawing: true, live: false) == gunbc.auth.gcp_iam_bootstrap_authority.AuthorityRefused
 }

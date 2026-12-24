@@ -1,10 +1,5 @@
 module gunbc.instruments.json_parse_ladder
 
-import std.types { String, Int, List }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound }
-import extdeps.languages.json.emit { JsonObject, serialize_json }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
 
 fn ladder_chunk_width() -> Int { 300 }
 
@@ -20,11 +15,11 @@ fn ladder_entry(i: Int) -> String {
   ], "")
 }
 
-fn ladder_chunk_entries(i: Int, hi: Int, acc: List<String>) -> List<String> {
+fn ladder_chunk_entries(i: Int, hi: Int, acc: std.types.List<String>) -> std.types.List<String> {
   if i >= hi { acc } else { ladder_chunk_entries(i: i + 1, hi: hi, acc: acc |> list_push(ladder_entry(i: i))) }
 }
 
-fn ladder_chunks(lo: Int, n: Int, acc: List<String>) -> List<String> {
+fn ladder_chunks(lo: Int, n: Int, acc: std.types.List<String>) -> std.types.List<String> {
   if lo >= n {
     acc
   } else {
@@ -42,16 +37,16 @@ fn ladder_document(n: Int) -> String {
 }
 
 fn weight_map_members(text: String) -> Int {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => 0 - 1
-    JsonDocumentParsed { value: v } =>
-      match json_object_unique_member(v: v, key: "weight_map") {
-        JsonMemberFound { value: JsonObject { members: ms } } => count(ms)
-        JsonMemberFound { value: JsonNull } => 0 - 2
-        JsonMemberFound { value: JsonBool { value: _ } } => 0 - 2
-        JsonMemberFound { value: JsonNumber { lexeme: _ } } => 0 - 2
-        JsonMemberFound { value: JsonString { value: _ } } => 0 - 2
-        JsonMemberFound { value: JsonArray { elements: _ } } => 0 - 2
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => 0 - 1
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "weight_map") {
+        extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: ms } } => count(ms)
+        extdeps.languages.json.parse.JsonMemberFound { value: JsonNull } => 0 - 2
+        extdeps.languages.json.parse.JsonMemberFound { value: JsonBool { value: _ } } => 0 - 2
+        extdeps.languages.json.parse.JsonMemberFound { value: JsonNumber { lexeme: _ } } => 0 - 2
+        extdeps.languages.json.parse.JsonMemberFound { value: JsonString { value: _ } } => 0 - 2
+        extdeps.languages.json.parse.JsonMemberFound { value: JsonArray { elements: _ } } => 0 - 2
         JsonMemberAbsent => 0 - 2
         JsonMemberDuplicated { count: _ } => 0 - 2
         JsonMemberNotAnObject => 0 - 2
@@ -60,62 +55,62 @@ fn weight_map_members(text: String) -> Int {
 }
 
 fn reserialized(text: String) -> String {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => "UNREADABLE"
-    JsonDocumentParsed { value: v } => serialize_json(v: v)
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => "UNREADABLE"
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => extdeps.languages.json.emit.serialize_json(v: v)
   }
 }
 
-fn rung_owes(rung: String, observed: Int, owed: Int) -> ProcessExit {
+fn rung_owes(rung: String, observed: Int, owed: Int) -> std.process.ProcessExit {
   if observed == owed {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join([rung, " returned ", to_string(value: observed), " where it owes ", to_string(value: owed)], ""))
+    std.process.exit_failure(reason: join([rung, " returned ", to_string(value: observed), " where it owes ", to_string(value: owed)], ""))
   }
 }
 
-fn rung_built(rung: String, text: String) -> ProcessExit {
-  if text.length() > 0 { ExitSuccess } else { exit_failure(reason: concat(rung, " built an empty document")) }
+fn rung_built(rung: String, text: String) -> std.process.ProcessExit {
+  if text.length() > 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat(rung, " built an empty document")) }
 }
 
-fn rung_written(path: String, content: String) -> ProcessExit {
-  let w = Filesystem.Write(path: path, content: content)
-  if w.success { ExitSuccess } else { exit_failure(reason: concat(concat("write failed for ", path), concat(": ", w.error))) }
+fn rung_written(path: String, content: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
+  if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat(concat("write failed for ", path), concat(": ", w.error))) }
 }
 
-fn build_only_1000() -> ProcessExit { rung_built(rung: "build_only_1000", text: ladder_document(n: 1000)) }
-fn build_only_16000() -> ProcessExit { rung_built(rung: "build_only_16000", text: ladder_document(n: 16000)) }
-fn build_only_48000() -> ProcessExit { rung_built(rung: "build_only_48000", text: ladder_document(n: 48000)) }
-fn build_only_96000() -> ProcessExit { rung_built(rung: "build_only_96000", text: ladder_document(n: 96000)) }
-fn parse_1000() -> ProcessExit { rung_owes(rung: "parse_1000", observed: weight_map_members(text: ladder_document(n: 1000)), owed: 1000) }
-fn parse_4000() -> ProcessExit { rung_owes(rung: "parse_4000", observed: weight_map_members(text: ladder_document(n: 4000)), owed: 4000) }
-fn parse_16000() -> ProcessExit { rung_owes(rung: "parse_16000", observed: weight_map_members(text: ladder_document(n: 16000)), owed: 16000) }
-fn parse_48000() -> ProcessExit { rung_owes(rung: "parse_48000", observed: weight_map_members(text: ladder_document(n: 48000)), owed: 48000) }
-fn parse_96000() -> ProcessExit { rung_owes(rung: "parse_96000", observed: weight_map_members(text: ladder_document(n: 96000)), owed: 96000) }
+fn build_only_1000() -> std.process.ProcessExit { rung_built(rung: "build_only_1000", text: ladder_document(n: 1000)) }
+fn build_only_16000() -> std.process.ProcessExit { rung_built(rung: "build_only_16000", text: ladder_document(n: 16000)) }
+fn build_only_48000() -> std.process.ProcessExit { rung_built(rung: "build_only_48000", text: ladder_document(n: 48000)) }
+fn build_only_96000() -> std.process.ProcessExit { rung_built(rung: "build_only_96000", text: ladder_document(n: 96000)) }
+fn parse_1000() -> std.process.ProcessExit { rung_owes(rung: "parse_1000", observed: weight_map_members(text: ladder_document(n: 1000)), owed: 1000) }
+fn parse_4000() -> std.process.ProcessExit { rung_owes(rung: "parse_4000", observed: weight_map_members(text: ladder_document(n: 4000)), owed: 4000) }
+fn parse_16000() -> std.process.ProcessExit { rung_owes(rung: "parse_16000", observed: weight_map_members(text: ladder_document(n: 16000)), owed: 16000) }
+fn parse_48000() -> std.process.ProcessExit { rung_owes(rung: "parse_48000", observed: weight_map_members(text: ladder_document(n: 48000)), owed: 48000) }
+fn parse_96000() -> std.process.ProcessExit { rung_owes(rung: "parse_96000", observed: weight_map_members(text: ladder_document(n: 96000)), owed: 96000) }
 
-fn reserialize_1000(path: String) -> ProcessExit { rung_written(path: path, content: reserialized(text: ladder_document(n: 1000))) }
-fn reserialize_16000(path: String) -> ProcessExit { rung_written(path: path, content: reserialized(text: ladder_document(n: 16000))) }
+fn reserialize_1000(path: String) -> std.process.ProcessExit { rung_written(path: path, content: reserialized(text: ladder_document(n: 1000))) }
+fn reserialize_16000(path: String) -> std.process.ProcessExit { rung_written(path: path, content: reserialized(text: ladder_document(n: 16000))) }
 
 fn pass_steps() -> Int { 50000 }
 
 fn pass_only(s: String, i: Int) -> Int { if i >= pass_steps() { i } else { pass_only(s: s, i: i + 1) } }
 fn scope_only(i: Int) -> Int { if i >= pass_steps() { i } else { scope_only(i: i + 1) } }
 
-fn pass_large_text() -> ProcessExit { rung_owes(rung: "pass_large_text", observed: pass_only(s: ladder_document(n: 96000), i: 0), owed: pass_steps()) }
-fn pass_small_text() -> ProcessExit { rung_owes(rung: "pass_small_text", observed: pass_only(s: substring(s: ladder_document(n: 96000), start: 0, end: pass_steps()), i: 0), owed: pass_steps()) }
-fn pass_held_in_scope() -> ProcessExit {
+fn pass_large_text() -> std.process.ProcessExit { rung_owes(rung: "pass_large_text", observed: pass_only(s: ladder_document(n: 96000), i: 0), owed: pass_steps()) }
+fn pass_small_text() -> std.process.ProcessExit { rung_owes(rung: "pass_small_text", observed: pass_only(s: substring(s: ladder_document(n: 96000), start: 0, end: pass_steps()), i: 0), owed: pass_steps()) }
+fn pass_held_in_scope() -> std.process.ProcessExit {
   let t = ladder_document(n: 96000)
   rung_owes(rung: "pass_held_in_scope", observed: scope_only(i: 0) + t.length(), owed: pass_steps() + t.length())
 }
 
 fn deep(i: Int, n: Int, acc: Int) -> Int { if i >= n { acc } else { deep(i: i + 1, n: n, acc: acc + 1) } }
 fn chunked(k: Int, per: Int, acc: Int) -> Int { if k <= 0 { acc } else { chunked(k: k - 1, per: per, acc: acc + deep(i: 0, n: per, acc: 0)) } }
-fn depth_20000_times_4() -> ProcessExit { rung_owes(rung: "depth_20000_times_4", observed: deep(i: 0, n: 20000, acc: 0) + deep(i: 0, n: 20000, acc: 0) + deep(i: 0, n: 20000, acc: 0) + deep(i: 0, n: 20000, acc: 0), owed: 80000) }
-fn depth_80000() -> ProcessExit { rung_owes(rung: "depth_80000", observed: deep(i: 0, n: 80000, acc: 0), owed: 80000) }
-fn flat_80000() -> ProcessExit { rung_owes(rung: "flat_80000", observed: chunked(k: 400, per: 200, acc: 0), owed: 80000) }
-fn flat_320000() -> ProcessExit { rung_owes(rung: "flat_320000", observed: chunked(k: 1600, per: 200, acc: 0), owed: 320000) }
+fn depth_20000_times_4() -> std.process.ProcessExit { rung_owes(rung: "depth_20000_times_4", observed: deep(i: 0, n: 20000, acc: 0) + deep(i: 0, n: 20000, acc: 0) + deep(i: 0, n: 20000, acc: 0) + deep(i: 0, n: 20000, acc: 0), owed: 80000) }
+fn depth_80000() -> std.process.ProcessExit { rung_owes(rung: "depth_80000", observed: deep(i: 0, n: 80000, acc: 0), owed: 80000) }
+fn flat_80000() -> std.process.ProcessExit { rung_owes(rung: "flat_80000", observed: chunked(k: 400, per: 200, acc: 0), owed: 80000) }
+fn flat_320000() -> std.process.ProcessExit { rung_owes(rung: "flat_320000", observed: chunked(k: 1600, per: 200, acc: 0), owed: 320000) }
 
-fn grow(i: Int, n: Int, acc: List<Int>) -> Int { if i >= n { count(acc) as Int } else { grow(i: i + 1, n: n, acc: acc |> list_push(i)) } }
-fn accumulate_10000() -> ProcessExit { rung_owes(rung: "accumulate_10000", observed: grow(i: 0, n: 10000, acc: []), owed: 10000) }
-fn accumulate_20000() -> ProcessExit { rung_owes(rung: "accumulate_20000", observed: grow(i: 0, n: 20000, acc: []), owed: 20000) }
-fn accumulate_40000() -> ProcessExit { rung_owes(rung: "accumulate_40000", observed: grow(i: 0, n: 40000, acc: []), owed: 40000) }
+fn grow(i: Int, n: Int, acc: std.types.List<Int>) -> Int { if i >= n { count(acc) as Int } else { grow(i: i + 1, n: n, acc: acc |> list_push(i)) } }
+fn accumulate_10000() -> std.process.ProcessExit { rung_owes(rung: "accumulate_10000", observed: grow(i: 0, n: 10000, acc: []), owed: 10000) }
+fn accumulate_20000() -> std.process.ProcessExit { rung_owes(rung: "accumulate_20000", observed: grow(i: 0, n: 20000, acc: []), owed: 20000) }
+fn accumulate_40000() -> std.process.ProcessExit { rung_owes(rung: "accumulate_40000", observed: grow(i: 0, n: 40000, acc: []), owed: 40000) }

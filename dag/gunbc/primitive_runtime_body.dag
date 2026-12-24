@@ -1,62 +1,43 @@
 module gunbc.primitive_runtime_body
 
-import std.primitive_identity {
-  PrimitiveRuntimeBodyCensus,
-  PrimitiveRuntimeBodiesObserved, PrimitiveRuntimeBodyScanRefused,
-  RuntimeBody, EmitHandler,
-  primitive_identity_for_symbol,
-  surface_row,
-  DerivedFromAuthority,
-  PrimitiveSurfaceRow,
-}
-import std.process { ProcessExit }
-import std.types { List, String }
-import std.algebra { trim, skip }
-import std.optional { Absent, Present }
-import std.decl_ref { decl_ref }
-import gunbc.primitive_runtime_body_gate { runtime_body_required_check_census_in }
-import gunbc.rust_item_scan { scan_rust_source, RustFileScanned, RustFileScanRefused }
-import gunbc.rust_item_identity { RustFunction, RustItemIdentity }
-import extdeps.languages.rust.emit { RustHostBridgeShape }
-import std.primitive_projection { primitive_identity_runtime_name }
 
-fn primitive_runtime_item_has_body(item: RustItemIdentity, lines: List<String>) -> Bool {
+fn primitive_runtime_item_has_body(item: gunbc.rust_item_identity.RustItemIdentity, lines: std.types.List<String>) -> Bool {
   match lines |> skip(item.start_line + item.loc - 2) |> first {
-    Present { value: line } => ends_with(s: trim(s: line), suffix: "}")
-    Absent => false
+    std.optional.Present { value: line } => ends_with(s: std.algebra.trim(s: line), suffix: "}")
+    std.optional.Absent => false
   }
 }
 
 fn primitive_runtime_body_rows_for_symbol(
-  registry: List<RustHostBridgeShape>, symbol: String,
-) -> List<PrimitiveSurfaceRow> {
+  registry: std.types.List<extdeps.languages.rust.emit.RustHostBridgeShape>, symbol: String,
+) -> std.types.List<std.primitive_identity.PrimitiveSurfaceRow> {
   let bridges = registry |> filter(entry => entry.bridge_name == symbol)
   let identities = if count(bridges) == 0 { [none] } else {
-    bridges |> map(entry => primitive_identity_for_symbol(
-      authority: EmitHandler,
-      authored_symbol: primitive_identity_runtime_name(identity: entry.primitive)))
+    bridges |> map(entry => std.primitive_identity.primitive_identity_for_symbol(
+      authority: std.primitive_identity.EmitHandler,
+      authored_symbol: std.primitive_projection.primitive_identity_runtime_name(identity: entry.primitive)))
   }
-  identities |> map(identity => surface_row(
-    authority: RuntimeBody,
+  identities |> map(identity => std.primitive_identity.surface_row(
+    authority: std.primitive_identity.RuntimeBody,
     authored_symbol: symbol,
-    authority_ref: decl_ref(module_path: "v1_rt", decl_name: symbol),
+    authority_ref: std.decl_ref.decl_ref(module_path: "v1_rt", decl_name: symbol),
     primitive: identity,
-    provenance: DerivedFromAuthority,
+    provenance: std.primitive_identity.DerivedFromAuthority,
   ))
 }
 
 fn primitive_runtime_body_census_in(
-  registry: List<RustHostBridgeShape>,
+  registry: std.types.List<extdeps.languages.rust.emit.RustHostBridgeShape>,
   source: String,
-) -> PrimitiveRuntimeBodyCensus {
+) -> std.primitive_identity.PrimitiveRuntimeBodyCensus {
   let lines = split(s: source, delimiter: "\n")
-  match scan_rust_source(repo_path: "v1_rt.rs", content: source) {
-    RustFileScanRefused { repo_path: _, line: line, line_text: text, detail: detail } =>
-      PrimitiveRuntimeBodyScanRefused { line: line, detail: concat(detail, concat(": ", text)) }
-    RustFileScanned { repo_path: _, items: items, macro_regions: _, line_count: _ } =>
-      PrimitiveRuntimeBodiesObserved {
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "v1_rt.rs", content: source) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: line, line_text: text, detail: detail } =>
+      std.primitive_identity.PrimitiveRuntimeBodyScanRefused { line: line, detail: concat(detail, concat(": ", text)) }
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: _, line_count: _ } =>
+      std.primitive_identity.PrimitiveRuntimeBodiesObserved {
         rows: items
-          |> filter(item => item.kind == RustFunction && item.enclosing_module == ""
+          |> filter(item => item.kind == gunbc.rust_item_identity.RustFunction && item.enclosing_module == ""
             && primitive_runtime_item_has_body(item: item, lines: lines))
           |> flat_map(item => primitive_runtime_body_rows_for_symbol(
             registry: registry, symbol: item.name as String
@@ -65,7 +46,7 @@ fn primitive_runtime_body_census_in(
   }
 }
 
-fn runtime_body_required_check_in(registry: List<RustHostBridgeShape>, source: String) -> ProcessExit {
+fn runtime_body_required_check_in(registry: std.types.List<extdeps.languages.rust.emit.RustHostBridgeShape>, source: String) -> std.process.ProcessExit {
   let census = primitive_runtime_body_census_in(registry: registry, source: source)
-  runtime_body_required_check_census_in(registry: registry, census: census)
+  gunbc.primitive_runtime_body_gate.runtime_body_required_check_census_in(registry: registry, census: census)
 }

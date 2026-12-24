@@ -1,9 +1,5 @@
 module test.claim.claim_entailing_evidence_cause_swap_witness
 
-import gunbc.instruments.self_host_curated_seed_linked_harness {
-  cssl_fault_run_detected_the_planted_fault,
-  cssl_pass_marker_stem
-}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
@@ -23,7 +19,7 @@ test fn cause_swap_old_predicate_cannot_tell_the_two_causes_apart() -> Bool {
 }
 
 test fn cause_swap_detected_fault_is_admitted() -> Bool {
-  cssl_fault_run_detected_the_planted_fault(
+  gunbc.instruments.self_host_curated_seed_linked_harness.cssl_fault_run_detected_the_planted_fault(
     fault_exit_ok: false,
     fault_stdout: cause_swap_fault_detected_stdout,
     pass_marker: cause_swap_pass_marker
@@ -31,7 +27,7 @@ test fn cause_swap_detected_fault_is_admitted() -> Bool {
 }
 
 test fn cause_swap_absent_binary_is_refused_not_treated_as_detection() -> Bool {
-  !cssl_fault_run_detected_the_planted_fault(
+  !gunbc.instruments.self_host_curated_seed_linked_harness.cssl_fault_run_detected_the_planted_fault(
     fault_exit_ok: false,
     fault_stdout: cause_swap_binary_absent_stdout,
     pass_marker: cause_swap_pass_marker
@@ -39,7 +35,7 @@ test fn cause_swap_absent_binary_is_refused_not_treated_as_detection() -> Bool {
 }
 
 test fn cause_swap_killed_before_comparison_is_refused() -> Bool {
-  !cssl_fault_run_detected_the_planted_fault(
+  !gunbc.instruments.self_host_curated_seed_linked_harness.cssl_fault_run_detected_the_planted_fault(
     fault_exit_ok: false,
     fault_stdout: "required_lens_grain_note emitted_len=402 seed_len=402 eq=true\n",
     pass_marker: cause_swap_pass_marker
@@ -47,7 +43,7 @@ test fn cause_swap_killed_before_comparison_is_refused() -> Bool {
 }
 
 test fn cause_swap_fault_run_that_agreed_is_refused() -> Bool {
-  !cssl_fault_run_detected_the_planted_fault(
+  !gunbc.instruments.self_host_curated_seed_linked_harness.cssl_fault_run_detected_the_planted_fault(
     fault_exit_ok: false,
     fault_stdout: "SELF_HOST_00_COMPILE_BEHAVIORAL_RECEIPT: PASS\n",
     pass_marker: cause_swap_pass_marker
@@ -55,7 +51,7 @@ test fn cause_swap_fault_run_that_agreed_is_refused() -> Bool {
 }
 
 test fn cause_swap_zero_exit_is_still_refused() -> Bool {
-  !cssl_fault_run_detected_the_planted_fault(
+  !gunbc.instruments.self_host_curated_seed_linked_harness.cssl_fault_run_detected_the_planted_fault(
     fault_exit_ok: true,
     fault_stdout: cause_swap_fault_detected_stdout,
     pass_marker: cause_swap_pass_marker
@@ -63,8 +59,8 @@ test fn cause_swap_zero_exit_is_still_refused() -> Bool {
 }
 
 test fn cause_swap_malformed_pass_marker_establishes_nothing() -> Bool {
-  cssl_pass_marker_stem(pass_marker: "SOMETHING ELSE ENTIRELY") == ""
-    && !cssl_fault_run_detected_the_planted_fault(
+  gunbc.instruments.self_host_curated_seed_linked_harness.cssl_pass_marker_stem(pass_marker: "SOMETHING ELSE ENTIRELY") == ""
+    && !gunbc.instruments.self_host_curated_seed_linked_harness.cssl_fault_run_detected_the_planted_fault(
       fault_exit_ok: false,
       fault_stdout: "SOMETHING ELSE ENTIRELY: FAIL\n",
       pass_marker: "SOMETHING ELSE ENTIRELY"
@@ -72,5 +68,5 @@ test fn cause_swap_malformed_pass_marker_establishes_nothing() -> Bool {
 }
 
 test fn cause_swap_stem_is_derived_from_the_pass_marker() -> Bool {
-  cssl_pass_marker_stem(pass_marker: cause_swap_pass_marker) == "SELF_HOST_00_COMPILE_BEHAVIORAL_RECEIPT: "
+  gunbc.instruments.self_host_curated_seed_linked_harness.cssl_pass_marker_stem(pass_marker: cause_swap_pass_marker) == "SELF_HOST_00_COMPILE_BEHAVIORAL_RECEIPT: "
 }

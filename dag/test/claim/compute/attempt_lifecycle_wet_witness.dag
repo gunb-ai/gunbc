@@ -1,183 +1,113 @@
 module test.claim.compute.attempt_lifecycle_wet_witness
 
-import std.retention { ReplaceExisting, LeastRecentlyUsed }
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
 
-import gunbc.durable_cas_file_store { SlotStore }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
-import gunbc.compute.compute_attempt_slots_root { ComputeFlatSeat, compute_seat_path, compute_seat_store, ComputeSeatStoreReady, ComputeSeatStoreUnready }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_entry_presence, filesystem_listing_observation,
-  FilesystemEntryPresence, FilesystemEntryAbsent, FilesystemEntryListed,
-}
-import std.types { Bool, Int, NonEmptyStr, String, FilePath }
-import std.algebra { trim }
-import std.measure { kibibyte, kibibyte_count }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, WorkKey, DemandKey }
-import product.fabric.execution { ExecutionAttemptLineage, InfrastructureRetry, Attempt, InitialAttempt }
-import product.fabric.demand { ObservationReceiptRef }
-import std.durable_compare_and_set { CasGeneration, cas_generation_count, cas_generation_first }
-import gunbc.compute.work_provider_local {
-  compute_shared_os_isolation, ComputeLayout, ComputeStore, ComputeMaterialization, ComputeRecomputed, compute_open_attempt, compute_refused_after_open, NoComputeDependency, ComputeMemoized,
-  compute_store_commit, ComputeCommitted, ComputeCommitNotOwed, ComputeCommitRefused,
-  compute_store_read, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
-  compute_dependency_read, ComputeDependencyResolved, ComputeDependencyRefused, VerifiedBuildBinaries,
-  AttemptGate, AttemptGateReady, AttemptGateRefused, compute_begin_launch,
-  AttemptSettlement, AttemptSettled, AttemptNotSettled, AttemptUnsettleable,
-  compute_settle_attempt, compute_attempt_settlement_wire, attempt_settlement_host_record,
-  host_record_was_written,
-  ProvideResult, ProvideFresh, ProvideAttached, compute_ceiling_retry_reference,
-  compute_provide_leaf, compute_layout_in, compute_work_identity, HostRecordWritten, compute_settled_record,
-  compute_release_producer, ComputeSettlement, UnitAttemptCompleted,
-}
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.compute.host_capacity { ComputeReservationRefused }
-import gunbc.compute.compute_work_records { ComputeWorkRecords, compute_work_records, compute_work_dir, compute_work_log_path }
-import gunbc.compute.compute_producer_lease { compute_producer_leases }
-import std.materialization_provider { ComputeWorkRequest }
-import std.materialization_store_grant { WitnessScratchRoot, DurableHostVolume }
-import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget }
-import std.cache_identity { compute_work_artifact_kind }
-import gunbc.owned_cargo_target { owned_cargo_target_dir }
-import std.measure { byte_size }
-import std.fabric_blob { fabric_blob_reading_path }
-import gunbc.compute.work_class_grant { work_class_grant, work_class_grant_rows, work_class_of }
-import extdeps.git.object_store { git_object_id_from_untagged_hex, GitObjectId, git_object_id_wire_hex }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import gunbc.compute.work_request {
-  ComputeCapacityLedgerUnavailable,
-  WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, CompileEntry, work_default_build, WorkToolchainIdentity, work_toolchain_observed, WorkOutput, WorkSucceeded, work_outcome_wire,
-  WorkOutcome, WorkRefusedByInfrastructure, StoreUnavailable,
-  WorkEnding, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch,
-}
-import gunbc.compute.attempt_lifecycle {
-  DirectInvocation,
-  AttemptRecord, AttemptState, AttemptReserved, AttemptLaunching, AttemptTerminal,
-  AttemptVerdict, AttemptWorkEnded, AttemptRecovered, attempt_verdict_wire,
-  AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
-  AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
-  attempt_open, attempt_begin_launch, attempt_terminate, attempt_transition_advanced, attempt_transition_wire,
-  attempt_state_wire, attempt_record_wire, attempt_record_decode, compute_pre_launch_ceiling_seconds,
-  attempt_record_initial, attempt_record_reference, attempt_record_identity, attempt_record_with_lineage,
-  legacy_attempt_record_decode, attempt_legacy_reference, attempt_legacy_identity, attempt_record_state,
-  UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown,
-  UnitStillRunning, UnitLifecycleUnknown, unit_lifecycle_ended, unit_lifecycle_wire,
-  RecoveryTrigger, RecoveryMayTerminate, RecoveryTooEarly, RecoveryUnitNotEnded, RecoveryTerminalRecordMayRelease,
-  recovery_trigger, recovery_trigger_fires, recovery_trigger_wire,
-}
-import test.claim.compute.attempt_lifecycle_legacy_fixture { legacy_attempt_record_json, legacy_attempt_identity, legacy_attempt_reference, malformed_current_principal_nonstring, malformed_current_principal_duplicated }
-import extdeps.languages.json.emit { JsonValue, JsonObject, serialize_json_object }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
 
 
 fn fresh_root() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_attempt.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_attempt.XXXXXX").path
 }
 
-fn record_for(reference: String) -> AttemptRecord {
-  attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr,
-    work_key: "abcdef0123456789" as NonEmptyStr,
-    attempt_key: reference as NonEmptyStr,
+fn record_for(reference: String) -> gunbc.compute.attempt_lifecycle.AttemptRecord {
+  gunbc.compute.attempt_lifecycle.attempt_record_initial(
+    principal: "witness-principal" as std.types.NonEmptyStr,
+    work_key: "abcdef0123456789" as std.types.NonEmptyStr,
+    attempt_key: reference as std.types.NonEmptyStr,
     unit: join(["gunbc-compute-abcdef0123456789-", reference], ""),
-    granted: kibibyte(count: 27262976),
+    granted: std.measure.kibibyte(count: 27262976),
     opened_at: 1800,
     launch_deadline: 2000,
-    state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+    state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   )
 }
 
-fn generation_of(r: AttemptSlotReading) -> Int {
+fn generation_of(r: gunbc.compute.attempt_lifecycle.AttemptSlotReading) -> Int {
   match r {
-    AttemptSlotHeld { record: _, generation: g } => cas_generation_count(g: g)
-    AttemptSlotAbsent => 0
-    AttemptSlotUnreadable { detail: _ } => 0 - 1
+    gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: _, generation: g } => std.durable_compare_and_set.cas_generation_count(g: g)
+    gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => 0
+    gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: _ } => 0 - 1
   }
 }
 
-fn state_word_of(r: AttemptSlotReading) -> String {
+fn state_word_of(r: gunbc.compute.attempt_lifecycle.AttemptSlotReading) -> String {
   match r {
-    AttemptSlotHeld { record: rec, generation: _ } => attempt_state_wire(s: rec.state)
-    AttemptSlotAbsent => "<absent>"
-    AttemptSlotUnreadable { detail: _ } => "<unreadable>"
+    gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } => gunbc.compute.attempt_lifecycle.attempt_state_wire(s: rec.state)
+    gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => "<absent>"
+    gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: _ } => "<unreadable>"
   }
 }
 
-fn held_record(r: AttemptSlotReading) -> AttemptRecord {
+fn held_record(r: gunbc.compute.attempt_lifecycle.AttemptSlotReading) -> gunbc.compute.attempt_lifecycle.AttemptRecord {
   match r {
-    AttemptSlotHeld { record: rec, generation: _ } => rec
-    AttemptSlotAbsent => record_for(reference: "<absent>")
-    AttemptSlotUnreadable { detail: _ } => record_for(reference: "<unreadable>")
+    gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: rec, generation: _ } => rec
+    gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => record_for(reference: "<absent>")
+    gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: _ } => record_for(reference: "<unreadable>")
   }
 }
 
-fn fixture_records(root: String) -> ComputeWorkRecords {
-  let records = compute_work_records(instance: instance_at(root: root), identity: "fixture")
-  let made = shell.Mkdir.Parents(path: compute_work_dir(records: records) as FilePath)
+fn fixture_records(root: String) -> gunbc.compute.compute_work_records.ComputeWorkRecords {
+  let records = gunbc.compute.compute_work_records.compute_work_records(instance: instance_at(root: root), identity: "fixture")
+  let made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.compute.compute_work_records.compute_work_dir(records: records) as std.types.FilePath)
   records
 }
 
 
-fn instance_at(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "attempt-lifecycle-wet" as NonEmptyStr),
-    instance_id: "attempt-lifecycle-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn instance_at(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "attempt-lifecycle-wet" as std.types.NonEmptyStr),
+    instance_id: "attempt-lifecycle-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18096,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
 fn flat_dir(root: String) -> String {
-  compute_seat_path(instance: instance_at(root: root), seat: ComputeFlatSeat) as String
+  gunbc.compute.compute_attempt_slots_root.compute_seat_path(instance: instance_at(root: root), seat: gunbc.compute.compute_attempt_slots_root.ComputeFlatSeat) as String
 }
 
-fn flat_slots_at(root: String) -> SlotStore? {
-  let _made = shell.Mkdir.Parents(path: flat_dir(root: root) as FilePath)
-  match compute_seat_store(instance: instance_at(root: root), seat: ComputeFlatSeat) {
-    ComputeSeatStoreReady { store } => Present { value: store.slots }
-    ComputeSeatStoreUnready { detail: _ } => none
+fn flat_slots_at(root: String) -> gunbc.durable_cas_file_store.SlotStore? {
+  let _made = extdeps.shell.shell.Mkdir.Parents(path: flat_dir(root: root) as std.types.FilePath)
+  match gunbc.compute.compute_attempt_slots_root.compute_seat_store(instance: instance_at(root: root), seat: gunbc.compute.compute_attempt_slots_root.ComputeFlatSeat) {
+    gunbc.compute.compute_attempt_slots_root.ComputeSeatStoreReady { store } => Present { value: store.slots }
+    gunbc.compute.compute_attempt_slots_root.ComputeSeatStoreUnready { detail: _ } => none
   }
 }
 
-fn lost_race(t: AttemptTransition) -> Bool {
+fn lost_race(t: gunbc.compute.attempt_lifecycle.AttemptTransition) -> Bool {
   match t {
-    AttemptLostRace { expected: _, observed: _ } => true
-    AttemptAdvanced { state: _, generation: _ } => false
-    AttemptTransitionRefused { detail: _ } => false
+    gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: _, observed: _ } => true
+    gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } => false
+    gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => false
   }
 }
 
 test fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet() -> Bool {
   let root = fresh_root()
-  let ok = a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: root as NonEmptyStr)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let ok = a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: root as std.types.NonEmptyStr)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
-fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: NonEmptyStr) -> Bool {
+fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: std.types.NonEmptyStr) -> Bool {
   match flat_slots_at(root: root as String) {
   Absent => false
   Present { value: slots } => {
   let record = record_for(reference: "attempt-terminate-first")
-  let opened = attempt_open(store: slots, record: record)
-  let after_open = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  let terminated = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "the producer never launched")
-  let after_terminal = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  let late_launch = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open))
-  let final_read = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  attempt_transition_advanced(t: opened)
+  let opened = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: record)
+  let after_open = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  let terminated = gunbc.compute.attempt_lifecycle.attempt_terminate(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation_of(r: after_open), verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: "the producer never launched")
+  let after_terminal = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  let late_launch = gunbc.compute.attempt_lifecycle.attempt_begin_launch(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation_of(r: after_open))
+  let final_read = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: opened)
     && generation_of(r: after_open) == 1
     && state_word_of(r: after_open) == "reserved"
-    && attempt_transition_advanced(t: terminated)
+    && gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: terminated)
     && state_word_of(r: after_terminal) == "terminal:recovered"
     && lost_race(t: late_launch)
     && state_word_of(r: final_read) == "terminal:recovered"
@@ -188,24 +118,24 @@ fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: No
 
 test fn a_launch_that_won_refuses_a_recovery_arriving_behind_it() -> Bool {
   let root = fresh_root()
-  let ok = a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: root as NonEmptyStr)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let ok = a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: root as std.types.NonEmptyStr)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
-fn a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: NonEmptyStr) -> Bool {
+fn a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: std.types.NonEmptyStr) -> Bool {
   match flat_slots_at(root: root as String) {
   Absent => false
   Present { value: slots } => {
   let record = record_for(reference: "attempt-launch-first")
-  let opened = attempt_open(store: slots, record: record)
-  let after_open = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  let launched = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open))
-  let after_launch = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  let late_recovery = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: after_open), verdict: AttemptRecovered, detail: "arrived after the launch")
-  let final_read = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  attempt_transition_advanced(t: opened)
-    && attempt_transition_advanced(t: launched)
+  let opened = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: record)
+  let after_open = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  let launched = gunbc.compute.attempt_lifecycle.attempt_begin_launch(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation_of(r: after_open))
+  let after_launch = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  let late_recovery = gunbc.compute.attempt_lifecycle.attempt_terminate(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation_of(r: after_open), verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: "arrived after the launch")
+  let final_read = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: opened)
+    && gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: launched)
     && state_word_of(r: after_launch) == "launching"
     && lost_race(t: late_recovery)
     && state_word_of(r: final_read) == "launching"
@@ -216,25 +146,25 @@ fn a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: NonEmptySt
 
 test fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote() -> Bool {
   let root = fresh_root()
-  let ok = the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: root as NonEmptyStr)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let ok = the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: root as std.types.NonEmptyStr)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
-fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: NonEmptyStr) -> Bool {
+fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: std.types.NonEmptyStr) -> Bool {
   match flat_slots_at(root: root as String) {
   Absent => false
   Present { value: slots } => {
   let record = record_for(reference: "attempt-binding")
-  let opened = attempt_open(store: slots, record: record)
-  let read_back = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let opened = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: record)
+  let read_back = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
   let recovered = held_record(r: read_back)
-  attempt_transition_advanced(t: opened)
+  gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: opened)
     && recovered.unit == record.unit
-    && attempt_record_identity(r: recovered) == attempt_record_identity(r: record)
-    && attempt_record_reference(r: recovered) == attempt_record_reference(r: record)
-    && kibibyte_count(k: recovered.granted) == 27262976
-    && recovered.unit != attempt_record_identity(r: record)
+    && gunbc.compute.attempt_lifecycle.attempt_record_identity(r: recovered) == gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record)
+    && gunbc.compute.attempt_lifecycle.attempt_record_reference(r: recovered) == gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record)
+    && std.measure.kibibyte_count(k: recovered.granted) == 27262976
+    && recovered.unit != gunbc.compute.attempt_lifecycle.attempt_record_identity(r: record)
   }
   }
 }
@@ -242,7 +172,7 @@ fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: No
 test fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key() -> Bool {
   let root = fresh_root()
   let ok = begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -250,15 +180,15 @@ fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: 
   match flat_slots_at(root: root) {
   Absent => false
   Present { value: slots } => {
-  let planted = Filesystem.Write(
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: join([flat_dir(root: root), "/attempt-mismatch.1"], ""),
     content: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-other\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let t = attempt_begin_launch(store: slots, reference: "attempt-mismatch" as NonEmptyStr, expected: cas_generation_first())
+  let t = gunbc.compute.attempt_lifecycle.attempt_begin_launch(store: slots, reference: "attempt-mismatch" as std.types.NonEmptyStr, expected: std.durable_compare_and_set.cas_generation_first())
   planted.success
     && (match t {
-      AttemptTransitionRefused { detail: d } => string_contains(s: d, pattern: "names reference")
-      AttemptAdvanced { state: _, generation: _ } => false
-      AttemptLostRace { expected: _, observed: _ } => false
+      gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: d } => string_contains(s: d, pattern: "names reference")
+      gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } => false
+      gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: _, observed: _ } => false
     })
   }
   }
@@ -266,120 +196,120 @@ fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: 
 
 test fn settling_records_why_and_does_not_erase_what_it_settled() -> Bool {
   let root = fresh_root()
-  let ok = settling_records_why_and_does_not_erase_what_it_settled_cell(root: root as NonEmptyStr)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let ok = settling_records_why_and_does_not_erase_what_it_settled_cell(root: root as std.types.NonEmptyStr)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
-fn settling_records_why_and_does_not_erase_what_it_settled_cell(root: NonEmptyStr) -> Bool {
+fn settling_records_why_and_does_not_erase_what_it_settled_cell(root: std.types.NonEmptyStr) -> Bool {
   match flat_slots_at(root: root as String) {
   Absent => false
   Present { value: slots } => {
   let record = record_for(reference: "attempt-history")
-  let opened = attempt_open(store: slots, record: record)
-  let g1 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  let launched = attempt_begin_launch(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g1))
-  let g2 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  let settled = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "unit terminated-failure, exit 101")
-  let g3 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
+  let opened = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: record)
+  let g1 = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  let launched = gunbc.compute.attempt_lifecycle.attempt_begin_launch(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation_of(r: g1))
+  let g2 = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  let settled = gunbc.compute.attempt_lifecycle.attempt_terminate(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation_of(r: g2), verdict: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedFailed }, detail: "unit terminated-failure, exit 101")
+  let g3 = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
   let terminal = held_record(r: g3)
-  attempt_transition_advanced(t: opened) && attempt_transition_advanced(t: launched) && attempt_transition_advanced(t: settled)
+  gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: opened) && gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: launched) && gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: settled)
     && generation_of(r: g1) == 1 && generation_of(r: g2) == 2 && generation_of(r: g3) == 3
-    && kibibyte_count(k: held_record(r: g2).granted) == 27262976
+    && std.measure.kibibyte_count(k: held_record(r: g2).granted) == 27262976
     && held_record(r: g2).unit == record.unit
-    && (match terminal.state { AttemptTerminal { verdict: v, detail: d } => attempt_verdict_wire(v: v) == "failed" && string_contains(s: d, pattern: "exit 101")  AttemptReserved => false  AttemptLaunching => false })
-    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".1"], "")).success
-    && Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".2"], "")).success
-    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".1"], "")).content, pattern: "reserved")
-    && string_contains(s: Filesystem.Read(path: join([flat_dir(root: root as String), "/", attempt_record_reference(r: record), ".2"], "")).content, pattern: "launching")
+    && (match terminal.state { gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: v, detail: d } => gunbc.compute.attempt_lifecycle.attempt_verdict_wire(v: v) == "failed" && string_contains(s: d, pattern: "exit 101")  gunbc.compute.attempt_lifecycle.AttemptReserved => false  gunbc.compute.attempt_lifecycle.AttemptLaunching => false })
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([flat_dir(root: root as String), "/", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record), ".1"], "")).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([flat_dir(root: root as String), "/", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record), ".2"], "")).success
+    && string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([flat_dir(root: root as String), "/", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record), ".1"], "")).content, pattern: "reserved")
+    && string_contains(s: extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([flat_dir(root: root as String), "/", gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record), ".2"], "")).content, pattern: "launching")
   }
   }
 }
 
 test fn the_union_keeps_every_arm_either_list_carried_and_each_refuses_as_before() -> Bool {
-  unit_lifecycle_ended(u: UnitTerminatedSuccess { detail: "exit 0" })
-    && unit_lifecycle_ended(u: UnitTerminatedFailure { detail: "exit 101" })
-    && unit_lifecycle_ended(u: UnitTerminatedCauseUnknown { detail: "LoadState=not-found" })
-    && !unit_lifecycle_ended(u: UnitStillRunning { detail: "populated 1" })
-    && !unit_lifecycle_ended(u: UnitLifecycleUnknown { detail: "the manager could not be read" })
-    && string_contains(s: unit_lifecycle_wire(u: UnitTerminatedCauseUnknown { detail: "LoadState=not-found" }), pattern: "cause unknown")
-    && string_contains(s: unit_lifecycle_wire(u: UnitStillRunning { detail: "populated 1" }), pattern: "STILL RUNNING")
-    && string_contains(s: unit_lifecycle_wire(u: UnitLifecycleUnknown { detail: "the manager could not be read" }), pattern: "the manager could not be read")
+  gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: "exit 0" })
+    && gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: gunbc.compute.attempt_lifecycle.UnitTerminatedFailure { detail: "exit 101" })
+    && gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: gunbc.compute.attempt_lifecycle.UnitTerminatedCauseUnknown { detail: "LoadState=not-found" })
+    && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: "populated 1" })
+    && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: "the manager could not be read" })
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: gunbc.compute.attempt_lifecycle.UnitTerminatedCauseUnknown { detail: "LoadState=not-found" }), pattern: "cause unknown")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: "populated 1" }), pattern: "STILL RUNNING")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: "the manager could not be read" }), pattern: "the manager could not be read")
 }
 
 test fn recovery_cannot_fire_inside_the_window_the_producer_declared() -> Bool {
   let record = record_for(reference: "attempt-trigger")
-  let unobservable = UnitLifecycleUnknown { detail: "no unit exists yet, which is what pre-launch looks like" }
-  let early = recovery_trigger(record: record, lifecycle: unobservable, now: 1999)
-  let at_deadline = recovery_trigger(record: record, lifecycle: unobservable, now: 2000)
-  let late = recovery_trigger(record: record, lifecycle: unobservable, now: 2001)
-  !recovery_trigger_fires(t: early)
-    && recovery_trigger_fires(t: at_deadline)
-    && recovery_trigger_fires(t: late)
-    && (match early { RecoveryTooEarly { deadline: d, now: n } => d == 2000 && n == 1999  _ => false })
-    && string_contains(s: recovery_trigger_wire(t: early), pattern: "not dead")
+  let unobservable = gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: "no unit exists yet, which is what pre-launch looks like" }
+  let early = gunbc.compute.attempt_lifecycle.recovery_trigger(record: record, lifecycle: unobservable, now: 1999)
+  let at_deadline = gunbc.compute.attempt_lifecycle.recovery_trigger(record: record, lifecycle: unobservable, now: 2000)
+  let late = gunbc.compute.attempt_lifecycle.recovery_trigger(record: record, lifecycle: unobservable, now: 2001)
+  !gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: early)
+    && gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: at_deadline)
+    && gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: late)
+    && (match early { gunbc.compute.attempt_lifecycle.RecoveryTooEarly { deadline: d, now: n } => d == 2000 && n == 1999  _ => false })
+    && string_contains(s: gunbc.compute.attempt_lifecycle.recovery_trigger_wire(t: early), pattern: "not dead")
 }
 
 test fn a_launched_attempt_is_recovered_only_on_an_ended_unit() -> Bool {
-  let launched = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-launched" as NonEmptyStr, unit: "gunbc-compute-abcdef0123456789-attempt-launched", granted: kibibyte(count: 27262976), opened_at: 1800, launch_deadline: 2000, state: AttemptLaunching, owner: DirectInvocation { why: "wet witness" },
+  let launched = gunbc.compute.attempt_lifecycle.attempt_record_initial(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: "abcdef0123456789" as std.types.NonEmptyStr, attempt_key: "attempt-launched" as std.types.NonEmptyStr, unit: "gunbc-compute-abcdef0123456789-attempt-launched", granted: std.measure.kibibyte(count: 27262976), opened_at: 1800, launch_deadline: 2000, state: gunbc.compute.attempt_lifecycle.AttemptLaunching, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   )
-  let terminal = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-done" as NonEmptyStr, unit: "gunbc-compute-abcdef0123456789-attempt-done", granted: kibibyte(count: 27262976), opened_at: 1800, launch_deadline: 2000, state: AttemptTerminal { verdict: AttemptWorkEnded { ending: WorkEndedSucceeded }, detail: "done" }, owner: DirectInvocation { why: "wet witness" },
+  let terminal = gunbc.compute.attempt_lifecycle.attempt_record_initial(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: "abcdef0123456789" as std.types.NonEmptyStr, attempt_key: "attempt-done" as std.types.NonEmptyStr, unit: "gunbc-compute-abcdef0123456789-attempt-done", granted: std.measure.kibibyte(count: 27262976), opened_at: 1800, launch_deadline: 2000, state: gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedSucceeded }, detail: "done" }, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   )
-  recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedSuccess { detail: "exit 0" }, now: 9999))
-    && recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedFailure { detail: "exit 101" }, now: 9999))
-    && recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitTerminatedCauseUnknown { detail: "LoadState=not-found" }, now: 9999))
-    && !recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitStillRunning { detail: "populated 1" }, now: 9999))
-    && !recovery_trigger_fires(t: recovery_trigger(record: launched, lifecycle: UnitLifecycleUnknown { detail: "the manager could not be read" }, now: 9999))
-    && !recovery_trigger_fires(t: recovery_trigger(record: terminal, lifecycle: UnitTerminatedSuccess { detail: "exit 0" }, now: 9999))
-    && string_contains(s: recovery_trigger_wire(t: recovery_trigger(record: terminal, lifecycle: UnitTerminatedSuccess { detail: "exit 0" }, now: 9999)), pattern: "released only once the unit is proven ended")
+  gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: gunbc.compute.attempt_lifecycle.recovery_trigger(record: launched, lifecycle: gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: "exit 0" }, now: 9999))
+    && gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: gunbc.compute.attempt_lifecycle.recovery_trigger(record: launched, lifecycle: gunbc.compute.attempt_lifecycle.UnitTerminatedFailure { detail: "exit 101" }, now: 9999))
+    && gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: gunbc.compute.attempt_lifecycle.recovery_trigger(record: launched, lifecycle: gunbc.compute.attempt_lifecycle.UnitTerminatedCauseUnknown { detail: "LoadState=not-found" }, now: 9999))
+    && !gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: gunbc.compute.attempt_lifecycle.recovery_trigger(record: launched, lifecycle: gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: "populated 1" }, now: 9999))
+    && !gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: gunbc.compute.attempt_lifecycle.recovery_trigger(record: launched, lifecycle: gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: "the manager could not be read" }, now: 9999))
+    && !gunbc.compute.attempt_lifecycle.recovery_trigger_fires(t: gunbc.compute.attempt_lifecycle.recovery_trigger(record: terminal, lifecycle: gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: "exit 0" }, now: 9999))
+    && string_contains(s: gunbc.compute.attempt_lifecycle.recovery_trigger_wire(t: gunbc.compute.attempt_lifecycle.recovery_trigger(record: terminal, lifecycle: gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: "exit 0" }, now: 9999)), pattern: "released only once the unit is proven ended")
 }
 
 test fn an_undecodable_slot_is_unreadable_and_never_absent() -> Bool {
   let root = fresh_root()
-  let ok = an_undecodable_slot_is_unreadable_and_never_absent_cell(root: root as NonEmptyStr)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let ok = an_undecodable_slot_is_unreadable_and_never_absent_cell(root: root as std.types.NonEmptyStr)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
-fn an_undecodable_slot_is_unreadable_and_never_absent_cell(root: NonEmptyStr) -> Bool {
+fn an_undecodable_slot_is_unreadable_and_never_absent_cell(root: std.types.NonEmptyStr) -> Bool {
   match flat_slots_at(root: root as String) {
   Absent => false
   Present { value: slots } => {
   let reference = "attempt-corrupt"
-  let planted = Filesystem.Write(path: join([flat_dir(root: root as String), "/", reference, ".1"], ""), content: "this is not a json document at all")
-  let reading = attempt_slot_read(store: slots, reference: reference as NonEmptyStr)
-  let absent_reading = attempt_slot_read(store: slots, reference: "attempt-never-written" as NonEmptyStr)
-  let negative_instant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"-5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":-5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let negative_grant = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":-1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
-  let well_formed = attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-fine\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([flat_dir(root: root as String), "/", reference, ".1"], ""), content: "this is not a json document at all")
+  let reading = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: reference as std.types.NonEmptyStr)
+  let absent_reading = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: "attempt-never-written" as std.types.NonEmptyStr)
+  let negative_instant = gunbc.compute.attempt_lifecycle.attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"-5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":-5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let negative_grant = gunbc.compute.attempt_lifecycle.attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-negative\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":-1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
+  let well_formed = gunbc.compute.attempt_lifecycle.attempt_record_decode(text: "{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-fine\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"reserved\"}")
   planted.success
-    && (match reading { AttemptSlotUnreadable { detail: d } => string_contains(s: d, pattern: "cannot decode")  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotAbsent => false })
-    && (match absent_reading { AttemptSlotAbsent => true  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotUnreadable { detail: _ } => false })
+    && (match reading { gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: d } => string_contains(s: d, pattern: "cannot decode")  gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: _, generation: _ } => false  gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => false })
+    && (match absent_reading { gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => true  gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: _, generation: _ } => false  gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: _ } => false })
     && (match negative_instant { Absent => true  Present { value: _ } => false })
     && (match negative_grant { Absent => true  Present { value: _ } => false })
-    && (match well_formed { Present { value: r } => kibibyte_count(k: r.granted) == 1 && r.opened_at == 5  Absent => false })
+    && (match well_formed { Present { value: r } => std.measure.kibibyte_count(k: r.granted) == 1 && r.opened_at == 5  Absent => false })
   }
   }
 }
 
 test fn an_infrastructure_retry_that_does_not_cite_its_cause_is_refused() -> Bool {
   let prior_key = "attempt-prior"
-  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: prior_key as ExecutionAttemptKey }
-  let citing = attempt_record_with_lineage(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
-    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join([prior_key, "#oom-kill"], "") as ObservationReceiptRef },
-    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  let prior_id = product.fabric.identity.FabricIdentity { principal: "witness-principal" as std.types.NonEmptyStr, key: prior_key as product.fabric.identity.ExecutionAttemptKey }
+  let citing = gunbc.compute.attempt_lifecycle.attempt_record_with_lineage(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: "work-1" as std.types.NonEmptyStr, attempt_key: "attempt-retry" as std.types.NonEmptyStr,
+    lineage: product.fabric.execution.InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join([prior_key, "#oom-kill"], "") as product.fabric.demand.ObservationReceiptRef },
+    unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   )
-  let nonciting = attempt_record_with_lineage(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
-    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: "it-probably-died" as ObservationReceiptRef },
-    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  let nonciting = gunbc.compute.attempt_lifecycle.attempt_record_with_lineage(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: "work-1" as std.types.NonEmptyStr, attempt_key: "attempt-retry" as std.types.NonEmptyStr,
+    lineage: product.fabric.execution.InfrastructureRetry { prior_attempt: prior_id, cause_receipt: "it-probably-died" as product.fabric.demand.ObservationReceiptRef },
+    unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   )
-  match attempt_record_decode(text: attempt_record_wire(r: citing)) {
+  match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: gunbc.compute.attempt_lifecycle.attempt_record_wire(r: citing)) {
     Present { value: _ } =>
-      match attempt_record_decode(text: attempt_record_wire(r: nonciting)) {
+      match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: gunbc.compute.attempt_lifecycle.attempt_record_wire(r: nonciting)) {
         Absent => true
         Present { value: _ } => false
       }
@@ -391,75 +321,75 @@ fn terminal_record_text(verdict_word: String) -> String {
   join(["{\"principal\":\"witness-principal\",\"work_principal\":\"witness-principal\",\"lineage_principal\":\"witness-principal\",\"identity\":\"abcdef0123456789\",\"reference\":\"attempt-verdict\",\"lineage_kind\":\"initial\",\"lineage_prior\":\"\",\"lineage_cause\":\"abcdef0123456789\",\"created_at\":\"5\",\"unit\":\"u\",\"granted_kib\":1,\"opened_at\":5,\"launch_deadline\":100,\"state\":\"terminal:", verdict_word, "\",\"detail\":\"why\"}"], "")
 }
 
-fn verdict_round_trips(v: AttemptVerdict) -> Bool {
-  let written = attempt_record_wire(r: attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: "abcdef0123456789" as NonEmptyStr, attempt_key: "attempt-verdict" as NonEmptyStr, unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptTerminal { verdict: v, detail: "why" }, owner: DirectInvocation { why: "wet witness" },
+fn verdict_round_trips(v: gunbc.compute.attempt_lifecycle.AttemptVerdict) -> Bool {
+  let written = gunbc.compute.attempt_lifecycle.attempt_record_wire(r: gunbc.compute.attempt_lifecycle.attempt_record_initial(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: "abcdef0123456789" as std.types.NonEmptyStr, attempt_key: "attempt-verdict" as std.types.NonEmptyStr, unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: v, detail: "why" }, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   ))
-  match attempt_record_decode(text: written) {
+  match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: written) {
     Present { value: r } =>
       match r.state {
-        AttemptTerminal { verdict: back, detail: d } => attempt_verdict_wire(v: back) == attempt_verdict_wire(v: v) && d == "why"
-        AttemptReserved => false
-        AttemptLaunching => false
+        gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: back, detail: d } => gunbc.compute.attempt_lifecycle.attempt_verdict_wire(v: back) == gunbc.compute.attempt_lifecycle.attempt_verdict_wire(v: v) && d == "why"
+        gunbc.compute.attempt_lifecycle.AttemptReserved => false
+        gunbc.compute.attempt_lifecycle.AttemptLaunching => false
       }
     Absent => false
   }
 }
 
 test fn a_terminal_verdict_outside_the_closed_set_is_unreadable() -> Bool {
-  verdict_round_trips(v: AttemptRecovered)
-    && verdict_round_trips(v: AttemptWorkEnded { ending: WorkEndedSucceeded })
-    && verdict_round_trips(v: AttemptWorkEnded { ending: WorkEndedFailed })
-    && verdict_round_trips(v: AttemptWorkEnded { ending: WorkEndedRefusedByInfrastructure })
-    && verdict_round_trips(v: AttemptWorkEnded { ending: WorkEndedCancelled })
-    && verdict_round_trips(v: AttemptWorkEnded { ending: WorkEndedOutputMismatch })
-    && (match attempt_record_decode(text: terminal_record_text(verdict_word: "recovered")) { Present { value: _ } => true  Absent => false })
-    && (match attempt_record_decode(text: terminal_record_text(verdict_word: "recoverd")) { Present { value: _ } => false  Absent => true })
-    && (match attempt_record_decode(text: terminal_record_text(verdict_word: "released")) { Present { value: _ } => false  Absent => true })
-    && (match attempt_record_decode(text: terminal_record_text(verdict_word: "")) { Present { value: _ } => false  Absent => true })
+  verdict_round_trips(v: gunbc.compute.attempt_lifecycle.AttemptRecovered)
+    && verdict_round_trips(v: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedSucceeded })
+    && verdict_round_trips(v: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedFailed })
+    && verdict_round_trips(v: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure })
+    && verdict_round_trips(v: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedCancelled })
+    && verdict_round_trips(v: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedOutputMismatch })
+    && (match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: terminal_record_text(verdict_word: "recovered")) { Present { value: _ } => true  Absent => false })
+    && (match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: terminal_record_text(verdict_word: "recoverd")) { Present { value: _ } => false  Absent => true })
+    && (match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: terminal_record_text(verdict_word: "released")) { Present { value: _ } => false  Absent => true })
+    && (match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: terminal_record_text(verdict_word: "")) { Present { value: _ } => false  Absent => true })
 }
 
 test fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped() -> Bool {
   let root = fresh_root()
-  let ok = an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(root: root as NonEmptyStr)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let ok = an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(root: root as std.types.NonEmptyStr)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
-fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(root: NonEmptyStr) -> Bool {
+fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(root: std.types.NonEmptyStr) -> Bool {
   match flat_slots_at(root: root as String) {
   Absent => false
   Present { value: slots } => {
   let base = record_for(reference: "attempt-greedy")
-  let greedy = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: attempt_record_reference(r: base) as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds + 1, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  let greedy = gunbc.compute.attempt_lifecycle.attempt_record_initial(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: base) as std.types.NonEmptyStr, attempt_key: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: base) as std.types.NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1800 + gunbc.compute.attempt_lifecycle.compute_pre_launch_ceiling_seconds + 1, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   )
-  let at_ceiling = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: "attempt-at-ceiling" as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1800 + compute_pre_launch_ceiling_seconds, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  let at_ceiling = gunbc.compute.attempt_lifecycle.attempt_record_initial(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: base) as std.types.NonEmptyStr, attempt_key: "attempt-at-ceiling" as std.types.NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1800 + gunbc.compute.attempt_lifecycle.compute_pre_launch_ceiling_seconds, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   )
-  let backwards = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr, work_key: attempt_record_identity(r: base) as NonEmptyStr, attempt_key: "attempt-backwards" as NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1799, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" },
+  let backwards = gunbc.compute.attempt_lifecycle.attempt_record_initial(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: gunbc.compute.attempt_lifecycle.attempt_record_identity(r: base) as std.types.NonEmptyStr, attempt_key: "attempt-backwards" as std.types.NonEmptyStr, unit: base.unit, granted: base.granted, opened_at: 1800, launch_deadline: 1799, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" },
   )
-  let refused = attempt_open(store: slots, record: greedy)
-  let admitted = attempt_open(store: slots, record: at_ceiling)
-  let closed_window = attempt_open(store: slots, record: backwards)
-  let greedy_slot = attempt_slot_read(store: slots, reference: attempt_record_reference(r: greedy) as NonEmptyStr)
-  !attempt_transition_advanced(t: refused)
-    && attempt_transition_advanced(t: admitted)
-    && !attempt_transition_advanced(t: closed_window)
-    && string_contains(s: attempt_transition_wire(t: refused), pattern: "every other contender")
-    && string_contains(s: attempt_transition_wire(t: refused), pattern: to_string(value: compute_pre_launch_ceiling_seconds))
-    && string_contains(s: attempt_transition_wire(t: closed_window), pattern: "already closed")
-    && (match greedy_slot { AttemptSlotAbsent => true  AttemptSlotHeld { record: _, generation: _ } => false  AttemptSlotUnreadable { detail: _ } => false })
+  let refused = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: greedy)
+  let admitted = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: at_ceiling)
+  let closed_window = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: backwards)
+  let greedy_slot = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: greedy) as std.types.NonEmptyStr)
+  !gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: refused)
+    && gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: admitted)
+    && !gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: closed_window)
+    && string_contains(s: gunbc.compute.attempt_lifecycle.attempt_transition_wire(t: refused), pattern: "every other contender")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.attempt_transition_wire(t: refused), pattern: to_string(value: gunbc.compute.attempt_lifecycle.compute_pre_launch_ceiling_seconds))
+    && string_contains(s: gunbc.compute.attempt_lifecycle.attempt_transition_wire(t: closed_window), pattern: "already closed")
+    && (match greedy_slot { gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => true  gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: _, generation: _ } => false  gunbc.compute.attempt_lifecycle.AttemptSlotUnreadable { detail: _ } => false })
   }
   }
 }
 
 
-fn layout_at(root: String) -> ComputeLayout {
-  ComputeLayout {
+fn layout_at(root: String) -> gunbc.compute.work_provider_local.ComputeLayout {
+  gunbc.compute.work_provider_local.ComputeLayout {
     root: root, work_dir: root, checkout: root, out_dir: root,
-    leases: compute_producer_leases(instance: instance_at(root: root)), producer_hold: none, identity_hex: "fixture", staging_dir: root, target_dir: root,
+    leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root)), producer_hold: none, identity_hex: "fixture", staging_dir: root, target_dir: root,
     records: fixture_records(root: root),
   }
 }
@@ -467,7 +397,7 @@ fn layout_at(root: String) -> ComputeLayout {
 test fn the_loser_of_a_launch_race_never_reports_that_it_settled_the_slot() -> Bool {
   let root = fresh_root()
   let ok = the_loser_of_a_launch_race_never_reports_that_it_settled_the_slot_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -477,56 +407,56 @@ fn the_loser_of_a_launch_race_never_reports_that_it_settled_the_slot_cell(root: 
   Present { value: slots } => {
   let layout = layout_at(root: root)
   let rec = record_for(reference: "attempt-race")
-  let opened = attempt_open(store: slots, record: rec)
+  let opened = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: rec)
   let generation = match opened {
-    AttemptAdvanced { state: _, generation: g } => g
-    AttemptLostRace { expected: _, observed: _ } => cas_generation_first()
-    AttemptTransitionRefused { detail: _ } => cas_generation_first()
+    gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: g } => g
+    gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: _, observed: _ } => std.durable_compare_and_set.cas_generation_first()
+    gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => std.durable_compare_and_set.cas_generation_first()
   }
-  let winner = compute_begin_launch(instance: instance_at(root: root), gate: AttemptGateReady { record: rec, generation: generation })
-  let loser = compute_begin_launch(instance: instance_at(root: root), gate: AttemptGateReady { record: rec, generation: generation })
-  let winner_settled = compute_settle_attempt(instance: instance_at(root: root), gate: winner, verdict: AttemptWorkEnded { ending: WorkEndedSucceeded }, detail: "the winner closes the slot")
-  let loser_settled = compute_settle_attempt(instance: instance_at(root: root), gate: loser, verdict: AttemptWorkEnded { ending: WorkEndedSucceeded }, detail: "the loser has no slot to close")
-  attempt_transition_advanced(t: opened)
-    && (match winner { AttemptGateReady { record: _, generation: _ } => true  AttemptGateRefused { detail: _ } => false })
-    && (match loser { AttemptGateReady { record: _, generation: _ } => false  AttemptGateRefused { detail: _ } => true })
-    && (match winner_settled { AttemptSettled => true  AttemptNotSettled { detail: _ } => false  AttemptUnsettleable { detail: _ } => false })
-    && (match loser_settled { AttemptSettled => false  AttemptNotSettled { detail: _ } => false  AttemptUnsettleable { detail: _ } => true })
-    && compute_attempt_settlement_wire(closed: winner_settled) == "settled in the attempt slot"
-    && !string_contains(s: compute_attempt_settlement_wire(closed: loser_settled), pattern: "settled in the attempt slot")
-    && string_contains(s: compute_attempt_settlement_wire(closed: loser_settled), pattern: "NOT SETTLED BY THIS PRODUCER")
-    && host_record_was_written(h: attempt_settlement_host_record(s: loser_settled))
+  let winner = gunbc.compute.work_provider_local.compute_begin_launch(instance: instance_at(root: root), gate: gunbc.compute.work_provider_local.AttemptGateReady { record: rec, generation: generation })
+  let loser = gunbc.compute.work_provider_local.compute_begin_launch(instance: instance_at(root: root), gate: gunbc.compute.work_provider_local.AttemptGateReady { record: rec, generation: generation })
+  let winner_settled = gunbc.compute.work_provider_local.compute_settle_attempt(instance: instance_at(root: root), gate: winner, verdict: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedSucceeded }, detail: "the winner closes the slot")
+  let loser_settled = gunbc.compute.work_provider_local.compute_settle_attempt(instance: instance_at(root: root), gate: loser, verdict: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedSucceeded }, detail: "the loser has no slot to close")
+  gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: opened)
+    && (match winner { gunbc.compute.work_provider_local.AttemptGateReady { record: _, generation: _ } => true  gunbc.compute.work_provider_local.AttemptGateRefused { detail: _ } => false })
+    && (match loser { gunbc.compute.work_provider_local.AttemptGateReady { record: _, generation: _ } => false  gunbc.compute.work_provider_local.AttemptGateRefused { detail: _ } => true })
+    && (match winner_settled { gunbc.compute.work_provider_local.AttemptSettled => true  gunbc.compute.work_provider_local.AttemptNotSettled { detail: _ } => false  gunbc.compute.work_provider_local.AttemptUnsettleable { detail: _ } => false })
+    && (match loser_settled { gunbc.compute.work_provider_local.AttemptSettled => false  gunbc.compute.work_provider_local.AttemptNotSettled { detail: _ } => false  gunbc.compute.work_provider_local.AttemptUnsettleable { detail: _ } => true })
+    && gunbc.compute.work_provider_local.compute_attempt_settlement_wire(closed: winner_settled) == "settled in the attempt slot"
+    && !string_contains(s: gunbc.compute.work_provider_local.compute_attempt_settlement_wire(closed: loser_settled), pattern: "settled in the attempt slot")
+    && string_contains(s: gunbc.compute.work_provider_local.compute_attempt_settlement_wire(closed: loser_settled), pattern: "NOT SETTLED BY THIS PRODUCER")
+    && gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.attempt_settlement_host_record(s: loser_settled))
   }
   }
 }
 
 
-fn fixture_source_digest(tree: GitObjectId) -> Sha256Digest {
-  match sha256_hex_digest(hex: join([git_object_id_wire_hex(oid: tree) as String, "000000000000000000000000"], "")) {
+fn fixture_source_digest(tree: extdeps.git.object_store.GitObjectId) -> std.content_hash.Sha256Digest {
+  match std.content_hash.sha256_hex_digest(hex: join([extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String, "000000000000000000000000"], "")) {
     Present { value: digest } => digest
-    Absent => Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }
+    Absent => std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }
   }
 }
 
-fn fixture_subject(tree: GitObjectId) -> WorkSubject {
-  WorkSubject {
+fn fixture_subject(tree: extdeps.git.object_store.GitObjectId) -> gunbc.compute.work_request.WorkSubject {
+  gunbc.compute.work_request.WorkSubject {
     manifest: fixture_source_digest(tree: tree),
-    provenance: GitTreeProvenance { tree: tree },
+    provenance: gunbc.compute.work_request.GitTreeProvenance { tree: tree },
   }
 }
 
-fn fixture_toolchain(rustc: String) -> AdmittedToolchain {
-  let observed = work_toolchain_observed(
-    rustc_verbose: rustc as NonEmptyStr, target_triple: "fixture-triple" as NonEmptyStr, cargo_version: "cargo fixture" as NonEmptyStr,
-    cache_release: "sccache fixture" as NonEmptyStr, provider_revision: match git_object_id_from_untagged_hex(hex: "2222222222222222222222222222222222222222") { Present { value: oid } => oid  Absent => "2222222222222222222222222222222222222222" },
+fn fixture_toolchain(rustc: String) -> gunbc.compute.work_request.AdmittedToolchain {
+  let observed = gunbc.compute.work_request.work_toolchain_observed(
+    rustc_verbose: rustc as std.types.NonEmptyStr, target_triple: "fixture-triple" as std.types.NonEmptyStr, cargo_version: "cargo fixture" as std.types.NonEmptyStr,
+    cache_release: "sccache fixture" as std.types.NonEmptyStr, provider_revision: match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "2222222222222222222222222222222222222222") { Present { value: oid } => oid  Absent => "2222222222222222222222222222222222222222" },
   )
-  work_toolchain_admitted(requirement: WorkToolchainRequirement { target_triple: "fixture-triple" as NonEmptyStr, rustc_release_prefix: "fixt" as NonEmptyStr }, observed: observed)
+  gunbc.compute.work_request.work_toolchain_admitted(requirement: gunbc.compute.work_request.WorkToolchainRequirement { target_triple: "fixture-triple" as std.types.NonEmptyStr, rustc_release_prefix: "fixt" as std.types.NonEmptyStr }, observed: observed)
 }
 
 test fn the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spawn() -> Bool {
   let root = fresh_root()
   let ok = the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spawn_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -535,15 +465,15 @@ fn the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spa
   Absent => false
   Present { value: slots } => {
   let layout = layout_at(root: root)
-  let retry_reference = compute_ceiling_retry_reference(reference: "attempt-first" as NonEmptyStr)
+  let retry_reference = gunbc.compute.work_provider_local.compute_ceiling_retry_reference(reference: "attempt-first" as std.types.NonEmptyStr)
   let squatter = record_for(reference: retry_reference as String)
-  let held = attempt_open(store: slots, record: squatter)
-  let opened = compute_open_attempt(instance: instance_at(root: root), identity: "abcdef0123456789", owner: DirectInvocation { why: "wet witness" }, reference: retry_reference, granted: kibibyte(count: 27262976))
-  let after = attempt_slot_read(store: slots, reference: retry_reference)
-  attempt_transition_advanced(t: held)
-    && (match opened { AttemptGateRefused { detail: d } => string_contains(s: d, pattern: "opening the attempt")  AttemptGateReady { record: _, generation: _ } => false })
+  let held = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: squatter)
+  let opened = gunbc.compute.work_provider_local.compute_open_attempt(instance: instance_at(root: root), identity: "abcdef0123456789", owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" }, reference: retry_reference, granted: std.measure.kibibyte(count: 27262976))
+  let after = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: retry_reference)
+  gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: held)
+    && (match opened { gunbc.compute.work_provider_local.AttemptGateRefused { detail: d } => string_contains(s: d, pattern: "opening the attempt")  gunbc.compute.work_provider_local.AttemptGateReady { record: _, generation: _ } => false })
     && generation_of(r: after) == 1
-    && state_word_of(r: after) == attempt_state_wire(s: AttemptReserved)
+    && state_word_of(r: after) == gunbc.compute.attempt_lifecycle.attempt_state_wire(s: gunbc.compute.attempt_lifecycle.AttemptReserved)
   }
   }
 }
@@ -551,7 +481,7 @@ fn the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spa
 test fn a_refused_reservation_closes_the_slot_it_was_taken_under() -> Bool {
   let root = fresh_root()
   let ok = a_refused_reservation_closes_the_slot_it_was_taken_under_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -559,134 +489,134 @@ fn a_refused_reservation_closes_the_slot_it_was_taken_under_cell(root: String) -
   match flat_slots_at(root: root) {
   Absent => false
   Present { value: slots } => {
-  let layout = ComputeLayout {
+  let layout = gunbc.compute.work_provider_local.ComputeLayout {
     root: root, work_dir: root, checkout: root, out_dir: root,
-    leases: compute_producer_leases(instance: instance_at(root: root)), producer_hold: none, identity_hex: "fixture", staging_dir: root, target_dir: root,
+    leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root)), producer_hold: none, identity_hex: "fixture", staging_dir: root, target_dir: root,
     records: fixture_records(root: root),
   }
-  let reference = "attempt-refused" as NonEmptyStr
-  let opened = compute_open_attempt(instance: instance_at(root: root), identity: "abcdef0123456789", owner: DirectInvocation { why: "wet witness" }, reference: reference, granted: kibibyte(count: 1048576))
-  let tree = match git_object_id_from_untagged_hex(hex: "0000000000000000000000000000000000000000") { Present { value: oid } => oid  Absent => "0000000000000000000000000000000000000000" }
-  let r = compute_refused_after_open(
-    instance: instance_at(root: root), identity: "abcdef0123456789", subject: fixture_subject(tree: tree), op: work_default_build(),
-    layout: layout, opened: opened, cause: ComputeCapacityLedgerUnavailable { detail: "fixture: ledger refused" })
-  let after = attempt_slot_read(store: slots, reference: reference)
-  (match opened { AttemptGateReady { record: _, generation: _ } => true  AttemptGateRefused { detail: _ } => false })
-    && (match r { ProvideFresh { outcome: _, document: doc, host_record: _ } => string_contains(s: doc, pattern: "fixture: ledger refused")  ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false })
+  let reference = "attempt-refused" as std.types.NonEmptyStr
+  let opened = gunbc.compute.work_provider_local.compute_open_attempt(instance: instance_at(root: root), identity: "abcdef0123456789", owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" }, reference: reference, granted: std.measure.kibibyte(count: 1048576))
+  let tree = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0000000000000000000000000000000000000000") { Present { value: oid } => oid  Absent => "0000000000000000000000000000000000000000" }
+  let r = gunbc.compute.work_provider_local.compute_refused_after_open(
+    instance: instance_at(root: root), identity: "abcdef0123456789", subject: fixture_subject(tree: tree), op: gunbc.compute.work_request.work_default_build(),
+    layout: layout, opened: opened, cause: gunbc.compute.work_request.ComputeCapacityLedgerUnavailable { detail: "fixture: ledger refused" })
+  let after = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: reference)
+  (match opened { gunbc.compute.work_provider_local.AttemptGateReady { record: _, generation: _ } => true  gunbc.compute.work_provider_local.AttemptGateRefused { detail: _ } => false })
+    && (match r { gunbc.compute.work_provider_local.ProvideFresh { outcome: _, document: doc, host_record: _ } => string_contains(s: doc, pattern: "fixture: ledger refused")  gunbc.compute.work_provider_local.ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false })
     && string_contains(s: state_word_of(r: after), pattern: "terminal:")
   }
   }
 }
 
 test fn a_build_record_round_trips_and_a_dependent_resolves_verified_binaries() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
-  let root = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: byte_size(count: 1048576) }] }
-  let layout = ComputeLayout {
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let root = gunbc.compute.work_provider_local.ComputeStore { root: std.materialization_store_grant.WitnessScratchRoot { root: root_path }, budgets: [extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: std.cache_identity.compute_work_artifact_kind, budget: std.measure.byte_size(count: 1048576) }] }
+  let layout = gunbc.compute.work_provider_local.ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
+    leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
     records: fixture_records(root: root_path),
   }
-  let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: "built\n")
-  let g = Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
-  let tree = match git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111") { Present { value: oid } => oid  Absent => "1111111111111111111111111111111111111111" }
-  let request = ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
-  let outcome = WorkSucceeded { identity: "fixture-identity", outputs: [
-    WorkOutput { declared: "release/gunbc", blob: "b1" },
-  ], log_path: compute_work_log_path(records: layout.records) }
-  let committed = compute_store_commit(
-    materialization: ComputeMaterialization { store: root, request: request, plan: ComputeMemoized },
-    layout: layout, op: work_default_build(), outcome: outcome,
-    document: work_outcome_wire(o: outcome, subject: fixture_subject(tree: tree), op: work_default_build()))
-  let served = compute_store_read(store: root, req: request)
-  let resolved = compute_dependency_read(store: root, build: request)
-  let other_tree = match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") { Present { value: oid } => oid  Absent => "3333333333333333333333333333333333333333" }
-  let other_toolchain = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixturf"), isolation: compute_shared_os_isolation })
-  let other_subject = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: other_tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation })
-  let other_operation = compute_store_read(store: root, req: ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: CompileEntry { entry: "dag/t.dag" as FilePath }, toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation })
-  let stage_left = Filesystem.Read(path: join([root_path, "/w.gunbc"], "")).success
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let log = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records), content: "built\n")
+  let g = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
+  let tree = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111") { Present { value: oid } => oid  Absent => "1111111111111111111111111111111111111111" }
+  let request = std.materialization_provider.ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: gunbc.compute.work_request.work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
+  let outcome = gunbc.compute.work_request.WorkSucceeded { identity: "fixture-identity", outputs: [
+    gunbc.compute.work_request.WorkOutput { declared: "release/gunbc", blob: "b1" },
+  ], log_path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records) }
+  let committed = gunbc.compute.work_provider_local.compute_store_commit(
+    materialization: gunbc.compute.work_provider_local.ComputeMaterialization { store: root, request: request, plan: gunbc.compute.work_provider_local.ComputeMemoized },
+    layout: layout, op: gunbc.compute.work_request.work_default_build(), outcome: outcome,
+    document: gunbc.compute.work_request.work_outcome_wire(o: outcome, subject: fixture_subject(tree: tree), op: gunbc.compute.work_request.work_default_build()))
+  let served = gunbc.compute.work_provider_local.compute_store_read(store: root, req: request)
+  let resolved = gunbc.compute.work_provider_local.compute_dependency_read(store: root, build: request)
+  let other_tree = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") { Present { value: oid } => oid  Absent => "3333333333333333333333333333333333333333" }
+  let other_toolchain = gunbc.compute.work_provider_local.compute_store_read(store: root, req: std.materialization_provider.ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: gunbc.compute.work_request.work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixturf"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation })
+  let other_subject = gunbc.compute.work_provider_local.compute_store_read(store: root, req: std.materialization_provider.ComputeWorkRequest { subject: fixture_subject(tree: other_tree), operation: gunbc.compute.work_request.work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation })
+  let other_operation = gunbc.compute.work_provider_local.compute_store_read(store: root, req: std.materialization_provider.ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: gunbc.compute.work_request.CompileEntry { entry: "dag/t.dag" as std.types.FilePath }, toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation })
+  let stage_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root_path, "/w.gunbc"], "")).success
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   log.success && g.success
-    && (match committed { ComputeCommitted => true  _ => false })
-    && (match served { ComputeStoreServed { ending, identity, document: _ } => ending == "succeeded" && identity == "fixture-identity"  _ => false })
+    && (match committed { gunbc.compute.work_provider_local.ComputeCommitted => true  _ => false })
+    && (match served { gunbc.compute.work_provider_local.ComputeStoreServed { ending, identity, document: _ } => ending == "succeeded" && identity == "fixture-identity"  _ => false })
     && (match resolved {
-      ComputeDependencyResolved { dependency } => match dependency {
-        VerifiedBuildBinaries { gunbc } => starts_with(s: fabric_blob_reading_path(reading: gunbc) as String, prefix: root_path)
+      gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency } => match dependency {
+        gunbc.compute.work_provider_local.VerifiedBuildBinaries { gunbc } => starts_with(s: std.fabric_blob.fabric_blob_reading_path(reading: gunbc) as String, prefix: root_path)
         _ => false
       }
-      ComputeDependencyRefused { detail: _ } => false
+      gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => false
     })
     && !stage_left
-    && (match other_toolchain { ComputeStoreAbsent => true  _ => false })
-    && (match other_subject { ComputeStoreAbsent => true  _ => false })
-    && (match other_operation { ComputeStoreAbsent => true  _ => false })
+    && (match other_toolchain { gunbc.compute.work_provider_local.ComputeStoreAbsent => true  _ => false })
+    && (match other_subject { gunbc.compute.work_provider_local.ComputeStoreAbsent => true  _ => false })
+    && (match other_operation { gunbc.compute.work_provider_local.ComputeStoreAbsent => true  _ => false })
 }
 
-fn target_lifetime_settle(root_path: String, write_log: Bool) -> ProvideResult {
-  let layout = ComputeLayout {
+fn target_lifetime_settle(root_path: String, write_log: Bool) -> gunbc.compute.work_provider_local.ProvideResult {
+  let layout = gunbc.compute.work_provider_local.ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: owned_cargo_target_dir(base_root: root_path, owner: "owned"),
+    leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: gunbc.owned_cargo_target.owned_cargo_target_dir(base_root: root_path, owner: "owned"),
     records: fixture_records(root: root_path),
   }
-  let made = shell.Mkdir.Parents(path: layout.target_dir as FilePath)
-  let built = Filesystem.Write(path: join([layout.target_dir, "/artifact"], ""), content: "bytes")
-  let log = if write_log { Filesystem.Write(path: compute_work_log_path(records: layout.records), content: "built\n").success } else { true }
-  let g = Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
-  let outcome = WorkSucceeded { identity: "fixture-identity", outputs: [
-    WorkOutput { declared: "release/gunbc", blob: "b1" },
-  ], log_path: compute_work_log_path(records: layout.records) }
-  compute_release_producer(layout: layout, settlement: compute_settled_record(
-    materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }, plan: ComputeMemoized },
-    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: outcome), termination: UnitAttemptCompleted { detail: "fixture: the unit ran to completion" }).settled
+  let made = extdeps.shell.shell.Mkdir.Parents(path: layout.target_dir as std.types.FilePath)
+  let built = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([layout.target_dir, "/artifact"], ""), content: "bytes")
+  let log = if write_log { extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records), content: "built\n").success } else { true }
+  let g = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
+  let outcome = gunbc.compute.work_request.WorkSucceeded { identity: "fixture-identity", outputs: [
+    gunbc.compute.work_request.WorkOutput { declared: "release/gunbc", blob: "b1" },
+  ], log_path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records) }
+  gunbc.compute.work_provider_local.compute_release_producer(layout: layout, settlement: gunbc.compute.work_provider_local.compute_settled_record(
+    materialization: gunbc.compute.work_provider_local.ComputeMaterialization { store: reuse_store(root_path: root_path), request: std.materialization_provider.ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: gunbc.compute.work_request.work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }, plan: gunbc.compute.work_provider_local.ComputeMemoized },
+    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: gunbc.compute.work_request.work_default_build(), outcome: outcome), termination: gunbc.compute.work_provider_local.UnitAttemptCompleted { detail: "fixture: the unit ran to completion" }).settled
 }
 
 test fn a_settlement_that_landed_removes_the_owned_target() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_life.XXXXXX").path
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_life.XXXXXX").path
   let r = target_lifetime_settle(root_path: root_path, write_log: true)
-  let gone = reuse_path_absent(path: owned_cargo_target_dir(base_root: root_path, owner: "owned"))
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let gone = reuse_path_absent(path: gunbc.owned_cargo_target.owned_cargo_target_dir(base_root: root_path, owner: "owned"))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   removed.success && gone
-    && (match r { ProvideFresh { outcome: _, document: _, host_record } => match host_record { HostRecordWritten => true  _ => false }  ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false })
+    && (match r { gunbc.compute.work_provider_local.ProvideFresh { outcome: _, document: _, host_record } => match host_record { gunbc.compute.work_provider_local.HostRecordWritten => true  _ => false }  gunbc.compute.work_provider_local.ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false })
 }
 
 test fn a_settlement_that_failed_keeps_the_owned_target_and_refuses_located() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_life.XXXXXX").path
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_life.XXXXXX").path
   let r = target_lifetime_settle(root_path: root_path, write_log: false)
-  let kept = Filesystem.Read(path: join([owned_cargo_target_dir(base_root: root_path, owner: "owned"), "/artifact"], "")).success
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let kept = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([gunbc.owned_cargo_target.owned_cargo_target_dir(base_root: root_path, owner: "owned"), "/artifact"], "")).success
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   removed.success && kept
-    && (match r { ProvideFresh { outcome: _, document: doc, host_record: _ } => string_contains(s: doc, pattern: "is KEPT") && string_contains(s: doc, pattern: owned_cargo_target_dir(base_root: root_path, owner: "owned"))  ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false })
+    && (match r { gunbc.compute.work_provider_local.ProvideFresh { outcome: _, document: doc, host_record: _ } => string_contains(s: doc, pattern: "is KEPT") && string_contains(s: doc, pattern: gunbc.owned_cargo_target.owned_cargo_target_dir(base_root: root_path, owner: "owned"))  gunbc.compute.work_provider_local.ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false })
 }
 
-fn fence_layout(root_path: String, who: String) -> ComputeLayout {
-  ComputeLayout {
+fn fence_layout(root_path: String, who: String) -> gunbc.compute.work_provider_local.ComputeLayout {
+  gunbc.compute.work_provider_local.ComputeLayout {
     root: root_path, work_dir: join([root_path, "/", who], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: owned_cargo_target_dir(base_root: root_path, owner: who),
+    leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: gunbc.owned_cargo_target.owned_cargo_target_dir(base_root: root_path, owner: who),
     records: fixture_records(root: join([root_path, "/", who, "-records"], "")),
   }
 }
 
-fn fence_outcome(layout: ComputeLayout, blob: String) -> WorkSucceeded {
-  WorkSucceeded { identity: "fixture-identity", outputs: [WorkOutput { declared: "release/gunbc", blob: blob }], log_path: compute_work_log_path(records: layout.records) }
+fn fence_outcome(layout: gunbc.compute.work_provider_local.ComputeLayout, blob: String) -> gunbc.compute.work_request.WorkSucceeded {
+  gunbc.compute.work_request.WorkSucceeded { identity: "fixture-identity", outputs: [gunbc.compute.work_request.WorkOutput { declared: "release/gunbc", blob: blob }], log_path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records) }
 }
 
-fn fence_settle(root_path: String, who: String, blob: String) -> ProvideResult {
+fn fence_settle(root_path: String, who: String, blob: String) -> gunbc.compute.work_provider_local.ProvideResult {
   let layout = fence_layout(root_path: root_path, who: who)
-  let made = shell.Mkdir.Parents(path: layout.target_dir as FilePath)
-  let built = Filesystem.Write(path: join([layout.target_dir, "/artifact"], ""), content: who)
-  let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: join(["built by ", who, "\n"], ""))
-  let staged = Filesystem.WriteCreateNew(path: join([root_path, "/", who, ".gunbc"], ""), content: join(["gunbc-bytes-", who], ""))
-  compute_release_producer(layout: layout, settlement: compute_settled_record(
-    materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: fence_request(), plan: ComputeMemoized },
-    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: work_default_build(), outcome: fence_outcome(layout: layout, blob: blob)), termination: UnitAttemptCompleted { detail: "fixture: the unit ran to completion" }).settled
+  let made = extdeps.shell.shell.Mkdir.Parents(path: layout.target_dir as std.types.FilePath)
+  let built = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([layout.target_dir, "/artifact"], ""), content: who)
+  let log = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records), content: join(["built by ", who, "\n"], ""))
+  let staged = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([root_path, "/", who, ".gunbc"], ""), content: join(["gunbc-bytes-", who], ""))
+  gunbc.compute.work_provider_local.compute_release_producer(layout: layout, settlement: gunbc.compute.work_provider_local.compute_settled_record(
+    materialization: gunbc.compute.work_provider_local.ComputeMaterialization { store: reuse_store(root_path: root_path), request: fence_request(), plan: gunbc.compute.work_provider_local.ComputeMemoized },
+    layout: layout, identity: "fixture-identity", subject: fixture_subject(tree: reuse_tree()), op: gunbc.compute.work_request.work_default_build(), outcome: fence_outcome(layout: layout, blob: blob)), termination: gunbc.compute.work_provider_local.UnitAttemptCompleted { detail: "fixture: the unit ran to completion" }).settled
 }
 
-fn fence_request() -> ComputeWorkRequest {
-  ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
+fn fence_request() -> std.materialization_provider.ComputeWorkRequest {
+  std.materialization_provider.ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: gunbc.compute.work_request.work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
 }
 
 fn fence_served_document(root_path: String) -> String? {
-  match compute_store_read(store: reuse_store(root_path: root_path), req: fence_request()) {
-    ComputeStoreServed { ending: _, identity: _, document } => Present { value: document }
+  match gunbc.compute.work_provider_local.compute_store_read(store: reuse_store(root_path: root_path), req: fence_request()) {
+    gunbc.compute.work_provider_local.ComputeStoreServed { ending: _, identity: _, document } => Present { value: document }
     _ => none
   }
 }
@@ -696,37 +626,37 @@ fn fence_document_is(served: String?, expected: String) -> Bool {
 }
 
 test fn a_superseded_producers_late_commit_is_refused_and_the_successors_record_stands() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_commit_fence.XXXXXX").path
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_commit_fence.XXXXXX").path
   let successor = fence_settle(root_path: root_path, who: "successor", blob: "b-successor")
-  let successor_document = work_outcome_wire(o: fence_outcome(layout: fence_layout(root_path: root_path, who: "successor"), blob: "b-successor"), subject: fixture_subject(tree: reuse_tree()), op: work_default_build())
+  let successor_document = gunbc.compute.work_request.work_outcome_wire(o: fence_outcome(layout: fence_layout(root_path: root_path, who: "successor"), blob: "b-successor"), subject: fixture_subject(tree: reuse_tree()), op: gunbc.compute.work_request.work_default_build())
   let after_successor = fence_served_document(root_path: root_path)
   let late = fence_settle(root_path: root_path, who: "late", blob: "b-late")
   let after_late = fence_served_document(root_path: root_path)
-  let late_target_kept = Filesystem.Read(path: join([owned_cargo_target_dir(base_root: root_path, owner: "late"), "/artifact"], "")).success
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let late_target_kept = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([gunbc.owned_cargo_target.owned_cargo_target_dir(base_root: root_path, owner: "late"), "/artifact"], "")).success
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   removed.success
-    && (match successor { ProvideFresh { outcome, document: _, host_record } => (match outcome { WorkSucceeded { identity: _, outputs: _, log_path: _ } => true  _ => false }) && host_record_was_written(h: host_record)  _ => false })
+    && (match successor { gunbc.compute.work_provider_local.ProvideFresh { outcome, document: _, host_record } => (match outcome { gunbc.compute.work_request.WorkSucceeded { identity: _, outputs: _, log_path: _ } => true  _ => false }) && gunbc.compute.work_provider_local.host_record_was_written(h: host_record)  _ => false })
     && fence_document_is(served: after_successor, expected: successor_document)
     && (match late {
-      ProvideFresh { outcome, document: _, host_record: _ } => match outcome {
-        WorkRefusedByInfrastructure { identity: _, cause } => match cause {
-          StoreUnavailable { detail } => string_contains(s: detail, pattern: "a different result is already committed under this identity")
+      gunbc.compute.work_provider_local.ProvideFresh { outcome, document: _, host_record: _ } => match outcome {
+        gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause } => match cause {
+          gunbc.compute.work_request.StoreUnavailable { detail } => string_contains(s: detail, pattern: "a different result is already committed under this identity")
           _ => false
         }
         _ => false
       }
-      ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false
+      gunbc.compute.work_provider_local.ProvideAttached { identity: _, ending: _, document: _, host_record: _ } => false
     })
     && fence_document_is(served: after_late, expected: successor_document)
     && late_target_kept
 }
 
-fn reuse_store(root_path: String) -> ComputeStore {
-  ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: byte_size(count: 1048576) }] }
+fn reuse_store(root_path: String) -> gunbc.compute.work_provider_local.ComputeStore {
+  gunbc.compute.work_provider_local.ComputeStore { root: std.materialization_store_grant.WitnessScratchRoot { root: root_path }, budgets: [extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: std.cache_identity.compute_work_artifact_kind, budget: std.measure.byte_size(count: 1048576) }] }
 }
 
-fn reuse_tree() -> GitObjectId {
-  match git_object_id_from_untagged_hex(hex: "4444444444444444444444444444444444444444") { Present { value: oid } => oid  Absent => "4444444444444444444444444444444444444444" }
+fn reuse_tree() -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "4444444444444444444444444444444444444444") { Present { value: oid } => oid  Absent => "4444444444444444444444444444444444444444" }
 }
 
 fn reuse_commit(root_path: String) -> Bool {
@@ -734,42 +664,42 @@ fn reuse_commit(root_path: String) -> Bool {
 }
 
 fn reuse_commit_detail(root_path: String) -> String {
-  let layout = ComputeLayout {
+  let layout = gunbc.compute.work_provider_local.ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
+    leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
     records: fixture_records(root: root_path),
   }
-  let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: "built\n")
-  let g = Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
-  let request = ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
-  let outcome = WorkSucceeded { identity: "fixture-identity", outputs: [
-    WorkOutput { declared: "release/gunbc", blob: "b1" },
-  ], log_path: compute_work_log_path(records: layout.records) }
-  let committed = compute_store_commit(
-    materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: request, plan: ComputeMemoized },
-    layout: layout, op: work_default_build(), outcome: outcome,
-    document: work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: work_default_build()))
+  let log = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records), content: "built\n")
+  let g = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
+  let request = std.materialization_provider.ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: gunbc.compute.work_request.work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
+  let outcome = gunbc.compute.work_request.WorkSucceeded { identity: "fixture-identity", outputs: [
+    gunbc.compute.work_request.WorkOutput { declared: "release/gunbc", blob: "b1" },
+  ], log_path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records) }
+  let committed = gunbc.compute.work_provider_local.compute_store_commit(
+    materialization: gunbc.compute.work_provider_local.ComputeMaterialization { store: reuse_store(root_path: root_path), request: request, plan: gunbc.compute.work_provider_local.ComputeMemoized },
+    layout: layout, op: gunbc.compute.work_request.work_default_build(), outcome: outcome,
+    document: gunbc.compute.work_request.work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: gunbc.compute.work_request.work_default_build()))
   if !(log.success && g.success) { "the staged build files could not be written" } else {
     match committed {
-      ComputeCommitted => ""
-      ComputeCommitNotOwed => "the commit was not owed"
-      ComputeCommitRefused { detail } => join(["the commit was refused: ", detail], "")
+      gunbc.compute.work_provider_local.ComputeCommitted => ""
+      gunbc.compute.work_provider_local.ComputeCommitNotOwed => "the commit was not owed"
+      gunbc.compute.work_provider_local.ComputeCommitRefused { detail } => join(["the commit was refused: ", detail], "")
     }
   }
 }
 
 type ReusePathWalk
   = ReuseWalkListing { at: String }
-  | ReuseWalkDone { presence: FilesystemEntryPresence }
+  | ReuseWalkDone { presence: extdeps.filesystem.filesystem_io.FilesystemEntryPresence }
 
 fn reuse_path_step(walk: ReusePathWalk, part: String) -> ReusePathWalk {
   match walk {
     ReuseWalkDone { presence } => ReuseWalkDone { presence: presence }
     ReuseWalkListing { at } => {
-      let l = Filesystem.List(path: at)
-      let presence = filesystem_entry_presence(listing: filesystem_listing_observation(directory: at, success: l.success, entries: l.entries, error: l.error), name: part)
+      let l = extdeps.filesystem.filesystem_io.Filesystem.List(path: at)
+      let presence = extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: at, success: l.success, entries: l.entries, error: l.error), name: part)
       match presence {
-        FilesystemEntryListed { directory: _, name: _ } => ReuseWalkListing { at: if at == "/" { join(["/", part], "") } else { join([at, "/", part], "") } }
+        extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => ReuseWalkListing { at: if at == "/" { join(["/", part], "") } else { join([at, "/", part], "") } }
         _ => ReuseWalkDone { presence: presence }
       }
     }
@@ -778,7 +708,7 @@ fn reuse_path_step(walk: ReusePathWalk, part: String) -> ReusePathWalk {
 
 fn reuse_path_absent(path: String) -> Bool {
   match fold(path.split(sep: "/").filter(c => c != ""), init: ReuseWalkListing { at: "/" }, f: (acc, part) => reuse_path_step(walk: acc, part: part)) {
-    ReuseWalkDone { presence } => match presence { FilesystemEntryAbsent(_) => true  _ => false }
+    ReuseWalkDone { presence } => match presence { extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => true  _ => false }
     ReuseWalkListing { at: _ } => false
   }
 }
@@ -787,126 +717,126 @@ fn reuse_served_without_production(root_path: String) -> Bool {
   let instance = instance_at(root: root_path)
   let subject = fixture_subject(tree: reuse_tree())
   let toolchain = fixture_toolchain(rustc: "rustc fixture")
-  let work_dir = compute_layout_in(instance: instance, store_root: DurableHostVolume, identity_hex: compute_work_identity(subject: subject, op: work_default_build(), toolchain: toolchain, isolation: compute_shared_os_isolation)).work_dir
+  let work_dir = gunbc.compute.work_provider_local.compute_layout_in(instance: instance, store_root: std.materialization_store_grant.DurableHostVolume, identity_hex: gunbc.compute.work_provider_local.compute_work_identity(subject: subject, op: gunbc.compute.work_request.work_default_build(), toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)).work_dir
   let under_own_root = string_contains(s: work_dir as String, pattern: root_path)
   let before = reuse_path_absent(path: work_dir)
-  let provided = compute_provide_leaf(store: reuse_store(root_path: root_path), instance: instance, owner: DirectInvocation { why: "wet witness" }, commit: "fixture-commit", subject: subject, op: work_default_build(), toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_shared_os_isolation)
+  let provided = gunbc.compute.work_provider_local.compute_provide_leaf(store: reuse_store(root_path: root_path), instance: instance, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" }, commit: "fixture-commit", subject: subject, op: gunbc.compute.work_request.work_default_build(), toolchain: toolchain, dependency: gunbc.compute.work_provider_local.NoComputeDependency, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)
   let after = reuse_path_absent(path: work_dir)
   under_own_root && before && after
     && (match provided {
-      ProvideAttached { identity, ending, document, host_record } => identity == "fixture-identity" && ending == "succeeded" && string_contains(s: document, pattern: "fixture-identity") && (match host_record { HostRecordWritten => true  _ => false })
-      ProvideFresh { outcome: _, document: _, host_record: _ } => false
+      gunbc.compute.work_provider_local.ProvideAttached { identity, ending, document, host_record } => identity == "fixture-identity" && ending == "succeeded" && string_contains(s: document, pattern: "fixture-identity") && (match host_record { gunbc.compute.work_provider_local.HostRecordWritten => true  _ => false })
+      gunbc.compute.work_provider_local.ProvideFresh { outcome: _, document: _, host_record: _ } => false
     })
 }
 
 test fn the_production_leaf_attaches_to_a_committed_record_and_does_not_enter_production() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
   let committed = reuse_commit(root_path: root_path)
   let served = reuse_served_without_production(root_path: root_path)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   committed && served
 }
 
-fn reuse_cold_cli(root: String) -> ProcessExit {
+fn reuse_cold_cli(root: String) -> std.process.ProcessExit {
   let detail = reuse_commit_detail(root_path: root)
-  if detail == "" { ExitSuccess } else { ExitFailure { code: 1, reason: detail } }
+  if detail == "" { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: detail } }
 }
 
-fn reuse_warm_cli(root: String) -> ProcessExit {
-  if reuse_served_without_production(root_path: root) { ExitSuccess } else { ExitFailure { code: 1, reason: "the stored build was not served by attachment, or production was entered" } }
+fn reuse_warm_cli(root: String) -> std.process.ProcessExit {
+  if reuse_served_without_production(root_path: root) { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: "the stored build was not served by attachment, or production was entered" } }
 }
 
-fn reuse_request() -> ComputeWorkRequest {
-  ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_shared_os_isolation }
+fn reuse_request() -> std.materialization_provider.ComputeWorkRequest {
+  std.materialization_provider.ComputeWorkRequest { subject: fixture_subject(tree: reuse_tree()), operation: gunbc.compute.work_request.work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
 }
 
 fn reuse_served_and_resolved(root_path: String) -> Bool {
-  (match compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request()) { ComputeStoreServed { ending: _, identity: _, document: _ } => true  _ => false })
-    && (match compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) { ComputeDependencyResolved { dependency: _ } => true  ComputeDependencyRefused { detail: _ } => false })
+  (match gunbc.compute.work_provider_local.compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request()) { gunbc.compute.work_provider_local.ComputeStoreServed { ending: _, identity: _, document: _ } => true  _ => false })
+    && (match gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) { gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => true  gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => false })
 }
 
 fn reuse_gunbc_part_path(root_path: String) -> String {
-  match compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) {
-    ComputeDependencyResolved { dependency } => match dependency { VerifiedBuildBinaries { gunbc } => fabric_blob_reading_path(reading: gunbc) as String  _ => "" }
-    ComputeDependencyRefused { detail: _ } => ""
+  match gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) {
+    gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency } => match dependency { gunbc.compute.work_provider_local.VerifiedBuildBinaries { gunbc } => std.fabric_blob.fabric_blob_reading_path(reading: gunbc) as String  _ => "" }
+    gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => ""
   }
 }
 
 fn reuse_refuses_both_reads(root_path: String) -> Bool {
-  (match compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request()) { ComputeStoreRefused { detail: _ } => true  _ => false })
-    && (match compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) { ComputeDependencyRefused { detail: _ } => true  ComputeDependencyResolved { dependency: _ } => false })
+  (match gunbc.compute.work_provider_local.compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request()) { gunbc.compute.work_provider_local.ComputeStoreRefused { detail: _ } => true  _ => false })
+    && (match gunbc.compute.work_provider_local.compute_dependency_read(store: reuse_store(root_path: root_path), build: reuse_request()) { gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => true  gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => false })
 }
 
 test fn a_stored_binary_whose_bytes_changed_refuses_and_is_not_served_or_rebuilt() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
   let committed = reuse_commit(root_path: root_path)
   let before = reuse_served_and_resolved(root_path: root_path)
   let part = reuse_gunbc_part_path(root_path: root_path)
-  let damaged = if part == "" { false } else { Filesystem.Write(path: part as FilePath, content: "gunbc-bytes-CORRUPTED").success }
+  let damaged = if part == "" { false } else { extdeps.filesystem.filesystem_io.Filesystem.Write(path: part as std.types.FilePath, content: "gunbc-bytes-CORRUPTED").success }
   let refused = reuse_refuses_both_reads(root_path: root_path)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   committed && before && damaged && refused
 }
 
 test fn a_stored_binary_that_went_missing_refuses_and_is_not_served_or_rebuilt() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
   let committed = reuse_commit(root_path: root_path)
   let before = reuse_served_and_resolved(root_path: root_path)
   let part = reuse_gunbc_part_path(root_path: root_path)
-  let deleted = if part == "" { false } else { Filesystem.Delete(path: part as FilePath).success }
+  let deleted = if part == "" { false } else { extdeps.filesystem.filesystem_io.Filesystem.Delete(path: part as std.types.FilePath).success }
   let refused = reuse_refuses_both_reads(root_path: root_path)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   committed && before && deleted && refused
 }
 
 test fn a_build_whose_declared_output_is_missing_commits_no_record() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
-  let layout = ComputeLayout {
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let layout = gunbc.compute.work_provider_local.ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
+    leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
     records: fixture_records(root: root_path),
   }
-  let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: "built\n")
-  let outcome = WorkSucceeded { identity: "fixture-identity", outputs: [
-    WorkOutput { declared: "release/gunbc", blob: "b1" },
-  ], log_path: compute_work_log_path(records: layout.records) }
-  let committed = compute_store_commit(
-    materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: reuse_request(), plan: ComputeMemoized },
-    layout: layout, op: work_default_build(), outcome: outcome,
-    document: work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: work_default_build()))
-  let after = compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request())
-  let g2 = Filesystem.Write(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
-  let recommitted = compute_store_commit(
-    materialization: ComputeMaterialization { store: reuse_store(root_path: root_path), request: reuse_request(), plan: ComputeMemoized },
-    layout: layout, op: work_default_build(), outcome: outcome,
-    document: work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: work_default_build()))
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let log = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records), content: "built\n")
+  let outcome = gunbc.compute.work_request.WorkSucceeded { identity: "fixture-identity", outputs: [
+    gunbc.compute.work_request.WorkOutput { declared: "release/gunbc", blob: "b1" },
+  ], log_path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records) }
+  let committed = gunbc.compute.work_provider_local.compute_store_commit(
+    materialization: gunbc.compute.work_provider_local.ComputeMaterialization { store: reuse_store(root_path: root_path), request: reuse_request(), plan: gunbc.compute.work_provider_local.ComputeMemoized },
+    layout: layout, op: gunbc.compute.work_request.work_default_build(), outcome: outcome,
+    document: gunbc.compute.work_request.work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: gunbc.compute.work_request.work_default_build()))
+  let after = gunbc.compute.work_provider_local.compute_store_read(store: reuse_store(root_path: root_path), req: reuse_request())
+  let g2 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
+  let recommitted = gunbc.compute.work_provider_local.compute_store_commit(
+    materialization: gunbc.compute.work_provider_local.ComputeMaterialization { store: reuse_store(root_path: root_path), request: reuse_request(), plan: gunbc.compute.work_provider_local.ComputeMemoized },
+    layout: layout, op: gunbc.compute.work_request.work_default_build(), outcome: outcome,
+    document: gunbc.compute.work_request.work_outcome_wire(o: outcome, subject: fixture_subject(tree: reuse_tree()), op: gunbc.compute.work_request.work_default_build()))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   log.success && g2.success
-    && (match committed { ComputeCommitRefused { detail } => string_contains(s: detail, pattern: "w.gunbc")  _ => false })
-    && (match after { ComputeStoreAbsent => true  _ => false })
-    && (match recommitted { ComputeCommitted => true  _ => false })
+    && (match committed { gunbc.compute.work_provider_local.ComputeCommitRefused { detail } => string_contains(s: detail, pattern: "w.gunbc")  _ => false })
+    && (match after { gunbc.compute.work_provider_local.ComputeStoreAbsent => true  _ => false })
+    && (match recommitted { gunbc.compute.work_provider_local.ComputeCommitted => true  _ => false })
 }
 
 test fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route() -> Bool {
   let root = fresh_root()
-  let ok = a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: root as NonEmptyStr)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let ok = a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: root as std.types.NonEmptyStr)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
-fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: NonEmptyStr) -> Bool {
+fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: std.types.NonEmptyStr) -> Bool {
   match flat_slots_at(root: root as String) {
   Absent => false
   Present { value: slots } => {
   let record = record_for(reference: "attempt-terminal-final")
-  let opened = attempt_open(store: slots, record: record)
-  let g1 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  let first = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g1), verdict: AttemptRecovered, detail: "settled once")
-  let g2 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  let rewrite = attempt_terminate(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr, expected: generation_of(r: g2), verdict: AttemptWorkEnded { ending: WorkEndedFailed }, detail: "a later rewrite")
-  let g3 = attempt_slot_read(store: slots, reference: attempt_record_reference(r: record) as NonEmptyStr)
-  attempt_transition_advanced(t: opened) && attempt_transition_advanced(t: first)
-    && (match rewrite { AttemptTransitionRefused { detail: _ } => true _ => false })
+  let opened = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: record)
+  let g1 = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  let first = gunbc.compute.attempt_lifecycle.attempt_terminate(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation_of(r: g1), verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: "settled once")
+  let g2 = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  let rewrite = gunbc.compute.attempt_lifecycle.attempt_terminate(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr, expected: generation_of(r: g2), verdict: gunbc.compute.attempt_lifecycle.AttemptWorkEnded { ending: gunbc.compute.work_ending.WorkEndedFailed }, detail: "a later rewrite")
+  let g3 = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: record) as std.types.NonEmptyStr)
+  gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: opened) && gunbc.compute.attempt_lifecycle.attempt_transition_advanced(t: first)
+    && (match rewrite { gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => true _ => false })
     && state_word_of(r: g3) == "terminal:recovered"
     && generation_of(r: g2) == 2 && generation_of(r: g3) == 2
   }
@@ -918,80 +848,80 @@ test fn a_retry_opened_at_a_claim_owned_store_refuses_an_uncited_cause_and_leave
   let ok = match flat_slots_at(root: root as String) {
     Absent => false
     Present { value: slots } => {
-      let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-prior" as ExecutionAttemptKey }
-      let citing = attempt_record_with_lineage(
-        principal: "witness-principal" as NonEmptyStr, work_key: "work-citing" as NonEmptyStr, attempt_key: "attempt-citing" as NonEmptyStr,
-        lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-prior", "#oom-kill"], "") as ObservationReceiptRef },
-        unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
-      let nonciting = attempt_record_with_lineage(
-        principal: "witness-principal" as NonEmptyStr, work_key: "work-nonciting" as NonEmptyStr, attempt_key: "attempt-nonciting" as NonEmptyStr,
-        lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: "it-probably-died" as ObservationReceiptRef },
-        unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
-      let open_valid = attempt_open(store: slots, record: citing)
-      let open_bad = attempt_open(store: slots, record: nonciting)
-      let read_valid = attempt_slot_read(store: slots, reference: attempt_record_reference(r: citing) as NonEmptyStr)
-      let read_bad = attempt_slot_read(store: slots, reference: attempt_record_reference(r: nonciting) as NonEmptyStr)
-      (match open_valid { AttemptAdvanced { state: _, generation: _ } => true _ => false })
-        && (match open_bad { AttemptTransitionRefused { detail: _ } => true _ => false })
-        && (match read_valid { AttemptSlotHeld { record: _, generation: _ } => true _ => false })
-        && (match read_bad { AttemptSlotAbsent => true _ => false })
+      let prior_id = product.fabric.identity.FabricIdentity { principal: "witness-principal" as std.types.NonEmptyStr, key: "attempt-prior" as product.fabric.identity.ExecutionAttemptKey }
+      let citing = gunbc.compute.attempt_lifecycle.attempt_record_with_lineage(
+        principal: "witness-principal" as std.types.NonEmptyStr, work_key: "work-citing" as std.types.NonEmptyStr, attempt_key: "attempt-citing" as std.types.NonEmptyStr,
+        lineage: product.fabric.execution.InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-prior", "#oom-kill"], "") as product.fabric.demand.ObservationReceiptRef },
+        unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" })
+      let nonciting = gunbc.compute.attempt_lifecycle.attempt_record_with_lineage(
+        principal: "witness-principal" as std.types.NonEmptyStr, work_key: "work-nonciting" as std.types.NonEmptyStr, attempt_key: "attempt-nonciting" as std.types.NonEmptyStr,
+        lineage: product.fabric.execution.InfrastructureRetry { prior_attempt: prior_id, cause_receipt: "it-probably-died" as product.fabric.demand.ObservationReceiptRef },
+        unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" })
+      let open_valid = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: citing)
+      let open_bad = gunbc.compute.attempt_lifecycle.attempt_open(store: slots, record: nonciting)
+      let read_valid = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: citing) as std.types.NonEmptyStr)
+      let read_bad = gunbc.compute.attempt_lifecycle.attempt_slot_read(store: slots, reference: gunbc.compute.attempt_lifecycle.attempt_record_reference(r: nonciting) as std.types.NonEmptyStr)
+      (match open_valid { gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } => true _ => false })
+        && (match open_bad { gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => true _ => false })
+        && (match read_valid { gunbc.compute.attempt_lifecycle.AttemptSlotHeld { record: _, generation: _ } => true _ => false })
+        && (match read_bad { gunbc.compute.attempt_lifecycle.AttemptSlotAbsent => true _ => false })
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 test fn a_retry_citing_its_prior_exactly_is_admitted() -> Bool {
-  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-1" as ExecutionAttemptKey }
-  let r = attempt_record_with_lineage(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
-    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-1", "#oom-kill"], "") as ObservationReceiptRef },
-    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
-  match attempt_record_decode(text: attempt_record_wire(r: r)) { Present { value: _ } => true Absent => false }
+  let prior_id = product.fabric.identity.FabricIdentity { principal: "witness-principal" as std.types.NonEmptyStr, key: "attempt-1" as product.fabric.identity.ExecutionAttemptKey }
+  let r = gunbc.compute.attempt_lifecycle.attempt_record_with_lineage(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: "work-1" as std.types.NonEmptyStr, attempt_key: "attempt-retry" as std.types.NonEmptyStr,
+    lineage: product.fabric.execution.InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-1", "#oom-kill"], "") as product.fabric.demand.ObservationReceiptRef },
+    unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" })
+  match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: gunbc.compute.attempt_lifecycle.attempt_record_wire(r: r)) { Present { value: _ } => true Absent => false }
 }
 
 test fn a_retry_whose_receipt_shares_only_a_prefix_with_its_prior_is_refused() -> Bool {
-  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "attempt-1" as ExecutionAttemptKey }
-  let r = attempt_record_with_lineage(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
-    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-10", "#oom-kill"], "") as ObservationReceiptRef },
-    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
-  match attempt_record_decode(text: attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
+  let prior_id = product.fabric.identity.FabricIdentity { principal: "witness-principal" as std.types.NonEmptyStr, key: "attempt-1" as product.fabric.identity.ExecutionAttemptKey }
+  let r = gunbc.compute.attempt_lifecycle.attempt_record_with_lineage(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: "work-1" as std.types.NonEmptyStr, attempt_key: "attempt-retry" as std.types.NonEmptyStr,
+    lineage: product.fabric.execution.InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["attempt-10", "#oom-kill"], "") as product.fabric.demand.ObservationReceiptRef },
+    unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" })
+  match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: gunbc.compute.attempt_lifecycle.attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
 }
 
 test fn a_retained_legacy_record_is_read_as_the_legacy_arm_not_invented_current() -> Bool {
-  match legacy_attempt_record_decode(text: legacy_attempt_record_json) {
+  match gunbc.compute.attempt_lifecycle.legacy_attempt_record_decode(text: test.claim.compute.attempt_lifecycle_legacy_fixture.legacy_attempt_record_json) {
     Absent => false
     Present { value: legacy } =>
-      attempt_legacy_reference(r: legacy) == legacy_attempt_reference
-        && attempt_legacy_identity(r: legacy) == legacy_attempt_identity
-        && match legacy.state { AttemptReserved => true _ => false }
+      gunbc.compute.attempt_lifecycle.attempt_legacy_reference(r: legacy) == test.claim.compute.attempt_lifecycle_legacy_fixture.legacy_attempt_reference
+        && gunbc.compute.attempt_lifecycle.attempt_legacy_identity(r: legacy) == test.claim.compute.attempt_lifecycle_legacy_fixture.legacy_attempt_identity
+        && match legacy.state { gunbc.compute.attempt_lifecycle.AttemptReserved => true _ => false }
   }
 }
 
 test fn a_retained_legacy_record_is_refused_as_a_current_record() -> Bool {
-  match attempt_record_decode(text: legacy_attempt_record_json) {
+  match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: test.claim.compute.attempt_lifecycle_legacy_fixture.legacy_attempt_record_json) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn malformed_current_bytes_are_neither_legacy_nor_current() -> Bool {
-  (match legacy_attempt_record_decode(text: malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
-    && (match attempt_record_decode(text: malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
-    && (match legacy_attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
-    && (match attempt_record_decode(text: malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
+  (match gunbc.compute.attempt_lifecycle.legacy_attempt_record_decode(text: test.claim.compute.attempt_lifecycle_legacy_fixture.malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
+    && (match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: test.claim.compute.attempt_lifecycle_legacy_fixture.malformed_current_principal_nonstring) { Absent => true Present { value: _ } => false })
+    && (match gunbc.compute.attempt_lifecycle.legacy_attempt_record_decode(text: test.claim.compute.attempt_lifecycle_legacy_fixture.malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
+    && (match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: test.claim.compute.attempt_lifecycle_legacy_fixture.malformed_current_principal_duplicated) { Absent => true Present { value: _ } => false })
 }
 
 fn current_bytes_missing_principal() -> String? {
-  let wire = attempt_record_wire(r: record_for("attempt-missing-principal"))
-  match parse_json_document(s: wire) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: doc } => match doc {
-      JsonObject { members } => {
+  let wire = gunbc.compute.attempt_lifecycle.attempt_record_wire(r: record_for("attempt-missing-principal"))
+  match extdeps.languages.json.parse.parse_json_document(s: wire) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match doc {
+      extdeps.languages.json.emit.JsonObject { members } => {
         let kept = members |> filter(m => m.key != "principal")
         if count(members) - count(kept) == 1 {
-          Present { value: serialize_json_object(members: kept) }
+          Present { value: extdeps.languages.json.emit.serialize_json_object(members: kept) }
         } else {
           none
         }
@@ -1004,38 +934,38 @@ fn current_bytes_missing_principal() -> String? {
 test fn a_current_record_missing_only_its_principal_is_refused_as_legacy() -> Bool {
   match current_bytes_missing_principal() {
     Absent => false
-    Present { value: stripped } => (match legacy_attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
-      && (match attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
-      && (match legacy_attempt_record_decode(text: legacy_attempt_record_json) { Present { value: _ } => true Absent => false })
+    Present { value: stripped } => (match gunbc.compute.attempt_lifecycle.legacy_attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
+      && (match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: stripped) { Absent => true Present { value: _ } => false })
+      && (match gunbc.compute.attempt_lifecycle.legacy_attempt_record_decode(text: test.claim.compute.attempt_lifecycle_legacy_fixture.legacy_attempt_record_json) { Present { value: _ } => true Absent => false })
   }
 }
 
 test fn a_prior_key_containing_the_delimiter_is_refused_as_a_cause() -> Bool {
-  let prior_id = FabricIdentity { principal: "witness-principal" as NonEmptyStr, key: "a#b" as ExecutionAttemptKey }
-  let r = attempt_record_with_lineage(
-    principal: "witness-principal" as NonEmptyStr, work_key: "work-1" as NonEmptyStr, attempt_key: "attempt-retry" as NonEmptyStr,
-    lineage: InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["a#b", "#oom-kill"], "") as ObservationReceiptRef },
-    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: AttemptReserved, owner: DirectInvocation { why: "wet witness" })
-  match attempt_record_decode(text: attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
+  let prior_id = product.fabric.identity.FabricIdentity { principal: "witness-principal" as std.types.NonEmptyStr, key: "a#b" as product.fabric.identity.ExecutionAttemptKey }
+  let r = gunbc.compute.attempt_lifecycle.attempt_record_with_lineage(
+    principal: "witness-principal" as std.types.NonEmptyStr, work_key: "work-1" as std.types.NonEmptyStr, attempt_key: "attempt-retry" as std.types.NonEmptyStr,
+    lineage: product.fabric.execution.InfrastructureRetry { prior_attempt: prior_id, cause_receipt: join(["a#b", "#oom-kill"], "") as product.fabric.demand.ObservationReceiptRef },
+    unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100, state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "wet witness" })
+  match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: gunbc.compute.attempt_lifecycle.attempt_record_wire(r: r)) { Absent => true Present { value: _ } => false }
 }
 
 test fn a_record_with_three_distinct_principals_conerves_each_on_the_durable_codec() -> Bool {
-  let r = AttemptRecord {
-    attempt: Attempt {
-      id: FabricIdentity { principal: "attempt-principal" as NonEmptyStr, key: "attempt-retry" as ExecutionAttemptKey },
-      work: FabricIdentity { principal: "work-principal" as NonEmptyStr, key: "work-1" as WorkKey },
-      lineage: InitialAttempt { initiating_demand: FabricIdentity { principal: "lineage-principal" as NonEmptyStr, key: "demand-1" as DemandKey } },
+  let r = gunbc.compute.attempt_lifecycle.AttemptRecord {
+    attempt: product.fabric.execution.Attempt {
+      id: product.fabric.identity.FabricIdentity { principal: "attempt-principal" as std.types.NonEmptyStr, key: "attempt-retry" as product.fabric.identity.ExecutionAttemptKey },
+      work: product.fabric.identity.FabricIdentity { principal: "work-principal" as std.types.NonEmptyStr, key: "work-1" as product.fabric.identity.WorkKey },
+      lineage: product.fabric.execution.InitialAttempt { initiating_demand: product.fabric.identity.FabricIdentity { principal: "lineage-principal" as std.types.NonEmptyStr, key: "demand-1" as product.fabric.identity.DemandKey } },
       created_at: "5",
     },
-    unit: "u", granted: kibibyte(count: 1), opened_at: 5, launch_deadline: 100,
-    state: AttemptReserved, owner: DirectInvocation { why: "three distinct principals" },
+    unit: "u", granted: std.measure.kibibyte(count: 1), opened_at: 5, launch_deadline: 100,
+    state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: gunbc.compute.attempt_lifecycle.DirectInvocation { why: "three distinct principals" },
   }
-  match attempt_record_decode(text: attempt_record_wire(r: r)) {
+  match gunbc.compute.attempt_lifecycle.attempt_record_decode(text: gunbc.compute.attempt_lifecycle.attempt_record_wire(r: r)) {
     Absent => false
     Present { value: back } =>
       (back.attempt.id.principal as String) == "attempt-principal"
         && (back.attempt.work.principal as String) == "work-principal"
         && (back.attempt.work.key as String) == "work-1"
-        && (match back.attempt.lineage { InitialAttempt { initiating_demand: d } => (d.principal as String) == "lineage-principal" _ => false })
+        && (match back.attempt.lineage { product.fabric.execution.InitialAttempt { initiating_demand: d } => (d.principal as String) == "lineage-principal" _ => false })
   }
 }

@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.shared_build_cost_charged_to_the_probes_first_caller
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data shared_build_cost_charged_to_the_probes_first_caller: RecurringFailureMode = RecurringFailureMode {
-  identity: "shared_build_cost_charged_to_the_probes_first_caller" as NonEmptyStr,
+data shared_build_cost_charged_to_the_probes_first_caller: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "shared_build_cost_charged_to_the_probes_first_caller" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: MechanicallyPreventable, blocker: ClimbableButUnbuilt, trigger_capability: "a footprint probe that replays the measured process's own step order from its fresh state, so a lazily built process-wide structure is charged to the step that first builds it IN PRODUCTION, and that reports for each step whether it built a shared structure or reused one -- the residency read (v1_compiler.cli_run.entry_resolve shared_index_residency_control) sees only the process-shared memo; a per-thread count of every whole-pool build (entry_resolve whole_pool_index_builds_on_this_thread, test-only) also sees a local build_multi_entry_index, and the replay must list every step before the reading point, not only the suspected ones" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, ceiling: gunbc.guarantee_rung.MechanicallyPreventable, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "a footprint probe that replays the measured process's own step order from its fresh state, so a lazily built process-wide structure is charged to the step that first builds it IN PRODUCTION, and that reports for each step whether it built a shared structure or reused one -- the residency read (v1_compiler.cli_run.entry_resolve shared_index_residency_control) sees only the process-shared memo; a per-thread count of every whole-pool build (entry_resolve whole_pool_index_builds_on_this_thread, test-only) also sees a local build_multi_entry_index, and the replay must list every step before the reading point, not only the suspected ones" } },
 
   receipts: [
     "**shared build cost charged to the probe's first caller** (a measurement of per-step memory or wall in which several steps share a lazily built, process-wide structure -- a memoized index, a cache, an interpreter pool -- runs the steps in an order other than production's, so the structure's whole cost lands on whichever step the PROBE calls first, and the step production actually builds it in measures as free).",

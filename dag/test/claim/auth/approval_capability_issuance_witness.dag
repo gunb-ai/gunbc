@@ -1,106 +1,89 @@
 module test.claim.auth.approval_capability_issuance_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.auth.approval_capability {
-  ApprovalCapability, ApprovalCapabilityClaims, CapabilityExpectation,
-  CapabilityVerification, CapabilityAuthentic, CapabilityRefused,
-  CapabilityMacRefused, CapabilityExpired, CapabilityKeyIdDisagrees,
-  CapabilityIssuance, CapabilityIssued, CapabilityIssuanceRefused,
-  IssuanceKeyIdDisagrees, IssuanceKeyMaterialNotHex,
-  ProposeApprove,
-  approval_capability_protocol, issue_capability, capability_tag_hex, verify_capability,
-  approval_capability_signing_input,
-}
-import extdeps.crypto.mac {
-  MacKey, MacKeyId, HmacSha256, MacVerification, MacTagMismatch,
-  mac_verify, mac_verification_from_implementation,
-}
-import std.scoped_authorization { AttemptIdentity }
-import std.types { NonEmptyStr, Timestamp, Secret }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data broker_key_id: MacKeyId = "broker-2026-09" as MacKeyId
+data broker_key_id: extdeps.crypto.mac.MacKeyId = "broker-2026-09" as extdeps.crypto.mac.MacKeyId
 
-data broker_key: MacKey = MacKey {
+data broker_key: extdeps.crypto.mac.MacKey = extdeps.crypto.mac.MacKey {
   id: broker_key_id,
-  suite: HmacSha256,
+  suite: extdeps.crypto.mac.HmacSha256,
   material: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" as Secret,
 }
 
-data expectation: CapabilityExpectation = CapabilityExpectation {
-  issuer: "gunbc-approval-broker" as NonEmptyStr,
-  audience: "srv1" as NonEmptyStr,
-  authority: "gcp.secret_manager" as NonEmptyStr,
-  suite: HmacSha256,
+data expectation: gunbc.auth.approval_capability.CapabilityExpectation = gunbc.auth.approval_capability.CapabilityExpectation {
+  issuer: "gunbc-approval-broker" as std.types.NonEmptyStr,
+  audience: "srv1" as std.types.NonEmptyStr,
+  authority: "gcp.secret_manager" as std.types.NonEmptyStr,
+  suite: extdeps.crypto.mac.HmacSha256,
 }
 
-data inside: Timestamp = "2026-09-06T00:07:00Z"
-data after_expiry: Timestamp = "2026-09-06T00:20:00Z"
+data inside: std.types.Timestamp = "2026-09-06T00:07:00Z"
+data after_expiry: std.types.Timestamp = "2026-09-06T00:20:00Z"
 
-fn claims_for(escalation_id: NonEmptyStr, key_id: MacKeyId) -> ApprovalCapabilityClaims {
-  ApprovalCapabilityClaims {
-    protocol: approval_capability_protocol,
+fn claims_for(escalation_id: std.types.NonEmptyStr, key_id: extdeps.crypto.mac.MacKeyId) -> gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+  gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+    protocol: gunbc.auth.approval_capability.approval_capability_protocol,
     issuer: expectation.issuer,
     audience: expectation.audience,
     authority: expectation.authority,
     escalation_id: escalation_id,
-    request_revision: "rev-1" as NonEmptyStr,
-    decision: ProposeApprove,
-    attempt: "attempt-1" as AttemptIdentity,
+    request_revision: "rev-1" as std.types.NonEmptyStr,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity,
     issued_at: "2026-09-06T00:00:00Z",
     expires_at: "2026-09-06T00:15:00Z",
     key_id: key_id,
   }
 }
 
-data good_claims: ApprovalCapabilityClaims = claims_for(escalation_id: "org-actions-secret-access-1" as NonEmptyStr, key_id: broker_key_id)
+data good_claims: gunbc.auth.approval_capability.ApprovalCapabilityClaims = claims_for(escalation_id: "org-actions-secret-access-1" as std.types.NonEmptyStr, key_id: broker_key_id)
 
-fn issued(claims: ApprovalCapabilityClaims) -> ApprovalCapability {
-  match issue_capability(claims: claims, key: broker_key) {
-    CapabilityIssued { capability: c } => c
-    CapabilityIssuanceRefused { cause: _ } => ApprovalCapability { claims: claims, tag_b64url: "refused" as NonEmptyStr }
+fn issued(claims: gunbc.auth.approval_capability.ApprovalCapabilityClaims) -> gunbc.auth.approval_capability.ApprovalCapability {
+  match gunbc.auth.approval_capability.issue_capability(claims: claims, key: broker_key) {
+    gunbc.auth.approval_capability.CapabilityIssued { capability: c } => c
+    gunbc.auth.approval_capability.CapabilityIssuanceRefused { cause: _ } => gunbc.auth.approval_capability.ApprovalCapability { claims: claims, tag_b64url: "refused" as std.types.NonEmptyStr }
   }
 }
 
-fn redeem(capability: ApprovalCapability, key: MacKey, observed_at: Timestamp) -> CapabilityVerification {
-  let message = approval_capability_signing_input(c: capability.claims)
-  let mac = match capability_tag_hex(capability: capability) {
-    Absent => mac_verification_from_implementation(
+fn redeem(capability: gunbc.auth.approval_capability.ApprovalCapability, key: extdeps.crypto.mac.MacKey, observed_at: std.types.Timestamp) -> gunbc.auth.approval_capability.CapabilityVerification {
+  let message = gunbc.auth.approval_capability.approval_capability_signing_input(c: capability.claims)
+  let mac = match gunbc.auth.approval_capability.capability_tag_hex(capability: capability) {
+    Absent => extdeps.crypto.mac.mac_verification_from_implementation(
       key_id: key.id, suite: key.suite, message: message, implementation_verified: false,
     )
-    Present { value: tag_hex } => mac_verify(key: key, message: message, tag_hex: tag_hex)
+    Present { value: tag_hex } => extdeps.crypto.mac.mac_verify(key: key, message: message, tag_hex: tag_hex)
   }
-  verify_capability(capability: capability, expectation: expectation, mac_result: mac, observed_at: observed_at)
+  gunbc.auth.approval_capability.verify_capability(capability: capability, expectation: expectation, mac_result: mac, observed_at: observed_at)
 }
 
-fn is_authentic(v: CapabilityVerification) -> Bool {
+fn is_authentic(v: gunbc.auth.approval_capability.CapabilityVerification) -> Bool {
   match v {
-    CapabilityAuthentic { claims: _ } => true
-    CapabilityRefused { cause: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => true
+    gunbc.auth.approval_capability.CapabilityRefused { cause: _ } => false
   }
 }
 
-fn refused_as_tag_mismatch(v: CapabilityVerification) -> Bool {
+fn refused_as_tag_mismatch(v: gunbc.auth.approval_capability.CapabilityVerification) -> Bool {
   match v {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityMacRefused { verification: m } =>
+        gunbc.auth.approval_capability.CapabilityMacRefused { verification: m } =>
           match m {
-            MacTagMismatch { key_id: _ } => true
+            extdeps.crypto.mac.MacTagMismatch { key_id: _ } => true
             _ => false
           }
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn an_issued_capability_round_trips_to_authentic() -> Bool {
   match redeem(capability: issued(claims: good_claims), key: broker_key, observed_at: inside) {
-    CapabilityAuthentic { claims: c } => c == good_claims
-    CapabilityRefused { cause: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: c } => c == good_claims
+    gunbc.auth.approval_capability.CapabilityRefused { cause: _ } => false
   }
 }
 
@@ -111,70 +94,70 @@ test fn the_issued_tag_is_base64url_of_a_32_octet_mac() -> Bool {
 
 test fn a_tampered_tag_refuses_as_a_tag_mismatch() -> Bool {
   let good = issued(claims: good_claims)
-  let other = issued(claims: claims_for(escalation_id: "another-escalation" as NonEmptyStr, key_id: broker_key_id))
-  let tampered = ApprovalCapability { claims: good.claims, tag_b64url: other.tag_b64url }
+  let other = issued(claims: claims_for(escalation_id: "another-escalation" as std.types.NonEmptyStr, key_id: broker_key_id))
+  let tampered = gunbc.auth.approval_capability.ApprovalCapability { claims: good.claims, tag_b64url: other.tag_b64url }
   refused_as_tag_mismatch(v: redeem(capability: tampered, key: broker_key, observed_at: inside))
 }
 
 test fn a_non_canonical_tag_spelling_refuses_as_a_tag_mismatch() -> Bool {
   let good = issued(claims: good_claims)
-  let respelled = ApprovalCapability { claims: good.claims, tag_b64url: "not*base64url" as NonEmptyStr }
+  let respelled = gunbc.auth.approval_capability.ApprovalCapability { claims: good.claims, tag_b64url: "not*base64url" as std.types.NonEmptyStr }
   refused_as_tag_mismatch(v: redeem(capability: respelled, key: broker_key, observed_at: inside))
 }
 
 test fn verification_under_a_different_key_id_refuses_as_key_id_disagreement() -> Bool {
-  let other_id_key = MacKey { id: "broker-2026-10" as MacKeyId, suite: HmacSha256, material: broker_key.material }
+  let other_id_key = extdeps.crypto.mac.MacKey { id: "broker-2026-10" as extdeps.crypto.mac.MacKeyId, suite: extdeps.crypto.mac.HmacSha256, material: broker_key.material }
   match redeem(capability: issued(claims: good_claims), key: other_id_key, observed_at: inside) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityKeyIdDisagrees { claimed: k, verified_under: v } =>
+        gunbc.auth.approval_capability.CapabilityKeyIdDisagrees { claimed: k, verified_under: v } =>
           k == broker_key_id && v == other_id_key.id
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn an_issued_capability_past_expires_at_refuses_as_expired() -> Bool {
   match redeem(capability: issued(claims: good_claims), key: broker_key, observed_at: after_expiry) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityExpired { expires_at: x, observed_at: at } => x == good_claims.expires_at && at == after_expiry
+        gunbc.auth.approval_capability.CapabilityExpired { expires_at: x, observed_at: at } => x == good_claims.expires_at && at == after_expiry
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn a_modified_escalation_id_refuses_as_a_tag_mismatch() -> Bool {
   let good = issued(claims: good_claims)
-  let rewritten = ApprovalCapability {
-    claims: claims_for(escalation_id: "org-actions-secret-access-2" as NonEmptyStr, key_id: broker_key_id),
+  let rewritten = gunbc.auth.approval_capability.ApprovalCapability {
+    claims: claims_for(escalation_id: "org-actions-secret-access-2" as std.types.NonEmptyStr, key_id: broker_key_id),
     tag_b64url: good.tag_b64url,
   }
   refused_as_tag_mismatch(v: redeem(capability: rewritten, key: broker_key, observed_at: inside))
 }
 
 test fn issuance_refuses_claims_naming_a_key_the_issuer_does_not_hold() -> Bool {
-  let foreign = claims_for(escalation_id: "org-actions-secret-access-1" as NonEmptyStr, key_id: "broker-2026-10" as MacKeyId)
-  match issue_capability(claims: foreign, key: broker_key) {
-    CapabilityIssuanceRefused { cause: c } =>
+  let foreign = claims_for(escalation_id: "org-actions-secret-access-1" as std.types.NonEmptyStr, key_id: "broker-2026-10" as extdeps.crypto.mac.MacKeyId)
+  match gunbc.auth.approval_capability.issue_capability(claims: foreign, key: broker_key) {
+    gunbc.auth.approval_capability.CapabilityIssuanceRefused { cause: c } =>
       match c {
-        IssuanceKeyIdDisagrees { claimed: k, signing_key: s } => k == foreign.key_id && s == broker_key_id
+        gunbc.auth.approval_capability.IssuanceKeyIdDisagrees { claimed: k, signing_key: s } => k == foreign.key_id && s == broker_key_id
         _ => false
       }
-    CapabilityIssued { capability: _ } => false
+    gunbc.auth.approval_capability.CapabilityIssued { capability: _ } => false
   }
 }
 
 test fn issuance_refuses_key_material_that_is_not_hex() -> Bool {
-  let bad_key = MacKey { id: broker_key_id, suite: HmacSha256, material: "Jefe" as Secret }
-  match issue_capability(claims: good_claims, key: bad_key) {
-    CapabilityIssuanceRefused { cause: c } =>
+  let bad_key = extdeps.crypto.mac.MacKey { id: broker_key_id, suite: extdeps.crypto.mac.HmacSha256, material: "Jefe" as Secret }
+  match gunbc.auth.approval_capability.issue_capability(claims: good_claims, key: bad_key) {
+    gunbc.auth.approval_capability.CapabilityIssuanceRefused { cause: c } =>
       match c {
-        IssuanceKeyMaterialNotHex { key_id: k } => k == broker_key_id
+        gunbc.auth.approval_capability.IssuanceKeyMaterialNotHex { key_id: k } => k == broker_key_id
         _ => false
       }
-    CapabilityIssued { capability: _ } => false
+    gunbc.auth.approval_capability.CapabilityIssued { capability: _ } => false
   }
 }

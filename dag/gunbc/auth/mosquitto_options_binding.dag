@@ -1,27 +1,17 @@
 module gunbc.auth.mosquitto_options_binding
 
-import extdeps.tools.mosquitto_rr { mosquitto_rr_options_file_name }
 
-import extdeps.tools.mosquitto_sub { mosquitto_sub_options_file_name }
 
-import std.types { NonEmptyStr, String, Bool, Secret, FilePath, List }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.env_binding { EnvBinding, EnvSet }
-import extdeps.tools.mosquitto_pub {
-  mosquitto_pub_options_file_name,
-}
-import extdeps.freedesktop.xdg_base_directory { xdg_config_home_env }
 
 type MosquittoOptionsBinding sole_constructor {
-  dir: FilePath
+  dir: std.types.FilePath
 }
 
-fn mosquitto_options_env(binding: MosquittoOptionsBinding) -> List<EnvBinding> {
-  [EnvSet { name: xdg_config_home_env as String, value: binding.dir as String }]
+fn mosquitto_options_env(binding: MosquittoOptionsBinding) -> std.types.List<std.env_binding.EnvBinding> {
+  [std.env_binding.EnvSet { name: extdeps.freedesktop.xdg_base_directory.xdg_config_home_env as String, value: binding.dir as String }]
 }
 
-fn mosquitto_options_content(login: NonEmptyStr, password: Secret) -> String {
+fn mosquitto_options_content(login: std.types.NonEmptyStr, password: Secret) -> String {
   concat(
     concat("-u ", concat(login as String, "\n")),
     concat("-P ", concat(password as String, "\n")),
@@ -30,8 +20,8 @@ fn mosquitto_options_content(login: NonEmptyStr, password: Secret) -> String {
 
 type MosquittoOptionsPlacement
   = MosquittoOptionsPlaced { binding: MosquittoOptionsBinding }
-  | MosquittoOptionsRefused { cause: NonEmptyStr }
-  | MosquittoOptionsRefusedResidueRemains { cause: NonEmptyStr }
+  | MosquittoOptionsRefused { cause: std.types.NonEmptyStr }
+  | MosquittoOptionsRefusedResidueRemains { cause: std.types.NonEmptyStr }
 
 fn mosquitto_options_write_refusal(removed_after_failure: Bool) -> MosquittoOptionsPlacement {
   if removed_after_failure {
@@ -46,30 +36,30 @@ fn mosquitto_options_write_refusal(removed_after_failure: Bool) -> MosquittoOpti
 }
 
 fn place_mosquitto_options_privately(
-  login: NonEmptyStr,
+  login: std.types.NonEmptyStr,
   password: Secret,
 ) -> MosquittoOptionsPlacement
 {
-  place_mosquitto_named_options(login:login,password:password,filename:mosquitto_pub_options_file_name)
+  place_mosquitto_named_options(login:login,password:password,filename:extdeps.tools.mosquitto_pub.mosquitto_pub_options_file_name)
 }
 
 fn shred_mosquitto_options_binding(binding: MosquittoOptionsBinding) -> Bool {
-  shell.Remove.RecursiveForce(path: binding.dir).success
+  extdeps.shell.shell.Remove.RecursiveForce(path: binding.dir).success
 }
 
-fn place_mosquitto_named_options(login:NonEmptyStr,password:Secret,filename:NonEmptyStr) -> MosquittoOptionsPlacement {
- let created=shell.Mktemp.Dir()
+fn place_mosquitto_named_options(login:std.types.NonEmptyStr,password:Secret,filename:std.types.NonEmptyStr) -> MosquittoOptionsPlacement {
+ let created=extdeps.shell.shell.Mktemp.Dir()
  if !created.success {MosquittoOptionsRefused {cause:"Cannot create private options directory"}}
  else {
   let path=join([created.path as String,"/",filename as String],"")
-  if Filesystem.WriteOwnerOnly(path:path,content:mosquitto_options_content(login:login,password:password)).success {
-   MosquittoOptionsPlaced {binding:MosquittoOptionsBinding {dir:created.path as FilePath}}
-  } else {mosquitto_options_write_refusal(removed_after_failure:shell.Remove.RecursiveForce(path:created.path as FilePath).success)}
+  if extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path:path,content:mosquitto_options_content(login:login,password:password)).success {
+   MosquittoOptionsPlaced {binding:MosquittoOptionsBinding {dir:created.path as std.types.FilePath}}
+  } else {mosquitto_options_write_refusal(removed_after_failure:extdeps.shell.shell.Remove.RecursiveForce(path:created.path as std.types.FilePath).success)}
  }
 }
-fn place_mosquitto_sub_options_privately(login:NonEmptyStr,password:Secret) -> MosquittoOptionsPlacement {
- place_mosquitto_named_options(login:login,password:password,filename:mosquitto_sub_options_file_name)
+fn place_mosquitto_sub_options_privately(login:std.types.NonEmptyStr,password:Secret) -> MosquittoOptionsPlacement {
+ place_mosquitto_named_options(login:login,password:password,filename:extdeps.tools.mosquitto_sub.mosquitto_sub_options_file_name)
 }
-fn place_mosquitto_rr_options_privately(login:NonEmptyStr,password:Secret) -> MosquittoOptionsPlacement {
- place_mosquitto_named_options(login:login,password:password,filename:mosquitto_rr_options_file_name)
+fn place_mosquitto_rr_options_privately(login:std.types.NonEmptyStr,password:Secret) -> MosquittoOptionsPlacement {
+ place_mosquitto_named_options(login:login,password:password,filename:extdeps.tools.mosquitto_rr.mosquitto_rr_options_file_name)
 }

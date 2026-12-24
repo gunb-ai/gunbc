@@ -1,36 +1,32 @@
 module gunbc.roadmap.roadmap_probe_ingress
 
-import std.types { String, Int, List, FilePath }
-import gunbc.http_ingress {
-  HttpIngressAdmission, HttpIngressRefused,
-  http_ingress_binding, http_ingress_serves_declared_handler,
-  http_ingress_undeclared_handler_reason, http_ingress_admission_with_probe_root,
-}
-import gunbc.roadmap.roadmap_ingress { roadmap_ingress_answering_healthz_before_evaluation }
 
-data roadmap_probe_ingress_served_handlers: List<String> = [
+
+
+
+data roadmap_probe_ingress_served_handlers: std.types.List<std.types.String> = [
   "roadmap_serve_handle_staged",
 ]
 
 fn roadmap_probe_ingress(
-  handler: String, listener: String, release_revision: String,
-  cpu_limit_ms: Int, wall_limit_ms: Int, probe_instance_root: String,
-) -> HttpIngressAdmission {
-  if !http_ingress_serves_declared_handler(
+  handler: std.types.String, listener: std.types.String, release_revision: std.types.String,
+  cpu_limit_ms: std.types.Int, wall_limit_ms: std.types.Int, probe_instance_root: std.types.String,
+) -> gunbc.http_ingress.HttpIngressAdmission {
+  if !gunbc.http_ingress.http_ingress_serves_declared_handler(
     served_handlers: roadmap_probe_ingress_served_handlers, handler: handler,
   ) {
-    HttpIngressRefused { reason: http_ingress_undeclared_handler_reason(
+    gunbc.http_ingress.HttpIngressRefused { reason: gunbc.http_ingress.http_ingress_undeclared_handler_reason(
       entry: "roadmap_probe_ingress", row: "roadmap_probe_ingress_served_handlers", handler: handler,
     ) }
   } else if probe_instance_root == "" {
-    HttpIngressRefused { reason: "the probe boot carries no staged instance root; a probe door serves only from a root fixed at boot" }
+    gunbc.http_ingress.HttpIngressRefused { reason: "the probe boot carries no staged instance root; a probe door serves only from a root fixed at boot" }
   } else {
-    http_ingress_admission_with_probe_root(
-      admission: roadmap_ingress_answering_healthz_before_evaluation(admission: http_ingress_binding(
+    gunbc.http_ingress.http_ingress_admission_with_probe_root(
+      admission: gunbc.roadmap.roadmap_ingress.roadmap_ingress_answering_healthz_before_evaluation(admission: gunbc.http_ingress.http_ingress_binding(
         handler_module: "gunbc.roadmap.roadmap_serve", handler: handler, listener: listener,
         release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
       )),
-      root: probe_instance_root as FilePath,
+      root: probe_instance_root as std.types.FilePath,
     )
   }
 }

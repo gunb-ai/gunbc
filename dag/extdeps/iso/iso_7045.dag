@@ -1,49 +1,42 @@
 module extdeps.iso.iso_7045
 
-import std.types { NonEmptyStr, Bool }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.climbing_holds.types { FastenerThread }
-import extdeps.iso.iso_273 { StandardTextProvenance, RelayedFromStandardText, m3_thread }
 
-data iso_7045_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data iso_7045_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.iso.org/standard/57372.html"
   }
 }
 
-data iso_7045_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data iso_7045_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.iso.iso_7045",
       decl_name: "IsoPanHeadRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: iso_7045_authority,
   further_citations: []
 }
 
-data iso_7045_edition: NonEmptyStr = "ISO 7045:2011"
+data iso_7045_edition: std.types.NonEmptyStr = "ISO 7045:2011"
 
 type IsoPanHeadRow {
-  thread: FastenerThread
-  head_diameter_max: Micrometer
-  head_height_max: Micrometer
-  head_height_min: Micrometer
-  recess_h_penetration_max: Micrometer
-  provenance: StandardTextProvenance
+  thread: extdeps.climbing_holds.types.FastenerThread
+  head_diameter_max: std.measure.Micrometer
+  head_height_max: std.measure.Micrometer
+  head_height_min: std.measure.Micrometer
+  recess_h_penetration_max: std.measure.Micrometer
+  provenance: extdeps.iso.iso_273.StandardTextProvenance
 }
 fn iso_7045_row_closes(r: IsoPanHeadRow) -> Bool {
-  micrometer_count(m: r.head_height_min) <= micrometer_count(m: r.head_height_max)
-  && micrometer_count(m: r.recess_h_penetration_max) < micrometer_count(m: r.head_height_min)
+  std.measure.micrometer_count(m: r.head_height_min) <= std.measure.micrometer_count(m: r.head_height_max)
+  && std.measure.micrometer_count(m: r.recess_h_penetration_max) < std.measure.micrometer_count(m: r.head_height_min)
 }
 
-data iso_7045_relay: StandardTextProvenance = RelayedFromStandardText {
+data iso_7045_relay: extdeps.iso.iso_273.StandardTextProvenance = extdeps.iso.iso_273.RelayedFromStandardText {
   relay: "relayed from ISO 7045:2011 Table 1 as read by the reviewing session of gunbc#18089 (M3: dk max 5.6 mm, k max 2.4 mm, k min 2.26 mm, Type H recess penetration m max 1.8 mm); no archived copy of the standard is held in this repository, so this row is not a transcription",
 }
 
-data iso_7045_m3: IsoPanHeadRow = IsoPanHeadRow { thread: m3_thread, head_diameter_max: micrometer(count: 5600), head_height_max: micrometer(count: 2400), head_height_min: micrometer(count: 2260), recess_h_penetration_max: micrometer(count: 1800), provenance: iso_7045_relay }
+data iso_7045_m3: IsoPanHeadRow = IsoPanHeadRow { thread: extdeps.iso.iso_273.m3_thread, head_diameter_max: std.measure.micrometer(count: 5600), head_height_max: std.measure.micrometer(count: 2400), head_height_min: std.measure.micrometer(count: 2260), recess_h_penetration_max: std.measure.micrometer(count: 1800), provenance: iso_7045_relay }

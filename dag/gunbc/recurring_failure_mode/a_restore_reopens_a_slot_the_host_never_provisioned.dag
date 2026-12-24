@@ -1,19 +1,15 @@
 module gunbc.recurring_failure_mode.a_restore_reopens_a_slot_the_host_never_provisioned
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_restore_reopens_a_slot_the_host_never_provisioned: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_restore_reopens_a_slot_the_host_never_provisioned" as NonEmptyStr,
+data a_restore_reopens_a_slot_the_host_never_provisioned: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_restore_reopens_a_slot_the_host_never_provisioned" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: MechanicallyPreventable,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "a re-admission that cannot express starting a unit the host cannot run: gunbc.runner.runner_host_cap_bracket::release_slot_over reads the slot tree standing for the unit it is about to release and, where the tree is proven absent and the unit proven not instantiated, takes the first install BEFORE the enable and start, and where the tree is absent while the unit is instantiated, refuses that unit by name instead of starting it -- the start being issued only over a tree the same pass proved present, SUFFICIENT FOR the withdraw witness to red the merge path if a restore ever starts a recorded unit whose tree it has not established",
     },
   },

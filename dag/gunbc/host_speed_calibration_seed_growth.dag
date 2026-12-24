@@ -1,26 +1,23 @@
 module gunbc.host_speed_calibration_seed_growth
 
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.seed_growth { SeedGrowthJustification }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data host_speed_calibration_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+data host_speed_calibration_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "HostSpeedCalibrationPolicy", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "floor_host_speed_calibration_policy", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "HostSpeedCalibration", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "host_speed_calibration_for", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "host_speed_calibration_of", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "host_speed_calibration_of_replicate", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "calibrated_cpu_ms", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "test_calibration_policy", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "calibration_occurrence", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "calibrated_factor_at", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "the_same_claim_gets_the_same_enrolment_verdict_at_two_runner_speeds", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "the_host_speed_calibration_refuses_without_an_exact_plausible_specimen_reading", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "HostSpeedCalibrationPolicy", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "floor_host_speed_calibration_policy", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "HostSpeedCalibration", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "host_speed_calibration_for", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "host_speed_calibration_of", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "host_speed_calibration_of_replicate", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner", decl_name: "calibrated_cpu_ms", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "test_calibration_policy", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "calibration_occurrence", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "calibrated_factor_at", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "the_same_claim_gets_the_same_enrolment_verdict_at_two_runner_speeds", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.required_floor_runner.changed_witness_projection_tests", decl_name: "the_host_speed_calibration_refuses_without_an_exact_plausible_specimen_reading", field: std.decl_ref.WholeDeclaration },
   ],
   reason: "The required floor's host must judge v2.workflow.floor_enrolment_margin in calibrated CPU ms: it reads the calibration policy from the model, classifies the calibration specimen's reading in the same run, refuses the run on any non-calibrated arm, and rescales every enrolment reading by the one factor (adhoc-c9504740-637). The unit tests are the seed-side controls: same verdict at two runner speeds, expensive claims still refuse, a missing or implausible specimen refuses.",
-  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "The enrolment-margin gate's host rendering migrates with required_floor_runner's other enrolment arms: when v2.workflow.floor_enrolment_margin's standing and enrolment_host_speed_calibration are evaluated from the model on the required path rather than mirrored in host Rust, the policy reader, the calibration mirror and these tests delete.",
   current_boundary: "Reachable only from run_required_floor's enrolment-margin gate (witnesses lane) and only when that gate evaluates; decides no other gate and rescales no budget other than the enrolment margin's thresholds.",
 }

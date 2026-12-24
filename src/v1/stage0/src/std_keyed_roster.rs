@@ -4,10 +4,6 @@
 use self::KeyedRosterBuild::*;
 use self::KeyedRosterInsert::*;
 use self::KeyedRosterSecondRowScan::*;
-pub use crate::std_algebra::collection_concat_shape;
-pub use crate::std_keyed_row::{keyed_row_find, KeyedRow};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -16,27 +12,28 @@ use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn keyed_occurrence_count<K: Clone, V: Clone>(
-    rows: Rc<Vec<Rc<KeyedRow<K, V>>>>,
+    rows: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
     wanted_key: K,
     key_eq: impl Fn(K, K) -> bool + Clone,
 ) -> i64 {
-    rows.iter()
-        .cloned()
-        .fold(0, |n: i64, row: Rc<KeyedRow<K, V>>| {
+    rows.iter().cloned().fold(
+        0,
+        |n: i64, row: Rc<crate::std_keyed_row::KeyedRow<K, V>>| {
             if key_eq(row.row_key.clone(), wanted_key.clone()) {
                 v1_rt::int_add(n, 1)
             } else {
                 n
             }
-        })
+        },
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KeyedRosterDuplicateEvidence<K: Clone, V: Clone> {
     pub key: K,
     pub value: V,
-    pub first: Rc<KeyedRow<K, V>>,
-    pub duplicate: Rc<KeyedRow<K, V>>,
+    pub first: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
+    pub duplicate: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
     pub _phantom: std::marker::PhantomData<(K, V)>,
 }
 
@@ -55,10 +52,12 @@ pub fn path_occurrence_count(paths: Rc<Vec<String>>, target: String) -> i64 {
 pub enum KeyedRosterSecondRowScan<K: Clone, V: Clone> {
     KeyedRosterSecondRowScanAbsent,
     KeyedRosterSecondRowScanAwaitingSecond,
-    KeyedRosterSecondRowScanFound { row: Rc<KeyedRow<K, V>> },
+    KeyedRosterSecondRowScanFound {
+        row: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
+    },
 }
 impl<K: Clone, V: Clone> KeyedRosterSecondRowScan<K, V> {
-    pub fn row(&self) -> Rc<KeyedRow<K, V>> {
+    pub fn row(&self) -> Rc<crate::std_keyed_row::KeyedRow<K, V>> {
         match self {
             KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent => {
                 panic!("no row on unit variant")
@@ -74,11 +73,11 @@ impl<K: Clone, V: Clone> KeyedRosterSecondRowScan<K, V> {
 }
 
 pub fn keyed_roster_locate_second_row<K: Clone, V: Clone>(
-    rows: Rc<Vec<Rc<KeyedRow<K, V>>>>,
+    rows: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
     wanted_key: K,
     key_eq: impl Fn(K, K) -> bool + Clone,
-) -> Option<Rc<KeyedRow<K, V>>> {
-    match (*rows.iter().cloned().fold(Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent), |acc: Rc<KeyedRosterSecondRowScan<K, V>>, row: Rc<KeyedRow<K, V>>| match (*acc.clone()).clone() {
+) -> Option<Rc<crate::std_keyed_row::KeyedRow<K, V>>> {
+    match (*rows.iter().cloned().fold(Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent), |acc: Rc<KeyedRosterSecondRowScan<K, V>>, row: Rc<crate::std_keyed_row::KeyedRow<K, V>>| match (*acc.clone()).clone() {
     crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound { row: _, .. } => acc.clone(),
     crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAwaitingSecond => if key_eq(row.row_key.clone(), wanted_key.clone()) {
         Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound {
@@ -100,13 +99,13 @@ pub fn keyed_roster_locate_second_row<K: Clone, V: Clone>(
 }
 
 pub fn keyed_roster_locate_first_row<K: Clone, V: Clone>(
-    rows: Rc<Vec<Rc<KeyedRow<K, V>>>>,
+    rows: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
     wanted_key: K,
     key_eq: impl Fn(K, K) -> bool + Clone,
-) -> Option<Rc<KeyedRow<K, V>>> {
+) -> Option<Rc<crate::std_keyed_row::KeyedRow<K, V>>> {
     rows.iter().cloned().fold(
         std::option::Option::None,
-        |acc: _, row: Rc<KeyedRow<K, V>>| match acc.clone() {
+        |acc: _, row: Rc<crate::std_keyed_row::KeyedRow<K, V>>| match acc.clone() {
             Some(_) => acc.clone(),
             std::option::Option::None => {
                 if key_eq(row.row_key.clone(), wanted_key.clone()) {
@@ -120,12 +119,12 @@ pub fn keyed_roster_locate_first_row<K: Clone, V: Clone>(
 }
 
 pub fn keyed_roster_locate_duplicate<K: Clone, V: Clone>(
-    rows: Rc<Vec<Rc<KeyedRow<K, V>>>>,
+    rows: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
     key_eq: impl Fn(K, K) -> bool + Clone,
 ) -> Option<Rc<KeyedRosterDuplicateEvidence<K, V>>> {
     rows.clone().iter().cloned().fold(
         std::option::Option::None,
-        |acc: _, row: Rc<KeyedRow<K, V>>| match acc.clone() {
+        |acc: _, row: Rc<crate::std_keyed_row::KeyedRow<K, V>>| match acc.clone() {
             Some(_) => acc.clone(),
             std::option::Option::None => {
                 if (keyed_occurrence_count(rows.clone(), row.row_key.clone(), key_eq.clone()) > 1) {
@@ -158,100 +157,27 @@ pub fn keyed_roster_locate_duplicate<K: Clone, V: Clone>(
     )
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "K: Clone + serde::Serialize, V: Clone + serde::Serialize",
-    deserialize = "K: Clone + serde::Deserialize<'de>, V: Clone + serde::Deserialize<'de>"
-))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum KeyedRosterInsert<K: Clone, V: Clone> {
     KeyedRosterInserted {
-        rows: Rc<Vec<Rc<KeyedRow<K, V>>>>,
+        rows: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
     },
     KeyedRosterDuplicateKey {
         key: K,
-        existing: Rc<KeyedRow<K, V>>,
-        incoming: Rc<KeyedRow<K, V>>,
+        existing: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
+        incoming: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
     },
     KeyedRosterInvalidRoster {
         key: K,
-        first: Rc<KeyedRow<K, V>>,
-        duplicate: Rc<KeyedRow<K, V>>,
+        first: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
+        duplicate: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
     },
 }
 
-impl<K: Clone + std::fmt::Debug, V: Clone + std::fmt::Debug> std::fmt::Debug
-    for KeyedRosterInsert<K, V>
-{
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::KeyedRosterInserted { rows } => f
-                .debug_struct("KeyedRosterInserted")
-                .field("rows", rows)
-                .finish(),
-            Self::KeyedRosterDuplicateKey {
-                key,
-                existing,
-                incoming,
-            } => f
-                .debug_struct("KeyedRosterDuplicateKey")
-                .field("key", key)
-                .field("existing", existing)
-                .field("incoming", incoming)
-                .finish(),
-            Self::KeyedRosterInvalidRoster {
-                key,
-                first,
-                duplicate,
-            } => f
-                .debug_struct("KeyedRosterInvalidRoster")
-                .field("key", key)
-                .field("first", first)
-                .field("duplicate", duplicate)
-                .finish(),
-        }
-    }
-}
-
-impl<K: Clone + PartialEq, V: Clone + PartialEq> PartialEq for KeyedRosterInsert<K, V> {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (
-                Self::KeyedRosterInserted { rows: a_rows },
-                Self::KeyedRosterInserted { rows: b_rows },
-            ) => a_rows == b_rows,
-            (
-                Self::KeyedRosterDuplicateKey {
-                    key: a_key,
-                    existing: a_existing,
-                    incoming: a_incoming,
-                },
-                Self::KeyedRosterDuplicateKey {
-                    key: b_key,
-                    existing: b_existing,
-                    incoming: b_incoming,
-                },
-            ) => a_key == b_key && a_existing == b_existing && a_incoming == b_incoming,
-            (
-                Self::KeyedRosterInvalidRoster {
-                    key: a_key,
-                    first: a_first,
-                    duplicate: a_duplicate,
-                },
-                Self::KeyedRosterInvalidRoster {
-                    key: b_key,
-                    first: b_first,
-                    duplicate: b_duplicate,
-                },
-            ) => a_key == b_key && a_first == b_first && a_duplicate == b_duplicate,
-            _ => false,
-        }
-    }
-}
-
 pub fn keyed_roster_insert<K: Clone, V: Clone>(
-    rows: Rc<Vec<Rc<KeyedRow<K, V>>>>,
-    incoming: Rc<KeyedRow<K, V>>,
+    rows: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
+    incoming: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
     key_eq: impl Fn(K, K) -> bool + Clone,
 ) -> Rc<KeyedRosterInsert<K, V>> {
     match keyed_roster_locate_duplicate(rows.clone(), key_eq.clone()) {
@@ -278,8 +204,8 @@ pub fn keyed_roster_insert<K: Clone, V: Clone>(
 }
 
 pub fn keyed_roster_insert_into_unique<K: Clone, V: Clone>(
-    rows: Rc<Vec<Rc<KeyedRow<K, V>>>>,
-    incoming: Rc<KeyedRow<K, V>>,
+    rows: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
+    incoming: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
     key_eq: impl Fn(K, K) -> bool + Clone,
 ) -> Rc<KeyedRosterInsert<K, V>> {
     match crate::std_keyed_row::keyed_row_find(rows.clone(), incoming.row_key.clone(), key_eq) {
@@ -294,81 +220,37 @@ pub fn keyed_roster_insert_into_unique<K: Clone, V: Clone>(
     }
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(bound(
-    serialize = "K: Clone + serde::Serialize, V: Clone + serde::Serialize",
-    deserialize = "K: Clone + serde::Deserialize<'de>, V: Clone + serde::Deserialize<'de>"
-))]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum KeyedRosterBuild<K: Clone, V: Clone> {
     KeyedRosterBuilt {
-        rows: Rc<Vec<Rc<KeyedRow<K, V>>>>,
+        rows: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
     },
     KeyedRosterBuildDuplicateKey {
         key: K,
-        first: Rc<KeyedRow<K, V>>,
-        duplicate: Rc<KeyedRow<K, V>>,
+        first: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
+        duplicate: Rc<crate::std_keyed_row::KeyedRow<K, V>>,
     },
 }
 
-impl<K: Clone + std::fmt::Debug, V: Clone + std::fmt::Debug> std::fmt::Debug
-    for KeyedRosterBuild<K, V>
-{
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::KeyedRosterBuilt { rows } => f
-                .debug_struct("KeyedRosterBuilt")
-                .field("rows", rows)
-                .finish(),
-            Self::KeyedRosterBuildDuplicateKey {
-                key,
-                first,
-                duplicate,
-            } => f
-                .debug_struct("KeyedRosterBuildDuplicateKey")
-                .field("key", key)
-                .field("first", first)
-                .field("duplicate", duplicate)
-                .finish(),
-        }
-    }
-}
-
-impl<K: Clone + PartialEq, V: Clone + PartialEq> PartialEq for KeyedRosterBuild<K, V> {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::KeyedRosterBuilt { rows: a_rows }, Self::KeyedRosterBuilt { rows: b_rows }) => {
-                a_rows == b_rows
-            }
-            (
-                Self::KeyedRosterBuildDuplicateKey {
-                    key: a_key,
-                    first: a_first,
-                    duplicate: a_duplicate,
-                },
-                Self::KeyedRosterBuildDuplicateKey {
-                    key: b_key,
-                    first: b_first,
-                    duplicate: b_duplicate,
-                },
-            ) => a_key == b_key && a_first == b_first && a_duplicate == b_duplicate,
-            _ => false,
-        }
-    }
-}
-
 pub fn keyed_roster_build<K: Clone, V: Clone>(
-    incomings: Rc<Vec<Rc<KeyedRow<K, V>>>>,
+    incomings: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
     key_eq: impl Fn(K, K) -> bool + Clone,
 ) -> Rc<KeyedRosterBuild<K, V>> {
     incomings.iter().cloned().fold(
         Rc::new(KeyedRosterBuild::KeyedRosterBuilt {
             rows: Rc::new(vec![]),
         }),
-        |acc: Rc<KeyedRosterBuild<K, V>>, row: Rc<KeyedRow<K, V>>| match (*acc).clone() {
-            crate::std_keyed_roster::KeyedRosterBuild::KeyedRosterBuilt { rows: rows, .. } => {
-                match (*keyed_roster_insert_into_unique(rows.clone(), row.clone(), key_eq.clone()))
-                    .clone()
+        |acc: Rc<KeyedRosterBuild<K, V>>, row: Rc<crate::std_keyed_row::KeyedRow<K, V>>| {
+            match (*acc).clone() {
+                crate::std_keyed_roster::KeyedRosterBuild::KeyedRosterBuilt {
+                    rows: rows, ..
+                } => match (*keyed_roster_insert_into_unique(
+                    rows.clone(),
+                    row.clone(),
+                    key_eq.clone(),
+                ))
+                .clone()
                 {
                     crate::std_keyed_roster::KeyedRosterInsert::KeyedRosterInserted {
                         rows: next,
@@ -394,25 +276,25 @@ pub fn keyed_roster_build<K: Clone, V: Clone>(
                         first: f.clone(),
                         duplicate: d.clone(),
                     }),
-                }
+                },
+                crate::std_keyed_roster::KeyedRosterBuild::KeyedRosterBuildDuplicateKey {
+                    key: k,
+                    first: f,
+                    duplicate: d,
+                    ..
+                } => Rc::new(KeyedRosterBuild::KeyedRosterBuildDuplicateKey {
+                    key: k.clone(),
+                    first: f.clone(),
+                    duplicate: d.clone(),
+                }),
             }
-            crate::std_keyed_roster::KeyedRosterBuild::KeyedRosterBuildDuplicateKey {
-                key: k,
-                first: f,
-                duplicate: d,
-                ..
-            } => Rc::new(KeyedRosterBuild::KeyedRosterBuildDuplicateKey {
-                key: k.clone(),
-                first: f.clone(),
-                duplicate: d.clone(),
-            }),
         },
     )
 }
 
 pub fn keyed_roster_union<K: Clone, V: Clone>(
-    left: Rc<Vec<Rc<KeyedRow<K, V>>>>,
-    right: Rc<Vec<Rc<KeyedRow<K, V>>>>,
+    left: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
+    right: Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<K, V>>>>,
     key_eq: impl Fn(K, K) -> bool + Clone,
 ) -> Rc<KeyedRosterBuild<K, V>> {
     keyed_roster_build(v1_rt::concat(left.clone(), right.clone()), key_eq)

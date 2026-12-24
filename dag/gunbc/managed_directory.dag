@@ -1,17 +1,5 @@
 module gunbc.managed_directory
 
-import std.types { String, NonEmptyStr, List, Bool, Int, FilePath }
-import extdeps.access.posix {
-  PosixUser,
-  PermissionBits,
-  FileMode,
-  FileOwnership,
-  FilePermissions,
-  file_mode_octal,
-}
-import std.effect_grant { Verb, Read, Write, Execute, verb_eq }
-import gunbc.ownership { Ownership, Owned }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user }
 
 type DeclaredDirectoryMode
   = DirectoryOwnerOnly
@@ -23,68 +11,68 @@ type DeclaredDirectoryMode
   | DirectoryOwnerGroupWritableSetgid
   | DirectoryOwnerGroupWritableSetgidSticky
 
-fn declared_directory_mode(m: DeclaredDirectoryMode) -> FileMode {
+fn declared_directory_mode(m: DeclaredDirectoryMode) -> extdeps.access.posix.FileMode {
   match m {
-    DirectoryOwnerOnly => FileMode {
-      owner: PermissionBits { read: true, write: true, execute: true },
-      group: PermissionBits { read: false, write: false, execute: false },
-      other: PermissionBits { read: false, write: false, execute: false },
+    DirectoryOwnerOnly => extdeps.access.posix.FileMode {
+      owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+      other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
       setuid: false,
       setgid: false,
       sticky: false,
     }
-    DirectoryOwnerAllGroupTraverse => FileMode {
-      owner: PermissionBits { read: true, write: true, execute: true },
-      group: PermissionBits { read: true, write: false, execute: true },
-      other: PermissionBits { read: false, write: false, execute: false },
+    DirectoryOwnerAllGroupTraverse => extdeps.access.posix.FileMode {
+      owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
+      other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
       setuid: false,
       setgid: false,
       sticky: false,
     }
-    DirectoryOwnerAllGroupTraverseSetgid => FileMode {
-      owner: PermissionBits { read: true, write: true, execute: true },
-      group: PermissionBits { read: true, write: false, execute: true },
-      other: PermissionBits { read: false, write: false, execute: false },
+    DirectoryOwnerAllGroupTraverseSetgid => extdeps.access.posix.FileMode {
+      owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
+      other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
       setuid: false,
       setgid: true,
       sticky: false,
     }
-    DirectoryOwnerAllEveryoneTraverse => FileMode {
-      owner: PermissionBits { read: true, write: true, execute: true },
-      group: PermissionBits { read: true, write: false, execute: true },
-      other: PermissionBits { read: true, write: false, execute: true },
+    DirectoryOwnerAllEveryoneTraverse => extdeps.access.posix.FileMode {
+      owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
+      other: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
       setuid: false,
       setgid: false,
       sticky: false,
     }
-    DirectoryOwnerOnlySetgid => FileMode {
-      owner: PermissionBits { read: true, write: true, execute: true },
-      group: PermissionBits { read: false, write: false, execute: false },
-      other: PermissionBits { read: false, write: false, execute: false },
+    DirectoryOwnerOnlySetgid => extdeps.access.posix.FileMode {
+      owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+      other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
       setuid: false,
       setgid: true,
       sticky: false,
     }
-    DirectoryOwnerAllEveryoneTraverseSetgid => FileMode {
-      owner: PermissionBits { read: true, write: true, execute: true },
-      group: PermissionBits { read: true, write: false, execute: true },
-      other: PermissionBits { read: true, write: false, execute: true },
+    DirectoryOwnerAllEveryoneTraverseSetgid => extdeps.access.posix.FileMode {
+      owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
+      other: extdeps.access.posix.PermissionBits { read: true, write: false, execute: true },
       setuid: false,
       setgid: true,
       sticky: false,
     }
-    DirectoryOwnerGroupWritableSetgid => FileMode {
-      owner: PermissionBits { read: true, write: true, execute: true },
-      group: PermissionBits { read: true, write: true, execute: true },
-      other: PermissionBits { read: false, write: false, execute: false },
+    DirectoryOwnerGroupWritableSetgid => extdeps.access.posix.FileMode {
+      owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      group: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
       setuid: false,
       setgid: true,
       sticky: false,
     }
-    DirectoryOwnerGroupWritableSetgidSticky => FileMode {
-      owner: PermissionBits { read: true, write: true, execute: true },
-      group: PermissionBits { read: true, write: true, execute: true },
-      other: PermissionBits { read: false, write: false, execute: false },
+    DirectoryOwnerGroupWritableSetgidSticky => extdeps.access.posix.FileMode {
+      owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      group: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+      other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
       setuid: false,
       setgid: true,
       sticky: true,
@@ -93,7 +81,7 @@ fn declared_directory_mode(m: DeclaredDirectoryMode) -> FileMode {
 }
 
 fn declared_directory_mode_octal(m: DeclaredDirectoryMode) -> String {
-  file_mode_octal(mode: declared_directory_mode(m: m))
+  extdeps.access.posix.file_mode_octal(mode: declared_directory_mode(m: m))
 }
 
 fn declared_directory_mode_inheriting_setgid(m: DeclaredDirectoryMode) -> DeclaredDirectoryMode {
@@ -114,23 +102,23 @@ fn declared_directory_grants_group_traverse(m: DeclaredDirectoryMode) -> Bool {
 }
 
 type DirectoryDependent {
-  who: PosixUser
-  needs: List<Verb>
+  who: extdeps.access.posix.PosixUser
+  needs: std.types.List<std.effect_grant.Verb>
 }
 
 type ManagedDirectory {
-  member: NonEmptyStr
-  path: FilePath
-  owner: PosixUser
-  group_principal: PosixUser
-  dependents: List<DirectoryDependent>
-  ownership: Ownership
+  member: std.types.NonEmptyStr
+  path: std.types.FilePath
+  owner: extdeps.access.posix.PosixUser
+  group_principal: extdeps.access.posix.PosixUser
+  dependents: std.types.List<DirectoryDependent>
+  ownership: gunbc.ownership.Ownership
   entries: ManagedDirectoryEntries
 }
 
 type ManagedDirectoryEntries
   = EntriesUnmanaged
-  | EntriesReadableByDependents { repaired_by: PosixUser }
+  | EntriesReadableByDependents { repaired_by: extdeps.access.posix.PosixUser }
 
 type DependentClass = OwnerClass | GroupClass | OtherClass
 
@@ -142,7 +130,7 @@ fn dependent_class_eq(a: DependentClass, b: DependentClass) -> Bool {
   }
 }
 
-fn dependent_class_of(owner: PosixUser, group_gid: Int, who: PosixUser) -> DependentClass {
+fn dependent_class_of(owner: extdeps.access.posix.PosixUser, group_gid: Int, who: extdeps.access.posix.PosixUser) -> DependentClass {
   if who.uid == owner.uid {
     OwnerClass
   } else if who.gid == group_gid {
@@ -152,16 +140,16 @@ fn dependent_class_of(owner: PosixUser, group_gid: Int, who: PosixUser) -> Depen
   }
 }
 
-fn needs_verb(needs: List<Verb>, v: Verb) -> Bool {
-  fold(needs, init: false, f: (acc, n) => acc || verb_eq(a: n, b: v))
+fn needs_verb(needs: std.types.List<std.effect_grant.Verb>, v: std.effect_grant.Verb) -> Bool {
+  fold(needs, init: false, f: (acc, n) => acc || std.effect_grant.verb_eq(a: n, b: v))
 }
 
 fn class_needs(
-  owner: PosixUser,
+  owner: extdeps.access.posix.PosixUser,
   group_gid: Int,
-  dependents: List<DirectoryDependent>,
+  dependents: std.types.List<DirectoryDependent>,
   cls: DependentClass,
-) -> List<Verb> {
+) -> std.types.List<std.effect_grant.Verb> {
   flat_map(
     filter(
       xs: dependents,
@@ -175,24 +163,24 @@ fn class_needs(
 }
 
 fn class_bits(
-  owner: PosixUser,
+  owner: extdeps.access.posix.PosixUser,
   group_gid: Int,
-  dependents: List<DirectoryDependent>,
+  dependents: std.types.List<DirectoryDependent>,
   cls: DependentClass,
-) -> PermissionBits {
+) -> extdeps.access.posix.PermissionBits {
   let needs = class_needs(owner: owner, group_gid: group_gid, dependents: dependents, cls: cls)
-  PermissionBits {
-    read: needs_verb(needs: needs, v: Read),
-    write: needs_verb(needs: needs, v: Write),
-    execute: needs_verb(needs: needs, v: Execute),
+  extdeps.access.posix.PermissionBits {
+    read: needs_verb(needs: needs, v: std.effect_grant.Read),
+    write: needs_verb(needs: needs, v: std.effect_grant.Write),
+    execute: needs_verb(needs: needs, v: std.effect_grant.Execute),
   }
 }
 
-fn managed_directory_permissions(d: ManagedDirectory) -> FilePermissions {
+fn managed_directory_permissions(d: ManagedDirectory) -> extdeps.access.posix.FilePermissions {
   let g = d.group_principal.gid
-  FilePermissions {
-    ownership: FileOwnership { uid: d.owner.uid, gid: g },
-    mode: FileMode {
+  extdeps.access.posix.FilePermissions {
+    ownership: extdeps.access.posix.FileOwnership { uid: d.owner.uid, gid: g },
+    mode: extdeps.access.posix.FileMode {
       owner: class_bits(owner: d.owner, group_gid: g, dependents: d.dependents, cls: OwnerClass),
       group: class_bits(owner: d.owner, group_gid: g, dependents: d.dependents, cls: GroupClass),
       other: class_bits(owner: d.owner, group_gid: g, dependents: d.dependents, cls: OtherClass),
@@ -204,26 +192,26 @@ fn managed_directory_permissions(d: ManagedDirectory) -> FilePermissions {
 }
 
 type ManagedEntryMode
-  = ManagedEntryModeDerived { mode: FileMode }
-  | ManagedEntryModeRefused { member: NonEmptyStr, path: FilePath, reason: NonEmptyStr }
+  = ManagedEntryModeDerived { mode: extdeps.access.posix.FileMode }
+  | ManagedEntryModeRefused { member: std.types.NonEmptyStr, path: std.types.FilePath, reason: std.types.NonEmptyStr }
 
-fn entry_class_of(d: ManagedDirectory, writer: PosixUser, reader: PosixUser) -> DependentClass {
+fn entry_class_of(d: ManagedDirectory, writer: extdeps.access.posix.PosixUser, reader: extdeps.access.posix.PosixUser) -> DependentClass {
   let g = if d.group_principal.gid != d.owner.gid { d.group_principal.gid } else { writer.gid }
   dependent_class_of(owner: writer, group_gid: g, who: reader)
 }
 
 fn entry_class_reads(d: ManagedDirectory, cls: DependentClass) -> Bool {
-  let writers = filter(xs: d.dependents, predicate: dep => needs_verb(needs: dep.needs, v: Write))
-  let readers = filter(xs: d.dependents, predicate: dep => needs_verb(needs: dep.needs, v: Read))
+  let writers = filter(xs: d.dependents, predicate: dep => needs_verb(needs: dep.needs, v: std.effect_grant.Write))
+  let readers = filter(xs: d.dependents, predicate: dep => needs_verb(needs: dep.needs, v: std.effect_grant.Read))
   any(writers, w => any(readers, r => dependent_class_eq(a: entry_class_of(d: d, writer: w.who, reader: r.who), b: cls)))
 }
 
-fn entry_read_bits(d: ManagedDirectory, cls: DependentClass) -> PermissionBits {
-  PermissionBits { read: entry_class_reads(d: d, cls: cls), write: false, execute: false }
+fn entry_read_bits(d: ManagedDirectory, cls: DependentClass) -> extdeps.access.posix.PermissionBits {
+  extdeps.access.posix.PermissionBits { read: entry_class_reads(d: d, cls: cls), write: false, execute: false }
 }
 
 fn managed_directory_entry_mode(d: ManagedDirectory) -> ManagedEntryMode {
-  let mode = FileMode {
+  let mode = extdeps.access.posix.FileMode {
     owner: entry_read_bits(d: d, cls: OwnerClass),
     group: entry_read_bits(d: d, cls: GroupClass),
     other: entry_read_bits(d: d, cls: OtherClass),
@@ -235,14 +223,14 @@ fn managed_directory_entry_mode(d: ManagedDirectory) -> ManagedEntryMode {
     ManagedEntryModeRefused {
       member: d.member,
       path: d.path,
-      reason: "a declared reader reaches these entries only through other-read, and the directory grants other-execute, so the same bit would publish every entry to every account" as NonEmptyStr,
+      reason: "a declared reader reaches these entries only through other-read, and the directory grants other-execute, so the same bit would publish every entry to every account" as std.types.NonEmptyStr,
     }
   } else {
     ManagedEntryModeDerived { mode: mode }
   }
 }
 
-fn entry_mode_add_read_symbolic(mode: FileMode) -> String {
+fn entry_mode_add_read_symbolic(mode: extdeps.access.posix.FileMode) -> String {
   join(concat(concat(
     if mode.owner.read { ["u+r"] } else { [] },
     if mode.group.read { ["g+r"] } else { [] }),
@@ -251,13 +239,13 @@ fn entry_mode_add_read_symbolic(mode: FileMode) -> String {
 
 type ManagedDirectoryAdmission
   = ManagedDirectoryAdmitted { dir: ManagedDirectory }
-  | ManagedDirectoryRefused { member: NonEmptyStr, path: FilePath, writer: NonEmptyStr }
+  | ManagedDirectoryRefused { member: std.types.NonEmptyStr, path: std.types.FilePath, writer: std.types.NonEmptyStr }
 
 fn managed_directory_admit(d: ManagedDirectory) -> ManagedDirectoryAdmission {
   let g = d.group_principal.gid
   let stray = filter(
     xs: d.dependents,
-    predicate: dep => needs_verb(needs: dep.needs, v: Write) && dependent_class_eq(
+    predicate: dep => needs_verb(needs: dep.needs, v: std.effect_grant.Write) && dependent_class_eq(
       a: dependent_class_of(owner: d.owner, group_gid: g, who: dep.who),
       b: OtherClass,
     ),
@@ -268,7 +256,7 @@ fn managed_directory_admit(d: ManagedDirectory) -> ManagedDirectoryAdmission {
   }
 }
 
-fn managed_directory_admission_path(a: ManagedDirectoryAdmission) -> FilePath {
+fn managed_directory_admission_path(a: ManagedDirectoryAdmission) -> std.types.FilePath {
   match a {
     ManagedDirectoryAdmitted { dir } => dir.path
     ManagedDirectoryRefused { member: _, path, writer: _ } => path
@@ -276,24 +264,24 @@ fn managed_directory_admission_path(a: ManagedDirectoryAdmission) -> FilePath {
 }
 
 fn managed_directory_mode_octal(d: ManagedDirectory) -> String {
-  file_mode_octal(mode: managed_directory_permissions(d: d).mode)
+  extdeps.access.posix.file_mode_octal(mode: managed_directory_permissions(d: d).mode)
 }
 
-fn srv1_dashboard_service_principal() -> PosixUser {
-  fleet_posix_operator_user
+fn srv1_dashboard_service_principal() -> extdeps.access.posix.PosixUser {
+  gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user
 }
 
-fn attempt_state_directory_at(path: FilePath) -> ManagedDirectory {
+fn attempt_state_directory_at(path: std.types.FilePath) -> ManagedDirectory {
   let service = srv1_dashboard_service_principal()
   ManagedDirectory {
-    member: "attempt-state-root" as NonEmptyStr,
+    member: "attempt-state-root" as std.types.NonEmptyStr,
     path: path,
     owner: service,
     group_principal: service,
     dependents: [
-      DirectoryDependent { who: service, needs: [Read, Write, Execute] },
+      DirectoryDependent { who: service, needs: [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] },
     ],
-    ownership: Owned,
+    ownership: gunbc.ownership.Owned,
     entries: EntriesUnmanaged,
   }
 }

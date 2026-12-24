@@ -1,36 +1,30 @@
 module gunbc.host.bmc_control_binding
 
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.bmc.access_profile { BmcAccessObservation, BmcAccessObservationStanding, BmcAccessObserved, BmcAccessUnobserved, bmc_observation_ipmi_cipher_suite }
-import gunbc.machine_intake.bmc_secure { BmcSecureStanding, BmcSecured, BmcSecureRefused, BmcSecureRefusalCause }
-import gunbc.machine_intake.subject { UnitKey }
-import std.types { Int, NonEmptyStr }
-import extdeps.bmc.ipmi { IpmiCipherSuite }
 
 type BmcControlBinding sole_constructor {
-  endpoint: BmcControllerEndpoint
-  unit: UnitKey
-  secured: BmcSecureStanding
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  unit: gunbc.machine_intake.subject.UnitKey
+  secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding
 }
 
 type BmcControlBoundRoute sole_constructor {
   binding: BmcControlBinding
-  observation: BmcAccessObservation
+  observation: extdeps.bmc.access_profile.BmcAccessObservation
 }
 
 type BmcControlStanding
   = BmcControlBound { route: BmcControlBoundRoute }
-  | BmcControlAccessUnobserved { endpoint: BmcControllerEndpoint }
-  | BmcControlNotSecured { cause: BmcSecureRefusalCause }
-  | BmcControlEndpointMismatch { observed: BmcControllerEndpoint, secured: BmcControllerEndpoint }
+  | BmcControlAccessUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | BmcControlNotSecured { cause: gunbc.machine_intake.bmc_secure.BmcSecureRefusalCause }
+  | BmcControlEndpointMismatch { observed: extdeps.bmc.endpoint.BmcControllerEndpoint, secured: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
-fn bmc_control_binding(observed: BmcAccessObservationStanding, secured: BmcSecureStanding) -> BmcControlStanding {
+fn bmc_control_binding(observed: extdeps.bmc.access_profile.BmcAccessObservationStanding, secured: gunbc.machine_intake.bmc_secure.BmcSecureStanding) -> BmcControlStanding {
   match secured.outcome {
-    BmcSecureRefused { cause: c } => BmcControlNotSecured { cause: c }
-    BmcSecured { endpoint: secured_endpoint, reference: _, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
+    gunbc.machine_intake.bmc_secure.BmcSecureRefused { cause: c } => BmcControlNotSecured { cause: c }
+    gunbc.machine_intake.bmc_secure.BmcSecured { endpoint: secured_endpoint, reference: _, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
       match observed {
-        BmcAccessUnobserved { endpoint: e } => BmcControlAccessUnobserved { endpoint: e }
-        BmcAccessObserved { observation: o } =>
+        extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: e } => BmcControlAccessUnobserved { endpoint: e }
+        extdeps.bmc.access_profile.BmcAccessObserved { observation: o } =>
           if (o.endpoint.host as String) == (secured_endpoint.host as String) {
             BmcControlBound {
               route: BmcControlBoundRoute {
@@ -49,27 +43,27 @@ fn bmc_control_binding(observed: BmcAccessObservationStanding, secured: BmcSecur
   }
 }
 
-fn bmc_control_account(binding: BmcControlBinding) -> NonEmptyStr? {
+fn bmc_control_account(binding: BmcControlBinding) -> std.types.NonEmptyStr? {
   match binding.secured.outcome {
-    BmcSecured { endpoint: _, reference: r, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
+    gunbc.machine_intake.bmc_secure.BmcSecured { endpoint: _, reference: r, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
       Present { value: r.account }
-    BmcSecureRefused { cause: _ } => none
+    gunbc.machine_intake.bmc_secure.BmcSecureRefused { cause: _ } => none
   }
 }
 
-fn bmc_control_endpoint(binding: BmcControlBinding) -> BmcControllerEndpoint {
+fn bmc_control_endpoint(binding: BmcControlBinding) -> extdeps.bmc.endpoint.BmcControllerEndpoint {
   binding.endpoint
 }
 
-fn bmc_control_secured_endpoint(binding: BmcControlBinding) -> BmcControllerEndpoint? {
+fn bmc_control_secured_endpoint(binding: BmcControlBinding) -> extdeps.bmc.endpoint.BmcControllerEndpoint? {
   match binding.secured.outcome {
-    BmcSecured { endpoint: e, reference: _, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
+    gunbc.machine_intake.bmc_secure.BmcSecured { endpoint: e, reference: _, evidence: _, latest_admitted_probe_at: _, published_credential: _ } =>
       Present { value: e }
-    BmcSecureRefused { cause: _ } => none
+    gunbc.machine_intake.bmc_secure.BmcSecureRefused { cause: _ } => none
   }
 }
 
-fn bmc_control_observation(standing: BmcControlStanding) -> BmcAccessObservation? {
+fn bmc_control_observation(standing: BmcControlStanding) -> extdeps.bmc.access_profile.BmcAccessObservation? {
   match standing {
     BmcControlBound { route: r } => Present { value: r.observation }
     BmcControlAccessUnobserved { endpoint: _ } => none
@@ -96,18 +90,18 @@ fn bmc_control_bound_route(standing: BmcControlStanding) -> BmcControlBoundRoute
   }
 }
 
-fn bmc_control_route_endpoint(route: BmcControlBoundRoute) -> BmcControllerEndpoint {
+fn bmc_control_route_endpoint(route: BmcControlBoundRoute) -> extdeps.bmc.endpoint.BmcControllerEndpoint {
   route.binding.endpoint
 }
 
-fn bmc_control_route_account(route: BmcControlBoundRoute) -> NonEmptyStr? {
+fn bmc_control_route_account(route: BmcControlBoundRoute) -> std.types.NonEmptyStr? {
   bmc_control_account(binding: route.binding)
 }
 
-fn bmc_control_route_observation(route: BmcControlBoundRoute) -> BmcAccessObservation {
+fn bmc_control_route_observation(route: BmcControlBoundRoute) -> extdeps.bmc.access_profile.BmcAccessObservation {
   route.observation
 }
 
-fn bmc_control_route_ipmi_cipher_suite(route: BmcControlBoundRoute) -> IpmiCipherSuite? {
-  bmc_observation_ipmi_cipher_suite(observation: route.observation)
+fn bmc_control_route_ipmi_cipher_suite(route: BmcControlBoundRoute) -> extdeps.bmc.ipmi.IpmiCipherSuite? {
+  extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: route.observation)
 }

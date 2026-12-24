@@ -1,60 +1,39 @@
 module v2.test.claim.generated.coproduct_exhaustiveness
 
-import std.types { List }
-import v2.lens.testgen {
-  Generator,
-  TestgenConcept,
-  coproduct_exhaustiveness_anchor,
-  testgen_emit_coproduct_exhaustiveness_claim
-}
-import std.algebra { Cons, Empty }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.std.node { Node }
-import v2.std.verification {
-  ClaimAnchorKey,
-  DiagnosticClaim,
-  GeneratedAnchorKey,
-  GeneratedClaimAnchor,
-  GeneratedCoproductExhaustiveness,
-  ManualClaimAnchor,
-  TestClaim,
-  test_claim_anchor,
-  test_claim_input
+
+fn reference_coproduct_exhaustiveness_anchor() -> v2.std.verification.GeneratedAnchorKey {
+  v2.lens.testgen.coproduct_exhaustiveness_anchor(coproduct_type: ^TestClaim, omitted_variant: ^DiagnosticClaim)
 }
 
-fn reference_coproduct_exhaustiveness_anchor() -> GeneratedAnchorKey {
-  coproduct_exhaustiveness_anchor(coproduct_type: ^TestClaim, omitted_variant: ^DiagnosticClaim)
+fn generated_coproduct_exhaustiveness_claim() -> v2.std.diagnostic.Outcome<v2.std.verification.TestClaim> {
+  v2.lens.testgen.testgen_emit_coproduct_exhaustiveness_claim(anchor: reference_coproduct_exhaustiveness_anchor())
 }
 
-fn generated_coproduct_exhaustiveness_claim() -> Outcome<TestClaim> {
-  testgen_emit_coproduct_exhaustiveness_claim(anchor: reference_coproduct_exhaustiveness_anchor())
-}
-
-fn generated_coproduct_exhaustiveness_input() -> Outcome<Node> {
+fn generated_coproduct_exhaustiveness_input() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match generated_coproduct_exhaustiveness_claim() {
-    Accepted { value: claim, diagnostics: _ } =>
-      Accepted { value: test_claim_input(c: claim), diagnostics: None }
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: claim, diagnostics: _ } =>
+      v2.std.diagnostic.Accepted { value: v2.std.verification.test_claim_input(c: claim), diagnostics: v2.std.diagnostic.None }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn witness_coproduct_exhaustiveness_claim_is_diagnostic() -> Bool {
   match generated_coproduct_exhaustiveness_claim() {
-    Accepted { value: DiagnosticClaim { label: _, anchor: GeneratedClaimAnchor { generated_anchor: GeneratedCoproductExhaustiveness { coproduct_type: _, omitted_variant: _ } }, input: _, expected_rejection: _, classification: _ }, diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: v2.std.verification.DiagnosticClaim { label: _, anchor: v2.std.verification.GeneratedClaimAnchor { generated_anchor: v2.std.verification.GeneratedCoproductExhaustiveness { coproduct_type: _, omitted_variant: _ } }, input: _, expected_rejection: _, classification: _ }, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn witness_coproduct_exhaustiveness_generated_anchor() -> Bool {
   match generated_coproduct_exhaustiveness_claim() {
-    Accepted { value: claim, diagnostics: _ } =>
-      match test_claim_anchor(c: claim) {
-        GeneratedClaimAnchor { generated_anchor: GeneratedCoproductExhaustiveness { coproduct_type: _, omitted_variant: _ } } => true
-        GeneratedClaimAnchor { generated_anchor: _ } => false
-        ManualClaimAnchor { manual_anchor: _ } => false
+    v2.std.diagnostic.Accepted { value: claim, diagnostics: _ } =>
+      match v2.std.verification.test_claim_anchor(c: claim) {
+        v2.std.verification.GeneratedClaimAnchor { generated_anchor: v2.std.verification.GeneratedCoproductExhaustiveness { coproduct_type: _, omitted_variant: _ } } => true
+        v2.std.verification.GeneratedClaimAnchor { generated_anchor: _ } => false
+        v2.std.verification.ManualClaimAnchor { manual_anchor: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

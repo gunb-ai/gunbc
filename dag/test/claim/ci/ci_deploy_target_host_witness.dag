@@ -1,47 +1,11 @@
 module test.claim.ci.ci_deploy_target_host_witness
 
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import gunbc.ci.ci_deploy_target_host {
-  deploy_local_apply_refused_for_observed_host,
-  deploy_target_host_apply_permitted,
-  deploy_target_host_observed_hostname,
-  deploy_target_ssh_proof_structurally_valid,
-  deploy_target_proof,
-  gunbc_ci_deploy_srv1_runner_spec,
-  host_pinned_runner_spec,
-}
-import gunbc.ci.ci_deploy_access {
-  ci_deploy_srv1_access,
-  deploy_access_with_ssh_transport,
-  deploy_target_proof_from_access,
-}
-import gunbc.fleet.fleet_intent { srv1_host }
-import gunbc.host.host_effect { SshShell }
-import gunbc.ci.ci_fleet { srv1_offer, srv3_offer, srv4_offer }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1,
-  operator_host_srv2,
-  operator_host_srv3,
-  operator_host_srv4,
-  operator_host_srv14,
-}
-import gunbc.host.host_effect { LocalShell }
-import gunbc.runner.runner_slot_allocation { runner_labels_satisfy_selector }
-import gunbc.runner.runner_registration_labels {
-  deploy_registration_labels_in_roster, runner_evidence_gated_registration_labels, RegistrationLabelsResolved, RegistrationLabelsRefused,
-}
-import gunbc.hostname_allocation { allocated_canonical_hostname, HostnameAllocation, LegacyHostname, fleet_machine_srv1, fleet_machine_srv4 }
-import extdeps.dns.domain_name { DnsLabel }
-import std.optional { Absent }
-import product.host_identity { HostIdentity }
-import extdeps.github.actions { RunnerSpec, SelfHosted }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_srv1_hostname_proves_target() -> Bool {
-  let proof = deploy_target_proof_from_access(access: ci_deploy_srv1_access)
-  deploy_target_host_apply_permitted(
+  let proof = gunbc.ci.ci_deploy_access.deploy_target_proof_from_access(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+  gunbc.ci.ci_deploy_target_host.deploy_target_host_apply_permitted(
     proof: proof,
     observed_hostname: "srv1",
     observed_runner_name: "actions-runner@srv1-01.service"
@@ -49,93 +13,93 @@ test fn witness_srv1_hostname_proves_target() -> Bool {
 }
 
 test fn witness_srv2_hostname_refused_for_srv1_deploy() -> Bool {
-  deploy_local_apply_refused_for_observed_host(
-    host: ci_deploy_srv1_access.host.identity,
-    transport: ci_deploy_srv1_access.transport,
+  gunbc.ci.ci_deploy_target_host.deploy_local_apply_refused_for_observed_host(
+    host: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.host.identity,
+    transport: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.transport,
     observed_hostname: "srv2",
     observed_runner_name: "actions-runner@srv2-09.service"
   )
 }
 
 test fn deploy_requires_a_complete_runner_unit_for_the_allocated_machine() -> Bool {
-  let name = allocated_canonical_hostname(allocation: fleet_machine_srv1) as String
-  let proof = deploy_target_proof_from_access(access: ci_deploy_srv1_access)
-  deploy_target_host_apply_permitted(
+  let name = gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv1) as String
+  let proof = gunbc.ci.ci_deploy_access.deploy_target_proof_from_access(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+  gunbc.ci.ci_deploy_target_host.deploy_target_host_apply_permitted(
     proof: proof, observed_hostname: "", observed_runner_name: concat("actions-runner@", name, "-01.service")
-  ) && !deploy_target_host_apply_permitted(
+  ) && !gunbc.ci.ci_deploy_target_host.deploy_target_host_apply_permitted(
     proof: proof, observed_hostname: "", observed_runner_name: concat("actions-runner@", name, "-west-01.service")
-  ) && !deploy_target_host_apply_permitted(
+  ) && !gunbc.ci.ci_deploy_target_host.deploy_target_host_apply_permitted(
     proof: proof, observed_hostname: "", observed_runner_name: concat("other@", name, "-01.service")
   )
 }
 
 test fn witness_srv12_runner_name_refused_for_srv1_deploy() -> Bool {
-  deploy_local_apply_refused_for_observed_host(
-    host: ci_deploy_srv1_access.host.identity,
-    transport: ci_deploy_srv1_access.transport,
+  gunbc.ci.ci_deploy_target_host.deploy_local_apply_refused_for_observed_host(
+    host: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.host.identity,
+    transport: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.transport,
     observed_hostname: "srv12",
     observed_runner_name: "actions-runner@srv12-01.service"
   )
 }
 
 test fn witness_ubicloud_runner_name_refused_for_local_apply() -> Bool {
-  deploy_local_apply_refused_for_observed_host(
-    host: ci_deploy_srv1_access.host.identity,
-    transport: ci_deploy_srv1_access.transport,
+  gunbc.ci.ci_deploy_target_host.deploy_local_apply_refused_for_observed_host(
+    host: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.host.identity,
+    transport: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.transport,
     observed_hostname: "ubicloud-runner",
     observed_runner_name: "ubicloud-standard-16-arm"
   )
 }
 
 test fn witness_a_named_host_proves_its_own_deploy_target() -> Bool {
-  !deploy_local_apply_refused_for_observed_host(
-    host: operator_host_srv14,
-    transport: LocalShell,
+  !gunbc.ci.ci_deploy_target_host.deploy_local_apply_refused_for_observed_host(
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    transport: gunbc.host.host_effect.LocalShell,
     observed_hostname: "butch",
     observed_runner_name: "actions-runner@srv9-01.service"
   )
 }
 
 test fn witness_an_unresolved_hostname_proves_no_deploy_target() -> Bool {
-  deploy_local_apply_refused_for_observed_host(
-    host: operator_host_srv14,
-    transport: LocalShell,
+  gunbc.ci.ci_deploy_target_host.deploy_local_apply_refused_for_observed_host(
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    transport: gunbc.host.host_effect.LocalShell,
     observed_hostname: "totch",
     observed_runner_name: "actions-runner@srv9-01.service"
   )
 }
 
 test fn witness_a_named_host_refuses_another_hosts_name() -> Bool {
-  deploy_local_apply_refused_for_observed_host(
-    host: operator_host_srv14,
-    transport: LocalShell,
+  gunbc.ci.ci_deploy_target_host.deploy_local_apply_refused_for_observed_host(
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    transport: gunbc.host.host_effect.LocalShell,
     observed_hostname: "bobo",
     observed_runner_name: join(["actions-runner@", operator_host_021171 as String, "-01.service"], "")
-  ) && !deploy_local_apply_refused_for_observed_host(
-    host: operator_host_srv14,
-    transport: LocalShell,
-    observed_hostname: "srv14",
+  ) && !gunbc.ci.ci_deploy_target_host.deploy_local_apply_refused_for_observed_host(
+    host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    transport: gunbc.host.host_effect.LocalShell,
+    observed_hostname: gunbc.fleet.fleet_host_identity.operator_host_3598aa as String,
     observed_runner_name: "actions-runner@srv14-01.service"
   )
 }
 
 test fn witness_ssh_transport_structural_proof_holds() -> Bool {
-  let ssh_access = deploy_access_with_ssh_transport(
-    access: ci_deploy_srv1_access,
-    ssh_host: operator_host_srv1
+  let ssh_access = gunbc.ci.ci_deploy_access.deploy_access_with_ssh_transport(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    ssh_host: gunbc.fleet.fleet_host_identity.operator_host_dc8318
   )
-  deploy_target_ssh_proof_structurally_valid(
-    proof: deploy_target_proof_from_access(access: ssh_access)
+  gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(
+    proof: gunbc.ci.ci_deploy_access.deploy_target_proof_from_access(access: ssh_access)
   )
 }
 
 test fn witness_ssh_transport_mismatch_refused() -> Bool {
-  let ssh_access = deploy_access_with_ssh_transport(
-    access: ci_deploy_srv1_access,
-    ssh_host: operator_host_srv2
+  let ssh_access = gunbc.ci.ci_deploy_access.deploy_access_with_ssh_transport(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    ssh_host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
   )
-  !deploy_target_ssh_proof_structurally_valid(
-    proof: deploy_target_proof_from_access(access: ssh_access)
+  !gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(
+    proof: gunbc.ci.ci_deploy_access.deploy_target_proof_from_access(access: ssh_access)
   )
 }
 
@@ -144,8 +108,8 @@ fn deploy_runner_label_list_contains(labels: List<String>, needle: String) -> Bo
 }
 
 test fn witness_deploy_stage_pins_srv1_runner_label() -> Bool {
-  match gunbc_ci_deploy_srv1_runner_spec() {
-    SelfHosted { labels: labels } =>
+  match gunbc.ci.ci_deploy_target_host.gunbc_ci_deploy_srv1_runner_spec() {
+    extdeps.github.actions.SelfHosted { labels: labels } =>
       deploy_runner_label_list_contains(labels: labels, needle: "srv1")
         && deploy_runner_label_list_contains(labels: labels, needle: "self-hosted")
     _ => false
@@ -153,125 +117,125 @@ test fn witness_deploy_stage_pins_srv1_runner_label() -> Bool {
 }
 
 test fn witness_deploy_job_not_on_ubicloud_runner() -> Bool {
-  match gunbc_ci_deploy_srv1_runner_spec() {
+  match gunbc.ci.ci_deploy_target_host.gunbc_ci_deploy_srv1_runner_spec() {
     RunsOnExpression { expression: _ } => false
-    SelfHosted { labels: _ } => true
+    extdeps.github.actions.SelfHosted { labels: _ } => true
     _ => false
   }
 }
 
 test fn witness_local_proof_requires_host_identity() -> Bool {
-  match deploy_target_proof_from_access(access: ci_deploy_srv1_access) {
-    RunnerIdentityOnHost { host: id } => id == operator_host_srv1
+  match gunbc.ci.ci_deploy_access.deploy_target_proof_from_access(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
+    RunnerIdentityOnHost { host: id } => id == gunbc.fleet.fleet_host_identity.operator_host_dc8318
     _ => false
   }
 }
 
 test fn witness_access_host_is_srv1() -> Bool {
-  ci_deploy_srv1_access.host == srv1_host
-    && match ci_deploy_srv1_access.transport {
-      LocalShell => true
+  gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.host == gunbc.fleet.fleet_intent.srv1_host
+    && match gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.transport {
+      gunbc.host.host_effect.LocalShell => true
       _ => false
     }
 }
 
 test fn witness_observed_hostname_reads_typed_op_hermetic() -> Bool {
-  deploy_target_host_observed_hostname() == "localhost"
+  gunbc.ci.ci_deploy_target_host.deploy_target_host_observed_hostname() == "localhost"
 }
 
 
-fn selector_labels(spec: RunnerSpec) -> List<String> {
+fn selector_labels(spec: extdeps.github.actions.RunnerSpec) -> List<String> {
   match spec {
-    SelfHosted { labels: labels } => labels
+    extdeps.github.actions.SelfHosted { labels: labels } => labels
     _ => []
   }
 }
 
-fn registered(host: HostIdentity) -> List<String> {
-  match runner_evidence_gated_registration_labels(host: host, receipt: ReceiptAbsent) {
-    RegistrationLabelsResolved { labels: labels } => labels
-    RegistrationLabelsRefused { host: _, cause: _ } => []
+fn registered(host: product.host_identity.HostIdentity) -> List<String> {
+  match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: host, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: labels } => labels
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => []
   }
 }
 
 test fn srv4_registration_satisfies_the_srv4_host_pinned_selector() -> Bool {
-  let selector = selector_labels(spec: host_pinned_runner_spec(offer: srv4_offer, machine: fleet_machine_srv4))
+  let selector = selector_labels(spec: gunbc.ci.ci_deploy_target_host.host_pinned_runner_spec(offer: gunbc.ci.ci_fleet.srv4_offer, machine: gunbc.hostname_allocation.fleet_machine_srv4))
   count(selector) > 0
-    && runner_labels_satisfy_selector(held: registered(host: operator_host_srv4), selector: selector)
+    && gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: registered(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), selector: selector)
 }
 
 test fn srv3_registration_does_not_satisfy_the_srv4_host_pinned_selector() -> Bool {
-  !runner_labels_satisfy_selector(
-    held: registered(host: operator_host_srv3),
-    selector: selector_labels(spec: host_pinned_runner_spec(offer: srv4_offer, machine: fleet_machine_srv4)),
+  !gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(
+    held: registered(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+    selector: selector_labels(spec: gunbc.ci.ci_deploy_target_host.host_pinned_runner_spec(offer: gunbc.ci.ci_fleet.srv4_offer, machine: gunbc.hostname_allocation.fleet_machine_srv4)),
   )
 }
 
 test fn srv3_registration_carries_platform_class_and_host_labels() -> Bool {
-  runner_labels_satisfy_selector(held: registered(host: operator_host_srv3), selector: ["gunbc-heavy", "srv3", "self-hosted", "linux", "arm64"])
-    && !runner_labels_satisfy_selector(held: registered(host: operator_host_srv3), selector: ["srv4"])
+  gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: registered(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), selector: ["gunbc-heavy", "srv3", "self-hosted", "linux", "arm64"])
+    && !gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: registered(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), selector: ["srv4"])
 }
 
 test fn host_without_a_compute_offer_refuses_registration_labels() -> Bool {
-  match runner_evidence_gated_registration_labels(host: "not-an-enrolled-host" as HostIdentity, receipt: ReceiptAbsent) {
-    RegistrationLabelsRefused { host: _, cause: _ } => true
-    RegistrationLabelsResolved { labels: _ } => false
+  match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: "not-an-enrolled-host" as product.host_identity.HostIdentity, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => true
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: _ } => false
   }
 }
 
 test fn an_ssh_destination_naming_the_named_machine_proves_the_target() -> Bool {
-  deploy_target_ssh_proof_structurally_valid(
-    proof: deploy_target_proof(
-      host: operator_host_srv14,
-      transport: SshShell { ssh_host: "butch" as NonEmptyStr }
+  gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(
+    proof: gunbc.ci.ci_deploy_target_host.deploy_target_proof(
+      host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+      transport: gunbc.host.host_effect.SshShell { ssh_host: "butch" as NonEmptyStr }
     )
   )
 }
 
 test fn an_ssh_destination_naming_another_machine_is_refused() -> Bool {
-  !deploy_target_ssh_proof_structurally_valid(
-    proof: deploy_target_proof(
-      host: operator_host_srv14,
-      transport: SshShell { ssh_host: "srv1" as NonEmptyStr }
+  !gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(
+    proof: gunbc.ci.ci_deploy_target_host.deploy_target_proof(
+      host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+      transport: gunbc.host.host_effect.SshShell { ssh_host: "srv1" as NonEmptyStr }
     )
   )
 }
 
 test fn an_ssh_destination_that_is_nobody_s_is_refused() -> Bool {
-  !deploy_target_ssh_proof_structurally_valid(
-    proof: deploy_target_proof(
-      host: operator_host_srv14,
-      transport: SshShell { ssh_host: "srv-nobody" as NonEmptyStr }
+  !gunbc.ci.ci_deploy_target_host.deploy_target_ssh_proof_structurally_valid(
+    proof: gunbc.ci.ci_deploy_target_host.deploy_target_proof(
+      host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+      transport: gunbc.host.host_effect.SshShell { ssh_host: "srv-nobody" as NonEmptyStr }
     )
   )
 }
 
 test fn rename_moves_registration_and_deploy_selector_together() -> Bool {
-  let renamed = HostnameAllocation {
-    fleet_slot: fleet_machine_srv1.fleet_slot,
-    name: LegacyHostname { label: "fixture-renamed" as DnsLabel },
-    next_name: Absent,
+  let renamed = gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: gunbc.hostname_allocation.fleet_machine_srv1.fleet_slot,
+    name: gunbc.hostname_allocation.LegacyHostname { label: "fixture-renamed" as extdeps.dns.domain_name.DnsLabel },
+    next_name: std.optional.Absent,
   }
-  let before = selector_labels(spec: host_pinned_runner_spec(offer: srv1_offer, machine: fleet_machine_srv1))
-  let after = selector_labels(spec: host_pinned_runner_spec(offer: srv1_offer, machine: renamed))
-  match deploy_registration_labels_in_roster(host: renamed.fleet_slot, allocations: [renamed]) {
-    RegistrationLabelsRefused { host: _, cause: _ } => false
-    RegistrationLabelsResolved { labels: labels } =>
-      runner_labels_satisfy_selector(held: after, selector: ["fixture-renamed"])
-        && runner_labels_satisfy_selector(held: labels, selector: after)
-        && !runner_labels_satisfy_selector(held: labels, selector: before)
-        && !runner_labels_satisfy_selector(held: before, selector: after)
+  let before = selector_labels(spec: gunbc.ci.ci_deploy_target_host.host_pinned_runner_spec(offer: gunbc.ci.ci_fleet.srv1_offer, machine: gunbc.hostname_allocation.fleet_machine_srv1))
+  let after = selector_labels(spec: gunbc.ci.ci_deploy_target_host.host_pinned_runner_spec(offer: gunbc.ci.ci_fleet.srv1_offer, machine: renamed))
+  match gunbc.runner.runner_registration_labels.deploy_registration_labels_in_roster(host: renamed.fleet_slot, allocations: [renamed]) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => false
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: labels } =>
+      gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: after, selector: ["fixture-renamed"])
+        && gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: labels, selector: after)
+        && !gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: labels, selector: before)
+        && !gunbc.runner.runner_slot_allocation.runner_labels_satisfy_selector(held: before, selector: after)
   }
 }
 
-fn registration_refused_for_roster(allocations: List<HostnameAllocation>) -> Bool {
-  match deploy_registration_labels_in_roster(host: fleet_machine_srv1.fleet_slot, allocations: allocations) {
-    RegistrationLabelsRefused { host: _, cause: _ } => true
-    RegistrationLabelsResolved { labels: _ } => false
+fn registration_refused_for_roster(allocations: List<gunbc.hostname_allocation.HostnameAllocation>) -> Bool {
+  match gunbc.runner.runner_registration_labels.deploy_registration_labels_in_roster(host: gunbc.hostname_allocation.fleet_machine_srv1.fleet_slot, allocations: allocations) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => true
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: _ } => false
   }
 }
 
 test fn missing_or_ambiguous_runner_name_refuses_registration() -> Bool {
   registration_refused_for_roster(allocations: [])
-    && registration_refused_for_roster(allocations: [fleet_machine_srv1, fleet_machine_srv1])
+    && registration_refused_for_roster(allocations: [gunbc.hostname_allocation.fleet_machine_srv1, gunbc.hostname_allocation.fleet_machine_srv1])
 }

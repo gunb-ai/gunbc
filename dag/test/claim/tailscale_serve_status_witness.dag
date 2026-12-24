@@ -1,33 +1,26 @@
 module test.claim.tailscale_serve_status_witness
 
-import std.types { Bool }
-import extdeps.tailscale.serve {
-  ServeRootMount,
-  ServeStatusProxies,
-  ServeStatusUnreadable,
-  tailscale_serve_status_proxy_targets,
-}
 
 test fn tailscale_serve_status_root_proxy_is_structurally_projected() -> Bool {
-  match tailscale_serve_status_proxy_targets(
+  match extdeps.tailscale.serve.tailscale_serve_status_proxy_targets(
     status_json: "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"srv1.example.ts.net:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:8080\"}}}}}",
-    mount: ServeRootMount,
+    mount: extdeps.tailscale.serve.ServeRootMount,
   ) {
-    ServeStatusProxies { targets: t } => t == ["http://127.0.0.1:8080"]
-    ServeStatusUnreadable => false
+    extdeps.tailscale.serve.ServeStatusProxies { targets: t } => t == ["http://127.0.0.1:8080"]
+    extdeps.tailscale.serve.ServeStatusUnreadable => false
   }
 }
 
 test fn tailscale_serve_status_malformed_json_is_reported_unreadable() -> Bool {
-  match tailscale_serve_status_proxy_targets(status_json: "not-json", mount: ServeRootMount) {
-    ServeStatusUnreadable => true
-    ServeStatusProxies { targets: _ } => false
+  match extdeps.tailscale.serve.tailscale_serve_status_proxy_targets(status_json: "not-json", mount: extdeps.tailscale.serve.ServeRootMount) {
+    extdeps.tailscale.serve.ServeStatusUnreadable => true
+    extdeps.tailscale.serve.ServeStatusProxies { targets: _ } => false
   }
 }
 
 test fn tailscale_serve_status_parsed_document_without_web_is_empty_not_unreadable() -> Bool {
-  match tailscale_serve_status_proxy_targets(status_json: "{\"TCP\":{}}", mount: ServeRootMount) {
-    ServeStatusProxies { targets: t } => count(t) == 0
-    ServeStatusUnreadable => false
+  match extdeps.tailscale.serve.tailscale_serve_status_proxy_targets(status_json: "{\"TCP\":{}}", mount: extdeps.tailscale.serve.ServeRootMount) {
+    extdeps.tailscale.serve.ServeStatusProxies { targets: t } => count(t) == 0
+    extdeps.tailscale.serve.ServeStatusUnreadable => false
   }
 }

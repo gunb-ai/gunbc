@@ -1,82 +1,58 @@
 module test.claim.http_ingress_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String, Int, List, NonEmptyStr }
-import std.algebra { Cons, Empty }
-import extdeps.http.server { ServeWireResponse, ServeWireHeader }
-import gunbc.native_serve { NativeServeFrame, NativeServeFramed, NativeServeFrameRefused, NativeServeRequestHead, NativeServeHeaderField }
-import gunbc.http_ingress {
-  HttpIngressListener, HttpIngressTcp, HttpIngressUnixSocket,
-  HttpIngressListenerReading, HttpIngressListenerRead, HttpIngressListenerRefused,
-  http_ingress_listener_of, http_ingress_listener_text,
-  HttpIngressAdmission, HttpIngressBound, HttpIngressRefused, HttpIngressBinding, http_ingress_binding,
-  HttpIngressFactPlan, HttpIngressFactsPlanned, HttpIngressFactsRefused, http_ingress_fact_plan,
-  HttpIngressRequestFact, IngressFactRequestHeaders, http_ingress_fact_name,
-  http_ingress_frame, HttpIngressPreEvaluationRoute, http_ingress_pre_evaluation_routes, http_ingress_answering_before_evaluation,
-  HttpIngressArgument, HttpIngressTextArgument, HttpIngressHeadersArgument, http_ingress_arguments,
-  http_ingress_outgoing, http_ingress_wire_head, http_ingress_announcement, http_ingress_handler_identity,
-  http_ingress_binding_arguments, http_ingress_native_argv, HttpIngressNativeArgv, HttpIngressNativeArgvRead, HttpIngressNativeArgvRefused,
-  http_ingress_native_text_argument, http_ingress_native_int_argument, http_ingress_native_contract,
-  HttpIngressNativeStart, HttpIngressNativeListen, HttpIngressNativeRefused,
-  HttpIngressDeclaredParameter, HttpIngressArgumentShape, HttpIngressTextShape, HttpIngressHeadersShape,
-}
-import gunbc.native_serve { NativeServeContract }
-import std.compiler_entry { NativeIngressProgram, NativeIngressStartup }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure { millisecond_count, second_count, second }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data w_revision: String = "0123456789abcdef0123456789abcdef01234567"
 
-fn w_bound(listener: String) -> HttpIngressBinding? {
-  match http_ingress_binding(handler_module: "test.fixture.serve_seam_probe", handler: "serve_seam_probe", listener: listener, release_revision: w_revision, cpu_limit_ms: 30000, wall_limit_ms: 120000) {
-    HttpIngressBound { binding: b } => Present { value: b }
-    HttpIngressRefused { reason: _ } => none
+fn w_bound(listener: String) -> gunbc.http_ingress.HttpIngressBinding? {
+  match gunbc.http_ingress.http_ingress_binding(handler_module: "test.fixture.serve_seam_probe", handler: "serve_seam_probe", listener: listener, release_revision: w_revision, cpu_limit_ms: 30000, wall_limit_ms: 120000) {
+    gunbc.http_ingress.HttpIngressBound { binding: b } => Present { value: b }
+    gunbc.http_ingress.HttpIngressRefused { reason: _ } => none
   }
 }
 
-fn w_refusal(admission: HttpIngressAdmission) -> String {
+fn w_refusal(admission: gunbc.http_ingress.HttpIngressAdmission) -> String {
   match admission {
-    HttpIngressRefused { reason: r } => r
-    HttpIngressBound { binding: _ } => ""
+    gunbc.http_ingress.HttpIngressRefused { reason: r } => r
+    gunbc.http_ingress.HttpIngressBound { binding: _ } => ""
   }
 }
 
-fn w_plan_names(listener: String, declared: List<String>) -> String {
+fn w_plan_names(listener: String, declared: std.types.List<String>) -> String {
   match w_bound(listener: listener) {
     Absent => "<no binding>"
     Present { value: b } =>
-      match http_ingress_fact_plan(b: b, declared: declared) {
-        HttpIngressFactsPlanned { facts: fs } => join(fs |> map(f => http_ingress_fact_name(f: f)), ",")
-        HttpIngressFactsRefused { reason: r } => concat("REFUSED: ", r)
+      match gunbc.http_ingress.http_ingress_fact_plan(b: b, declared: declared) {
+        gunbc.http_ingress.HttpIngressFactsPlanned { facts: fs } => join(fs |> map(f => gunbc.http_ingress.http_ingress_fact_name(f: f)), ",")
+        gunbc.http_ingress.HttpIngressFactsRefused { reason: r } => concat("REFUSED: ", r)
       }
   }
 }
 
 test fn a_tcp_listener_round_trips_through_its_text() -> Bool {
-  match http_ingress_listener_of(text: "tcp:0.0.0.0:8080") {
-    HttpIngressListenerRead { listener: l } => http_ingress_listener_text(listener: l) == "tcp:0.0.0.0:8080"
-    HttpIngressListenerRefused { reason: _ } => false
+  match gunbc.http_ingress.http_ingress_listener_of(text: "tcp:0.0.0.0:8080") {
+    gunbc.http_ingress.HttpIngressListenerRead { listener: l } => gunbc.http_ingress.http_ingress_listener_text(listener: l) == "tcp:0.0.0.0:8080"
+    gunbc.http_ingress.HttpIngressListenerRefused { reason: _ } => false
   }
 }
 
 test fn a_unix_listener_round_trips_and_opens_the_socket_to_its_directory() -> Bool {
-  match http_ingress_listener_of(text: "unix:/run/gunbc/door.sock") {
-    HttpIngressListenerRead { listener: l } =>
-      http_ingress_listener_text(listener: l) == "unix:/run/gunbc/door.sock"
+  match gunbc.http_ingress.http_ingress_listener_of(text: "unix:/run/gunbc/door.sock") {
+    gunbc.http_ingress.HttpIngressListenerRead { listener: l } =>
+      gunbc.http_ingress.http_ingress_listener_text(listener: l) == "unix:/run/gunbc/door.sock"
         && match l {
-          HttpIngressUnixSocket { path: _, mode: m } => m == 438
-          HttpIngressTcp { host: _, port: _ } => false
+          gunbc.http_ingress.HttpIngressUnixSocket { path: _, mode: m } => m == 438
+          gunbc.http_ingress.HttpIngressTcp { host: _, port: _ } => false
         }
-    HttpIngressListenerRefused { reason: _ } => false
+    gunbc.http_ingress.HttpIngressListenerRefused { reason: _ } => false
   }
 }
 
 fn w_listener_refused(t: String) -> Bool {
-  match http_ingress_listener_of(text: t) {
-    HttpIngressListenerRefused { reason: _ } => true
-    HttpIngressListenerRead { listener: _ } => false
+  match gunbc.http_ingress.http_ingress_listener_of(text: t) {
+    gunbc.http_ingress.HttpIngressListenerRefused { reason: _ } => true
+    gunbc.http_ingress.HttpIngressListenerRead { listener: _ } => false
   }
 }
 
@@ -85,12 +61,12 @@ test fn an_unreadable_listener_refuses_rather_than_defaulting() -> Bool {
 }
 
 test fn a_branch_name_is_not_a_release_revision() -> Bool {
-  starts_with(s: w_refusal(admission: http_ingress_binding(handler_module: "m", handler: "h", listener: "tcp:127.0.0.1:0", release_revision: "main", cpu_limit_ms: 1, wall_limit_ms: 1)), prefix: "release_revision must be exactly 40")
+  starts_with(s: w_refusal(admission: gunbc.http_ingress.http_ingress_binding(handler_module: "m", handler: "h", listener: "tcp:127.0.0.1:0", release_revision: "main", cpu_limit_ms: 1, wall_limit_ms: 1)), prefix: "release_revision must be exactly 40")
 }
 
 test fn a_budget_that_is_not_positive_refuses() -> Bool {
-  starts_with(s: w_refusal(admission: http_ingress_binding(handler_module: "m", handler: "h", listener: "tcp:127.0.0.1:0", release_revision: w_revision, cpu_limit_ms: 0, wall_limit_ms: 1)), prefix: "cpu_limit_ms must be a positive integer")
-    && starts_with(s: w_refusal(admission: http_ingress_binding(handler_module: "m", handler: "h", listener: "tcp:127.0.0.1:0", release_revision: w_revision, cpu_limit_ms: 1, wall_limit_ms: -5)), prefix: "wall_limit_ms must be a positive integer")
+  starts_with(s: w_refusal(admission: gunbc.http_ingress.http_ingress_binding(handler_module: "m", handler: "h", listener: "tcp:127.0.0.1:0", release_revision: w_revision, cpu_limit_ms: 0, wall_limit_ms: 1)), prefix: "cpu_limit_ms must be a positive integer")
+    && starts_with(s: w_refusal(admission: gunbc.http_ingress.http_ingress_binding(handler_module: "m", handler: "h", listener: "tcp:127.0.0.1:0", release_revision: w_revision, cpu_limit_ms: 1, wall_limit_ms: -5)), prefix: "wall_limit_ms must be a positive integer")
 }
 
 test fn a_tcp_handler_is_handed_exactly_its_declared_facts() -> Bool {
@@ -108,13 +84,13 @@ test fn a_parameter_naming_no_fact_refuses_rather_than_being_left_unbound() -> B
     && w_plan_names(listener: "tcp:127.0.0.1:0", declared: ["request_headers"]) == "request_headers"
 }
 
-fn w_framed_head(lines: List<String>) -> NativeServeRequestHead? {
+fn w_framed_head(lines: std.types.List<String>) -> gunbc.native_serve.NativeServeRequestHead? {
   match w_bound(listener: "tcp:127.0.0.1:0") {
     Absent => none
     Present { value: b } =>
-      match http_ingress_frame(b: b, request_line: "POST /x HTTP/1.1", header_lines: lines) {
-        NativeServeFramed { head: h, body_length: _ } => Present { value: h }
-        NativeServeFrameRefused { response: _ } => none
+      match gunbc.http_ingress.http_ingress_frame(b: b, request_line: "POST /x HTTP/1.1", header_lines: lines) {
+        gunbc.native_serve.NativeServeFramed { head: h, body_length: _ } => Present { value: h }
+        gunbc.native_serve.NativeServeFrameRefused { response: _ } => none
       }
   }
 }
@@ -123,17 +99,17 @@ test fn a_duplicated_identity_header_is_a_bad_request() -> Bool {
   match w_bound(listener: "tcp:127.0.0.1:0") {
     Absent => false
     Present { value: b } =>
-      match http_ingress_frame(b: b, request_line: "GET / HTTP/1.1", header_lines: ["Tailscale-User-Login: a@x", "tailscale-user-login: b@x"]) {
-        NativeServeFrameRefused { response: r } => r.status == 400
-        NativeServeFramed { head: _, body_length: _ } => false
+      match gunbc.http_ingress.http_ingress_frame(b: b, request_line: "GET / HTTP/1.1", header_lines: ["Tailscale-User-Login: a@x", "tailscale-user-login: b@x"]) {
+        gunbc.native_serve.NativeServeFrameRefused { response: r } => r.status == 400
+        gunbc.native_serve.NativeServeFramed { head: _, body_length: _ } => false
       }
   }
 }
 
-fn w_headers_argument_text(a: HttpIngressArgument) -> String {
+fn w_headers_argument_text(a: gunbc.http_ingress.HttpIngressArgument) -> String {
   match a {
-    HttpIngressHeadersArgument { name: n, value: hs } => concat(n, concat(":", join(hs |> map(h => concat(h.name, concat("=", h.value))), ";")))
-    HttpIngressTextArgument { name: n, value: _ } => concat("text ", n)
+    gunbc.http_ingress.HttpIngressHeadersArgument { name: n, value: hs } => concat(n, concat(":", join(hs |> map(h => concat(h.name, concat("=", h.value))), ";")))
+    gunbc.http_ingress.HttpIngressTextArgument { name: n, value: _ } => concat("text ", n)
   }
 }
 
@@ -144,7 +120,7 @@ test fn request_headers_reach_the_handler_lowercased_in_arrival_order() -> Bool 
       match w_framed_head(lines: ["Content-Length: 0", "X-Trace: Abc"]) {
         Absent => false
         Present { value: head } =>
-          match http_ingress_arguments(b: b, facts: [IngressFactRequestHeaders], head: head, body: "", peer_user: "") |> first {
+          match gunbc.http_ingress.http_ingress_arguments(b: b, facts: [gunbc.http_ingress.IngressFactRequestHeaders], head: head, body: "", peer_user: "") |> first {
             Present { value: a } => w_headers_argument_text(a: a) == "request_headers:content-length=0;x-trace=Abc"
             Absent => false
           }
@@ -152,10 +128,10 @@ test fn request_headers_reach_the_handler_lowercased_in_arrival_order() -> Bool 
   }
 }
 
-fn w_text_argument(a: HttpIngressArgument) -> String {
+fn w_text_argument(a: gunbc.http_ingress.HttpIngressArgument) -> String {
   match a {
-    HttpIngressTextArgument { name: n, value: v } => concat(n, concat("=", v))
-    HttpIngressHeadersArgument { name: n, value: _ } => concat("headers ", n)
+    gunbc.http_ingress.HttpIngressTextArgument { name: n, value: v } => concat(n, concat("=", v))
+    gunbc.http_ingress.HttpIngressHeadersArgument { name: n, value: _ } => concat("headers ", n)
   }
 }
 
@@ -163,17 +139,17 @@ test fn the_authorization_fact_is_planned_and_reads_the_framed_field() -> Bool {
   match w_bound(listener: "tcp:127.0.0.1:0") {
     Absent => false
     Present { value: b } =>
-      match http_ingress_fact_plan(b: b, declared: ["authorization"]) {
-        HttpIngressFactsRefused { reason: _ } => false
-        HttpIngressFactsPlanned { facts: fs } =>
+      match gunbc.http_ingress.http_ingress_fact_plan(b: b, declared: ["authorization"]) {
+        gunbc.http_ingress.HttpIngressFactsRefused { reason: _ } => false
+        gunbc.http_ingress.HttpIngressFactsPlanned { facts: fs } =>
           match w_framed_head(lines: ["aUtHoRiZaTiOn: Bearer t"]) {
             Absent => false
             Present { value: head } =>
               match w_framed_head(lines: ["Host: x"]) {
                 Absent => false
                 Present { value: bare } =>
-                  (http_ingress_arguments(b: b, facts: fs, head: head, body: "", peer_user: "") |> map(a => w_text_argument(a: a)) |> join(separator: ";")) == "authorization=Bearer t"
-                    && (http_ingress_arguments(b: b, facts: fs, head: bare, body: "", peer_user: "") |> map(a => w_text_argument(a: a)) |> join(separator: ";")) == "authorization="
+                  (gunbc.http_ingress.http_ingress_arguments(b: b, facts: fs, head: head, body: "", peer_user: "") |> map(a => w_text_argument(a: a)) |> join(separator: ";")) == "authorization=Bearer t"
+                    && (gunbc.http_ingress.http_ingress_arguments(b: b, facts: fs, head: bare, body: "", peer_user: "") |> map(a => w_text_argument(a: a)) |> join(separator: ";")) == "authorization="
               }
           }
       }
@@ -184,34 +160,34 @@ test fn livez_is_the_one_pre_evaluation_route_and_names_the_release() -> Bool {
   match w_bound(listener: "tcp:127.0.0.1:0") {
     Absent => false
     Present { value: b } =>
-      match http_ingress_pre_evaluation_routes(b: b, bound_host: "127.0.0.1", bound_port: 8080) {
-        Cons { head: r, tail: rest } =>
+      match gunbc.http_ingress.http_ingress_pre_evaluation_routes(b: b, bound_host: "127.0.0.1", bound_port: 8080) {
+        std.algebra.Cons { head: r, tail: rest } =>
           (rest |> count) == 0 && r.method == "GET" && r.target == "/livez" && r.response.status == 200
             && string_contains(s: r.response.body, pattern: w_revision)
             && string_contains(s: r.response.body, pattern: "\"bound_port\": 8080")
-        Empty => false
+        std.algebra.Empty => false
       }
   }
 }
 
-fn w_supplied_route(target: String, body: String) -> HttpIngressPreEvaluationRoute {
-  HttpIngressPreEvaluationRoute {
+fn w_supplied_route(target: String, body: String) -> gunbc.http_ingress.HttpIngressPreEvaluationRoute {
+  gunbc.http_ingress.HttpIngressPreEvaluationRoute {
     method: "GET",
     target: target,
-    response: ServeWireResponse { status: 200, content_type_label: "application/json; charset=utf-8", body: body, headers: [] },
+    response: extdeps.http.server.ServeWireResponse { status: 200, content_type_label: "application/json; charset=utf-8", body: body, headers: [] },
   }
 }
 
-fn w_bound_admission() -> HttpIngressAdmission {
-  http_ingress_binding(handler_module: "test.fixture.serve_seam_probe", handler: "serve_seam_probe", listener: "tcp:127.0.0.1:0", release_revision: w_revision, cpu_limit_ms: 30000, wall_limit_ms: 120000)
+fn w_bound_admission() -> gunbc.http_ingress.HttpIngressAdmission {
+  gunbc.http_ingress.http_ingress_binding(handler_module: "test.fixture.serve_seam_probe", handler: "serve_seam_probe", listener: "tcp:127.0.0.1:0", release_revision: w_revision, cpu_limit_ms: 30000, wall_limit_ms: 120000)
 }
 
 test fn a_binding_supplied_answer_joins_the_pre_evaluation_table_after_livez() -> Bool {
-  match http_ingress_answering_before_evaluation(admission: w_bound_admission(), routes: [w_supplied_route(target: "/healthz", body: "{}")]) {
-    HttpIngressRefused { reason: _ } => false
-    HttpIngressBound { binding: b } =>
-      match http_ingress_pre_evaluation_routes(b: b, bound_host: "127.0.0.1", bound_port: 8080) {
-        Cons { head: live, tail: Cons { head: h, tail: rest } } =>
+  match gunbc.http_ingress.http_ingress_answering_before_evaluation(admission: w_bound_admission(), routes: [w_supplied_route(target: "/healthz", body: "{}")]) {
+    gunbc.http_ingress.HttpIngressRefused { reason: _ } => false
+    gunbc.http_ingress.HttpIngressBound { binding: b } =>
+      match gunbc.http_ingress.http_ingress_pre_evaluation_routes(b: b, bound_host: "127.0.0.1", bound_port: 8080) {
+        std.algebra.Cons { head: live, tail: std.algebra.Cons { head: h, tail: rest } } =>
           live.target == "/livez" && h.method == "GET" && h.target == "/healthz" && h.response.body == "{}" && (rest |> count) == 0
         _ => false
       }
@@ -219,39 +195,39 @@ test fn a_binding_supplied_answer_joins_the_pre_evaluation_table_after_livez() -
 }
 
 test fn a_supplied_answer_that_collides_refuses_the_binding() -> Bool {
-  let livez = w_refusal(admission: http_ingress_answering_before_evaluation(admission: w_bound_admission(), routes: [w_supplied_route(target: "/livez", body: "{}")]))
-  let twice = w_refusal(admission: http_ingress_answering_before_evaluation(admission: w_bound_admission(), routes: [w_supplied_route(target: "/healthz", body: "{}"), w_supplied_route(target: "/healthz", body: "{\"other\": 1}")]))
-  let passed = w_refusal(admission: http_ingress_answering_before_evaluation(admission: HttpIngressRefused { reason: "upstream refusal" }, routes: [w_supplied_route(target: "/healthz", body: "{}")]))
+  let livez = w_refusal(admission: gunbc.http_ingress.http_ingress_answering_before_evaluation(admission: w_bound_admission(), routes: [w_supplied_route(target: "/livez", body: "{}")]))
+  let twice = w_refusal(admission: gunbc.http_ingress.http_ingress_answering_before_evaluation(admission: w_bound_admission(), routes: [w_supplied_route(target: "/healthz", body: "{}"), w_supplied_route(target: "/healthz", body: "{\"other\": 1}")]))
+  let passed = w_refusal(admission: gunbc.http_ingress.http_ingress_answering_before_evaluation(admission: gunbc.http_ingress.HttpIngressRefused { reason: "upstream refusal" }, routes: [w_supplied_route(target: "/healthz", body: "{}")]))
   livez == "two pre-evaluation answers claim the request line GET /livez"
     && twice == "two pre-evaluation answers claim the request line GET /healthz"
     && passed == "upstream refusal"
 }
 
 test fn the_native_start_refuses_a_binding_with_supplied_answers() -> Bool {
-  match http_ingress_native_contract(
-    admission: http_ingress_answering_before_evaluation(admission: w_bound_admission(), routes: [w_supplied_route(target: "/healthz", body: "{}")]),
+  match gunbc.http_ingress.http_ingress_native_contract(
+    admission: gunbc.http_ingress.http_ingress_answering_before_evaluation(admission: w_bound_admission(), routes: [w_supplied_route(target: "/healthz", body: "{}")]),
     program: w_program(handler: "serve_seam_probe"),
     declared: [w_text(name: "path")],
   ) {
-    HttpIngressNativeRefused { reason: r } => string_contains(s: r, pattern: "does not realize a binding's pre-evaluation answers") && string_contains(s: r, pattern: "GET /healthz")
-    HttpIngressNativeListen { contract: _, listener: _, binding: _, facts: _ } => false
+    gunbc.http_ingress.HttpIngressNativeRefused { reason: r } => string_contains(s: r, pattern: "does not realize a binding's pre-evaluation answers") && string_contains(s: r, pattern: "GET /healthz")
+    gunbc.http_ingress.HttpIngressNativeListen { contract: _, listener: _, binding: _, facts: _ } => false
   }
 }
 
 test fn the_response_head_is_rendered_by_the_fold() -> Bool {
-  let o = http_ingress_outgoing(r: ServeWireResponse { status: 302, content_type_label: "text/plain", body: "moved", headers: [] })
-  http_ingress_wire_head(o: o, body_octets: 5) == "HTTP/1.1 302 \r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\n"
+  let o = gunbc.http_ingress.http_ingress_outgoing(r: extdeps.http.server.ServeWireResponse { status: 302, content_type_label: "text/plain", body: "moved", headers: [] })
+  gunbc.http_ingress.http_ingress_wire_head(o: o, body_octets: 5) == "HTTP/1.1 302 \r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\n"
 }
 
 test fn a_status_outside_http_is_answered_500_not_written() -> Bool {
-  http_ingress_outgoing(r: ServeWireResponse { status: 42, content_type_label: "text/plain", body: "x", headers: [] }).status == 500
+  gunbc.http_ingress.http_ingress_outgoing(r: extdeps.http.server.ServeWireResponse { status: 42, content_type_label: "text/plain", body: "x", headers: [] }).status == 500
 }
 
 test fn the_announcement_names_the_bound_address_and_every_limit() -> Bool {
   match w_bound(listener: "tcp:127.0.0.1:0") {
     Absent => false
     Present { value: b } =>
-      http_ingress_announcement(b: b, bound_host: "127.0.0.1", bound_port: 40713)
+      gunbc.http_ingress.http_ingress_announcement(b: b, bound_host: "127.0.0.1", bound_port: 40713)
         == concat("http-ingress listening on 127.0.0.1:40713 -> test.fixture.serve_seam_probe.serve_seam_probe() release_revision=", concat(w_revision, " head_limit_bytes=16384 body_limit_bytes=1048576 read_timeout_ms=10000 eval_budget_cpu_ms=30000 eval_budget_wall_ms=120000"))
   }
 }
@@ -259,22 +235,22 @@ test fn the_announcement_names_the_bound_address_and_every_limit() -> Bool {
 test fn the_handler_is_identified_by_module_and_name() -> Bool {
   match w_bound(listener: "tcp:127.0.0.1:0") {
     Absent => false
-    Present { value: b } => http_ingress_handler_identity(b: b) == "test.fixture.serve_seam_probe.serve_seam_probe"
+    Present { value: b } => gunbc.http_ingress.http_ingress_handler_identity(b: b) == "test.fixture.serve_seam_probe.serve_seam_probe"
   }
 }
 
-data w_declared: List<String> = ["handler", "listener", "release_revision", "cpu_limit_ms", "wall_limit_ms"]
+data w_declared: std.types.List<String> = ["handler", "listener", "release_revision", "cpu_limit_ms", "wall_limit_ms"]
 
-fn w_native_args(argv: List<String>) -> String {
-  match http_ingress_native_argv(argv: argv, declared: w_declared) {
-    HttpIngressNativeArgvRead { arguments: a } =>
-      concat(match http_ingress_native_text_argument(arguments: a, name: "listener") { Present { value: v } => v  Absent => "<none>" },
-        concat(" ", match http_ingress_native_int_argument(arguments: a, name: "cpu_limit_ms") { Present { value: n } => to_string(value: n)  Absent => "<none>" }))
-    HttpIngressNativeArgvRefused { reason: r } => concat("REFUSED: ", r)
+fn w_native_args(argv: std.types.List<String>) -> String {
+  match gunbc.http_ingress.http_ingress_native_argv(argv: argv, declared: w_declared) {
+    gunbc.http_ingress.HttpIngressNativeArgvRead { arguments: a } =>
+      concat(match gunbc.http_ingress.http_ingress_native_text_argument(arguments: a, name: "listener") { Present { value: v } => v  Absent => "<none>" },
+        concat(" ", match gunbc.http_ingress.http_ingress_native_int_argument(arguments: a, name: "cpu_limit_ms") { Present { value: n } => to_string(value: n)  Absent => "<none>" }))
+    gunbc.http_ingress.HttpIngressNativeArgvRefused { reason: r } => concat("REFUSED: ", r)
   }
 }
 
-data w_rendered: List<String> = http_ingress_binding_arguments(handler: "h", listener: HttpIngressTcp { host: "127.0.0.1", port: 0 }, release_revision: w_revision, cpu_limit_ms: Present { value: 250 }, wall_limit_ms: Present { value: 900 })
+data w_rendered: std.types.List<String> = gunbc.http_ingress.http_ingress_binding_arguments(handler: "h", listener: gunbc.http_ingress.HttpIngressTcp { host: "127.0.0.1", port: 0 }, release_revision: w_revision, cpu_limit_ms: Present { value: 250 }, wall_limit_ms: Present { value: 900 })
 
 test fn the_binding_arguments_render_once_and_read_back_natively() -> Bool {
   join(w_rendered, " ") == concat("--arg handler=h --arg listener=tcp:127.0.0.1:0 --arg release_revision=", concat(w_revision, " --arg cpu_limit_ms=250 --arg wall_limit_ms=900"))
@@ -290,22 +266,22 @@ test fn a_native_binding_refuses_every_selector_and_every_undeclared_word() -> B
     && w_native_args(argv: ["--arg", "handler=h", "--arg", "listener=tcp:1.2.3.4:5", "--arg", "release_revision=x", "--arg", "cpu_limit_ms=ten", "--arg", "wall_limit_ms=1"]) == "tcp:1.2.3.4:5 <none>"
 }
 
-fn w_program(handler: String) -> NativeIngressProgram {
-  NativeIngressProgram {
-    binding: DeclarationRef { module_path: "test.fixture.serve_seam_probe" as NonEmptyStr, decl_name: "ingress" as NonEmptyStr, field: WholeDeclaration },
-    handler: DeclarationRef { module_path: "test.fixture.serve_seam_probe" as NonEmptyStr, decl_name: handler as NonEmptyStr, field: WholeDeclaration },
-    startup: Present { value: NativeIngressStartup { fold: DeclarationRef { module_path: "m" as NonEmptyStr, decl_name: "boot" as NonEmptyStr, field: WholeDeclaration }, bound: second(count: 7) } },
+fn w_program(handler: String) -> std.compiler_entry.NativeIngressProgram {
+  std.compiler_entry.NativeIngressProgram {
+    binding: std.decl_ref.DeclarationRef { module_path: "test.fixture.serve_seam_probe" as std.types.NonEmptyStr, decl_name: "ingress" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration },
+    handler: std.decl_ref.DeclarationRef { module_path: "test.fixture.serve_seam_probe" as std.types.NonEmptyStr, decl_name: handler as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration },
+    startup: Present { value: std.compiler_entry.NativeIngressStartup { fold: std.decl_ref.DeclarationRef { module_path: "m" as std.types.NonEmptyStr, decl_name: "boot" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration }, bound: std.measure.second(count: 7) } },
   }
 }
 
-fn w_text(name: String) -> HttpIngressDeclaredParameter { HttpIngressDeclaredParameter { name: name, shape: HttpIngressTextShape } }
+fn w_text(name: String) -> gunbc.http_ingress.HttpIngressDeclaredParameter { gunbc.http_ingress.HttpIngressDeclaredParameter { name: name, shape: gunbc.http_ingress.HttpIngressTextShape } }
 
-fn w_headers(name: String) -> HttpIngressDeclaredParameter { HttpIngressDeclaredParameter { name: name, shape: HttpIngressHeadersShape } }
+fn w_headers(name: String) -> gunbc.http_ingress.HttpIngressDeclaredParameter { gunbc.http_ingress.HttpIngressDeclaredParameter { name: name, shape: gunbc.http_ingress.HttpIngressHeadersShape } }
 
-fn w_native_start(listener: String, cpu: Int, wall: Int, program_handler: String, declared: List<HttpIngressDeclaredParameter>) -> String {
-  match http_ingress_native_contract(admission: http_ingress_binding(handler_module: "test.fixture.serve_seam_probe", handler: "serve_seam_probe", listener: listener, release_revision: w_revision, cpu_limit_ms: cpu, wall_limit_ms: wall), program: w_program(handler: program_handler), declared: declared) {
-    HttpIngressNativeListen { contract: c, listener: l, binding: _, facts: fs } => join([http_ingress_listener_text(listener: l), " deadline=", to_string(value: millisecond_count(m: c.request_deadline)), " startup=", to_string(value: second_count(s: c.startup_deadline)), " handler=", c.handler_identity, " facts=", join(fs |> map(f => http_ingress_fact_name(f: f)), ",")], "")
-    HttpIngressNativeRefused { reason: r } => concat("REFUSED: ", r)
+fn w_native_start(listener: String, cpu: Int, wall: Int, program_handler: String, declared: std.types.List<gunbc.http_ingress.HttpIngressDeclaredParameter>) -> String {
+  match gunbc.http_ingress.http_ingress_native_contract(admission: gunbc.http_ingress.http_ingress_binding(handler_module: "test.fixture.serve_seam_probe", handler: "serve_seam_probe", listener: listener, release_revision: w_revision, cpu_limit_ms: cpu, wall_limit_ms: wall), program: w_program(handler: program_handler), declared: declared) {
+    gunbc.http_ingress.HttpIngressNativeListen { contract: c, listener: l, binding: _, facts: fs } => join([gunbc.http_ingress.http_ingress_listener_text(listener: l), " deadline=", to_string(value: std.measure.millisecond_count(m: c.request_deadline)), " startup=", to_string(value: std.measure.second_count(s: c.startup_deadline)), " handler=", c.handler_identity, " facts=", join(fs |> map(f => gunbc.http_ingress.http_ingress_fact_name(f: f)), ",")], "")
+    gunbc.http_ingress.HttpIngressNativeRefused { reason: r } => concat("REFUSED: ", r)
   }
 }
 
@@ -341,29 +317,29 @@ test fn the_native_start_refuses_an_unattested_peer_an_unknown_fact_and_a_shape_
     == "REFUSED: handler parameter `path` is declared as the request's header list, but the request fact it names is text"
 }
 
-fn w_direct_start(listener: HttpIngressListener) -> String {
+fn w_direct_start(listener: gunbc.http_ingress.HttpIngressListener) -> String {
   match w_bound(listener: "tcp:127.0.0.1:0") {
     Absent => "<no binding>"
     Present { value: b } =>
-      match http_ingress_native_contract(
-        admission: HttpIngressBound { binding: HttpIngressBinding {
+      match gunbc.http_ingress.http_ingress_native_contract(
+        admission: (gunbc.http_ingress.HttpIngressBound { binding: (gunbc.http_ingress.HttpIngressBinding {
           handler: b.handler, listener: listener, release_revision: b.release_revision, head_limit: b.head_limit,
           body_limit: b.body_limit, read_timeout: b.read_timeout, cpu_limit: b.cpu_limit, wall_limit: b.wall_limit,
           answered_before_evaluation: b.answered_before_evaluation,
           probe_instance_root: b.probe_instance_root,
-        } },
+        }) }),
         program: w_program(handler: "serve_seam_probe"), declared: [w_text(name: "path")]) {
-        HttpIngressNativeListen { contract: _, listener: l, binding: _, facts: _ } => concat("LISTEN ", http_ingress_listener_text(listener: l))
-        HttpIngressNativeRefused { reason: r } => concat("REFUSED: ", r)
+        gunbc.http_ingress.HttpIngressNativeListen { contract: _, listener: l, binding: _, facts: _ } => concat("LISTEN ", gunbc.http_ingress.http_ingress_listener_text(listener: l))
+        gunbc.http_ingress.HttpIngressNativeRefused { reason: r } => concat("REFUSED: ", r)
       }
   }
 }
 
 test fn a_directly_built_listener_no_socket_can_carry_refuses_before_binding() -> Bool {
-  w_direct_start(listener: HttpIngressTcp { host: "127.0.0.1", port: 65536 }) == "REFUSED: listener port out of range: 65536"
-    && w_direct_start(listener: HttpIngressTcp { host: "127.0.0.1", port: -1 }) == "REFUSED: listener port out of range: -1"
-    && w_direct_start(listener: HttpIngressUnixSocket { path: "/run/x.sock" as NonEmptyStr, mode: -1 }) == "REFUSED: listener socket mode out of range: -1"
-    && w_direct_start(listener: HttpIngressUnixSocket { path: "/run/x.sock" as NonEmptyStr, mode: 4096 }) == "REFUSED: listener socket mode out of range: 4096"
-    && w_direct_start(listener: HttpIngressTcp { host: "127.0.0.1", port: 65535 }) == "LISTEN tcp:127.0.0.1:65535"
-    && w_direct_start(listener: HttpIngressUnixSocket { path: "/run/x.sock" as NonEmptyStr, mode: 4095 }) == "LISTEN unix:/run/x.sock"
+  w_direct_start(listener: gunbc.http_ingress.HttpIngressTcp { host: "127.0.0.1", port: 65536 }) == "REFUSED: listener port out of range: 65536"
+    && w_direct_start(listener: gunbc.http_ingress.HttpIngressTcp { host: "127.0.0.1", port: -1 }) == "REFUSED: listener port out of range: -1"
+    && w_direct_start(listener: gunbc.http_ingress.HttpIngressUnixSocket { path: "/run/x.sock" as std.types.NonEmptyStr, mode: -1 }) == "REFUSED: listener socket mode out of range: -1"
+    && w_direct_start(listener: gunbc.http_ingress.HttpIngressUnixSocket { path: "/run/x.sock" as std.types.NonEmptyStr, mode: 4096 }) == "REFUSED: listener socket mode out of range: 4096"
+    && w_direct_start(listener: gunbc.http_ingress.HttpIngressTcp { host: "127.0.0.1", port: 65535 }) == "LISTEN tcp:127.0.0.1:65535"
+    && w_direct_start(listener: gunbc.http_ingress.HttpIngressUnixSocket { path: "/run/x.sock" as std.types.NonEmptyStr, mode: 4095 }) == "LISTEN unix:/run/x.sock"
 }

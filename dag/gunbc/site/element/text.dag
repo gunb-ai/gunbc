@@ -1,19 +1,5 @@
 module gunbc.site.element.text
 
-import std.types { List, String }
-import extdeps.google.issue_tracker {
-  IssueTrackerMeasuredText,
-  IssueTrackerMeasuredInk, IssueTrackerInkText, IssueTrackerInkMuted, IssueTrackerInkAction, IssueTrackerInkCode,
-  IssueTrackerMeasuredCase, IssueTrackerCaseAuthored, IssueTrackerCaseUppercase,
-  issue_tracker_measured_type_scale,
-}
-import gunbc.design.material { CssDecl, decl }
-import gunbc.design.scale { scale_var }
-import gunbc.site.element.tokens {
-  face_var, text_size_token, text_leading_token, text_tracking_token, text_tracks, raw_var,
-}
-import gunbc.site.element.palette { palette_var, palette_action_ink_var, SlotText, SlotTextDim, SlotCodeInk }
-import extdeps.languages.css.properties { Color, FontFamily, FontSize, FontWeight, LetterSpacing, LineHeight, TextTransform }
 
 type ElementText
   = ElementBody
@@ -26,7 +12,7 @@ type ElementText
   | ElementIdentifier
   | ElementCode
 
-data element_text_roles: List<ElementText> = [
+data element_text_roles: std.types.List<ElementText> = [
   ElementBody, ElementLabel, ElementCardLabel, ElementSectionHeading, ElementControl,
   ElementTitle, ElementProseHeading, ElementIdentifier, ElementCode,
 ]
@@ -45,52 +31,52 @@ fn element_text_name(role: ElementText) -> String {
   }
 }
 
-fn element_text_measure(role: ElementText) -> IssueTrackerMeasuredText {
+fn element_text_measure(role: ElementText) -> extdeps.google.issue_tracker.IssueTrackerMeasuredText {
   match role {
-    ElementBody => issue_tracker_measured_type_scale.body
-    ElementLabel => issue_tracker_measured_type_scale.field_label
-    ElementCardLabel => issue_tracker_measured_type_scale.card_label
-    ElementSectionHeading => issue_tracker_measured_type_scale.section_heading
-    ElementControl => issue_tracker_measured_type_scale.control
-    ElementTitle => issue_tracker_measured_type_scale.title
-    ElementProseHeading => issue_tracker_measured_type_scale.markdown_heading
-    ElementIdentifier => issue_tracker_measured_type_scale.chip
-    ElementCode => issue_tracker_measured_type_scale.inline_code
+    ElementBody => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.body
+    ElementLabel => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.field_label
+    ElementCardLabel => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.card_label
+    ElementSectionHeading => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.section_heading
+    ElementControl => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.control
+    ElementTitle => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.title
+    ElementProseHeading => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.markdown_heading
+    ElementIdentifier => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.chip
+    ElementCode => extdeps.google.issue_tracker.issue_tracker_measured_type_scale.inline_code
   }
 }
 
-fn measured_ink_var(ink: IssueTrackerMeasuredInk) -> String {
+fn measured_ink_var(ink: extdeps.google.issue_tracker.IssueTrackerMeasuredInk) -> String {
   match ink {
-    IssueTrackerInkText => palette_var(slot: SlotText)
-    IssueTrackerInkMuted => palette_var(slot: SlotTextDim)
-    IssueTrackerInkAction => palette_action_ink_var()
-    IssueTrackerInkCode => palette_var(slot: SlotCodeInk)
+    extdeps.google.issue_tracker.IssueTrackerInkText => gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotText)
+    extdeps.google.issue_tracker.IssueTrackerInkMuted => gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)
+    extdeps.google.issue_tracker.IssueTrackerInkAction => gunbc.site.element.palette.palette_action_ink_var()
+    extdeps.google.issue_tracker.IssueTrackerInkCode => gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotCodeInk)
   }
 }
 
-fn measured_case_value(c: IssueTrackerMeasuredCase) -> String {
+fn measured_case_value(c: extdeps.google.issue_tracker.IssueTrackerMeasuredCase) -> String {
   match c {
-    IssueTrackerCaseAuthored => "none"
-    IssueTrackerCaseUppercase => "uppercase"
+    extdeps.google.issue_tracker.IssueTrackerCaseAuthored => "none"
+    extdeps.google.issue_tracker.IssueTrackerCaseUppercase => "uppercase"
   }
 }
 
-fn measured_text_decls(m: IssueTrackerMeasuredText) -> List<CssDecl> {
+fn measured_text_decls(m: extdeps.google.issue_tracker.IssueTrackerMeasuredText) -> std.types.List<gunbc.design.material.CssDecl> {
   [
-    decl(prop: FontFamily, value: face_var(face: m.face)),
-    decl(prop: FontSize, value: scale_var(t: text_size_token(m: m))),
-    decl(prop: LineHeight, value: scale_var(t: text_leading_token(m: m))),
-    decl(prop: FontWeight, value: to_string(m.weight)),
-    decl(prop: Color, value: measured_ink_var(ink: m.ink)),
-    decl(prop: TextTransform, value: measured_case_value(c: m.letter_case)),
-    decl(prop: LetterSpacing, value: if text_tracks(m: m) { raw_var(t: text_tracking_token(m: m)) } else { "normal" }),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontFamily, value: gunbc.site.element.tokens.face_var(face: m.face)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontSize, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.text_size_token(m: m))),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.LineHeight, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.text_leading_token(m: m))),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontWeight, value: to_string(m.weight)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: measured_ink_var(ink: m.ink)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextTransform, value: measured_case_value(c: m.letter_case)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.LetterSpacing, value: if gunbc.site.element.tokens.text_tracks(m: m) { gunbc.site.element.tokens.raw_var(t: gunbc.site.element.tokens.text_tracking_token(m: m)) } else { "normal" }),
   ]
 }
 
-fn element_text_decls(role: ElementText) -> List<CssDecl> {
+fn element_text_decls(role: ElementText) -> std.types.List<gunbc.design.material.CssDecl> {
   measured_text_decls(m: element_text_measure(role: role))
 }
 
-fn element_control_small_size_decls() -> List<CssDecl> {
-  [decl(prop: FontSize, value: scale_var(t: text_size_token(m: issue_tracker_measured_type_scale.control_small)))]
+fn element_control_small_size_decls() -> std.types.List<gunbc.design.material.CssDecl> {
+  [gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontSize, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.text_size_token(m: extdeps.google.issue_tracker.issue_tracker_measured_type_scale.control_small)))]
 }

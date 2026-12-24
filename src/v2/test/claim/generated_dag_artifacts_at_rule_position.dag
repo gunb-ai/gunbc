@@ -1,69 +1,41 @@
 module v2.test.claim.generated_dag_artifacts_at_rule_position
 
-import std.types { Bool, List }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
-import std.algebra { length, list_map }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.compiler.source_authority {
-  LayoutFileHeader,
-  LayoutHolds,
-  LayoutRefused,
-  layout_check,
-  module_namespace
-}
-import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderRefused, module_header_read }
-import v2.test.claim.source_layout_lookup { header_reader }
-import v2.cli.repository_layout { repository_module_file_of_path, repository_storage_layout }
-import gunbc.generated_artifact { GeneratedArtifact, Stage0CrateLayoutGeneratedDagArtifact, artifact_path }
-import gunbc.generated_artifact_registry { generated_artifact_registry }
-import gunbc.generated_artifact_assessment {
-  GeneratedArtifactCommittedAbsent,
-  GeneratedArtifactObservation,
-  GeneratedArtifactObservationRefused,
-  GeneratedArtifactObserved
-}
-import gunbc.generated_artifact_observation {
-  distinct_artifact_directories,
-  observe_directory_listings,
-  observe_generated_artifact_with
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn registered_namespace_rows(declared: ModuleHeaderRead) -> List<String> {
+fn registered_namespace_rows(declared: v2.compiler.module_header.ModuleHeaderRead) -> std.types.List<String> {
   match declared {
-    ModuleHeaderDeclared { module: name } => [module_namespace(name: name)]
-    ModuleHeaderAbsent => []
-    ModuleHeaderRefused { cause: _ } => []
+    v2.compiler.module_header.ModuleHeaderDeclared { module: name } => [v2.compiler.source_authority.module_namespace(name: name)]
+    v2.compiler.module_header.ModuleHeaderAbsent => []
+    v2.compiler.module_header.ModuleHeaderRefused { cause: _ } => []
   }
 }
 
 fn registered_position_cause(path: String, content: String) -> String {
-  match repository_module_file_of_path(path: path) {
-    Absent => concat(path, ": the registered path lies under no governed tree")
-    Present { value: file } => {
-      let declared = module_header_read(reader: header_reader(), file: path, content: content)
-      match layout_check(
-        layout: repository_storage_layout(),
+  match v2.cli.repository_layout.repository_module_file_of_path(path: path) {
+    std.optional.Absent => concat(path, ": the registered path lies under no governed tree")
+    std.optional.Present { value: file } => {
+      let declared = v2.compiler.module_header.module_header_read(reader: v2.test.claim.source_layout_lookup.header_reader(), file: path, content: content)
+      match v2.compiler.source_authority.layout_check(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
         namespaces: registered_namespace_rows(declared: declared),
-        headers: [LayoutFileHeader { file: file, declared: declared }]
+        headers: [(v2.compiler.source_authority.LayoutFileHeader { file: file, declared: declared })]
       ) {
-        LayoutHolds => ""
-        LayoutRefused { refusals: _ } =>
+        v2.compiler.source_authority.LayoutHolds => ""
+        v2.compiler.source_authority.LayoutRefused { refusals: _ } =>
           concat(path, ": the committed module line is not the rule position of the registered path")
       }
     }
   }
 }
 
-fn registered_observation_cause(o: GeneratedArtifactObservation) -> String {
+fn registered_observation_cause(o: gunbc.generated_artifact_assessment.GeneratedArtifactObservation) -> String {
   match o {
-    GeneratedArtifactCommittedAbsent { artifact: _, path: path, detail: detail } =>
+    gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent { artifact: _, path: path, detail: detail } =>
       concat(path, ": the registered artifact is not in the tree: ", detail)
-    GeneratedArtifactObservationRefused { artifact: _, path: path, cause: cause } =>
+    gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: _, path: path, cause: cause } =>
       concat(path, ": the registered artifact could not be observed: ", cause)
-    GeneratedArtifactObserved { artifact: _, path: path, generated_content: generated, committed_content: committed, extra_validation: _ } =>
+    gunbc.generated_artifact_assessment.GeneratedArtifactObserved { artifact: _, path: path, generated_content: generated, committed_content: committed, extra_validation: _ } =>
       if generated != committed {
         concat(path, ": the committed file is not what its producer emits; it is generated, so regenerate it and never edit it")
       } else {
@@ -72,18 +44,18 @@ fn registered_observation_cause(o: GeneratedArtifactObservation) -> String {
   }
 }
 
-fn registered_dag_artifacts() -> List<GeneratedArtifact> {
-  generated_artifact_registry |> filter(fn(a) { artifact_path(a: a).ends_with(suffix: ".dag") })
+fn registered_dag_artifacts() -> std.types.List<gunbc.generated_artifact.GeneratedArtifact> {
+  gunbc.generated_artifact_registry.generated_artifact_registry |> filter(fn(a) { gunbc.generated_artifact.artifact_path(a: a).ends_with(suffix: ".dag") })
 }
 
-fn registered_dag_artifact_observations() -> List<GeneratedArtifactObservation> {
+fn registered_dag_artifact_observations() -> std.types.List<gunbc.generated_artifact_assessment.GeneratedArtifactObservation> {
   let artifacts = registered_dag_artifacts()
-  let rows = observe_directory_listings(directories: distinct_artifact_directories(artifacts: artifacts))
-  list_map(xs: artifacts, f: fn(a) { observe_generated_artifact_with(a: a, rows: rows) })
+  let rows = gunbc.generated_artifact_observation.observe_directory_listings(directories: gunbc.generated_artifact_observation.distinct_artifact_directories(artifacts: artifacts))
+  std.algebra.list_map(xs: artifacts, f: fn(a) { gunbc.generated_artifact_observation.observe_generated_artifact_with(a: a, rows: rows) })
 }
 
-fn registered_dag_artifact_causes() -> List<String> {
-  list_map(xs: registered_dag_artifact_observations(), f: fn(o) { registered_observation_cause(o: o) }) |> filter(fn(cause) { cause != "" })
+fn registered_dag_artifact_causes() -> std.types.List<String> {
+  std.algebra.list_map(xs: registered_dag_artifact_observations(), f: fn(o) { registered_observation_cause(o: o) }) |> filter(fn(cause) { cause != "" })
 }
 
 test fn a_producer_declaring_the_registered_dag_module_holds() -> Bool {
@@ -110,8 +82,8 @@ test fn a_v2_module_registered_under_the_dag_tree_is_refused() -> Bool {
   registered_position_cause(path: "dag/v2/std/text.dag", content: "module v2.std.text\n") != ""
 }
 
-data observed_at_position: GeneratedArtifactObservation = GeneratedArtifactObserved {
-  artifact: Stage0CrateLayoutGeneratedDagArtifact,
+data observed_at_position: gunbc.generated_artifact_assessment.GeneratedArtifactObservation = gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
+  artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact,
   path: "dag/a/b/c.dag",
   generated_content: "module a.b.c\n",
   committed_content: "module a.b.c\n",
@@ -124,21 +96,21 @@ test fn an_observed_registered_artifact_that_is_unedited_and_positioned_holds() 
 
 test fn an_absent_registered_artifact_is_refused() -> Bool {
   registered_observation_cause(
-    o: GeneratedArtifactCommittedAbsent { artifact: Stage0CrateLayoutGeneratedDagArtifact, path: "dag/a/b/c.dag", detail: "the listing does not name it" }
+    o: gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent { artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact, path: "dag/a/b/c.dag", detail: "the listing does not name it" }
   ) != ""
 }
 
 test fn an_unobserved_registered_artifact_is_refused() -> Bool {
   registered_observation_cause(
-    o: GeneratedArtifactObservationRefused { artifact: Stage0CrateLayoutGeneratedDagArtifact, path: "dag/a/b/c.dag", cause: "the listing was refused" }
+    o: gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact, path: "dag/a/b/c.dag", cause: "the listing was refused" }
   ) != ""
 }
 
 test fn a_hand_edited_registered_artifact_is_refused_by_equality_alone() -> Bool {
   registered_position_cause(path: "dag/a/b/c.dag", content: "module a.b.c\n// hand edit\n") == ""
     && registered_observation_cause(
-      o: GeneratedArtifactObserved {
-        artifact: Stage0CrateLayoutGeneratedDagArtifact,
+      o: gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
+        artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact,
         path: "dag/a/b/c.dag",
         generated_content: "module a.b.c\n",
         committed_content: "module a.b.c\n// hand edit\n",
@@ -149,8 +121,8 @@ test fn a_hand_edited_registered_artifact_is_refused_by_equality_alone() -> Bool
 
 test fn an_unedited_registered_artifact_at_another_position_is_refused() -> Bool {
   registered_observation_cause(
-    o: GeneratedArtifactObserved {
-      artifact: Stage0CrateLayoutGeneratedDagArtifact,
+    o: gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
+      artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact,
       path: "dag/a/b/c.dag",
       generated_content: "module a.b.zzz\n",
       committed_content: "module a.b.zzz\n",
@@ -160,7 +132,7 @@ test fn an_unedited_registered_artifact_at_another_position_is_refused() -> Bool
 }
 
 test fn the_registry_registers_dag_artifacts() -> Bool {
-  length(xs: registered_dag_artifacts()) > 0
+  std.algebra.length(xs: registered_dag_artifacts()) > 0
 }
 
 test fn every_registered_dag_artifact_is_committed_unedited_and_at_its_rule_position() -> Bool {

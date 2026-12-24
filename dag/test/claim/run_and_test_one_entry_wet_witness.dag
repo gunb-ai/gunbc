@@ -1,16 +1,7 @@
 module test.claim.run_and_test_one_entry_wet_witness
 
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.rust.cargo { cargo_default_release_dir }
-import std.algebra { fold_list, string_contains }
-import std.host_text { string_split_on }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.shell_stream_capture { Complete }
-import std.types { Bool, Int, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data one_entry_fixture_entry: String = "dag/test/claim/run_and_test_one_entry_fixture.dag"
 
@@ -38,11 +29,11 @@ data claim_did_not_hold_marker: String = "DID-NOT-HOLD"
 
 data claim_unobserved_marker: String = "UNOBSERVED"
 
-fn seed_bin_path() -> FilePath {
+fn seed_bin_path() -> std.types.FilePath {
   concat(
-    cargo_default_release_dir(build_root: git.Inspect.Toplevel().path as String),
+    extdeps.rust.cargo.cargo_default_release_dir(build_root: extdeps.git.inspect.git.Inspect.Toplevel().path as String),
     "/gunbc"
-  ) as FilePath
+  ) as std.types.FilePath
 }
 
 fn value_bearing_refusal_marker(expected: String) -> String {
@@ -53,18 +44,18 @@ fn value_bearing_refusal_marker(expected: String) -> String {
 }
 
 fn count_lines_containing(text: String, marker: String) -> Int {
-  fold_list(
-    xs: string_split_on(s: text, delimiter: "\n"),
+  std.algebra.fold_list(
+    xs: std.host_text.string_split_on(s: text, delimiter: "\n"),
     empty: 0,
     cons: fn(acc, line) {
-      if string_contains(s: line, pattern: marker) { acc + 1 } else { acc }
+      if std.algebra.string_contains(s: line, pattern: marker) { acc + 1 } else { acc }
     }
   )
 }
 
 test fn the_run_verb_reports_the_value_of_the_named_function() -> Bool {
-  let root = git.Inspect.Toplevel().path
-  let run_side = gunbc.WitnessBin.Run(
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let run_side = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: seed_bin_path(),
     args: [
@@ -74,20 +65,20 @@ test fn the_run_verb_reports_the_value_of_the_named_function() -> Bool {
       "--source-root", "dag",
       "--source-root", "src/v2"
     ],
-    stderr_capture: Complete
+    stderr_capture: std.shell_stream_capture.Complete
   )
   run_side.exit_code == 2
-    && string_contains(s: run_side.stderr, pattern: run_not_process_exit_marker)
-    && string_contains(
+    && std.algebra.string_contains(s: run_side.stderr, pattern: run_not_process_exit_marker)
+    && std.algebra.string_contains(
       s: run_side.stderr,
       pattern: value_bearing_refusal_marker(expected: one_entry_probe_expected)
     )
-    && string_contains(s: run_side.stderr, pattern: one_entry_probe_function)
+    && std.algebra.string_contains(s: run_side.stderr, pattern: one_entry_probe_function)
 }
 
 test fn the_claim_route_holds_the_named_function_of_the_fixture() -> Bool {
-  let root = git.Inspect.Toplevel().path
-  let claim_side = gunbc.WitnessBin.Run(
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let claim_side = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: seed_bin_path(),
     args: [
@@ -98,19 +89,19 @@ test fn the_claim_route_holds_the_named_function_of_the_fixture() -> Bool {
       "--source-root", "src/v2",
       one_entry_claim_label
     ],
-    stderr_capture: Complete
+    stderr_capture: std.shell_stream_capture.Complete
   )
   claim_side.exit_code == 0
-    && string_contains(s: claim_side.stdout, pattern: one_entry_claim_label)
+    && std.algebra.string_contains(s: claim_side.stdout, pattern: one_entry_claim_label)
     && count_lines_containing(text: claim_side.stdout, marker: claim_held_marker) == 1
     && count_lines_containing(text: claim_side.stdout, marker: claim_did_not_hold_marker) == 0
     && count_lines_containing(text: claim_side.stdout, marker: claim_unobserved_marker) == 0
 }
 
 test fn the_run_verb_serves_the_named_function_it_was_given_and_not_a_fixed_answer() -> Bool {
-  let root = git.Inspect.Toplevel().path
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
   let bin = seed_bin_path()
-  let doubled_side = gunbc.WitnessBin.Run(
+  let doubled_side = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: bin,
     args: [
@@ -120,9 +111,9 @@ test fn the_run_verb_serves_the_named_function_it_was_given_and_not_a_fixed_answ
       "--source-root", "dag",
       "--source-root", "src/v2"
     ],
-    stderr_capture: Complete
+    stderr_capture: std.shell_stream_capture.Complete
   )
-  let probe_side = gunbc.WitnessBin.Run(
+  let probe_side = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: bin,
     args: [
@@ -132,29 +123,29 @@ test fn the_run_verb_serves_the_named_function_it_was_given_and_not_a_fixed_answ
       "--source-root", "dag",
       "--source-root", "src/v2"
     ],
-    stderr_capture: Complete
+    stderr_capture: std.shell_stream_capture.Complete
   )
   doubled_side.exit_code == 2 &&
     probe_side.exit_code == 2 &&
-    string_contains(
+    std.algebra.string_contains(
       s: doubled_side.stderr,
       pattern: value_bearing_refusal_marker(expected: probe_doubled_expected)
     ) &&
-    !string_contains(
+    !std.algebra.string_contains(
       s: doubled_side.stderr,
       pattern: value_bearing_refusal_marker(expected: one_entry_probe_expected)
     ) &&
-    string_contains(
+    std.algebra.string_contains(
       s: probe_side.stderr,
       pattern: value_bearing_refusal_marker(expected: one_entry_probe_expected)
     ) &&
-    string_contains(s: doubled_side.stderr, pattern: probe_doubled_function) &&
-    string_contains(s: probe_side.stderr, pattern: one_entry_probe_function)
+    std.algebra.string_contains(s: doubled_side.stderr, pattern: probe_doubled_function) &&
+    std.algebra.string_contains(s: probe_side.stderr, pattern: one_entry_probe_function)
 }
 
 test fn the_entry_grain_route_holds_every_named_function_of_the_fixture() -> Bool {
-  let root = git.Inspect.Toplevel().path
-  let entry_grain = gunbc.WitnessBin.Run(
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let entry_grain = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: root,
     bin_path: seed_bin_path(),
     args: [
@@ -165,11 +156,11 @@ test fn the_entry_grain_route_holds_every_named_function_of_the_fixture() -> Boo
       "--source-root", "src/v2",
       concat(one_entry_fixture_label, ":all")
     ],
-    stderr_capture: Complete
+    stderr_capture: std.shell_stream_capture.Complete
   )
   entry_grain.exit_code == 0 &&
-    string_contains(s: entry_grain.stdout, pattern: one_entry_claim_label) &&
-    string_contains(s: entry_grain.stdout, pattern: one_entry_other_claim_label) &&
+    std.algebra.string_contains(s: entry_grain.stdout, pattern: one_entry_claim_label) &&
+    std.algebra.string_contains(s: entry_grain.stdout, pattern: one_entry_other_claim_label) &&
     count_lines_containing(text: entry_grain.stdout, marker: claim_held_marker) == 2 &&
     count_lines_containing(text: entry_grain.stdout, marker: claim_did_not_hold_marker) == 0 &&
     count_lines_containing(text: entry_grain.stdout, marker: claim_unobserved_marker) == 0

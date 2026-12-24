@@ -1,21 +1,15 @@
 module test.claim.bare_service_derived_demand_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data bsd_service_source: String = "module bsd_probe\n\nservice BsdStore \{\n  operation Ping \{\n    input \{ arg: String \}\n    output \{ exit_code: Int from \"exit_code\" \}\n    readonly\n    transport shell \{ argv: [\"true\", arg] \}\n    exit \{ 0 => Unit  nonzero => Unit }\n    mock_response \{ 0 => \{ exit_code: 0 } \"hermetic\" }\n  }\n}\n\nfn bsd_calls_the_service() -> Int \{\n  BsdStore.Ping(arg: \"x\").exit_code\n}\n\nfn bsd_does_not_call_it(x: Int) -> Int \{\n  x\n}\n"
 
 data bsd_same_spelled_local_source: String = "module bsd_local_probe\n\nservice BsdStore \{\n  operation Ping \{\n    input \{ arg: String \}\n    output \{ exit_code: Int from \"exit_code\" \}\n    readonly\n    transport shell \{ argv: [\"true\", arg] \}\n    exit \{ 0 => Unit  nonzero => Unit }\n    mock_response \{ 0 => \{ exit_code: 0 } \"hermetic\" }\n  }\n}\n\nfn bsd_keeps_the_local(BsdStore: Int) -> Int \{\n  BsdStore\n}\n"
 
-test data a_bare_service_call_is_in_derived_demand: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(bsd_service_source)), "src/bsd_probe.rs", ["async fn bsd_calls_the_service"], ["unrealized host seam"])
+test data a_bare_service_call_is_in_derived_demand: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bsd_service_source)), "src/bsd_probe.rs", ["async fn bsd_calls_the_service"], ["unrealized host seam"])
 
-test data a_function_that_does_not_call_the_service_stays_pure: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(bsd_service_source)), "src/bsd_probe.rs", ["fn bsd_does_not_call_it"], ["async fn bsd_does_not_call_it"])
+test data a_function_that_does_not_call_the_service_stays_pure: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bsd_service_source)), "src/bsd_probe.rs", ["fn bsd_does_not_call_it"], ["async fn bsd_does_not_call_it"])
 
-test data a_same_spelled_local_is_not_a_service: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(bsd_same_spelled_local_source)), "src/bsd_local_probe.rs", ["fn bsd_keeps_the_local"], ["async fn bsd_keeps_the_local"])
+test data a_same_spelled_local_is_not_a_service: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bsd_same_spelled_local_source)), "src/bsd_local_probe.rs", ["fn bsd_keeps_the_local"], ["async fn bsd_keeps_the_local"])

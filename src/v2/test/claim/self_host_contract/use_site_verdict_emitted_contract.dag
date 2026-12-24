@@ -1,29 +1,23 @@
 module v2.test.claim.self_host_contract.use_site_verdict_emitted_contract
 
-import v2.compiler.use_site_verdict {
-  UseSiteVerdict, MoveWhole, MoveField, Borrow, CloneShared, Unclassified,
-  UseSiteVerdictLookup, VerdictFound, VerdictAbsent, VerdictAmbiguous,
-  attach_use_site_verdict, use_site_verdict_lookup
-}
-import v2.std.node { Node, ComputationNode, Value, node_synthetic }
 
-fn uvc_bare_node() -> Node {
-  node_synthetic(kind: ComputationNode { behavior: Value }, children: [])
+fn uvc_bare_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [])
 }
 
-fn uvc_round_trips(v: UseSiteVerdict) -> Bool {
-  match use_site_verdict_lookup(node: attach_use_site_verdict(node: uvc_bare_node(), verdict: v)) {
-    VerdictFound { verdict: found } => found == v
-    VerdictAbsent => false
-    VerdictAmbiguous => false
+fn uvc_round_trips(v: v2.compiler.use_site_verdict.UseSiteVerdict) -> Bool {
+  match v2.compiler.use_site_verdict.use_site_verdict_lookup(node: v2.compiler.use_site_verdict.attach_use_site_verdict(node: uvc_bare_node(), verdict: v)) {
+    v2.compiler.use_site_verdict.VerdictFound { verdict: found } => found == v
+    v2.compiler.use_site_verdict.VerdictAbsent => false
+    v2.compiler.use_site_verdict.VerdictAmbiguous => false
   }
 }
 
-fn uvc_doubly_attached() -> UseSiteVerdictLookup {
-  use_site_verdict_lookup(
-    node: attach_use_site_verdict(
-      node: attach_use_site_verdict(node: uvc_bare_node(), verdict: Borrow),
-      verdict: MoveWhole
+fn uvc_doubly_attached() -> v2.compiler.use_site_verdict.UseSiteVerdictLookup {
+  v2.compiler.use_site_verdict.use_site_verdict_lookup(
+    node: v2.compiler.use_site_verdict.attach_use_site_verdict(
+      node: v2.compiler.use_site_verdict.attach_use_site_verdict(node: uvc_bare_node(), verdict: v2.compiler.use_site_verdict.Borrow),
+      verdict: v2.compiler.use_site_verdict.MoveWhole
     )
   )
 }
@@ -31,18 +25,18 @@ fn uvc_doubly_attached() -> UseSiteVerdictLookup {
 fn use_site_verdict_emitted_contract_holds(inject_fault: Bool) -> Bool {
   if inject_fault {
     match uvc_doubly_attached() {
-      VerdictFound { verdict: _ } => true
-      VerdictAbsent => false
-      VerdictAmbiguous => false
+      v2.compiler.use_site_verdict.VerdictFound { verdict: _ } => true
+      v2.compiler.use_site_verdict.VerdictAbsent => false
+      v2.compiler.use_site_verdict.VerdictAmbiguous => false
     }
   } else {
-    uvc_round_trips(v: MoveWhole)
-      && uvc_round_trips(v: Borrow)
-      && uvc_round_trips(v: CloneShared)
-      && uvc_round_trips(v: Unclassified)
-      && uvc_round_trips(v: MoveField { field: ^seen })
-      && use_site_verdict_lookup(node: uvc_bare_node()) == VerdictAbsent
-      && uvc_doubly_attached() == VerdictAmbiguous
+    uvc_round_trips(v: v2.compiler.use_site_verdict.MoveWhole)
+      && uvc_round_trips(v: v2.compiler.use_site_verdict.Borrow)
+      && uvc_round_trips(v: v2.compiler.use_site_verdict.CloneShared)
+      && uvc_round_trips(v: v2.compiler.use_site_verdict.Unclassified)
+      && uvc_round_trips(v: v2.compiler.use_site_verdict.MoveField { field: ^seen })
+      && v2.compiler.use_site_verdict.use_site_verdict_lookup(node: uvc_bare_node()) == v2.compiler.use_site_verdict.VerdictAbsent
+      && uvc_doubly_attached() == v2.compiler.use_site_verdict.VerdictAmbiguous
   }
 }
 

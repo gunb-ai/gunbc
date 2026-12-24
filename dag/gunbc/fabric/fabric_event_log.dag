@@ -1,54 +1,20 @@
 module gunbc.fabric.fabric_event_log
 
-import gunbc.fabric.fabric_storage_binding { fabric_storage_binding_for, fabric_storage_placement }
 
-import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
-import std.nat { Nat, nat_range_inclusive }
-import std.measure { Count, One, Measure }
-import product.host_identity { HostIdentity }
-import std.fabric_storage {
-  FabricObject, FabricObjectRef, fabric_object_ref_wire, fabric_object_ref_of_wire,
-  FabricHeadAbsent, FabricHeadAt, ExpectHeadAbsent, ExpectHeadAt, FabricHeadExpectation,
-  FabricStorageFault, fabric_storage_fault_wire,
-  FabricHeadObserved, FabricHeadReadRefused,
-  FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused, FabricStoredObject,
-}
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, fabric_storage_head, fabric_storage_append, fabric_storage_closure }
-import product.capacity.pool { Pool, PoolReading, PoolRead, PoolReadingRefused, pool_reading_at, PoolOutcome, PoolAdvanced, PoolRefused, pool_release, pool_refusal_wire }
-import product.capacity.event_chain {
-  PartitionId, EventId, ChainEvent, ChainEnvelope, HeadExpectation, HeadAbsent, HeadAt, head_expectation_eq,
-  event_parent_expectation, AppendDecision, AppendAdmitted, AppendStale, ChainWalk, ChainWalked, ChainIncomplete, ChainBudgetExhausted, chain_from_head, chain_from_head_over_base,
-  EventDecode, EventDecoded, EventUndecodable,
-}
-import product.capacity.pool_events {
-  PoolEvent, pool_event_wire_text, pool_event_decode,
-  PoolFold, PoolFolded, PoolFoldRefused, pool_fold, SeatRequest, SeatProposal, SeatProposed, SeatRefused, propose_acquire, grant_from_admission,
-  PoolReleased, pool_apply_payload,
-  PoolCheckpoint, pool_fold_over, pool_checkpoint_of, PoolCheckpointProposed, PoolCheckpointInadmissible, pool_checkpoint_wire_text,
-  PoolChainObject, PoolChainEvent, PoolChainCheckpoint, PoolChainUndecodable, pool_chain_object_decode,
-}
-import std.resource_release_law { release_law_wire }
-import product.capacity.lease { LeasePolicy, LeaseGrant }
-import product.capacity.redemption {
-  RedemptionEvent, RedemptionState, RedemptionRefusal, RedemptionProposal, RedemptionProposed, RedemptionRefused,
-  redemption_partition_of, redemption_event_wire_text, redemption_event_decode, redemption_state_of,
-  propose_redemption, propose_use_end, redemption_refusal_wire,
-}
 
 type EventLogRefusal
-  = EventLogStoreFault { fault: FabricStorageFault }
+  = EventLogStoreFault { fault: std.fabric_storage.FabricStorageFault }
   | EventLogParentMismatch
-  | EventLogEventUndecodable { id: EventId, reason: String }
-  | EventLogIdUnreadable { id: EventId }
+  | EventLogEventUndecodable { id: product.capacity.event_chain.EventId, reason: String }
+  | EventLogIdUnreadable { id: product.capacity.event_chain.EventId }
   | EventLogEventEmpty
-  | EventLogCheckpointLinked { id: EventId }
+  | EventLogCheckpointLinked { id: product.capacity.event_chain.EventId }
   | EventLogCheckpointRepeated { count: Int }
-  | EventLogCheckpointForeign { id: EventId, partition: PartitionId }
+  | EventLogCheckpointForeign { id: product.capacity.event_chain.EventId, partition: product.capacity.event_chain.PartitionId }
 
 fn event_log_refusal_wire(cause: EventLogRefusal) -> String {
   match cause {
-    EventLogStoreFault { fault: f } => fabric_storage_fault_wire(fault: f)
+    EventLogStoreFault { fault: f } => std.fabric_storage.fabric_storage_fault_wire(fault: f)
     EventLogParentMismatch => "the event's parent is not the head the append expects"
     EventLogEventUndecodable { id: i, reason: why } => join(["event ", i as String, " undecodable: ", why], "")
     EventLogIdUnreadable { id: i } => join(["event id ", i as String, " is not an object ref"], "")
@@ -59,135 +25,135 @@ fn event_log_refusal_wire(cause: EventLogRefusal) -> String {
   }
 }
 
-fn event_log_binding_for(executor: HostIdentity) -> FabricStorageBinding {
-  fabric_storage_binding_for(placement: fabric_storage_placement(), executor: executor)
+fn event_log_binding_for(executor: product.host_identity.HostIdentity) -> gunbc.fabric.fabric_storage_client.FabricStorageBinding {
+  gunbc.fabric.fabric_storage_binding.fabric_storage_binding_for(placement: gunbc.fabric.fabric_storage_binding.fabric_storage_placement(), executor: executor)
 }
 
-fn event_id_of(object: FabricObjectRef) -> EventId {
-  fabric_object_ref_wire(object: object) as String as EventId
+fn event_id_of(object: std.fabric_storage.FabricObjectRef) -> product.capacity.event_chain.EventId {
+  std.fabric_storage.fabric_object_ref_wire(object: object) as String as product.capacity.event_chain.EventId
 }
 
 type EventObject
-  = EventObjectBuilt { object: FabricObject }
+  = EventObjectBuilt { object: std.fabric_storage.FabricObject }
   | EventObjectRefused { cause: EventLogRefusal }
 
-fn event_object<P>(event: ChainEvent<P>, encode: fn(ChainEvent<P>) -> String) -> EventObject {
+fn event_object<P>(event: product.capacity.event_chain.ChainEvent<P>, encode: fn(product.capacity.event_chain.ChainEvent<P>) -> String) -> EventObject {
   let body = encode(event)
   if body == "" {
     EventObjectRefused { cause: EventLogEventEmpty }
   } else {
     match event.parent {
-      Absent => EventObjectBuilt { object: FabricObject { links: [], body: body as NonEmptyStr } }
+      Absent => EventObjectBuilt { object: std.fabric_storage.FabricObject { links: [], body: body as std.types.NonEmptyStr } }
       Present { value: p } =>
-        match fabric_object_ref_of_wire(wire: p as String) {
+        match std.fabric_storage.fabric_object_ref_of_wire(wire: p as String) {
           Absent => EventObjectRefused { cause: EventLogIdUnreadable { id: p } }
-          Present { value: r } => EventObjectBuilt { object: FabricObject { links: [r], body: body as NonEmptyStr } }
+          Present { value: r } => EventObjectBuilt { object: std.fabric_storage.FabricObject { links: [r], body: body as std.types.NonEmptyStr } }
         }
     }
   }
 }
 
-fn store_expectation(expected: HeadExpectation) -> FabricHeadExpectation? {
+fn store_expectation(expected: product.capacity.event_chain.HeadExpectation) -> std.fabric_storage.FabricHeadExpectation? {
   match expected {
-    HeadAbsent => Present { value: ExpectHeadAbsent }
-    HeadAt { id: h } => match fabric_object_ref_of_wire(wire: h as String) { Present { value: r } => Present { value: ExpectHeadAt { object: r } }  Absent => none }
+    product.capacity.event_chain.HeadAbsent => Present { value: std.fabric_storage.ExpectHeadAbsent }
+    product.capacity.event_chain.HeadAt { id: h } => match std.fabric_storage.fabric_object_ref_of_wire(wire: h as String) { Present { value: r } => Present { value: std.fabric_storage.ExpectHeadAt { object: r } }  Absent => none }
   }
 }
 
-fn log_head(reading: std.fabric_storage.FabricHeadReading) -> HeadExpectation {
+fn log_head(reading: std.fabric_storage.FabricHeadReading) -> product.capacity.event_chain.HeadExpectation {
   match reading {
-    FabricHeadAbsent => HeadAbsent
-    FabricHeadAt { object: o, generation: _ } => HeadAt { id: event_id_of(object: o) }
+    std.fabric_storage.FabricHeadAbsent => product.capacity.event_chain.HeadAbsent
+    std.fabric_storage.FabricHeadAt { object: o, generation: _ } => product.capacity.event_chain.HeadAt { id: event_id_of(object: o) }
   }
 }
 
 type HeadObservation
-  = HeadObserved { head: HeadExpectation }
+  = HeadObserved { head: product.capacity.event_chain.HeadExpectation }
   | HeadObservationRefused { cause: EventLogRefusal }
 
-fn event_log_observe_head(store: FabricStorageBinding, partition: PartitionId) -> HeadObservation {
-  match fabric_storage_head(binding: store, name: partition as String as NonEmptyStr) {
-    FabricHeadReadRefused { fault: f } => HeadObservationRefused { cause: EventLogStoreFault { fault: f } }
-    FabricHeadObserved { reading: r } => HeadObserved { head: log_head(reading: r) }
+fn event_log_observe_head(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId) -> HeadObservation {
+  match gunbc.fabric.fabric_storage_client.fabric_storage_head(binding: store, name: partition as String as std.types.NonEmptyStr) {
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => HeadObservationRefused { cause: EventLogStoreFault { fault: f } }
+    std.fabric_storage.FabricHeadObserved { reading: r } => HeadObserved { head: log_head(reading: r) }
   }
 }
 
-fn event_log_read_budget() -> Nat { 4096 }
+fn event_log_read_budget() -> std.nat.Nat { 4096 }
 
 type PartitionRead<P>
-  = PartitionReadOk { head: HeadExpectation, walk: ChainWalk<P> }
+  = PartitionReadOk { head: product.capacity.event_chain.HeadExpectation, walk: product.capacity.event_chain.ChainWalk<P> }
   | PartitionReadRefused { cause: EventLogRefusal }
 
 type DecodeState<P> {
-  envs: List<ChainEnvelope<P>>
+  envs: std.types.List<product.capacity.event_chain.ChainEnvelope<P>>
   refused: EventLogRefusal?
 }
 
-fn decode_envelopes<P>(objects: List<FabricStoredObject>, decode: fn(String) -> EventDecode<P>) -> DecodeState<P> {
-  fold(objects, init: DecodeState { envs: [] as List<ChainEnvelope<P>>, refused: none }, f: (acc, s) =>
+fn decode_envelopes<P>(objects: std.types.List<std.fabric_storage.FabricStoredObject>, decode: fn(String) -> product.capacity.event_chain.EventDecode<P>) -> DecodeState<P> {
+  fold(objects, init: DecodeState { envs: [] as std.types.List<product.capacity.event_chain.ChainEnvelope<P>>, refused: none }, f: (acc, s) =>
     match acc.refused {
       Present { value: _ } => acc
       Absent =>
         match decode(s.content.body as String) {
-          EventUndecodable { reason: why } => DecodeState { envs: acc.envs, refused: Present { value: EventLogEventUndecodable { id: event_id_of(object: s.object), reason: why } } }
-          EventDecoded { event: e } => DecodeState { envs: concat(acc.envs, [ChainEnvelope { id: event_id_of(object: s.object), event: e }]), refused: none }
+          product.capacity.event_chain.EventUndecodable { reason: why } => DecodeState { envs: acc.envs, refused: Present { value: EventLogEventUndecodable { id: event_id_of(object: s.object), reason: why } } }
+          product.capacity.event_chain.EventDecoded { event: e } => DecodeState { envs: concat(acc.envs, [product.capacity.event_chain.ChainEnvelope { id: event_id_of(object: s.object), event: e }]), refused: none }
         }
     })
 }
 
-fn event_log_read_partition_with<P>(store: FabricStorageBinding, partition: PartitionId, budget: Nat, decode: fn(String) -> EventDecode<P>) -> PartitionRead<P> {
-  match fabric_storage_closure(binding: store, name: partition as String as NonEmptyStr, bound: budget) {
-    FabricClosureRefused { fault: f } => PartitionReadRefused { cause: EventLogStoreFault { fault: f } }
-    FabricClosureBudgetExhausted { at: a, bound: _ } => PartitionReadOk { head: HeadAt { id: event_id_of(object: a) }, walk: ChainBudgetExhausted { at: event_id_of(object: a) } }
-    FabricClosureRead { reading: r, newest_first: xs } => {
+fn event_log_read_partition_with<P>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, budget: std.nat.Nat, decode: fn(String) -> product.capacity.event_chain.EventDecode<P>) -> PartitionRead<P> {
+  match gunbc.fabric.fabric_storage_client.fabric_storage_closure(binding: store, name: partition as String as std.types.NonEmptyStr, bound: budget) {
+    std.fabric_storage.FabricClosureRefused { fault: f } => PartitionReadRefused { cause: EventLogStoreFault { fault: f } }
+    std.fabric_storage.FabricClosureBudgetExhausted { at: a, bound: _ } => PartitionReadOk { head: product.capacity.event_chain.HeadAt { id: event_id_of(object: a) }, walk: product.capacity.event_chain.ChainBudgetExhausted { at: event_id_of(object: a) } }
+    std.fabric_storage.FabricClosureRead { reading: r, newest_first: xs } => {
       let d = decode_envelopes(objects: xs, decode: decode)
       match d.refused {
         Present { value: c } => PartitionReadRefused { cause: c }
-        Absent => PartitionReadOk { head: log_head(reading: r), walk: chain_from_head(envs: d.envs, head: log_head(reading: r), budget: budget) }
+        Absent => PartitionReadOk { head: log_head(reading: r), walk: product.capacity.event_chain.chain_from_head(envs: d.envs, head: log_head(reading: r), budget: budget) }
       }
     }
   }
 }
 
-fn event_log_read_partition(store: FabricStorageBinding, partition: PartitionId, budget: Nat) -> PartitionRead<PoolEvent> {
-  event_log_read_partition_with(store: store, partition: partition, budget: budget, decode: fn(t) { pool_event_decode(text: t) })
+fn event_log_read_partition(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, budget: std.nat.Nat) -> PartitionRead<product.capacity.pool_events.PoolEvent> {
+  event_log_read_partition_with(store: store, partition: partition, budget: budget, decode: fn(t) { product.capacity.pool_events.pool_event_decode(text: t) })
 }
 
 type PoolPartitionRead
-  = PoolPartitionReadOk { head: HeadExpectation, base: ChainEnvelope<PoolCheckpoint>?, walk: ChainWalk<PoolEvent> }
+  = PoolPartitionReadOk { head: product.capacity.event_chain.HeadExpectation, base: product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolCheckpoint>?, walk: product.capacity.event_chain.ChainWalk<product.capacity.pool_events.PoolEvent> }
   | PoolPartitionReadRefused { cause: EventLogRefusal }
 
 type PoolDecodeState {
-  envs: List<ChainEnvelope<PoolEvent>>
-  bases: List<ChainEnvelope<PoolCheckpoint>>
+  envs: std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>>
+  bases: std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolCheckpoint>>
   refused: EventLogRefusal?
 }
 
-fn decode_pool_objects(objects: List<FabricStoredObject>, partition: PartitionId) -> PoolDecodeState {
-  fold(objects, init: PoolDecodeState { envs: [] as List<ChainEnvelope<PoolEvent>>, bases: [] as List<ChainEnvelope<PoolCheckpoint>>, refused: none }, f: (acc, s) =>
+fn decode_pool_objects(objects: std.types.List<std.fabric_storage.FabricStoredObject>, partition: product.capacity.event_chain.PartitionId) -> PoolDecodeState {
+  fold(objects, init: PoolDecodeState { envs: [] as std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolEvent>>, bases: [] as std.types.List<product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolCheckpoint>>, refused: none }, f: (acc, s) =>
     match acc.refused {
       Present { value: _ } => acc
       Absent =>
-        match pool_chain_object_decode(text: s.content.body as String) {
-          PoolChainUndecodable { reason: why } => PoolDecodeState { envs: acc.envs, bases: acc.bases, refused: Present { value: EventLogEventUndecodable { id: event_id_of(object: s.object), reason: why } } }
-          PoolChainEvent { event: e } => PoolDecodeState { envs: concat(acc.envs, [ChainEnvelope { id: event_id_of(object: s.object), event: e }]), bases: acc.bases, refused: none }
-          PoolChainCheckpoint { checkpoint: c } =>
+        match product.capacity.pool_events.pool_chain_object_decode(text: s.content.body as String) {
+          product.capacity.pool_events.PoolChainUndecodable { reason: why } => PoolDecodeState { envs: acc.envs, bases: acc.bases, refused: Present { value: EventLogEventUndecodable { id: event_id_of(object: s.object), reason: why } } }
+          product.capacity.pool_events.PoolChainEvent { event: e } => PoolDecodeState { envs: concat(acc.envs, [product.capacity.event_chain.ChainEnvelope { id: event_id_of(object: s.object), event: e }]), bases: acc.bases, refused: none }
+          product.capacity.pool_events.PoolChainCheckpoint { checkpoint: c } =>
             if count(s.content.links) != 0 {
               PoolDecodeState { envs: acc.envs, bases: acc.bases, refused: Present { value: EventLogCheckpointLinked { id: event_id_of(object: s.object) } } }
             } else if (c.partition as String) != (partition as String) {
               PoolDecodeState { envs: acc.envs, bases: acc.bases, refused: Present { value: EventLogCheckpointForeign { id: event_id_of(object: s.object), partition: c.partition } } }
             } else {
-              PoolDecodeState { envs: acc.envs, bases: concat(acc.bases, [ChainEnvelope { id: event_id_of(object: s.object), event: c }]), refused: none }
+              PoolDecodeState { envs: acc.envs, bases: concat(acc.bases, [product.capacity.event_chain.ChainEnvelope { id: event_id_of(object: s.object), event: c }]), refused: none }
             }
         }
     })
 }
 
-fn event_log_read_pool_partition(store: FabricStorageBinding, partition: PartitionId, budget: Nat) -> PoolPartitionRead {
-  match fabric_storage_closure(binding: store, name: partition as String as NonEmptyStr, bound: budget) {
-    FabricClosureRefused { fault: f } => PoolPartitionReadRefused { cause: EventLogStoreFault { fault: f } }
-    FabricClosureBudgetExhausted { at: a, bound: _ } => PoolPartitionReadOk { head: HeadAt { id: event_id_of(object: a) }, base: none, walk: ChainBudgetExhausted { at: event_id_of(object: a) } }
-    FabricClosureRead { reading: r, newest_first: xs } => {
+fn event_log_read_pool_partition(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, budget: std.nat.Nat) -> PoolPartitionRead {
+  match gunbc.fabric.fabric_storage_client.fabric_storage_closure(binding: store, name: partition as String as std.types.NonEmptyStr, bound: budget) {
+    std.fabric_storage.FabricClosureRefused { fault: f } => PoolPartitionReadRefused { cause: EventLogStoreFault { fault: f } }
+    std.fabric_storage.FabricClosureBudgetExhausted { at: a, bound: _ } => PoolPartitionReadOk { head: product.capacity.event_chain.HeadAt { id: event_id_of(object: a) }, base: none, walk: product.capacity.event_chain.ChainBudgetExhausted { at: event_id_of(object: a) } }
+    std.fabric_storage.FabricClosureRead { reading: r, newest_first: xs } => {
       let d = decode_pool_objects(objects: xs, partition: partition)
       match d.refused {
         Present { value: c } => PoolPartitionReadRefused { cause: c }
@@ -199,7 +165,7 @@ fn event_log_read_pool_partition(store: FabricStorageBinding, partition: Partiti
             PoolPartitionReadOk {
               head: log_head(reading: r),
               base: base,
-              walk: chain_from_head_over_base(envs: d.envs, head: log_head(reading: r), base: match base { Present { value: b } => Present { value: b.id }  Absent => none }, budget: budget),
+              walk: product.capacity.event_chain.chain_from_head_over_base(envs: d.envs, head: log_head(reading: r), base: match base { Present { value: b } => Present { value: b.id }  Absent => none }, budget: budget),
             }
           }
       }
@@ -207,7 +173,7 @@ fn event_log_read_pool_partition(store: FabricStorageBinding, partition: Partiti
   }
 }
 
-fn pool_partition_generation(base: ChainEnvelope<PoolCheckpoint>?, events: Nat) -> Nat {
+fn pool_partition_generation(base: product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolCheckpoint>?, events: std.nat.Nat) -> std.nat.Nat {
   match base {
     Absent => events
     Present { value: b } => b.event.payload.generation + events
@@ -215,12 +181,12 @@ fn pool_partition_generation(base: ChainEnvelope<PoolCheckpoint>?, events: Nat) 
 }
 
 type EventAppend
-  = EventAppended { id: EventId }
-  | EventAppendStale { expected: HeadExpectation, observed: HeadExpectation }
+  = EventAppended { id: product.capacity.event_chain.EventId }
+  | EventAppendStale { expected: product.capacity.event_chain.HeadExpectation, observed: product.capacity.event_chain.HeadExpectation }
   | EventAppendRefused { cause: EventLogRefusal }
 
-fn event_log_append_with<P>(store: FabricStorageBinding, partition: PartitionId, event: ChainEvent<P>, expected: HeadExpectation, encode: fn(ChainEvent<P>) -> String) -> EventAppend {
-  if !head_expectation_eq(a: event_parent_expectation(e: event), b: expected) {
+fn event_log_append_with<P>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, event: product.capacity.event_chain.ChainEvent<P>, expected: product.capacity.event_chain.HeadExpectation, encode: fn(product.capacity.event_chain.ChainEvent<P>) -> String) -> EventAppend {
+  if !product.capacity.event_chain.head_expectation_eq(a: product.capacity.event_chain.event_parent_expectation(e: event), b: expected) {
     EventAppendRefused { cause: EventLogParentMismatch }
   } else {
     match event_object(event: event, encode: encode) {
@@ -230,48 +196,48 @@ fn event_log_append_with<P>(store: FabricStorageBinding, partition: PartitionId,
   }
 }
 
-fn event_log_store_append(store: FabricStorageBinding, partition: PartitionId, object: FabricObject, expected: HeadExpectation) -> EventAppend {
+fn event_log_store_append(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, object: std.fabric_storage.FabricObject, expected: product.capacity.event_chain.HeadExpectation) -> EventAppend {
   match store_expectation(expected: expected) {
-    Absent => EventAppendRefused { cause: match expected { HeadAt { id: i } => EventLogIdUnreadable { id: i }  HeadAbsent => EventLogParentMismatch } }
+    Absent => EventAppendRefused { cause: match expected { product.capacity.event_chain.HeadAt { id: i } => EventLogIdUnreadable { id: i }  product.capacity.event_chain.HeadAbsent => EventLogParentMismatch } }
     Present { value: x } =>
-      match fabric_storage_append(binding: store, name: partition as String as NonEmptyStr, expected: x, object: object) {
-        FabricHeadAdvanced { object: o, generation: _ } => EventAppended { id: event_id_of(object: o) }
-        FabricHeadMoved { expected: _, observed: now } => EventAppendStale { expected: expected, observed: log_head(reading: now) }
-        FabricHeadAdvanceRefused { fault: f } => EventAppendRefused { cause: EventLogStoreFault { fault: f } }
+      match gunbc.fabric.fabric_storage_client.fabric_storage_append(binding: store, name: partition as String as std.types.NonEmptyStr, expected: x, object: object) {
+        std.fabric_storage.FabricHeadAdvanced { object: o, generation: _ } => EventAppended { id: event_id_of(object: o) }
+        std.fabric_storage.FabricHeadMoved { expected: _, observed: now } => EventAppendStale { expected: expected, observed: log_head(reading: now) }
+        std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => EventAppendRefused { cause: EventLogStoreFault { fault: f } }
       }
   }
 }
 
-fn event_log_checkpoint_append(store: FabricStorageBinding, partition: PartitionId, checkpoint: ChainEvent<PoolCheckpoint>) -> EventAppend {
+fn event_log_checkpoint_append(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, checkpoint: product.capacity.event_chain.ChainEvent<product.capacity.pool_events.PoolCheckpoint>) -> EventAppend {
   match checkpoint.parent {
     Present { value: _ } => EventAppendRefused { cause: EventLogParentMismatch }
     Absent =>
-      match event_object(event: checkpoint, encode: fn(e) { pool_checkpoint_wire_text(event: e) }) {
+      match event_object(event: checkpoint, encode: fn(e) { product.capacity.pool_events.pool_checkpoint_wire_text(event: e) }) {
         EventObjectRefused { cause: c } => EventAppendRefused { cause: c }
         EventObjectBuilt { object: object } =>
-          event_log_store_append(store: store, partition: partition, object: object, expected: HeadAt { id: checkpoint.payload.compacts })
+          event_log_store_append(store: store, partition: partition, object: object, expected: product.capacity.event_chain.HeadAt { id: checkpoint.payload.compacts })
       }
   }
 }
 
-fn event_log_append(store: FabricStorageBinding, partition: PartitionId, event: ChainEvent<PoolEvent>, expected: HeadExpectation) -> EventAppend {
-  event_log_append_with(store: store, partition: partition, event: event, expected: expected, encode: fn(e) { pool_event_wire_text(event: e) })
+fn event_log_append(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, event: product.capacity.event_chain.ChainEvent<product.capacity.pool_events.PoolEvent>, expected: product.capacity.event_chain.HeadExpectation) -> EventAppend {
+  event_log_append_with(store: store, partition: partition, event: event, expected: expected, encode: fn(e) { product.capacity.pool_events.pool_event_wire_text(event: e) })
 }
 
 type HeadLoss {
-  expected: HeadExpectation
-  won: EventId
+  expected: product.capacity.event_chain.HeadExpectation
+  won: product.capacity.event_chain.EventId
 }
 
 type HeadLossReading
   = HeadLostToWriter { loss: HeadLoss }
-  | HeadMovedByNoWriter { expected: HeadExpectation, observed: HeadExpectation }
+  | HeadMovedByNoWriter { expected: product.capacity.event_chain.HeadExpectation, observed: product.capacity.event_chain.HeadExpectation }
 
-fn head_loss_of(expected: HeadExpectation, observed: HeadExpectation) -> HeadLossReading {
+fn head_loss_of(expected: product.capacity.event_chain.HeadExpectation, observed: product.capacity.event_chain.HeadExpectation) -> HeadLossReading {
   match observed {
-    HeadAbsent => HeadMovedByNoWriter { expected: expected, observed: observed }
-    HeadAt { id: w } =>
-      if head_expectation_eq(a: expected, b: observed) {
+    product.capacity.event_chain.HeadAbsent => HeadMovedByNoWriter { expected: expected, observed: observed }
+    product.capacity.event_chain.HeadAt { id: w } =>
+      if product.capacity.event_chain.head_expectation_eq(a: expected, b: observed) {
         HeadMovedByNoWriter { expected: expected, observed: observed }
       } else {
         HeadLostToWriter { loss: HeadLoss { expected: expected, won: w } }
@@ -279,10 +245,10 @@ fn head_loss_of(expected: HeadExpectation, observed: HeadExpectation) -> HeadLos
   }
 }
 
-fn head_expectation_wire(head: HeadExpectation) -> String {
+fn head_expectation_wire(head: product.capacity.event_chain.HeadExpectation) -> String {
   match head {
-    HeadAbsent => "absent"
-    HeadAt { id: h } => h as String
+    product.capacity.event_chain.HeadAbsent => "absent"
+    product.capacity.event_chain.HeadAt { id: h } => h as String
   }
 }
 
@@ -290,7 +256,7 @@ fn head_loss_wire(loss: HeadLoss) -> String {
   join(["another writer's event ", loss.won as String, " took the head this attempt expected at ", head_expectation_wire(head: loss.expected)], "")
 }
 
-fn head_moved_by_no_writer_wire(expected: HeadExpectation, observed: HeadExpectation) -> String {
+fn head_moved_by_no_writer_wire(expected: product.capacity.event_chain.HeadExpectation, observed: product.capacity.event_chain.HeadExpectation) -> String {
   join([
     "the head's compare-and-set reported a move from ", head_expectation_wire(head: expected),
     " to ", head_expectation_wire(head: observed), ", which names no other writer's committed event",
@@ -298,11 +264,11 @@ fn head_moved_by_no_writer_wire(expected: HeadExpectation, observed: HeadExpecta
 }
 
 type SeatAcquisition
-  = SeatGranted { grant: LeaseGrant, generation: Nat, attempts_used: Nat }
-  | SeatFull { wire: String, attempts_used: Nat }
-  | SeatContended { attempts: Nat, lost: HeadLoss }
-  | SeatAcquireRefused { step: String, reason: String, attempts_used: Nat }
-  | SeatStoreRefused { cause: EventLogRefusal, attempts_used: Nat }
+  = SeatGranted { grant: product.capacity.lease.LeaseGrant, generation: std.nat.Nat, attempts_used: std.nat.Nat }
+  | SeatFull { wire: String, attempts_used: std.nat.Nat }
+  | SeatContended { attempts: std.nat.Nat, lost: HeadLoss }
+  | SeatAcquireRefused { step: String, reason: String, attempts_used: std.nat.Nat }
+  | SeatStoreRefused { cause: EventLogRefusal, attempts_used: std.nat.Nat }
 
 type SeatStep
   = SeatStepDone { outcome: SeatAcquisition }
@@ -310,7 +276,7 @@ type SeatStep
 
 type SeatAttemptState {
   done: SeatAcquisition?
-  attempted: Nat
+  attempted: std.nat.Nat
   lost: HeadLoss?
 }
 
@@ -318,7 +284,7 @@ fn seat_attempt_start() -> SeatAttemptState {
   SeatAttemptState { done: none, attempted: 0, lost: none }
 }
 
-fn seat_attempt_next(state: SeatAttemptState, step: SeatStep, attempt: Nat) -> SeatAttemptState {
+fn seat_attempt_next(state: SeatAttemptState, step: SeatStep, attempt: std.nat.Nat) -> SeatAttemptState {
   match step {
     SeatStepDone { outcome: o } => SeatAttemptState { done: Present { value: o }, attempted: attempt, lost: state.lost }
     SeatStepLost { loss: l } => SeatAttemptState { done: none, attempted: attempt, lost: Present { value: l } }
@@ -336,30 +302,30 @@ fn seat_attempt_end(state: SeatAttemptState) -> SeatAcquisition {
   }
 }
 
-type SeatStandingObservation<Q, S>
-  = SeatRoomObserved { headroom: Measure<Q, S, Nat>, generation: Nat }
-  | SeatFullObserved { generation: Nat }
+type SeatStandingObservation<Q: std.measure.Quantity, S: std.measure.Scale>
+  = SeatRoomObserved { headroom: std.measure.Measure<Q, S, std.nat.Nat>, generation: std.nat.Nat }
+  | SeatFullObserved { generation: std.nat.Nat }
   | SeatStandingUnobserved { step: String, reason: String }
   | SeatStandingStoreRefused { cause: EventLogRefusal }
 
-fn fabric_seat_observe<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, at: EpochSecs, budget: Nat) -> SeatStandingObservation<Q, S> {
+fn fabric_seat_observe<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, at: std.types.EpochSecs, budget: std.nat.Nat) -> SeatStandingObservation<Q, S> {
   match event_log_read_pool_partition(store: store, partition: partition, budget: budget) {
     PoolPartitionReadRefused { cause: c } => SeatStandingStoreRefused { cause: c }
     PoolPartitionReadOk { head: _, base: base, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } =>
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } =>
           SeatStandingUnobserved { step: "chain", reason: join(["partition chain is missing event ", m as String], "") }
-        ChainBudgetExhausted { at: a } =>
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } =>
           SeatStandingUnobserved { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") }
-        ChainWalked { oldest_first: xs } =>
-          match pool_fold_over(root: root, base: base, oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } =>
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+          match product.capacity.pool_events.pool_fold_over(root: root, base: base, oldest_first: xs) {
+            product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } =>
               SeatStandingUnobserved { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") }
-            PoolFolded { pool: p, generation: g } =>
-              match pool_reading_at(pool: p, at: at) {
-                PoolReadingRefused { at: t, anchor: a } =>
+            product.capacity.pool_events.PoolFolded { pool: p, generation: g } =>
+              match product.capacity.pool.pool_reading_at(pool: p, at: at) {
+                product.capacity.pool.PoolReadingRefused { at: t, anchor: a } =>
                   SeatStandingUnobserved { step: "reading", reason: join(["instant ", to_string(t), " precedes the pool anchor ", to_string(a)], "") }
-                PoolRead { committed: _, ceiling: _, headroom: h, over_committed: _ } =>
+                product.capacity.pool.PoolRead { committed: _, ceiling: _, headroom: h, over_committed: _ } =>
                   if h.count > 0 { SeatRoomObserved { headroom: h, generation: g } }
                   else { SeatFullObserved { generation: g } }
               }
@@ -369,18 +335,18 @@ fn fabric_seat_observe<Q, S>(store: FabricStorageBinding, partition: PartitionId
 }
 
 type SeatAcquisitionObservation
-  = SeatAcquisitionObserved { reference: NonEmptyStr, acquired_at: EpochSecs, generation: Nat }
-  | SeatAcquisitionNoTerm { reference: NonEmptyStr }
-  | SeatAcquisitionAmbiguous { reference: NonEmptyStr, terms: Int }
+  = SeatAcquisitionObserved { reference: std.types.NonEmptyStr, acquired_at: std.types.EpochSecs, generation: std.nat.Nat }
+  | SeatAcquisitionNoTerm { reference: std.types.NonEmptyStr }
+  | SeatAcquisitionAmbiguous { reference: std.types.NonEmptyStr, terms: Int }
   | SeatAcquisitionUnobserved { step: String, reason: String }
   | SeatAcquisitionStoreRefused { cause: EventLogRefusal }
 
 type SeatTermScan
   = NoTermForReference
-  | OneTermForReference { acquired_at: EpochSecs }
+  | OneTermForReference { acquired_at: std.types.EpochSecs }
   | MoreThanOneTermForReference { count: Int }
 
-fn seat_term_scan<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr) -> SeatTermScan {
+fn seat_term_scan<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr) -> SeatTermScan {
   fold(
     pool.leases,
     init: NoTermForReference,
@@ -397,27 +363,27 @@ fn seat_term_scan<Q, S>(pool: Pool<Q, S>, reference: NonEmptyStr) -> SeatTermSca
   )
 }
 
-fn checkpoint_retires(base: ChainEnvelope<PoolCheckpoint>?, reference: NonEmptyStr) -> Bool {
+fn checkpoint_retires(base: product.capacity.event_chain.ChainEnvelope<product.capacity.pool_events.PoolCheckpoint>?, reference: std.types.NonEmptyStr) -> Bool {
   match base {
     Absent => false
     Present { value: b } => any(b.event.payload.retired, r => (r as String) == (reference as String))
   }
 }
 
-fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, budget: Nat) -> SeatAcquisitionObservation {
+fn fabric_seat_acquisition_of<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, budget: std.nat.Nat) -> SeatAcquisitionObservation {
   match event_log_read_pool_partition(store: store, partition: partition, budget: budget) {
     PoolPartitionReadRefused { cause: c } => SeatAcquisitionStoreRefused { cause: c }
     PoolPartitionReadOk { head: _, base: base, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } =>
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } =>
           SeatAcquisitionUnobserved { step: "chain", reason: join(["partition chain is missing event ", m as String], "") }
-        ChainBudgetExhausted { at: a } =>
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } =>
           SeatAcquisitionUnobserved { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") }
-        ChainWalked { oldest_first: xs } =>
-          match pool_fold_over(root: root, base: base, oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } =>
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+          match product.capacity.pool_events.pool_fold_over(root: root, base: base, oldest_first: xs) {
+            product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } =>
               SeatAcquisitionUnobserved { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") }
-            PoolFolded { pool: p, generation: g } =>
+            product.capacity.pool_events.PoolFolded { pool: p, generation: g } =>
               if checkpoint_retires(base: base, reference: reference) {
                 SeatAcquisitionUnobserved { step: "checkpoint", reason: join(["the reference was released before a checkpoint compacted its history, so the instant it was acquired is not in this read"], "") }
               } else {
@@ -436,24 +402,24 @@ fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: Part
   }
 }
 
-fn seat_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, budget: Nat, attempt: Nat) -> SeatStep {
+fn seat_attempt<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, budget: std.nat.Nat, attempt: std.nat.Nat) -> SeatStep {
   seat_attempt_on(read: event_log_read_pool_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, attempt: attempt)
 }
 
-fn seat_attempt_on<Q, S>(read: PoolPartitionRead, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempt: Nat) -> SeatStep {
+fn seat_attempt_on<Q: std.measure.Quantity, S: std.measure.Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, attempt: std.nat.Nat) -> SeatStep {
   match read {
     PoolPartitionReadRefused { cause: c } => SeatStepDone { outcome: SeatStoreRefused { cause: c, attempts_used: attempt } }
     PoolPartitionReadOk { head: head, base: base, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } => SeatStepDone { outcome: SeatAcquireRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], ""), attempts_used: attempt } }
-        ChainBudgetExhausted { at: a } => SeatStepDone { outcome: SeatAcquireRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], ""), attempts_used: attempt } }
-        ChainWalked { oldest_first: xs } =>
-          match pool_fold_over(root: root, base: base, oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } => SeatStepDone { outcome: SeatAcquireRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], ""), attempts_used: attempt } }
-            PoolFolded { pool: p, generation: g } =>
-              match propose_acquire(pool: p, generation: g, head: head, partition: partition, actor: actor, request: request) {
-                SeatRefused { wire: w } => SeatStepDone { outcome: SeatFull { wire: w, attempts_used: attempt } }
-                SeatProposed { event: e, expected_head: x } =>
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } => SeatStepDone { outcome: SeatAcquireRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], ""), attempts_used: attempt } }
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } => SeatStepDone { outcome: SeatAcquireRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], ""), attempts_used: attempt } }
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+          match product.capacity.pool_events.pool_fold_over(root: root, base: base, oldest_first: xs) {
+            product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } => SeatStepDone { outcome: SeatAcquireRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], ""), attempts_used: attempt } }
+            product.capacity.pool_events.PoolFolded { pool: p, generation: g } =>
+              match product.capacity.pool_events.propose_acquire(pool: p, generation: g, head: head, partition: partition, actor: actor, request: request) {
+                product.capacity.pool_events.SeatRefused { wire: w } => SeatStepDone { outcome: SeatFull { wire: w, attempts_used: attempt } }
+                product.capacity.pool_events.SeatProposed { event: e, expected_head: x } =>
                   match event_log_append(store: store, partition: partition, event: e, expected: x) {
                     EventAppendRefused { cause: c } => SeatStepDone { outcome: SeatStoreRefused { cause: c, attempts_used: attempt } }
                     EventAppendStale { expected: ex, observed: ob } =>
@@ -462,7 +428,7 @@ fn seat_attempt_on<Q, S>(read: PoolPartitionRead, store: FabricStorageBinding, p
                         HeadMovedByNoWriter { expected: e2, observed: o2 } => SeatStepDone { outcome: SeatAcquireRefused { step: "head", reason: head_moved_by_no_writer_wire(expected: e2, observed: o2), attempts_used: attempt } }
                       }
                     EventAppended { id: h } =>
-                      match grant_from_admission(request: request, admission: AppendAdmitted { new_head: h, generation: g + 1 }, policy: policy) {
+                      match product.capacity.pool_events.grant_from_admission(request: request, admission: (product.capacity.event_chain.AppendAdmitted { new_head: h, generation: g + 1 }), policy: policy) {
                         Absent => SeatStepDone { outcome: SeatAcquireRefused { step: "grant", reason: "an admitted append minted no grant", attempts_used: attempt } }
                         Present { value: grant } => SeatStepDone { outcome: SeatGranted { grant: grant, generation: g + 1, attempts_used: attempt } }
                       }
@@ -473,19 +439,19 @@ fn seat_attempt_on<Q, S>(read: PoolPartitionRead, store: FabricStorageBinding, p
   }
 }
 
-fn fabric_seat_acquire<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempts: Nat, budget: Nat) -> SeatAcquisition {
+fn fabric_seat_acquire<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, request: product.capacity.pool_events.SeatRequest<Q, S>, policy: product.capacity.lease.LeasePolicy, attempts: std.nat.Nat, budget: std.nat.Nat) -> SeatAcquisition {
   if root.release_law != policy.release_law {
     SeatAcquireRefused {
       step: "release-law",
       reason: join([
-        "the pool root enforces ", release_law_wire(law: root.release_law),
-        " while the lease policy declares ", release_law_wire(law: policy.release_law),
+        "the pool root enforces ", std.resource_release_law.release_law_wire(law: root.release_law),
+        " while the lease policy declares ", std.resource_release_law.release_law_wire(law: policy.release_law),
         ", so the seat would be held under one law and released under another",
       ], ""),
       attempts_used: 0,
     }
   } else {
-  seat_attempt_end(state: fold(nat_range_inclusive(lo: 1, hi: attempts), init: seat_attempt_start(), f: (acc, i) =>
+  seat_attempt_end(state: fold(std.nat.nat_range_inclusive(lo: 1, hi: attempts), init: seat_attempt_start(), f: (acc, i) =>
     match acc.done {
       Present { value: _ } => acc
       Absent => seat_attempt_next(state: acc, step: seat_attempt(store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, budget: budget, attempt: i), attempt: i)
@@ -494,28 +460,28 @@ fn fabric_seat_acquire<Q, S>(store: FabricStorageBinding, partition: PartitionId
 }
 
 type PoolEventAppend
-  = PoolEventAppended { id: EventId }
-  | PoolEventContended { attempts: Nat }
+  = PoolEventAppended { id: product.capacity.event_chain.EventId }
+  | PoolEventContended { attempts: std.nat.Nat }
   | PoolEventAppendRefused { detail: String }
 
 type PoolEventAttemptState {
   done: PoolEventAppend?
 }
 
-fn pool_event_append_attempt(store: FabricStorageBinding, partition: PartitionId, actor: NonEmptyStr, at: EpochSecs, payload: PoolEvent) -> PoolEventAppend? {
+fn pool_event_append_attempt(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, payload: product.capacity.pool_events.PoolEvent) -> PoolEventAppend? {
   match event_log_observe_head(store: store, partition: partition) {
     HeadObservationRefused { cause: c } => Present { value: PoolEventAppendRefused { detail: event_log_refusal_wire(cause: c) } }
     HeadObserved { head: head } =>
       match event_log_append(
         store: store,
         partition: partition,
-        event: ChainEvent {
+        event: (product.capacity.event_chain.ChainEvent {
           partition: partition,
-          parent: match head { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
+          parent: match head { product.capacity.event_chain.HeadAbsent => none  product.capacity.event_chain.HeadAt { id: h } => Present { value: h } },
           recorded_at: at,
           actor: actor,
           payload: payload,
-        },
+        }),
         expected: head,
       ) {
         EventAppended { id: h } => Present { value: PoolEventAppended { id: h } }
@@ -525,8 +491,8 @@ fn pool_event_append_attempt(store: FabricStorageBinding, partition: PartitionId
   }
 }
 
-fn fabric_pool_event_append(store: FabricStorageBinding, partition: PartitionId, actor: NonEmptyStr, at: EpochSecs, payload: PoolEvent, attempts: Nat) -> PoolEventAppend {
-  let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: PoolEventAttemptState { done: none }, f: (acc, _i) =>
+fn fabric_pool_event_append(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, payload: product.capacity.pool_events.PoolEvent, attempts: std.nat.Nat) -> PoolEventAppend {
+  let st = fold(std.nat.nat_range_inclusive(lo: 1, hi: attempts), init: PoolEventAttemptState { done: none }, f: (acc, _i) =>
     match acc.done {
       Present { value: _ } => acc
       Absent => PoolEventAttemptState { done: pool_event_append_attempt(store: store, partition: partition, actor: actor, at: at, payload: payload) }
@@ -546,48 +512,48 @@ fn pool_event_append_wire(a: PoolEventAppend) -> String {
 }
 
 type PoolTransition
-  = PoolTransitionAppended { id: EventId }
+  = PoolTransitionAppended { id: product.capacity.event_chain.EventId }
   | PoolTransitionRefused { wire: String }
-  | PoolTransitionContended { attempts: Nat }
+  | PoolTransitionContended { attempts: std.nat.Nat }
   | PoolTransitionStoreRefused { step: String, reason: String }
 
 type PoolTransitionState {
   done: PoolTransition?
 }
 
-fn pool_transition_head_word(head: HeadExpectation) -> NonEmptyStr {
+fn pool_transition_head_word(head: product.capacity.event_chain.HeadExpectation) -> std.types.NonEmptyStr {
   match head {
-    HeadAbsent => "genesis" as NonEmptyStr
-    HeadAt { id: h } => h as String as NonEmptyStr
+    product.capacity.event_chain.HeadAbsent => "genesis" as std.types.NonEmptyStr
+    product.capacity.event_chain.HeadAt { id: h } => h as String as std.types.NonEmptyStr
   }
 }
 
-fn pool_transition_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, at: EpochSecs, payload: fn(NonEmptyStr) -> PoolEvent, budget: Nat) -> PoolTransition? {
+fn pool_transition_attempt<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, payload: fn(std.types.NonEmptyStr) -> product.capacity.pool_events.PoolEvent, budget: std.nat.Nat) -> PoolTransition? {
   match event_log_read_pool_partition(store: store, partition: partition, budget: budget) {
     PoolPartitionReadRefused { cause: c } => Present { value: PoolTransitionStoreRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PoolPartitionReadOk { head: head, base: base, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } => Present { value: PoolTransitionStoreRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], "") } }
-        ChainBudgetExhausted { at: a } => Present { value: PoolTransitionStoreRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") } }
-        ChainWalked { oldest_first: xs } =>
-          match pool_fold_over(root: root, base: base, oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } => Present { value: PoolTransitionStoreRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
-            PoolFolded { pool: p, generation: _ } => {
-              let identity = join(["pending:", pool_transition_head_word(head: head) as String], "") as NonEmptyStr
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } => Present { value: PoolTransitionStoreRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], "") } }
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } => Present { value: PoolTransitionStoreRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") } }
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+          match product.capacity.pool_events.pool_fold_over(root: root, base: base, oldest_first: xs) {
+            product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } => Present { value: PoolTransitionStoreRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
+            product.capacity.pool_events.PoolFolded { pool: p, generation: _ } => {
+              let identity = join(["pending:", pool_transition_head_word(head: head) as String], "") as std.types.NonEmptyStr
               let event_payload = payload(identity)
-              match pool_apply_payload(pool: p, payload: event_payload, at: at, identity: identity) {
-                PoolRefused { refusal: r } => Present { value: PoolTransitionRefused { wire: pool_refusal_wire(r: r) } }
-                PoolAdvanced { pool: _ } =>
+              match product.capacity.pool_events.pool_apply_payload(pool: p, payload: event_payload, at: at, identity: identity) {
+                product.capacity.pool.PoolRefused { refusal: r } => Present { value: PoolTransitionRefused { wire: product.capacity.pool.pool_refusal_wire(r: r) } }
+                product.capacity.pool.PoolAdvanced { pool: _ } =>
                   match event_log_append(
                     store: store,
                     partition: partition,
-                    event: ChainEvent {
+                    event: (product.capacity.event_chain.ChainEvent {
                       partition: partition,
-                      parent: match head { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
+                      parent: match head { product.capacity.event_chain.HeadAbsent => none  product.capacity.event_chain.HeadAt { id: h } => Present { value: h } },
                       recorded_at: at,
                       actor: actor,
                       payload: event_payload,
-                    },
+                    }),
                     expected: head,
                   ) {
                     EventAppended { id: h } => Present { value: PoolTransitionAppended { id: h } }
@@ -601,8 +567,8 @@ fn pool_transition_attempt<Q, S>(store: FabricStorageBinding, partition: Partiti
   }
 }
 
-fn fabric_pool_transition<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, at: EpochSecs, payload: fn(NonEmptyStr) -> PoolEvent, attempts: Nat, budget: Nat) -> PoolTransition {
-  let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: PoolTransitionState { done: none }, f: (acc, _i) =>
+fn fabric_pool_transition<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, payload: fn(std.types.NonEmptyStr) -> product.capacity.pool_events.PoolEvent, attempts: std.nat.Nat, budget: std.nat.Nat) -> PoolTransition {
+  let st = fold(std.nat.nat_range_inclusive(lo: 1, hi: attempts), init: PoolTransitionState { done: none }, f: (acc, _i) =>
     match acc.done {
       Present { value: _ } => acc
       Absent => PoolTransitionState { done: pool_transition_attempt(store: store, partition: partition, root: root, actor: actor, at: at, payload: payload, budget: budget) }
@@ -623,36 +589,36 @@ fn pool_transition_wire(t: PoolTransition) -> String {
 }
 
 type PoolCheckpointWrite
-  = PoolCheckpointNotDue { events: Nat, due_after: Nat }
-  | PoolCheckpointWritten { id: EventId, compacted: Nat, kept: Nat }
-  | PoolCheckpointContended { attempts: Nat }
+  = PoolCheckpointNotDue { events: std.nat.Nat, due_after: std.nat.Nat }
+  | PoolCheckpointWritten { id: product.capacity.event_chain.EventId, compacted: std.nat.Nat, kept: std.nat.Nat }
+  | PoolCheckpointContended { attempts: std.nat.Nat }
   | PoolCheckpointRefused { step: String, reason: String }
 
 type PoolCheckpointState {
   done: PoolCheckpointWrite?
 }
 
-fn pool_checkpoint_attempt<Q, S>(read: PoolPartitionRead, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, at: EpochSecs, due_after: Nat) -> PoolCheckpointWrite? {
+fn pool_checkpoint_attempt<Q: std.measure.Quantity, S: std.measure.Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, due_after: std.nat.Nat) -> PoolCheckpointWrite? {
   match read {
     PoolPartitionReadRefused { cause: c } => Present { value: PoolCheckpointRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PoolPartitionReadOk { head: head, base: base, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } => Present { value: PoolCheckpointRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], "") } }
-        ChainBudgetExhausted { at: a } => Present { value: PoolCheckpointRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") } }
-        ChainWalked { oldest_first: xs } =>
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } => Present { value: PoolCheckpointRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], "") } }
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } => Present { value: PoolCheckpointRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") } }
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
           if length(xs) < due_after {
             Present { value: PoolCheckpointNotDue { events: length(xs), due_after: due_after } }
           } else {
             match head {
-              HeadAbsent => Present { value: PoolCheckpointNotDue { events: 0, due_after: due_after } }
-              HeadAt { id: h } =>
-                match pool_fold_over(root: root, base: base, oldest_first: xs) {
-                  PoolFoldRefused { at_event: e, wire: w } => Present { value: PoolCheckpointRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
-                  PoolFolded { pool: p, generation: g } =>
-                    match pool_checkpoint_of(pool: p, compacts: h, generation: g) {
-                      PoolCheckpointInadmissible { reason: why } => Present { value: PoolCheckpointRefused { step: "checkpoint", reason: why } }
-                      PoolCheckpointProposed { checkpoint: c } =>
-                        match event_log_checkpoint_append(store: store, partition: partition, checkpoint: ChainEvent { partition: partition, parent: none, recorded_at: at, actor: actor, payload: c }) {
+              product.capacity.event_chain.HeadAbsent => Present { value: PoolCheckpointNotDue { events: 0, due_after: due_after } }
+              product.capacity.event_chain.HeadAt { id: h } =>
+                match product.capacity.pool_events.pool_fold_over(root: root, base: base, oldest_first: xs) {
+                  product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } => Present { value: PoolCheckpointRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
+                  product.capacity.pool_events.PoolFolded { pool: p, generation: g } =>
+                    match product.capacity.pool_events.pool_checkpoint_of(pool: p, compacts: h, generation: g) {
+                      product.capacity.pool_events.PoolCheckpointInadmissible { reason: why } => Present { value: PoolCheckpointRefused { step: "checkpoint", reason: why } }
+                      product.capacity.pool_events.PoolCheckpointProposed { checkpoint: c } =>
+                        match event_log_checkpoint_append(store: store, partition: partition, checkpoint: (product.capacity.event_chain.ChainEvent { partition: partition, parent: none, recorded_at: at, actor: actor, payload: c })) {
                           EventAppended { id: i } => Present { value: PoolCheckpointWritten { id: i, compacted: length(xs), kept: length(c.leases) } }
                           EventAppendStale { expected: _, observed: _ } => none
                           EventAppendRefused { cause: c2 } => Present { value: PoolCheckpointRefused { step: "store", reason: event_log_refusal_wire(cause: c2) } }
@@ -665,11 +631,11 @@ fn pool_checkpoint_attempt<Q, S>(read: PoolPartitionRead, store: FabricStorageBi
   }
 }
 
-fn fabric_pool_checkpoint<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, at: EpochSecs, due_after: Nat, attempts: Nat, budget: Nat) -> PoolCheckpointWrite {
+fn fabric_pool_checkpoint<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, actor: std.types.NonEmptyStr, at: std.types.EpochSecs, due_after: std.nat.Nat, attempts: std.nat.Nat, budget: std.nat.Nat) -> PoolCheckpointWrite {
   if due_after == 0 {
     PoolCheckpointRefused { step: "policy", reason: "a checkpoint due after zero events would compact a chain it had just compacted" }
   } else {
-    let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: PoolCheckpointState { done: none }, f: (acc, _i) =>
+    let st = fold(std.nat.nat_range_inclusive(lo: 1, hi: attempts), init: PoolCheckpointState { done: none }, f: (acc, _i) =>
       match acc.done {
         Present { value: _ } => acc
         Absent => PoolCheckpointState { done: pool_checkpoint_attempt(read: event_log_read_pool_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, actor: actor, at: at, due_after: due_after) }
@@ -691,9 +657,9 @@ fn pool_checkpoint_write_wire(w: PoolCheckpointWrite) -> String {
 }
 
 type SeatRelease
-  = SeatReleased { reference: NonEmptyStr, id: EventId }
-  | SeatNotHeld { reference: NonEmptyStr, wire: String }
-  | SeatReleaseContended { attempts: Nat, lost: HeadLoss }
+  = SeatReleased { reference: std.types.NonEmptyStr, id: product.capacity.event_chain.EventId }
+  | SeatNotHeld { reference: std.types.NonEmptyStr, wire: String }
+  | SeatReleaseContended { attempts: std.nat.Nat, lost: HeadLoss }
   | SeatReleaseRefused { step: String, reason: String }
 
 type SeatReleaseStep
@@ -702,7 +668,7 @@ type SeatReleaseStep
 
 type SeatReleaseState {
   done: SeatRelease?
-  attempted: Nat
+  attempted: std.nat.Nat
   lost: HeadLoss?
 }
 
@@ -710,7 +676,7 @@ fn seat_release_start() -> SeatReleaseState {
   SeatReleaseState { done: none, attempted: 0, lost: none }
 }
 
-fn seat_release_next(state: SeatReleaseState, step: SeatReleaseStep, attempt: Nat) -> SeatReleaseState {
+fn seat_release_next(state: SeatReleaseState, step: SeatReleaseStep, attempt: std.nat.Nat) -> SeatReleaseState {
   match step {
     SeatReleaseStepDone { outcome: o } => SeatReleaseState { done: Present { value: o }, attempted: attempt, lost: state.lost }
     SeatReleaseStepLost { loss: l } => SeatReleaseState { done: none, attempted: attempt, lost: Present { value: l } }
@@ -728,34 +694,34 @@ fn seat_release_end(state: SeatReleaseState) -> SeatRelease {
   }
 }
 
-fn seat_release_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, budget: Nat) -> SeatReleaseStep {
+fn seat_release_attempt<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs, budget: std.nat.Nat) -> SeatReleaseStep {
   seat_release_attempt_on(read: event_log_read_pool_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, reference: reference, reason: reason, at: at)
 }
 
-fn seat_release_attempt_on<Q, S>(read: PoolPartitionRead, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs) -> SeatReleaseStep {
+fn seat_release_attempt_on<Q: std.measure.Quantity, S: std.measure.Scale>(read: PoolPartitionRead, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs) -> SeatReleaseStep {
   match read {
     PoolPartitionReadRefused { cause: c } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PoolPartitionReadOk { head: head, base: base, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], "") } }
-        ChainBudgetExhausted { at: a } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") } }
-        ChainWalked { oldest_first: xs } =>
-          match pool_fold_over(root: root, base: base, oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
-            PoolFolded { pool: p, generation: _ } =>
-              match pool_release(pool: p, reference: reference, reason: reason, at: at) {
-                PoolRefused { refusal: r } => SeatReleaseStepDone { outcome: SeatNotHeld { reference: reference, wire: pool_refusal_wire(r: r) } }
-                PoolAdvanced { pool: _ } =>
+        product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], "") } }
+        product.capacity.event_chain.ChainBudgetExhausted { at: a } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") } }
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } =>
+          match product.capacity.pool_events.pool_fold_over(root: root, base: base, oldest_first: xs) {
+            product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
+            product.capacity.pool_events.PoolFolded { pool: p, generation: _ } =>
+              match product.capacity.pool.pool_release(pool: p, reference: reference, reason: reason, at: at) {
+                product.capacity.pool.PoolRefused { refusal: r } => SeatReleaseStepDone { outcome: SeatNotHeld { reference: reference, wire: product.capacity.pool.pool_refusal_wire(r: r) } }
+                product.capacity.pool.PoolAdvanced { pool: _ } =>
                   match event_log_append(
                     store: store,
                     partition: partition,
-                    event: ChainEvent {
+                    event: (product.capacity.event_chain.ChainEvent {
                       partition: partition,
-                      parent: match head { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
+                      parent: match head { product.capacity.event_chain.HeadAbsent => none  product.capacity.event_chain.HeadAt { id: h } => Present { value: h } },
                       recorded_at: at,
                       actor: reference,
-                      payload: PoolReleased { reference: reference, reason: reason },
-                    },
+                      payload: (product.capacity.pool_events.PoolReleased { reference: reference, reason: reason }),
+                    }),
                     expected: head,
                   ) {
                     EventAppended { id: h } => SeatReleaseStepDone { outcome: SeatReleased { reference: reference, id: h } }
@@ -772,8 +738,8 @@ fn seat_release_attempt_on<Q, S>(read: PoolPartitionRead, store: FabricStorageBi
   }
 }
 
-fn fabric_seat_release<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, attempts: Nat, budget: Nat) -> SeatRelease {
-  seat_release_end(state: fold(nat_range_inclusive(lo: 1, hi: attempts), init: seat_release_start(), f: (acc, i) =>
+fn fabric_seat_release<Q: std.measure.Quantity, S: std.measure.Scale>(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, partition: product.capacity.event_chain.PartitionId, root: product.capacity.pool.Pool<Q, S>, reference: std.types.NonEmptyStr, reason: std.types.NonEmptyStr, at: std.types.EpochSecs, attempts: std.nat.Nat, budget: std.nat.Nat) -> SeatRelease {
+  seat_release_end(state: fold(std.nat.nat_range_inclusive(lo: 1, hi: attempts), init: seat_release_start(), f: (acc, i) =>
     match acc.done {
       Present { value: _ } => acc
       Absent => seat_release_next(state: acc, step: seat_release_attempt(store: store, partition: partition, root: root, reference: reference, reason: reason, at: at, budget: budget), attempt: i)
@@ -801,30 +767,30 @@ fn seat_acquisition_wire(a: SeatAcquisition) -> String {
 
 
 type GrantRedemption
-  = GrantRedemptionAdmitted { id: EventId, attempts_used: Nat }
-  | GrantRedemptionRefused { cause: RedemptionRefusal }
-  | GrantRedemptionContended { attempts: Nat }
+  = GrantRedemptionAdmitted { id: product.capacity.event_chain.EventId, attempts_used: std.nat.Nat }
+  | GrantRedemptionRefused { cause: product.capacity.redemption.RedemptionRefusal }
+  | GrantRedemptionContended { attempts: std.nat.Nat }
   | GrantRedemptionStoreRefused { cause: EventLogRefusal }
 
 type RedemptionReading
-  = RedemptionReadAt { head: HeadExpectation, state: RedemptionState }
+  = RedemptionReadAt { head: product.capacity.event_chain.HeadExpectation, state: product.capacity.redemption.RedemptionState }
   | RedemptionReadRefused { cause: EventLogRefusal }
 
-fn fabric_redemption_read(store: FabricStorageBinding, pool_partition: PartitionId, reference: NonEmptyStr) -> RedemptionReading {
-  match event_log_read_partition_with(store: store, partition: redemption_partition_of(pool_partition: pool_partition), budget: event_log_read_budget(), decode: fn(t) { redemption_event_decode(text: t) }) {
+fn fabric_redemption_read(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool_partition: product.capacity.event_chain.PartitionId, reference: std.types.NonEmptyStr) -> RedemptionReading {
+  match event_log_read_partition_with(store: store, partition: product.capacity.redemption.redemption_partition_of(pool_partition: pool_partition), budget: event_log_read_budget(), decode: fn(t) { product.capacity.redemption.redemption_event_decode(text: t) }) {
     PartitionReadRefused { cause: c } => RedemptionReadRefused { cause: c }
-    PartitionReadOk { head: h, walk: w } => RedemptionReadAt { head: h, state: redemption_state_of(walk: w, reference: reference) }
+    PartitionReadOk { head: h, walk: w } => RedemptionReadAt { head: h, state: product.capacity.redemption.redemption_state_of(walk: w, reference: reference) }
   }
 }
 
-fn redemption_transition_attempt(store: FabricStorageBinding, pool_partition: PartitionId, reference: NonEmptyStr, attempt: Nat, propose: fn(RedemptionState, HeadExpectation) -> RedemptionProposal) -> GrantRedemption? {
+fn redemption_transition_attempt(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool_partition: product.capacity.event_chain.PartitionId, reference: std.types.NonEmptyStr, attempt: std.nat.Nat, propose: fn(product.capacity.redemption.RedemptionState, product.capacity.event_chain.HeadExpectation) -> product.capacity.redemption.RedemptionProposal) -> GrantRedemption? {
   match fabric_redemption_read(store: store, pool_partition: pool_partition, reference: reference) {
     RedemptionReadRefused { cause: c } => Present { value: GrantRedemptionStoreRefused { cause: c } }
     RedemptionReadAt { head: h, state: s } =>
       match propose(s, h) {
-        RedemptionRefused { cause: why } => Present { value: GrantRedemptionRefused { cause: why } }
-        RedemptionProposed { event: e, expected: x } =>
-          match event_log_append_with(store: store, partition: redemption_partition_of(pool_partition: pool_partition), event: e, expected: x, encode: fn(ev) { redemption_event_wire_text(event: ev) }) {
+        product.capacity.redemption.RedemptionRefused { cause: why } => Present { value: GrantRedemptionRefused { cause: why } }
+        product.capacity.redemption.RedemptionProposed { event: e, expected: x } =>
+          match event_log_append_with(store: store, partition: product.capacity.redemption.redemption_partition_of(pool_partition: pool_partition), event: e, expected: x, encode: fn(ev) { product.capacity.redemption.redemption_event_wire_text(event: ev) }) {
             EventAppended { id: i } => Present { value: GrantRedemptionAdmitted { id: i, attempts_used: attempt } }
             EventAppendStale { expected: _, observed: _ } => none
             EventAppendRefused { cause: c } => Present { value: GrantRedemptionStoreRefused { cause: c } }
@@ -837,8 +803,8 @@ type RedemptionAttemptState {
   done: GrantRedemption?
 }
 
-fn fabric_redemption_transition(store: FabricStorageBinding, pool_partition: PartitionId, reference: NonEmptyStr, attempts: Nat, propose: fn(RedemptionState, HeadExpectation) -> RedemptionProposal) -> GrantRedemption {
-  let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: RedemptionAttemptState { done: none }, f: (acc, i) =>
+fn fabric_redemption_transition(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool_partition: product.capacity.event_chain.PartitionId, reference: std.types.NonEmptyStr, attempts: std.nat.Nat, propose: fn(product.capacity.redemption.RedemptionState, product.capacity.event_chain.HeadExpectation) -> product.capacity.redemption.RedemptionProposal) -> GrantRedemption {
+  let st = fold(std.nat.nat_range_inclusive(lo: 1, hi: attempts), init: RedemptionAttemptState { done: none }, f: (acc, i) =>
     match acc.done {
       Present { value: _ } => acc
       Absent => RedemptionAttemptState { done: redemption_transition_attempt(store: store, pool_partition: pool_partition, reference: reference, attempt: i, propose: propose) }
@@ -849,22 +815,22 @@ fn fabric_redemption_transition(store: FabricStorageBinding, pool_partition: Par
   }
 }
 
-fn fabric_grant_redeem(store: FabricStorageBinding, pool_partition: PartitionId, reference: NonEmptyStr, request: NonEmptyStr, holder: NonEmptyStr, actor: NonEmptyStr, at: EpochSecs) -> GrantRedemption {
+fn fabric_grant_redeem(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool_partition: product.capacity.event_chain.PartitionId, reference: std.types.NonEmptyStr, request: std.types.NonEmptyStr, holder: std.types.NonEmptyStr, actor: std.types.NonEmptyStr, at: std.types.EpochSecs) -> GrantRedemption {
   fabric_redemption_transition(store: store, pool_partition: pool_partition, reference: reference, attempts: 3, propose: fn(state, head) {
-    propose_redemption(state: state, head: head, partition: redemption_partition_of(pool_partition: pool_partition), at: at, actor: actor, reference: reference, request: request, holder: holder)
+    product.capacity.redemption.propose_redemption(state: state, head: head, partition: product.capacity.redemption.redemption_partition_of(pool_partition: pool_partition), at: at, actor: actor, reference: reference, request: request, holder: holder)
   })
 }
 
-fn fabric_grant_use_end(store: FabricStorageBinding, pool_partition: PartitionId, reference: NonEmptyStr, request: NonEmptyStr, outcome: NonEmptyStr, actor: NonEmptyStr, at: EpochSecs) -> GrantRedemption {
+fn fabric_grant_use_end(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool_partition: product.capacity.event_chain.PartitionId, reference: std.types.NonEmptyStr, request: std.types.NonEmptyStr, outcome: std.types.NonEmptyStr, actor: std.types.NonEmptyStr, at: std.types.EpochSecs) -> GrantRedemption {
   fabric_redemption_transition(store: store, pool_partition: pool_partition, reference: reference, attempts: 3, propose: fn(state, head) {
-    propose_use_end(state: state, head: head, partition: redemption_partition_of(pool_partition: pool_partition), at: at, actor: actor, reference: reference, request: request, outcome: outcome)
+    product.capacity.redemption.propose_use_end(state: state, head: head, partition: product.capacity.redemption.redemption_partition_of(pool_partition: pool_partition), at: at, actor: actor, reference: reference, request: request, outcome: outcome)
   })
 }
 
 fn grant_redemption_wire(r: GrantRedemption) -> String {
   match r {
     GrantRedemptionAdmitted { id: i, attempts_used: n } => join(["redemption transition admitted as ", i as String, " on attempt ", to_string(n)], "")
-    GrantRedemptionRefused { cause: c } => redemption_refusal_wire(r: c)
+    GrantRedemptionRefused { cause: c } => product.capacity.redemption.redemption_refusal_wire(r: c)
     GrantRedemptionContended { attempts: n } => join(["the redemption compare-and-set was contended ", to_string(n), " times"], "")
     GrantRedemptionStoreRefused { cause: c } => join(["fabric DB: ", event_log_refusal_wire(cause: c)], "")
   }

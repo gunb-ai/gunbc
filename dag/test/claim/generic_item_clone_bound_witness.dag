@@ -1,61 +1,52 @@
 module test.claim.generic_item_clone_bound_witness
-import std.optional { Absent, Optional, Present }
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_containment_path_emits_clone_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.fixture\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n"))
+fn w_containment_path_emits_clone_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.fixture\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n"))
 }
 
-fn w_unused_param_no_spurious_clone_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.holder\n\ntype Holder<N> {\n  tag: Int\n}\n"))
+fn w_unused_param_no_spurious_clone_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.holder\n\ntype Holder<N> {\n  tag: Int\n}\n"))
 }
 
-fn w_bound_propagates_through_declared_generic_type() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.propagate\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype BindingCandidate<N> {\n  occurrence: BindingOccurrence<N>\n}\n\ntype CandidateRows<N> {\n  rows: FreeMonoid<BindingOccurrence<N>>\n}\n"))
+fn w_bound_propagates_through_declared_generic_type() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.propagate\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype BindingCandidate<N> {\n  occurrence: BindingOccurrence<N>\n}\n\ntype CandidateRows<N> {\n  rows: FreeMonoid<BindingOccurrence<N>>\n}\n"))
 }
 
-fn w_bound_propagates_into_coproduct_item() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.coproduct\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype OccurrenceBinding<N>\n  = BoundTo { path: ContainmentPath<N> }\n  | Unbound { reason: String }\n"))
+fn w_bound_propagates_into_coproduct_item() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.coproduct\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype OccurrenceBinding<N>\n  = BoundTo { path: ContainmentPath<N> }\n  | Unbound { reason: String }\n"))
 }
 
-fn w_coproduct_bare_payload_param_stays_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.coproduct_bare\n\ntype PlainChoice<N>\n  = Payload { value: N }\n  | Nothing { reason: String }\n"))
+fn w_coproduct_bare_payload_param_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.coproduct_bare\n\ntype PlainChoice<N>\n  = Payload { value: N }\n  | Nothing { reason: String }\n"))
 }
 
-fn w_unbounded_declared_generic_type_propagates_nothing() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.no_propagate\n\ntype Holder<N> {\n  tag: Int\n}\n\ntype UsesHolder<N> {\n  held: Holder<N>\n}\n"))
+fn w_unbounded_declared_generic_type_propagates_nothing() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.no_propagate\n\ntype Holder<N> {\n  tag: Int\n}\n\ntype UsesHolder<N> {\n  held: Holder<N>\n}\n"))
 }
 
-fn w_recursive_declared_type_saturates() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.recursive\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype Spine<N> {\n  parent: Spine<N>?\n  path: ContainmentPath<N>\n}\n"))
+fn w_recursive_declared_type_saturates() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.recursive\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype Spine<N> {\n  parent: Spine<N>?\n  path: ContainmentPath<N>\n}\n"))
 }
 
-fn w_both_triggers_render_one_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.both_triggers\nimport std.algebra { FreeMonoid }\n\ntype Boxed<T> {\n  inner: T\n}\n\ntype BothTriggers<T> {\n  boxed: Boxed<T>\n  bare: T\n  listed: FreeMonoid<T>\n}\n"))
+fn w_both_triggers_render_one_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.both_triggers\nimport std.algebra { FreeMonoid }\n\ntype Boxed<T> {\n  inner: T\n}\n\ntype BothTriggers<T> {\n  boxed: Boxed<T>\n  bare: T\n  listed: FreeMonoid<T>\n}\n"))
 }
 
-fn w_unbounded_declared_container_propagates_nothing() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.free_monoid_only\nimport std.algebra { FreeMonoid }\n\ntype FreeMonoidOnly<T> {\n  ancestors: FreeMonoid<T>\n}\n"))
+fn w_unbounded_declared_container_propagates_nothing() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.free_monoid_only\nimport std.algebra { FreeMonoid }\n\ntype FreeMonoidOnly<T> {\n  ancestors: FreeMonoid<T>\n}\n"))
 }
 
-test data containment_path_clone_bound_positive: CompileFixtureRow =
-  row_with_emitted_text(w_containment_path_emits_clone_bound(), "src/generic_item_witness_fixture.rs", ["struct ContainmentPath<N: Clone>"], [])
+test data containment_path_clone_bound_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_containment_path_emits_clone_bound(), "src/generic_item_witness_fixture.rs", ["struct ContainmentPath<N: Clone>"], [])
 
-test data unused_generic_param_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_unused_param_no_spurious_clone_bound(), "src/generic_item_witness_holder.rs", ["struct Holder<N>"], ["struct Holder<N: Clone>"])
+test data unused_generic_param_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_unused_param_no_spurious_clone_bound(), "src/generic_item_witness_holder.rs", ["struct Holder<N>"], ["struct Holder<N: Clone>"])
 
-test data declared_generic_type_propagation_positive: CompileFixtureRow =
-  row_with_emitted_text(w_bound_propagates_through_declared_generic_type(), "src/generic_item_witness_propagate.rs", [
+test data declared_generic_type_propagation_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_bound_propagates_through_declared_generic_type(), "src/generic_item_witness_propagate.rs", [
       "struct ContainmentPath<N: Clone>",
       "struct BindingOccurrence<N: Clone>",
       "struct BindingCandidate<N: Clone>",
@@ -66,102 +57,102 @@ test data declared_generic_type_propagation_positive: CompileFixtureRow =
       "struct CandidateRows<N>"
     ])
 
-test data coproduct_well_formedness_propagation_positive: CompileFixtureRow =
-  row_with_emitted_text(w_bound_propagates_into_coproduct_item(), "src/generic_item_witness_coproduct.rs", ["enum OccurrenceBinding<N: Clone>"], ["enum OccurrenceBinding<N>"])
+test data coproduct_well_formedness_propagation_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_bound_propagates_into_coproduct_item(), "src/generic_item_witness_coproduct.rs", ["enum OccurrenceBinding<N: Clone>"], ["enum OccurrenceBinding<N>"])
 
-test data coproduct_bare_payload_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_coproduct_bare_payload_param_stays_bare(), "src/generic_item_witness_coproduct_bare.rs", ["enum PlainChoice<N>"], ["enum PlainChoice<N: Clone>"])
+test data coproduct_bare_payload_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_coproduct_bare_payload_param_stays_bare(), "src/generic_item_witness_coproduct_bare.rs", ["enum PlainChoice<N>"], ["enum PlainChoice<N: Clone>"])
 
-test data unbounded_declared_generic_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_unbounded_declared_generic_type_propagates_nothing(), "src/generic_item_witness_no_propagate.rs", ["struct UsesHolder<N>"], ["struct UsesHolder<N: Clone>"])
+test data unbounded_declared_generic_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_unbounded_declared_generic_type_propagates_nothing(), "src/generic_item_witness_no_propagate.rs", ["struct UsesHolder<N>"], ["struct UsesHolder<N: Clone>"])
 
-test data recursive_declared_type_saturation_positive: CompileFixtureRow =
-  row_with_emitted_text(w_recursive_declared_type_saturates(), "src/generic_item_witness_recursive.rs", ["struct Spine<N: Clone>"], ["struct Spine<N>"])
+test data recursive_declared_type_saturation_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_recursive_declared_type_saturates(), "src/generic_item_witness_recursive.rs", ["struct Spine<N: Clone>"], ["struct Spine<N>"])
 
-test data both_triggers_render_single_bound: CompileFixtureRow =
-  row_with_emitted_text(w_both_triggers_render_one_bound(), "src/generic_item_witness_both_triggers.rs", ["struct BothTriggers<T: Clone>"], ["struct BothTriggers<T: Clone, T: Clone>", "struct BothTriggers<T: Clone + Clone>", "struct BothTriggers<T>"])
+test data both_triggers_render_single_bound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_both_triggers_render_one_bound(), "src/generic_item_witness_both_triggers.rs", ["struct BothTriggers<T: Clone>"], ["struct BothTriggers<T: Clone, T: Clone>", "struct BothTriggers<T: Clone + Clone>", "struct BothTriggers<T>"])
 
-test data unbounded_declared_container_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_unbounded_declared_container_propagates_nothing(), "src/generic_item_witness_free_monoid_only.rs", ["struct FreeMonoidOnly<T>"], ["struct FreeMonoidOnly<T: Clone>"])
+test data unbounded_declared_container_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_unbounded_declared_container_propagates_nothing(), "src/generic_item_witness_free_monoid_only.rs", ["struct FreeMonoidOnly<T>"], ["struct FreeMonoidOnly<T: Clone>"])
 
-fn w_fn_wf_bound_propagates_to_bare_generic() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.wf_propagate\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype OccurrenceBindingResult<N> {\n  containment: ContainmentPath<N>\n}\n\nfn occurrence_binding_from_candidate<N>(occurrence: BindingOccurrence<N>) -> OccurrenceBindingResult<N> {\n  OccurrenceBindingResult { containment: occurrence.containment }\n}\n"))
+fn w_fn_wf_bound_propagates_to_bare_generic() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.wf_propagate\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype OccurrenceBindingResult<N> {\n  containment: ContainmentPath<N>\n}\n\nfn occurrence_binding_from_candidate<N>(occurrence: BindingOccurrence<N>) -> OccurrenceBindingResult<N> {\n  OccurrenceBindingResult { containment: occurrence.containment }\n}\n"))
 }
 
-fn w_fn_no_wf_trigger_stays_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.wf_negative\n\ntype Holder<N> {\n  tag: Int\n}\n\nfn describe_holder<N>(holder: Holder<N>) -> String {\n  \"holder\"\n}\n"))
+fn w_fn_no_wf_trigger_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.wf_negative\n\ntype Holder<N> {\n  tag: Int\n}\n\nfn describe_holder<N>(holder: Holder<N>) -> String {\n  \"holder\"\n}\n"))
 }
 
-fn w_impl_accessor_inherits_item_bound_once() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.impl_inherit\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype FoldState<N>\n  = FoldZero\n  | FoldOne { first: BindingOccurrence<N> }\n  | FoldMany { first: BindingOccurrence<N>, second: BindingOccurrence<N> }\n"))
+fn w_impl_accessor_inherits_item_bound_once() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.impl_inherit\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype FoldState<N>\n  = FoldZero\n  | FoldOne { first: BindingOccurrence<N> }\n  | FoldMany { first: BindingOccurrence<N>, second: BindingOccurrence<N> }\n"))
 }
 
-test data fn_wf_bound_propagation_positive: CompileFixtureRow =
-  row_with_emitted_text(w_fn_wf_bound_propagates_to_bare_generic(), "src/fn_clone_bound_witness_wf_propagate.rs", ["fn occurrence_binding_from_candidate<N: Clone>"], ["fn occurrence_binding_from_candidate<N>"])
+test data fn_wf_bound_propagation_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_wf_bound_propagates_to_bare_generic(), "src/fn_clone_bound_witness_wf_propagate.rs", ["fn occurrence_binding_from_candidate<N: Clone>"], ["fn occurrence_binding_from_candidate<N>"])
 
-test data fn_wf_no_trigger_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_fn_no_wf_trigger_stays_bare(), "src/fn_clone_bound_witness_wf_negative.rs", ["fn describe_holder<N>"], ["fn describe_holder<N: Clone>"])
+test data fn_wf_no_trigger_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_no_wf_trigger_stays_bare(), "src/fn_clone_bound_witness_wf_negative.rs", ["fn describe_holder<N>"], ["fn describe_holder<N: Clone>"])
 
-test data impl_accessor_inherits_item_bound_once: CompileFixtureRow =
-  row_with_emitted_text(w_impl_accessor_inherits_item_bound_once(), "src/fn_clone_bound_witness_impl_inherit.rs", ["impl<N: Clone> FoldState<N>"], ["impl<N: Clone> FoldState<N: Clone>", "impl<N: Clone, N: Clone> FoldState<N>", "impl<N: Clone + Clone> FoldState<N>", "impl<N> FoldState<N>"])
+test data impl_accessor_inherits_item_bound_once: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_impl_accessor_inherits_item_bound_once(), "src/fn_clone_bound_witness_impl_inherit.rs", ["impl<N: Clone> FoldState<N>"], ["impl<N: Clone> FoldState<N: Clone>", "impl<N: Clone, N: Clone> FoldState<N>", "impl<N: Clone + Clone> FoldState<N>", "impl<N> FoldState<N>"])
 
-fn w_fn_phantom_type_param_stays_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.phantom_rate\n\ntype PerMinute\n\ntype MoneyRate<P> {\n  amount: Int\n  currency: String\n}\n\nfn money_rate_micros<P>(q: MoneyRate<P>) -> Int {\n  q.amount\n}\n"))
+fn w_fn_phantom_type_param_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.phantom_rate\n\ntype PerMinute\n\ntype MoneyRate<P> {\n  amount: Int\n  currency: String\n}\n\nfn money_rate_micros<P>(q: MoneyRate<P>) -> Int {\n  q.amount\n}\n"))
 }
 
-fn w_fn_measure_phantom_qty_scale_stay_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.phantom_measure\n\ntype Measure<Q, S, M> {\n  count: M\n}\n\nfn measure_count<Q, S, M>(m: Measure<Q, S, M>) -> M {\n  m.count\n}\n"))
+fn w_fn_measure_phantom_qty_scale_stay_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.phantom_measure\n\ntype Measure<Q, S, M> {\n  count: M\n}\n\nfn measure_count<Q, S, M>(m: Measure<Q, S, M>) -> M {\n  m.count\n}\n"))
 }
 
-test data fn_phantom_type_param_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_fn_phantom_type_param_stays_bare(), "src/fn_clone_bound_witness_phantom_rate.rs", ["fn money_rate_micros<P>"], ["fn money_rate_micros<P: Clone>"])
+test data fn_phantom_type_param_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_phantom_type_param_stays_bare(), "src/fn_clone_bound_witness_phantom_rate.rs", ["fn money_rate_micros<P>"], ["fn money_rate_micros<P: Clone>"])
 
-test data fn_measure_phantom_qty_scale_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_fn_measure_phantom_qty_scale_stay_bare(), "src/fn_clone_bound_witness_phantom_measure.rs", ["fn measure_count<Q, S, M: Clone>"], [
+test data fn_measure_phantom_qty_scale_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_measure_phantom_qty_scale_stay_bare(), "src/fn_clone_bound_witness_phantom_measure.rs", ["fn measure_count<Q, S, M: Clone>"], [
       "fn measure_count<Q: Clone, S, M>",
       "fn measure_count<Q, S: Clone, M>",
       "fn measure_count<Q: Clone, S: Clone, M>",
       "fn measure_count<Q: Clone, S: Clone, M: Clone>"
     ])
 
-fn w_fn_phantom_alpha_renamed_stays_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.alpha_phantom\n\ntype Holder<T> {\n  tag: Int\n}\n\nfn inspect<N>(h: Holder<N>) -> String {\n  \"holder\"\n}\n"))
+fn w_fn_phantom_alpha_renamed_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.alpha_phantom\n\ntype Holder<T> {\n  tag: Int\n}\n\nfn inspect<N>(h: Holder<N>) -> String {\n  \"holder\"\n}\n"))
 }
 
-fn w_fn_value_box_alpha_renamed_gets_clone() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.alpha_value_box\n\ntype ValueBox<T> {\n  value: T\n}\n\nfn inspect<N>(h: ValueBox<N>) -> String {\n  \"box\"\n}\n"))
+fn w_fn_value_box_alpha_renamed_gets_clone() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.alpha_value_box\n\ntype ValueBox<T> {\n  value: T\n}\n\nfn inspect<N>(h: ValueBox<N>) -> String {\n  \"box\"\n}\n"))
 }
 
-test data fn_phantom_alpha_renamed_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_fn_phantom_alpha_renamed_stays_bare(), "src/fn_clone_bound_witness_alpha_phantom.rs", ["fn inspect<N>"], ["fn inspect<N: Clone>"])
+test data fn_phantom_alpha_renamed_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_phantom_alpha_renamed_stays_bare(), "src/fn_clone_bound_witness_alpha_phantom.rs", ["fn inspect<N>"], ["fn inspect<N: Clone>"])
 
-test data fn_value_box_alpha_renamed_positive_control: CompileFixtureRow =
-  row_with_emitted_text(w_fn_value_box_alpha_renamed_gets_clone(), "src/fn_clone_bound_witness_alpha_value_box.rs", ["fn inspect<N: Clone>"], ["fn inspect<N>"])
+test data fn_value_box_alpha_renamed_positive_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_value_box_alpha_renamed_gets_clone(), "src/fn_clone_bound_witness_alpha_value_box.rs", ["fn inspect<N: Clone>"], ["fn inspect<N>"])
 
-fn w_fn_nested_phantom_wrapper_stays_bare() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.nested_phantom\n\ntype PhantomLeaf<U> {\n  tag: Int\n}\n\ntype PhantomWrapper<T> {\n  inner: PhantomLeaf<T>\n}\n\nfn inspect<N>(w: PhantomWrapper<N>) -> String {\n  \"wrapper\"\n}\n"))
+fn w_fn_nested_phantom_wrapper_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.nested_phantom\n\ntype PhantomLeaf<U> {\n  tag: Int\n}\n\ntype PhantomWrapper<T> {\n  inner: PhantomLeaf<T>\n}\n\nfn inspect<N>(w: PhantomWrapper<N>) -> String {\n  \"wrapper\"\n}\n"))
 }
 
-fn w_fn_nested_value_wrapper_gets_clone() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.nested_value\n\ntype ValueBox<T> {\n  value: T\n}\n\ntype ValueWrapper<T> {\n  inner: ValueBox<T>\n}\n\nfn inspect<N>(w: ValueWrapper<N>) -> String {\n  \"wrapper\"\n}\n"))
+fn w_fn_nested_value_wrapper_gets_clone() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.nested_value\n\ntype ValueBox<T> {\n  value: T\n}\n\ntype ValueWrapper<T> {\n  inner: ValueBox<T>\n}\n\nfn inspect<N>(w: ValueWrapper<N>) -> String {\n  \"wrapper\"\n}\n"))
 }
 
-test data fn_nested_phantom_wrapper_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_fn_nested_phantom_wrapper_stays_bare(), "src/fn_clone_bound_witness_nested_phantom.rs", ["fn inspect<N>"], ["fn inspect<N: Clone>"])
+test data fn_nested_phantom_wrapper_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_nested_phantom_wrapper_stays_bare(), "src/fn_clone_bound_witness_nested_phantom.rs", ["fn inspect<N>"], ["fn inspect<N: Clone>"])
 
-test data fn_nested_value_wrapper_positive_control: CompileFixtureRow =
-  row_with_emitted_text(w_fn_nested_value_wrapper_gets_clone(), "src/fn_clone_bound_witness_nested_value.rs", ["fn inspect<N: Clone>"], ["fn inspect<N>"])
+test data fn_nested_value_wrapper_positive_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_nested_value_wrapper_gets_clone(), "src/fn_clone_bound_witness_nested_value.rs", ["fn inspect<N: Clone>"], ["fn inspect<N>"])
 
-fn w_freemonoid_supplemental_struct_hand_written_impls() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.freemonoid_supplemental_struct\nimport std.algebra { FreeMonoid }\n\ntype FreeMonoidSupplementalStruct<T> {\n  seen: FreeMonoid<T>\n  unique: Bool\n}\n"))
+fn w_freemonoid_supplemental_struct_hand_written_impls() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.freemonoid_supplemental_struct\nimport std.algebra { FreeMonoid }\n\ntype FreeMonoidSupplementalStruct<T> {\n  seen: FreeMonoid<T>\n  unique: Bool\n}\n"))
 }
 
-fn w_freemonoid_supplemental_enum_hand_written_impls() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.freemonoid_supplemental_enum\nimport std.algebra { FreeMonoid }\n\ntype ListTailResultLike<T>\n  = Present { value: FreeMonoid<T> }\n  | Absent\n"))
+fn w_freemonoid_supplemental_enum_hand_written_impls() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.freemonoid_supplemental_enum\nimport std.algebra { FreeMonoid }\n\ntype ListTailResultLike<T>\n  = Present { value: FreeMonoid<T> }\n  | Absent\n"))
 }
 
-test data freemonoid_supplemental_struct_hand_written_impls: CompileFixtureRow =
-  row_with_emitted_text(w_freemonoid_supplemental_struct_hand_written_impls(), "src/generic_item_witness_freemonoid_supplemental_struct.rs", [
+test data freemonoid_supplemental_struct_hand_written_impls: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_freemonoid_supplemental_struct_hand_written_impls(), "src/generic_item_witness_freemonoid_supplemental_struct.rs", [
       "struct FreeMonoidSupplementalStruct<T>",
       "#[derive(Clone, serde::Serialize, serde::Deserialize)]\n#[serde(bound(serialize = \"T: Clone + serde::Serialize\", deserialize = \"T: Clone + serde::Deserialize<'de>\"))]",
       "impl<T: Clone + std::fmt::Debug> std::fmt::Debug for FreeMonoidSupplementalStruct<T>",
@@ -176,8 +167,8 @@ test data freemonoid_supplemental_struct_hand_written_impls: CompileFixtureRow =
       "impl<T: Clone + Debug> std::fmt::Debug for FreeMonoidSupplementalStruct<T>"
     ])
 
-test data freemonoid_supplemental_enum_hand_written_impls: CompileFixtureRow =
-  row_with_emitted_text(w_freemonoid_supplemental_enum_hand_written_impls(), "src/generic_item_witness_freemonoid_supplemental_enum.rs", [
+test data freemonoid_supplemental_enum_hand_written_impls: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_freemonoid_supplemental_enum_hand_written_impls(), "src/generic_item_witness_freemonoid_supplemental_enum.rs", [
       "enum ListTailResultLike<T>",
       "#[derive(Clone, serde::Serialize, serde::Deserialize)]\n#[serde(bound(serialize = \"T: Clone + serde::Serialize\", deserialize = \"T: Clone + serde::Deserialize<'de>\"))]",
       "impl<T: Clone + std::fmt::Debug> std::fmt::Debug for ListTailResultLike<T>",
@@ -190,16 +181,16 @@ test data freemonoid_supplemental_enum_hand_written_impls: CompileFixtureRow =
       "impl<T: Clone + Debug> std::fmt::Debug for ListTailResultLike<T>"
     ])
 
-fn w_set_struct_hand_written_impls_carry_header_bounds() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_hdr_set\n\nimport std.types { Set }\n\ntype HdrAud<P>\n  = HdrEveryone\n  | HdrListed { members: Set<P> }\n\ntype HdrCtx<C, P> {\n  audience: HdrAud<P>\n  context: C\n}\n"))
+fn w_set_struct_hand_written_impls_carry_header_bounds() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_hdr_set\n\nimport std.types { Set }\n\ntype HdrAud<P>\n  = HdrEveryone\n  | HdrListed { members: Set<P> }\n\ntype HdrCtx<C, P> {\n  audience: HdrAud<P>\n  context: C\n}\n"))
 }
 
-fn w_set_coproduct_hand_written_impls_stay_at_the_bare_header() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module probe_hdr_set_bare\n\nimport std.types { Set }\n\ntype HdrAud<P>\n  = HdrEveryone\n  | HdrListed { members: Set<P> }\n\ntype HdrCtx<C, P> {\n  audience: HdrAud<P>\n  context: C\n}\n"))
+fn w_set_coproduct_hand_written_impls_stay_at_the_bare_header() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module probe_hdr_set_bare\n\nimport std.types { Set }\n\ntype HdrAud<P>\n  = HdrEveryone\n  | HdrListed { members: Set<P> }\n\ntype HdrCtx<C, P> {\n  audience: HdrAud<P>\n  context: C\n}\n"))
 }
 
-test data set_struct_hand_written_impls_carry_header_bounds: CompileFixtureRow =
-  row_with_emitted_text(w_set_struct_hand_written_impls_carry_header_bounds(), "src/probe_hdr_set.rs", [
+test data set_struct_hand_written_impls_carry_header_bounds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_set_struct_hand_written_impls_carry_header_bounds(), "src/probe_hdr_set.rs", [
       "pub struct HdrCtx<C: Clone, P>",
       "impl<C: Clone + std::fmt::Debug, P: Ord + std::fmt::Debug> std::fmt::Debug for HdrCtx<C, P>",
       "impl<C: Clone + PartialEq, P: Ord + PartialEq> PartialEq for HdrCtx<C, P>"
@@ -209,8 +200,8 @@ test data set_struct_hand_written_impls_carry_header_bounds: CompileFixtureRow =
       "compile_error"
     ])
 
-test data set_coproduct_hand_written_impls_stay_at_the_bare_header: CompileFixtureRow =
-  row_with_emitted_text(w_set_coproduct_hand_written_impls_stay_at_the_bare_header(), "src/probe_hdr_set_bare.rs", [
+test data set_coproduct_hand_written_impls_stay_at_the_bare_header: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_set_coproduct_hand_written_impls_stay_at_the_bare_header(), "src/probe_hdr_set_bare.rs", [
       "pub enum HdrAud<P>",
       "impl<P: Ord + std::fmt::Debug> std::fmt::Debug for HdrAud<P>",
       "impl<P: Ord + PartialEq> PartialEq for HdrAud<P>"
@@ -222,16 +213,16 @@ test data set_coproduct_hand_written_impls_stay_at_the_bare_header: CompileFixtu
 
 data hdr_fn_value_fixture: String = "module probe_hdr_fn_value\n\nimport std.types { String }\n\ntype HdrKeying<Subject, Key> {\n  scope_of: fn(Subject) -> String\n  key_of: fn(Subject) -> Key\n}\n\nfn hdr_scope_of<T>(_subject: T) -> String {\n  \"global\"\n}\n\nfn hdr_keying<S, K>(key_of: fn(S) -> K) -> HdrKeying<S, K> {\n  HdrKeying { scope_of: hdr_scope_of, key_of: key_of }\n}\n\nfn hdr_keying_via<A, B>(key_of: fn(A) -> B) -> HdrKeying<A, B> {\n  hdr_keying(key_of: key_of)\n}\n\nfn hdr_keying_plain<S, K>(scope_of: fn(S) -> String, key_of: fn(S) -> K) -> HdrKeying<S, K> {\n  HdrKeying { scope_of: scope_of, key_of: key_of }\n}\n"
 
-fn w_fn_value_stored_generic_fn_forwards_its_clone_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(hdr_fn_value_fixture))
+fn w_fn_value_stored_generic_fn_forwards_its_clone_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(hdr_fn_value_fixture))
 }
 
-fn w_fn_value_forwarding_bounds_only_the_instantiated_generic() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(hdr_fn_value_fixture))
+fn w_fn_value_forwarding_bounds_only_the_instantiated_generic() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(hdr_fn_value_fixture))
 }
 
-test data fn_value_stored_generic_fn_forwards_its_clone_bound: CompileFixtureRow =
-  row_with_emitted_text(w_fn_value_stored_generic_fn_forwards_its_clone_bound(), "src/probe_hdr_fn_value.rs", [
+test data fn_value_stored_generic_fn_forwards_its_clone_bound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_value_stored_generic_fn_forwards_its_clone_bound(), "src/probe_hdr_fn_value.rs", [
       "pub fn hdr_scope_of<T: Clone>(",
       "pub fn hdr_keying<S: Clone + 'static, K: 'static>(",
       "pub fn hdr_keying_via<A: Clone + 'static, B: 'static>("
@@ -240,8 +231,8 @@ test data fn_value_stored_generic_fn_forwards_its_clone_bound: CompileFixtureRow
       "compile_error"
     ])
 
-test data fn_value_forwarding_bounds_only_the_instantiated_generic: CompileFixtureRow =
-  row_with_emitted_text(w_fn_value_forwarding_bounds_only_the_instantiated_generic(), "src/probe_hdr_fn_value.rs", [
+test data fn_value_forwarding_bounds_only_the_instantiated_generic: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_value_forwarding_bounds_only_the_instantiated_generic(), "src/probe_hdr_fn_value.rs", [
       "pub fn hdr_keying_plain<S: 'static, K: 'static>("
     ], [
       "K: Clone",
@@ -249,28 +240,28 @@ test data fn_value_forwarding_bounds_only_the_instantiated_generic: CompileFixtu
       "pub fn hdr_keying_plain<S: Clone"
     ])
 
-fn w_declared_element_carrier_owes_no_clone_bound() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.heap_carrier\n\ntype HeapRoute<H>\n  = StaticRoute { path_label: String }\n  | DynamicRoute { handler: H }\n\ntype HeapRow<H> {\n  routes: List<HeapRoute<H>>\n}\n"))
+fn w_declared_element_carrier_owes_no_clone_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.heap_carrier\n\ntype HeapRoute<H>\n  = StaticRoute { path_label: String }\n  | DynamicRoute { handler: H }\n\ntype HeapRow<H> {\n  routes: List<HeapRoute<H>>\n}\n"))
 }
 
-test data declared_element_carrier_owes_no_clone_bound: CompileFixtureRow =
-  row_with_emitted_text(w_declared_element_carrier_owes_no_clone_bound(), "src/generic_item_witness_heap_carrier.rs", ["struct HeapRow<H> {", "Rc<Vec<Rc<HeapRoute<H>>>>"], [
+test data declared_element_carrier_owes_no_clone_bound: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_declared_element_carrier_owes_no_clone_bound(), "src/generic_item_witness_heap_carrier.rs", ["struct HeapRow<H> {", "Rc<Vec<Rc<HeapRoute<H>>>>"], [
       "H: Clone + serde::Serialize",
       "H: Clone + serde::Deserialize",
       "impl<H: Clone + std::fmt::Debug> std::fmt::Debug for HeapRow<H>",
       "impl<H: Clone + PartialEq> PartialEq for HeapRow<H>"
     ])
 
-fn w_owed_element_bound_survives_the_repair() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.owed_element\n\ntype OwedLeaf<P> {\n  value: P\n}\n\ntype OwedRow<H> {\n  leaves: List<OwedLeaf<H>>\n}\n"))
+fn w_owed_element_bound_survives_the_repair() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.owed_element\n\ntype OwedLeaf<P> {\n  value: P\n}\n\ntype OwedRow<H> {\n  leaves: List<OwedLeaf<H>>\n}\n"))
 }
 
-test data owed_element_bound_survives_the_repair: CompileFixtureRow =
-  row_with_emitted_text(w_owed_element_bound_survives_the_repair(), "src/generic_item_witness_owed_element.rs", ["struct OwedLeaf<P: Clone>", "struct OwedRow<H: Clone>"], ["struct OwedRow<H> {"])
+test data owed_element_bound_survives_the_repair: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_owed_element_bound_survives_the_repair(), "src/generic_item_witness_owed_element.rs", ["struct OwedLeaf<P: Clone>", "struct OwedRow<H: Clone>"], ["struct OwedRow<H> {"])
 
-fn w_fn_level_value_clone_bound_still_renders() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.fn_level\n\ntype FnCarrier<H>\n  = Filled { tag: Int }\n  | Empty\n\nfn carrier_is_filled<H>(c: FnCarrier<H>) -> Bool {\n  match c {\n    Filled { tag: _ } => true\n    Empty => false\n  }\n}\n"))
+fn w_fn_level_value_clone_bound_still_renders() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.fn_level\n\ntype FnCarrier<H>\n  = Filled { tag: Int }\n  | Empty\n\nfn carrier_is_filled<H>(c: FnCarrier<H>) -> Bool {\n  match c {\n    Filled { tag: _ } => true\n    Empty => false\n  }\n}\n"))
 }
 
-test data fn_level_value_clone_bound_still_renders: CompileFixtureRow =
-  row_with_emitted_text(w_fn_level_value_clone_bound_still_renders(), "src/generic_item_witness_fn_level.rs", ["fn carrier_is_filled<H: Clone>"], [])
+test data fn_level_value_clone_bound_still_renders: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_level_value_clone_bound_still_renders(), "src/generic_item_witness_fn_level.rs", ["fn carrier_is_filled<H: Clone>"], [])

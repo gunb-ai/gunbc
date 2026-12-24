@@ -1,51 +1,39 @@
 module gunbc.measurement_provenance
 
-import std.types { Bool, String }
 
-import gunbc.devboot.outcome {
-  BuildExecutionOutcome,
-  ArtifactAvailability,
-  ArtifactAvailable,
-  ArtifactMissing,
-  ArtifactCorrupt,
-  ArtifactUnreadable,
-  StoredArtifact,
-  StoredArtifactRecord,
-  DevbootWorkStatus,
-}
 
 type Observation<Value>
-  = Observed { instrument: StoredArtifactRecord, subject: StoredArtifactRecord, value: Value }
-  | InstrumentNotHeld { execution: BuildExecutionOutcome, availability: ArtifactAvailability }
-  | SubjectNotHeld { execution: BuildExecutionOutcome, availability: ArtifactAvailability }
+  = Observed { instrument: gunbc.devboot.outcome.StoredArtifactRecord, subject: gunbc.devboot.outcome.StoredArtifactRecord, value: Value }
+  | InstrumentNotHeld { execution: gunbc.devboot.outcome.BuildExecutionOutcome, availability: gunbc.devboot.outcome.ArtifactAvailability }
+  | SubjectNotHeld { execution: gunbc.devboot.outcome.BuildExecutionOutcome, availability: gunbc.devboot.outcome.ArtifactAvailability }
 
 fn observe<Value>(
-  instrument: DevbootWorkStatus,
-  subject: DevbootWorkStatus,
+  instrument: gunbc.devboot.outcome.DevbootWorkStatus,
+  subject: gunbc.devboot.outcome.DevbootWorkStatus,
   value: Value,
 ) -> Observation<Value> {
   match instrument.availability {
-    ArtifactMissing =>
+    gunbc.devboot.outcome.ArtifactMissing =>
       InstrumentNotHeld { execution: instrument.execution, availability: instrument.availability }
-    ArtifactCorrupt { expected, observed } =>
+    gunbc.devboot.outcome.ArtifactCorrupt { expected, observed } =>
       InstrumentNotHeld { execution: instrument.execution, availability: instrument.availability }
-    ArtifactUnreadable { detail } =>
+    gunbc.devboot.outcome.ArtifactUnreadable { detail } =>
       InstrumentNotHeld { execution: instrument.execution, availability: instrument.availability }
-    ArtifactAvailable { artifact: instrument_artifact } =>
+    gunbc.devboot.outcome.ArtifactAvailable { artifact: instrument_artifact } =>
       match subject.availability {
-        ArtifactMissing =>
+        gunbc.devboot.outcome.ArtifactMissing =>
           SubjectNotHeld { execution: subject.execution, availability: subject.availability }
-        ArtifactCorrupt { expected, observed } =>
+        gunbc.devboot.outcome.ArtifactCorrupt { expected, observed } =>
           SubjectNotHeld { execution: subject.execution, availability: subject.availability }
-        ArtifactUnreadable { detail } =>
+        gunbc.devboot.outcome.ArtifactUnreadable { detail } =>
           SubjectNotHeld { execution: subject.execution, availability: subject.availability }
-        ArtifactAvailable { artifact: subject_artifact } =>
+        gunbc.devboot.outcome.ArtifactAvailable { artifact: subject_artifact } =>
           Observed {
-            instrument: StoredArtifactRecord {
+            instrument: gunbc.devboot.outcome.StoredArtifactRecord {
               subject: instrument.subject,
               artifact: instrument_artifact,
             },
-            subject: StoredArtifactRecord {
+            subject: gunbc.devboot.outcome.StoredArtifactRecord {
               subject: subject.subject,
               artifact: subject_artifact,
             },

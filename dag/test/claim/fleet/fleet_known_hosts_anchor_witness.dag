@@ -1,160 +1,117 @@
 module test.claim.fleet.fleet_known_hosts_anchor_witness
 
-import test.fixture.machine_identity { fixture_handle, SyntheticA, SyntheticB, SyntheticC, SyntheticImpostor, SyntheticNotAFleetHost, SyntheticR1, SyntheticR2, SyntheticWitnessOtherHost, SyntheticWitnessPreAnchorFixture }
-import std.types { String, Bool, List, NonEmptyStr }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
-import std.types { Port }
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_name }
-import extdeps.dns.domain_name { DnsLabel, HostName, DomainName, PartiallyQualified }
-import gunbc.fleet.fleet_converge_workflow {
-  FleetConvergeWorkflowMode, HostnameConverge, TailscaleJoinConverge, RunnerHostFileConverge, fleet_converge_mode_facts,
-}
-import gunbc.fleet.fleet_host_key_enrollment {
-  known_host_row_field,
-  first_contact_lan_keys,
-  srv14_first_contact_key,
-  KnownHostKeyRow,
-  HostKeyEnrollmentProvenance,
-  ScannedFirstContact,
-  fleet_name_at_ssh_port,
-  LanEndpointHostKey,
-}
-import gunbc.fleet.fleet_known_hosts_anchor {
-  first_contact_admission_for_hostname_mode,
-  first_contact_admission_for_tailscale_join_mode,
-  anchored_host_key_row,
-  first_contact_known_host_rows,
-  first_contact_ssh_target,
-  first_contact_ssh_target_in,
-  FirstContactHopContext,
-  fleet_known_hosts_rows, known_hosts_file_rows,
-  FirstContactAdmission, FirstContactModeNotAdmitted,
-  SshTargetRefused,
-  SshTargetResolved,
-  canonical_known_hosts_fragment,
-  canonical_known_hosts_identity,
-  known_hosts_endpoint_conflict,
-  FleetSshAttemptIdentity,
-  fleet_ssh_attempt_identity,
-  fleet_known_hosts_anchor_path,
-  known_hosts_anchor_path,
-  fleet_known_hosts_registry_identity,
-}
-import test.claim.sole_constructor_completeness_audit_probe { violation_count }
-import std.content_hash { compare_content_hash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable }
 
-fn attempt(raw: String) -> FleetSshAttemptIdentity {
-  match fleet_ssh_attempt_identity(raw: raw) {
+fn attempt(raw: String) -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: raw) {
     Present { value: a } => a
-    Absent => "REFUSED-UNSAFE-ATTEMPT-ID" as FleetSshAttemptIdentity
+    Absent => "REFUSED-UNSAFE-ATTEMPT-ID" as gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity
   }
 }
 
-fn row(host: HostIdentity, endpoint: String, key: String) -> KnownHostKeyRow {
-  row_at(host: host, address: fleet_name_at_ssh_port(labels: [endpoint as DnsLabel]), key: key)
+fn row(host: product.host_identity.HostIdentity, endpoint: String, key: String) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  row_at(host: host, address: gunbc.fleet.fleet_host_keys.fleet_name_at_ssh_port(labels: [endpoint as extdeps.dns.domain_name.DnsLabel]), key: key)
 }
 
-fn row_at(host: HostIdentity, address: SocketAddress, key: String) -> KnownHostKeyRow {
-  KnownHostKeyRow {
+fn row_at(host: product.host_identity.HostIdentity, address: extdeps.network.endpoint.SocketAddress, key: String) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
     host: host,
     address: address,
     key_type: "ssh-ed25519",
     public_key_base64: key,
     sha256_fingerprint: concat("SHA256:", key),
-    provenance: ScannedFirstContact { scanned_from: "synthetic fixture" as NonEmptyStr },
+    provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "synthetic fixture" as std.types.NonEmptyStr },
   }
 }
 
-fn fixture_pre_anchor_host() -> HostIdentity { fixture_handle(key: SyntheticWitnessPreAnchorFixture) }
+fn fixture_pre_anchor_host() -> product.host_identity.HostIdentity { test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticWitnessPreAnchorFixture) }
 
-fn fixture_lease_address() -> SocketAddress {
-  fleet_name_at_ssh_port(labels: ["witness-fixture-lease" as DnsLabel])
+fn fixture_lease_address() -> extdeps.network.endpoint.SocketAddress {
+  gunbc.fleet.fleet_host_keys.fleet_name_at_ssh_port(labels: ["witness-fixture-lease" as extdeps.dns.domain_name.DnsLabel])
 }
 
-fn fixture_hop_context() -> FirstContactHopContext {
-  FirstContactHopContext {
-    hop_rows: [ LanEndpointHostKey {
+fn fixture_hop_context() -> gunbc.fleet.fleet_known_hosts_anchor.FirstContactHopContext {
+  gunbc.fleet.fleet_known_hosts_anchor.FirstContactHopContext {
+    hop_rows: [ gunbc.fleet.fleet_host_keys.LanEndpointHostKey {
       host: fixture_pre_anchor_host(),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAfixturehopkey",
       sha256_fingerprint: "SHA256:fixturehopkey",
-      provenance: ScannedFirstContact { scanned_from: "witness fixture" as NonEmptyStr },
+      provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
     } ],
-    lease_row: Present { value: KnownHostKeyRow {
+    lease_row: Present { value: gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
       host: fixture_pre_anchor_host(),
       address: fixture_lease_address(),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAfixturehopkey",
       sha256_fingerprint: "SHA256:fixturehopkey",
-      provenance: ScannedFirstContact { scanned_from: "witness fixture" as NonEmptyStr },
+      provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
     } },
   }
 }
 
-fn fixture_other_host() -> HostIdentity { fixture_handle(key: SyntheticWitnessOtherHost) }
+fn fixture_other_host() -> product.host_identity.HostIdentity { test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticWitnessOtherHost) }
 
-fn fixture_mismatched_hop_context() -> FirstContactHopContext {
-  FirstContactHopContext {
-    hop_rows: [ LanEndpointHostKey {
+fn fixture_mismatched_hop_context() -> gunbc.fleet.fleet_known_hosts_anchor.FirstContactHopContext {
+  gunbc.fleet.fleet_known_hosts_anchor.FirstContactHopContext {
+    hop_rows: [ gunbc.fleet.fleet_host_keys.LanEndpointHostKey {
       host: fixture_pre_anchor_host(),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAfixturehopkey",
       sha256_fingerprint: "SHA256:fixturehopkey",
-      provenance: ScannedFirstContact { scanned_from: "witness fixture" as NonEmptyStr },
+      provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
     } ],
-    lease_row: Present { value: KnownHostKeyRow {
+    lease_row: Present { value: gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
       host: fixture_other_host(),
       address: fixture_lease_address(),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAfixturehopkey",
       sha256_fingerprint: "SHA256:fixturehopkey",
-      provenance: ScannedFirstContact { scanned_from: "witness fixture" as NonEmptyStr },
+      provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
     } },
   }
 }
 
 test fn a_lease_row_from_another_host_does_not_resolve() -> Bool {
-  match first_contact_ssh_target_in(ctx: fixture_mismatched_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: Present { value: first_contact_admission_for_tailscale_join_mode() }) {
-    SshTargetResolved { target: _ } => false
-    SshTargetRefused { endpoint: _, refusal: _ } => true
+  match gunbc.fleet.fleet_known_hosts_anchor.first_contact_ssh_target_in(ctx: fixture_mismatched_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: Present { value: gunbc.fleet.fleet_known_hosts_anchor.first_contact_admission_for_tailscale_join_mode() }) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: _ } => false
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => true
   }
 }
 
-fn forward_rows() -> List<KnownHostKeyRow> {
-  [row(host: fixture_handle(key: SyntheticA), endpoint: "alpha", key: "AAAA"), row(host: fixture_handle(key: SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: fixture_handle(key: SyntheticC), endpoint: "charlie", key: "CCCC")]
+fn forward_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  [row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), endpoint: "alpha", key: "AAAA"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticC), endpoint: "charlie", key: "CCCC")]
 }
 
-fn reversed_rows() -> List<KnownHostKeyRow> {
-  [row(host: fixture_handle(key: SyntheticC), endpoint: "charlie", key: "CCCC"), row(host: fixture_handle(key: SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: fixture_handle(key: SyntheticA), endpoint: "alpha", key: "AAAA")]
+fn reversed_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
+  [row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticC), endpoint: "charlie", key: "CCCC"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), endpoint: "alpha", key: "AAAA")]
 }
 
-fn identities_agree(left: List<KnownHostKeyRow>, right: List<KnownHostKeyRow>) -> Bool {
-  match compare_content_hash(
-    left: canonical_known_hosts_identity(rows: left),
-    right: canonical_known_hosts_identity(rows: right),
+fn identities_agree(left: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>, right: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> Bool {
+  match std.content_hash.compare_content_hash(
+    left: gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_identity(rows: left),
+    right: gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_identity(rows: right),
   ) {
-    ContentHashEqual => true
-    ContentHashDifferent => false
-    ContentHashCrossFamilyIncomparable => false
+    std.content_hash.ContentHashEqual => true
+    std.content_hash.ContentHashDifferent => false
+    std.content_hash.ContentHashCrossFamilyIncomparable => false
   }
 }
 
 test fn w_reordered_registry_is_the_same_registry() -> Bool {
-  identities_agree(left: forward_rows(), right: reversed_rows()) && canonical_known_hosts_fragment(rows: forward_rows()) == canonical_known_hosts_fragment(rows: reversed_rows())
+  identities_agree(left: forward_rows(), right: reversed_rows()) && gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_fragment(rows: forward_rows()) == gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_fragment(rows: reversed_rows())
 }
 
 test fn w_a_different_registry_is_a_different_registry() -> Bool {
   !identities_agree(
     left: forward_rows(),
-    right: [row(host: fixture_handle(key: SyntheticA), endpoint: "alpha", key: "DDDD"), row(host: fixture_handle(key: SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: fixture_handle(key: SyntheticC), endpoint: "charlie", key: "CCCC")],
+    right: [row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), endpoint: "alpha", key: "DDDD"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticC), endpoint: "charlie", key: "CCCC")],
   )
 }
 
 test fn w_duplicate_endpoint_refuses() -> Bool {
-  match known_hosts_endpoint_conflict(rows: [
-    row(host: fixture_handle(key: SyntheticA), endpoint: "alpha", key: "AAAA"),
-    row(host: fixture_handle(key: SyntheticImpostor), endpoint: "alpha", key: "EVIL"),
+  match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_endpoint_conflict(rows: [
+    row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), endpoint: "alpha", key: "AAAA"),
+    row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticImpostor), endpoint: "alpha", key: "EVIL"),
   ]) {
     Present { value: _ } => true
     Absent => false
@@ -162,20 +119,20 @@ test fn w_duplicate_endpoint_refuses() -> Bool {
 }
 
 test fn red_control_distinct_endpoints_do_not_conflict() -> Bool {
-  match known_hosts_endpoint_conflict(rows: forward_rows()) {
+  match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_endpoint_conflict(rows: forward_rows()) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
-fn alpha_on(port: Port) -> SocketAddress {
-  socket_address(host: host_by_name(name: HostName { name: DomainName { labels: ["alpha" as DnsLabel] }, qualification: PartiallyQualified }), port: port)
+fn alpha_on(port: std.types.Port) -> extdeps.network.endpoint.SocketAddress {
+  extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: ["alpha" as extdeps.dns.domain_name.DnsLabel] }, qualification: extdeps.dns.domain_name.PartiallyQualified }), port: port)
 }
 
 test fn w_one_host_on_two_ports_does_not_conflict() -> Bool {
-  match known_hosts_endpoint_conflict(rows: [
-    row_at(host: fixture_handle(key: SyntheticA), address: alpha_on(port: 22), key: "AAAA"),
-    row_at(host: fixture_handle(key: SyntheticA), address: alpha_on(port: 11055), key: "FFFF"),
+  match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_endpoint_conflict(rows: [
+    row_at(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), address: alpha_on(port: 22), key: "AAAA"),
+    row_at(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), address: alpha_on(port: 11055), key: "FFFF"),
   ]) {
     Absent => true
     Present { value: _ } => false
@@ -183,9 +140,9 @@ test fn w_one_host_on_two_ports_does_not_conflict() -> Bool {
 }
 
 test fn w_duplicate_non_standard_port_refuses_under_its_bracketed_field() -> Bool {
-  match known_hosts_endpoint_conflict(rows: [
-    row_at(host: fixture_handle(key: SyntheticA), address: alpha_on(port: 11055), key: "AAAA"),
-    row_at(host: fixture_handle(key: SyntheticImpostor), address: alpha_on(port: 11055), key: "EVIL"),
+  match gunbc.fleet.fleet_known_hosts_anchor.known_hosts_endpoint_conflict(rows: [
+    row_at(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), address: alpha_on(port: 11055), key: "AAAA"),
+    row_at(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticImpostor), address: alpha_on(port: 11055), key: "EVIL"),
   ]) {
     Present { value: c } => string_contains(c, "[alpha]:11055")
     Absent => false
@@ -193,85 +150,85 @@ test fn w_duplicate_non_standard_port_refuses_under_its_bracketed_field() -> Boo
 }
 
 test fn w_two_attempts_do_not_share_one_anchor_path() -> Bool {
-  fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a")) != fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-b"))
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a")) != gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-b"))
 }
 
 test fn w_one_attempt_derives_one_stable_path() -> Bool {
-  fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a")) == fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"))
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a")) == gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"))
 }
 
 test fn w_unsafe_attempt_identity_refuses() -> Bool {
-  match fleet_ssh_attempt_identity(raw: "../escape") {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: "../escape") {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn w_ordinary_attempt_identity_is_admitted() -> Bool {
-  match fleet_ssh_attempt_identity(raw: "run-31469703605-attempt-1") {
+  match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: "run-31469703605-attempt-1") {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 test fn w_two_registries_under_one_attempt_do_not_share_an_anchor_path() -> Bool {
-  known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: canonical_known_hosts_identity(rows: [row(host: fixture_handle(key: SyntheticR1), endpoint: "r1", key: "AAAA")]))
-    != known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: canonical_known_hosts_identity(rows: [row(host: fixture_handle(key: SyntheticR2), endpoint: "r2", key: "BBBB")]))
+  gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_identity(rows: [row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticR1), endpoint: "r1", key: "AAAA")]))
+    != gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_identity(rows: [row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticR2), endpoint: "r2", key: "BBBB")]))
 }
 
 test fn w_the_fleet_path_is_the_generalized_path_at_the_fleet_registry() -> Bool {
-  fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"))
-    == known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: fleet_known_hosts_registry_identity())
+  gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"))
+    == gunbc.fleet.fleet_known_hosts_anchor.known_hosts_anchor_path(attempt: attempt(raw: "attempt-a"), registry_identity: gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_registry_identity())
 }
 
 test fn the_hop_rows_join_the_verification_registry() -> Bool {
-  all(first_contact_known_host_rows(), r =>
-    any(known_hosts_file_rows(), k => known_host_row_field(k: k) == known_host_row_field(k: r)))
-    && !any(first_contact_known_host_rows(), r =>
-      any(fleet_known_hosts_rows(), k => known_host_row_field(k: k) == known_host_row_field(k: r)))
+  all(gunbc.fleet.fleet_known_hosts_anchor.first_contact_known_host_rows(), r =>
+    any(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k) == gunbc.fleet.fleet_host_keys.known_host_row_field(k: r)))
+    && !any(gunbc.fleet.fleet_known_hosts_anchor.first_contact_known_host_rows(), r =>
+      any(gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_rows(), k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k) == gunbc.fleet.fleet_host_keys.known_host_row_field(k: r)))
 }
 
 test fn butch_is_anchored_not_hopped() -> Bool {
-  first_contact_lan_keys == []
-    && match anchored_host_key_row(host: operator_host_srv14) {
+  gunbc.fleet.fleet_host_keys.first_contact_lan_keys == []
+    && match gunbc.fleet.fleet_known_hosts_anchor.anchored_host_key_row(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
       Present { value: r } =>
-        r.public_key_base64 == srv14_first_contact_key.public_key_base64
-          && r.sha256_fingerprint == srv14_first_contact_key.sha256_fingerprint
+        r.public_key_base64 == gunbc.fleet.fleet_host_keys.srv14_first_contact_key.public_key_base64
+          && r.sha256_fingerprint == gunbc.fleet.fleet_host_keys.srv14_first_contact_key.sha256_fingerprint
       Absent => false
     }
 }
 
 test fn a_host_with_only_a_hop_has_no_anchored_row() -> Bool {
-  match anchored_host_key_row(host: fixture_pre_anchor_host()) {
+  match gunbc.fleet.fleet_known_hosts_anchor.anchored_host_key_row(host: fixture_pre_anchor_host()) {
     Present { value: _ } => false
     Absent => true
   }
-    && match anchored_host_key_row(host: operator_host_srv14) {
+    && match gunbc.fleet.fleet_known_hosts_anchor.anchored_host_key_row(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
       Present { value: _ } => true
       Absent => false
     }
 }
 
 test fn the_hop_admits_only_the_token_holding_modes() -> Bool {
-  match first_contact_ssh_target_in(ctx: fixture_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: Present { value: first_contact_admission_for_hostname_mode() }) {
-    SshTargetResolved { target: _ } => true
-    SshTargetRefused { endpoint: _, refusal: _ } => false
+  match gunbc.fleet.fleet_known_hosts_anchor.first_contact_ssh_target_in(ctx: fixture_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: Present { value: gunbc.fleet.fleet_known_hosts_anchor.first_contact_admission_for_hostname_mode() }) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: _ } => true
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => false
   }
-    && match first_contact_ssh_target_in(ctx: fixture_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: Present { value: first_contact_admission_for_tailscale_join_mode() }) {
-      SshTargetResolved { target: _ } => true
-      SshTargetRefused { endpoint: _, refusal: _ } => false
+    && match gunbc.fleet.fleet_known_hosts_anchor.first_contact_ssh_target_in(ctx: fixture_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: Present { value: gunbc.fleet.fleet_known_hosts_anchor.first_contact_admission_for_tailscale_join_mode() }) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: _ } => true
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => false
     }
-    && match first_contact_ssh_target_in(ctx: fixture_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: none) {
-      SshTargetResolved { target: _ } => false
-      SshTargetRefused { endpoint: _, refusal: FirstContactModeNotAdmitted { host: _ } } => true
-      SshTargetRefused { endpoint: _, refusal: _ } => false
+    && match gunbc.fleet.fleet_known_hosts_anchor.first_contact_ssh_target_in(ctx: fixture_hop_context(), host: fixture_pre_anchor_host(), principal: "ubuntu", admission: none) {
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: _ } => false
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: gunbc.fleet.fleet_known_hosts_anchor.FirstContactModeNotAdmitted { host: _ } } => true
+      gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => false
     }
 }
 
 test fn the_hop_admits_nothing_for_a_host_with_no_pinned_key() -> Bool {
-  match first_contact_ssh_target(host: fixture_handle(key: SyntheticNotAFleetHost), principal: "ubuntu", admission: Present { value: first_contact_admission_for_tailscale_join_mode() }) {
-    SshTargetResolved { target: _ } => false
-    SshTargetRefused { endpoint: _, refusal: _ } => true
+  match gunbc.fleet.fleet_known_hosts_anchor.first_contact_ssh_target(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticNotAFleetHost), principal: "ubuntu", admission: Present { value: gunbc.fleet.fleet_known_hosts_anchor.first_contact_admission_for_tailscale_join_mode() }) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: _ } => false
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => true
   }
 }
 
@@ -279,10 +236,10 @@ data unadmitted_mint_caller_source: String = "module probe_first_contact_unadmit
 
 data admitted_shape_calibration_source: String = "module probe_first_contact_calibration\nfn untouched() -> Int { 1 }\n"
 
-test fn the_wall_fires_for_an_unadmitted_caller() -> Bool {
-  violation_count(source: unadmitted_mint_caller_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+test fn the_wall_fires_for_an_unadmitted_caller() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unadmitted_mint_caller_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_calibration_module_compiles_without_the_refusal() -> Bool {
-  violation_count(source: admitted_shape_calibration_source, wanted: "ConstructorCallAdmissionRefused") == 0
+test fn the_calibration_module_compiles_without_the_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_shape_calibration_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

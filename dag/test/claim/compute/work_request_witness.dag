@@ -1,150 +1,68 @@
 module test.claim.compute.work_request_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_wire_hex }
-import std.materialization_store_grant { DurableHostVolume }
-import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_label, ComputeProducerHold, ComputeProducerLeasesUnready }
-import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
-import std.durable_compare_and_set { cas_generation_first }
-import std.durable_exclusive_hold { hold_fence_of }
-import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
-import gunbc.compute.work_provider_local {
-  NoPathVirtualization, UnitTermination, UnitAttemptCompleted, UnitAbsentAuthoritatively, UnitPopulated, UnitTerminationUnavailable,
-  UnitPropertyReading, UnitObservations, unit_termination_decide,
-  SeatStopRecord, SeatStopRecordNone, SeatStopRecordFound, SeatStopRecordUnreadable, SeatStopRecordWriterUnsubstituted, SeatStopRecordNoUid,
-  SeatStopRecordNotConsulted,
-  AttemptWaitRecorded, AttemptWaitUnrecorded, seat_end_without_record,
-  unit_termination_frees_capacity, unit_termination_wire, compute_attempt_completed,
-  ProvideResult, ProvideFresh, ProvideAttached, HostRecordStatus, HostRecordWritten, HostRecordLost,
-  provide_result_host_record, provide_result_ending, provide_result_document, host_record_was_written, host_record_wire,
-  compute_with_lost_host_record, provide_result_with_host_record, host_record_join,
-  ComputeLayout, compute_layout_in, compute_layout_holding, compute_unit_properties,
-  LeaseDrop, LeaseDropped, LeaseNotDropped, compute_lease_drop_record, compute_stale_lease_note,
-  compute_stuck_reservation_remedy,
-  UnitLifecycleObservations, unit_lifecycle_decide, unit_population,
-  UnitPopulation, PopulationOccupied, PopulationEmpty, PopulationUnknown,
-  UnitPropertyReading, unit_property_from_shell,
-}
-import gunbc.compute.seat_cgroup_absence { SeatCgroupUnobservable }
-import gunbc.compute.unit_bounds { compute_kill_mode_property, compute_kill_mode_value, compute_unit_lease_bound_at }
-import extdeps.systemd.unit_file { KillModeControlGroup, systemd_kill_mode_wire }
-import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
-import gunbc.compute.attempt_lifecycle {
-  UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown,
-  UnitStillRunning, UnitLifecycleUnknown, unit_lifecycle_ended, unit_lifecycle_wire,
-}
-import std.measure { kibibyte }
-import extdeps.systemd { systemd_unit_property_wire }
-import extdeps.systemd.systemd_run { SystemdRunProperty, systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  fleet_compute_hermetic_dashboard_instance_at, HostDashboardInstance, IsolatedJobToolchainHomes, srv1_live_dashboard_instance,
-}
-import std.content_hash { Sha256Digest, serialize_content_hash, content_hash_atom, content_hash_equal, sha256_hex_digest, as_content_hash_cryptographic }
-import std.cache_identity { compute_work_artifact_kind }
-import std.judgment_contract { ArtifactOutputId, output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, output_compute_work_gunbc_binary }
-import std.materialization_ladder { DemandNature, IdempotentEffect, FreshEffect, PureComputation, WorldRead }
-import std.materialization_provider {
-  ArtifactRequest, ComputeWorkRequest, request_key, request_kind, request_required_outputs, request_judgment_contract,
-  evaluation_store_address, evaluation_store_address_digest, Admitted, IdentityComponentsRefused,
-  ArtifactManifest, ArtifactPart, ComputeWorkArtifact, CarriedOutput, artifact_manifest, artifact_from_manifest, artifact_request_key,
-  ManifestDecoded, ManifestKindUndeclared, ManifestPartUndeclared, ManifestPartRepeated, LegacyIncompleteArtifact,
-}
-import std.measure { byte_size }
-import gunbc.compute.work_provider_local {
-  compute_work_identity, compute_shared_os_isolation, compute_isolation_admission, compute_execution_identity, compute_toolchain_decide, ToolchainObserved, ToolchainObservationRefused,
-  ComputeExecOk, ComputeExecFailed, compute_materialization_plan, ComputeMaterializationPlanned, ComputeMaterializationRefused,
-  ComputeMemoized, ComputeRecomputed, compute_store_read_decide, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused,
-  ComputeStoreNotConsulted, compute_operation_env, compute_command_argv, is_compute_command_refused,
-  compute_command_argv_words_of, NoComputeDependency,
-  compute_dependency_decide, ComputeDependencyResolved, ComputeDependencyRefused,
-  compute_dedicated_kernel_isolation, compute_select_realization, ComputeRealizationSelection, ComputeRealizationSelected, ComputeIsolationUnrealized,
-  ComputeOnSharedOs, ComputeInDedicatedKernel, compute_vm_guest_words, VmGuestWords, VmGuestUnrealizable, compute_dependency_program,
-  compute_vm_verdict, ComputeVmVerdict, ComputeVmCommandSucceeded, ComputeVmEnded, ComputeUnitRun, ComputeExec,
-}
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, DefaultDenyEgress, isolation_guarantee_label }
-import product.fabric.work { isolation_material }
-import gunbc.compute.vm { VmReadback, VmKvmAbsent, VmVmmFailed, VmGuestNoResult, VmCommandFailed, VmCommandSucceeded }
-import extdeps.systemd.systemd_run {
-  SystemdRunWaitSummary, ServiceResultRead, SystemdServiceResult, ServiceResultExitCode, ServiceResultSuccess, ServiceResultOomKill, ServiceResultTimeout,
-  MemoryPeakNotReported, SummaryNoInvocation,
-}
-import std.materialization_object {
-  StoreLookupMiss, StoreLookupRefused, StoreLookupObjectMalformed,
-  StoreLookupOutputContentRefused, StoreRequiredBytePartMissing, StoreRequiredBytePartDifferent,
-}
-import extdeps.realization.materialization_store_local { LocalStorePartsLookup }
-import std.content_hash { content_hash_tagged_structural }
-import gunbc.materialization_store_budgets { materialization_store_durable_family_budgets }
-import gunbc.compute.work_output { DeclaredOutput, WorkOutputRoot, CheckoutRoot, TargetRoot }
-import gunbc.compute.work_request { WorkLeaseExpired, ExpiredWhileRunning,
-  ClaimDiffWindow, GunbcDriver, WorkSubject, GitTreeProvenance, WorkToolchainRequirement, AdmittedToolchain, work_toolchain_admitted, WorkOperation, BuildGunbcBinaries, CompileEntry, RunClaims, CargoRelease, CargoDebug,
-  WorkToolchainIdentity, work_toolchain_observed, work_default_build, work_declared_outputs,
-  WorkOutput, WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, HostComputeCapacityFull, DedicatedKernelRefused, IsolationRequirementDuplicated, UnitMemoryGrantExceeded,
-  work_outcome_wire, stored_outcome_decode, StoredOutcomeFound, StoredOutcomeUnreadable, stored_outcome_is_success,
-}
 
-fn fixture_source_digest(tree: GitObjectId) -> Sha256Digest {
-  match sha256_hex_digest(hex: join([git_object_id_wire_hex(oid: tree) as String, "000000000000000000000000"], "")) {
+fn fixture_source_digest(tree: extdeps.git.object_store.GitObjectId) -> std.content_hash.Sha256Digest {
+  match std.content_hash.sha256_hex_digest(hex: join([extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String, "000000000000000000000000"], "")) {
     Present { value: digest } => digest
-    Absent => Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }
+    Absent => std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }
   }
 }
 
-fn fixture_subject(tree: GitObjectId) -> WorkSubject {
-  WorkSubject {
+fn fixture_subject(tree: extdeps.git.object_store.GitObjectId) -> gunbc.compute.work_request.WorkSubject {
+  gunbc.compute.work_request.WorkSubject {
     manifest: fixture_source_digest(tree: tree),
-    provenance: GitTreeProvenance { tree: tree },
+    provenance: gunbc.compute.work_request.GitTreeProvenance { tree: tree },
   }
 }
 
-fn tree(hex: String) -> WorkSubject {
-  match git_object_id_from_untagged_hex(hex: hex) {
+fn tree(hex: String) -> gunbc.compute.work_request.WorkSubject {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) {
     Present { value: oid } => fixture_subject(tree: oid)
-    Absent => fixture_subject(tree: git_null_sha1_object_id)
+    Absent => fixture_subject(tree: extdeps.git.object_store.git_null_sha1_object_id)
   }
 }
 
-fn tc_axes(rustc: String, triple: String, cargo: String, cache: String, provider: String) -> AdmittedToolchain {
+fn tc_axes(rustc: String, triple: String, cargo: String, cache: String, provider: String) -> gunbc.compute.work_request.AdmittedToolchain {
   tc(rustc: rustc, triple: triple, cargo: cargo, cache: cache, provider: provider)
 }
 
-fn provider_tree_oid(hex: String) -> GitObjectId {
-  match git_object_id_from_untagged_hex(hex: hex) {
+fn provider_tree_oid(hex: String) -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) {
     Present { value: oid } => oid
-    Absent => git_null_sha1_object_id
+    Absent => extdeps.git.object_store.git_null_sha1_object_id
   }
 }
 
-fn tc(rustc: String, triple: String, cargo: String, cache: String, provider: String) -> AdmittedToolchain {
-  let observed = work_toolchain_observed(
-    rustc_verbose: rustc as NonEmptyStr, target_triple: triple as NonEmptyStr, cargo_version: cargo as NonEmptyStr,
-    cache_release: cache as NonEmptyStr, provider_revision: provider_tree_oid(hex: provider),
+fn tc(rustc: String, triple: String, cargo: String, cache: String, provider: String) -> gunbc.compute.work_request.AdmittedToolchain {
+  let observed = gunbc.compute.work_request.work_toolchain_observed(
+    rustc_verbose: rustc as std.types.NonEmptyStr, target_triple: triple as std.types.NonEmptyStr, cargo_version: cargo as std.types.NonEmptyStr,
+    cache_release: cache as std.types.NonEmptyStr, provider_revision: provider_tree_oid(hex: provider),
   )
-  work_toolchain_admitted(requirement: WorkToolchainRequirement { target_triple: triple as NonEmptyStr, rustc_release_prefix: "1" as NonEmptyStr }, observed: observed)
+  gunbc.compute.work_request.work_toolchain_admitted(requirement: gunbc.compute.work_request.WorkToolchainRequirement { target_triple: triple as std.types.NonEmptyStr, rustc_release_prefix: "1" as std.types.NonEmptyStr }, observed: observed)
 }
 
-fn tc_default(rustc: String) -> AdmittedToolchain {
+fn tc_default(rustc: String) -> gunbc.compute.work_request.AdmittedToolchain {
   tc(rustc: rustc, triple: "aarch64-unknown-linux-gnu", cargo: "cargo 1.90.0", cache: "sccache 0.15.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 }
 
-fn key_with(subject: WorkSubject, op: WorkOperation, toolchain: AdmittedToolchain) -> String {
-  serialize_content_hash(hash: request_key(req: ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation })) as String
+fn key_with(subject: gunbc.compute.work_request.WorkSubject, op: gunbc.compute.work_request.WorkOperation, toolchain: gunbc.compute.work_request.AdmittedToolchain) -> String {
+  std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: std.materialization_provider.ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation })) as String
 }
 
 data tree_a: String = "1111111111111111111111111111111111111111"
 data tree_b: String = "2222222222222222222222222222222222222222"
 
 test fn identical_requests_share_an_identity_and_every_difference_separates_them() -> Bool {
-  let base = key(subject: tree(hex: tree_a), op: work_default_build(), rustc: "rustc 1.90.0")
-  let same = key(subject: tree(hex: tree_a), op: work_default_build(), rustc: "rustc 1.90.0")
-  let other_tree = key(subject: tree(hex: tree_b), op: work_default_build(), rustc: "rustc 1.90.0")
-  let other_toolchain = key(subject: tree(hex: tree_a), op: work_default_build(), rustc: "rustc 1.91.0")
-  let debug = key(subject: tree(hex: tree_a), op: BuildGunbcBinaries { profile: CargoDebug, bins: [GunbcDriver] }, rustc: "rustc 1.90.0")
-  let compile_x = key(subject: tree(hex: tree_a), op: CompileEntry { entry: "dag/x.dag" as FilePath }, rustc: "rustc 1.90.0")
-  let compile_y = key(subject: tree(hex: tree_a), op: CompileEntry { entry: "dag/y.dag" as FilePath }, rustc: "rustc 1.90.0")
-  let claims_h = key(subject: tree(hex: tree_a), op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a,b" as NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")
-  let claims_w = key(subject: tree(hex: tree_a), op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a,b" as NonEmptyStr, hermetic: false, window: none }, rustc: "rustc 1.90.0")
-  let claims_f = key(subject: tree(hex: tree_a), op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")
+  let base = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0")
+  let same = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0")
+  let other_tree = key(subject: tree(hex: tree_b), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0")
+  let other_toolchain = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.91.0")
+  let debug = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.BuildGunbcBinaries { profile: gunbc.compute.work_request.CargoDebug, bins: [gunbc.compute.work_request.GunbcDriver] }, rustc: "rustc 1.90.0")
+  let compile_x = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" as std.types.FilePath }, rustc: "rustc 1.90.0")
+  let compile_y = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.CompileEntry { entry: "dag/y.dag" as std.types.FilePath }, rustc: "rustc 1.90.0")
+  let claims_h = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a,b" as std.types.NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")
+  let claims_w = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a,b" as std.types.NonEmptyStr, hermetic: false, window: none }, rustc: "rustc 1.90.0")
+  let claims_f = key(subject: tree(hex: tree_a), op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")
   base == same
     && base != other_tree && base != other_toolchain && base != debug && base != compile_x
     && compile_x != compile_y && claims_h != claims_w && claims_h != claims_f && compile_x != claims_h
@@ -154,163 +72,163 @@ test fn identical_requests_share_an_identity_and_every_difference_separates_them
 test fn colliding_display_text_and_every_execution_axis_key_apart() -> Bool {
   let subject = tree(hex: tree_a)
   let t = tc_default(rustc: "rustc 1.90.0")
-  let one_bin = BuildGunbcBinaries { profile: CargoRelease, bins: [GunbcDriver] }
-  let two_bins = BuildGunbcBinaries { profile: CargoDebug, bins: [GunbcDriver] }
-  let colon_entry = RunClaims { entry: "a:b" as FilePath, functions: "c" as NonEmptyStr, hermetic: true, window: none }
-  let colon_functions = RunClaims { entry: "a" as FilePath, functions: "b:c" as NonEmptyStr, hermetic: true, window: none }
-  let base = key_with(subject: subject, op: work_default_build(), toolchain: t)
+  let one_bin = gunbc.compute.work_request.BuildGunbcBinaries { profile: gunbc.compute.work_request.CargoRelease, bins: [gunbc.compute.work_request.GunbcDriver] }
+  let two_bins = gunbc.compute.work_request.BuildGunbcBinaries { profile: gunbc.compute.work_request.CargoDebug, bins: [gunbc.compute.work_request.GunbcDriver] }
+  let colon_entry = gunbc.compute.work_request.RunClaims { entry: "a:b" as std.types.FilePath, functions: "c" as std.types.NonEmptyStr, hermetic: true, window: none }
+  let colon_functions = gunbc.compute.work_request.RunClaims { entry: "a" as std.types.FilePath, functions: "b:c" as std.types.NonEmptyStr, hermetic: true, window: none }
+  let base = key_with(subject: subject, op: gunbc.compute.work_request.work_default_build(), toolchain: t)
   key_with(subject: subject, op: one_bin, toolchain: t) != key_with(subject: subject, op: two_bins, toolchain: t)
     && key_with(subject: subject, op: colon_entry, toolchain: t) != key_with(subject: subject, op: colon_functions, toolchain: t)
-    && base != key_with(subject: subject, op: work_default_build(), toolchain: tc_axes(rustc: "rustc 1.90.0", triple: "aarch64-unknown-linux-gnu", cargo: "cargo 1.90.0", cache: "sccache 0.16.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
-    && base != key_with(subject: subject, op: work_default_build(), toolchain: tc_axes(rustc: "rustc 1.90.0", triple: "x86_64-unknown-linux-gnu", cargo: "cargo 1.90.0", cache: "sccache 0.15.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
-    && base != key_with(subject: subject, op: work_default_build(), toolchain: tc_axes(rustc: "rustc 1.90.0", triple: "aarch64-unknown-linux-gnu", cargo: "cargo 1.91.0", cache: "sccache 0.15.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
-    && base != key_with(subject: subject, op: work_default_build(), toolchain: tc_axes(rustc: "rustc 1.90.0", triple: "aarch64-unknown-linux-gnu", cargo: "cargo 1.90.0", cache: "sccache 0.15.0", provider: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+    && base != key_with(subject: subject, op: gunbc.compute.work_request.work_default_build(), toolchain: tc_axes(rustc: "rustc 1.90.0", triple: "aarch64-unknown-linux-gnu", cargo: "cargo 1.90.0", cache: "sccache 0.16.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+    && base != key_with(subject: subject, op: gunbc.compute.work_request.work_default_build(), toolchain: tc_axes(rustc: "rustc 1.90.0", triple: "x86_64-unknown-linux-gnu", cargo: "cargo 1.90.0", cache: "sccache 0.15.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+    && base != key_with(subject: subject, op: gunbc.compute.work_request.work_default_build(), toolchain: tc_axes(rustc: "rustc 1.90.0", triple: "aarch64-unknown-linux-gnu", cargo: "cargo 1.91.0", cache: "sccache 0.15.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+    && base != key_with(subject: subject, op: gunbc.compute.work_request.work_default_build(), toolchain: tc_axes(rustc: "rustc 1.90.0", triple: "aarch64-unknown-linux-gnu", cargo: "cargo 1.90.0", cache: "sccache 0.15.0", provider: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
 }
 
-fn exec_of(r: ArtifactRequest, occurrence: String) -> String {
-  match compute_materialization_plan(budgets: materialization_store_durable_family_budgets, req: r) {
-    ComputeMaterializationPlanned { plan } => compute_execution_identity(identity: "k", plan: plan, occurrence: occurrence)
-    ComputeMaterializationRefused { detail: _ } => ""
+fn exec_of(r: std.materialization_provider.ArtifactRequest, occurrence: String) -> String {
+  match gunbc.compute.work_provider_local.compute_materialization_plan(budgets: gunbc.materialization_store_budgets.materialization_store_durable_family_budgets, req: r) {
+    gunbc.compute.work_provider_local.ComputeMaterializationPlanned { plan } => gunbc.compute.work_provider_local.compute_execution_identity(identity: "k", plan: plan, occurrence: occurrence)
+    gunbc.compute.work_provider_local.ComputeMaterializationRefused { detail: _ } => ""
   }
 }
 
 test fn wet_requests_execute_per_occurrence_and_hermetic_requests_share_one_execution() -> Bool {
   let subject = tree(hex: tree_a)
-  let wet = req(subject: subject, op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: false, window: none }, rustc: "rustc 1.90.0")
-  let hermetic = req(subject: subject, op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")
+  let wet = req(subject: subject, op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: false, window: none }, rustc: "rustc 1.90.0")
+  let hermetic = req(subject: subject, op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")
   exec_of(r: wet, occurrence: "t1") != exec_of(r: wet, occurrence: "t2") && exec_of(r: wet, occurrence: "t1") != "k" && exec_of(r: wet, occurrence: "t1") != ""
     && exec_of(r: hermetic, occurrence: "t1") == exec_of(r: hermetic, occurrence: "t2") && exec_of(r: hermetic, occurrence: "t1") == "k"
 }
 
 test fn the_execution_identity_reads_the_host_triple_and_refuses_without_one() -> Bool {
   let verbose = "rustc 1.90.0 (abc 2025-01-01)\nbinary: rustc\nhost: aarch64-unknown-linux-gnu\nrelease: 1.90.0\n"
-  let ok = ComputeExecOk { stdout: "x", stderr: "" }
-  let provider_ok = ComputeExecOk { stdout: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", stderr: "" }
-  (match compute_toolchain_decide(rustc: ComputeExecOk { stdout: verbose, stderr: "" }, cargo: ok, cache: ok, provider: provider_ok) {
-    ToolchainObserved { toolchain } => (toolchain.target_triple as String) == "aarch64-unknown-linux-gnu"
-    ToolchainObservationRefused { detail: _ } => false
+  let ok = gunbc.compute.compute_exec.ComputeExecOk { stdout: "x", stderr: "" }
+  let provider_ok = gunbc.compute.compute_exec.ComputeExecOk { stdout: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", stderr: "" }
+  (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.compute_exec.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: provider_ok) {
+    gunbc.compute.work_provider_local.ToolchainObserved { toolchain } => (toolchain.target_triple as String) == "aarch64-unknown-linux-gnu"
+    gunbc.compute.work_provider_local.ToolchainObservationRefused { detail: _ } => false
   })
-    && (match compute_toolchain_decide(rustc: ComputeExecOk { stdout: verbose, stderr: "" }, cargo: ok, cache: ok, provider: ok) {
-      ToolchainObserved { toolchain: _ } => false
-      ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "not a git object id")
+    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.compute_exec.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: ok) {
+      gunbc.compute.work_provider_local.ToolchainObserved { toolchain: _ } => false
+      gunbc.compute.work_provider_local.ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "not a git object id")
     })
-    && (match compute_toolchain_decide(rustc: ComputeExecOk { stdout: "rustc 1.90.0\n", stderr: "" }, cargo: ok, cache: ok, provider: provider_ok) {
-      ToolchainObserved { toolchain: _ } => false
-      ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "host")
+    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.compute_exec.ComputeExecOk { stdout: "rustc 1.90.0\n", stderr: "" }), cargo: ok, cache: ok, provider: provider_ok) {
+      gunbc.compute.work_provider_local.ToolchainObserved { toolchain: _ } => false
+      gunbc.compute.work_provider_local.ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "host")
     })
-    && (match compute_toolchain_decide(rustc: ComputeExecOk { stdout: verbose, stderr: "" }, cargo: ok, cache: ok, provider: ComputeExecFailed { exit_code: 128, stdout: "", stderr: "no such path" }) {
-      ToolchainObserved { toolchain: _ } => false
-      ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "provider")
+    && (match gunbc.compute.work_provider_local.compute_toolchain_decide(rustc: (gunbc.compute.compute_exec.ComputeExecOk { stdout: verbose, stderr: "" }), cargo: ok, cache: ok, provider: (gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 128, stdout: "", stderr: "no such path" })) {
+      gunbc.compute.work_provider_local.ToolchainObserved { toolchain: _ } => false
+      gunbc.compute.work_provider_local.ToolchainObservationRefused { detail } => string_contains(s: detail, pattern: "provider")
     })
 }
 
-fn req(subject: WorkSubject, op: WorkOperation, rustc: String) -> ArtifactRequest {
-  ComputeWorkRequest { subject: subject, operation: op, toolchain: tc_default(rustc: rustc), isolation: compute_shared_os_isolation }
+fn req(subject: gunbc.compute.work_request.WorkSubject, op: gunbc.compute.work_request.WorkOperation, rustc: String) -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.ComputeWorkRequest { subject: subject, operation: op, toolchain: tc_default(rustc: rustc), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
 }
 
-fn key(subject: WorkSubject, op: WorkOperation, rustc: String) -> String {
-  serialize_content_hash(hash: request_key(req: req(subject: subject, op: op, rustc: rustc))) as String
+fn key(subject: gunbc.compute.work_request.WorkSubject, op: gunbc.compute.work_request.WorkOperation, rustc: String) -> String {
+  std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: req(subject: subject, op: op, rustc: rustc))) as String
 }
 
 test fn the_provider_identity_is_the_admitted_store_address_digest() -> Bool {
   let subject = tree(hex: tree_a)
-  let request = req(subject: subject, op: work_default_build(), rustc: "rustc 1.90.0")
-  match evaluation_store_address(req: request) {
-    IdentityComponentsRefused { components: _, scope: _ } => false
-    Admitted { address } =>
-      content_hash_equal(
-        left: evaluation_store_address_digest(address: address),
-        right: match sha256_hex_digest(hex: compute_work_identity(subject: subject, op: work_default_build(), toolchain: tc_default(rustc: "rustc 1.90.0"), isolation: compute_shared_os_isolation)) {
-          Present { value: digest } => as_content_hash_cryptographic(digest: digest)
-          Absent => request_key(req: request)
+  let request = req(subject: subject, op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0")
+  match std.materialization_provider.evaluation_store_address(req: request) {
+    std.materialization_provider.IdentityComponentsRefused { components: _, scope: _ } => false
+    std.materialization_provider.Admitted { address } =>
+      std.content_hash.content_hash_equal(
+        left: std.materialization_provider.evaluation_store_address_digest(address: address),
+        right: match std.content_hash.sha256_hex_digest(hex: gunbc.compute.work_provider_local.compute_work_identity(subject: subject, op: gunbc.compute.work_request.work_default_build(), toolchain: tc_default(rustc: "rustc 1.90.0"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)) {
+          Present { value: digest } => std.content_hash.as_content_hash_cryptographic(digest: digest)
+          Absent => std.materialization_provider.request_key(req: request)
         }
       )
   }
 }
 
-fn demand_is_fresh(d: DemandNature) -> Bool {
+fn demand_is_fresh(d: std.materialization_ladder.DemandNature) -> Bool {
   match d {
-    FreshEffect => true
-    IdempotentEffect => false
-    PureComputation => false
-    WorldRead { staleness_envelope_declared: _ } => false
+    std.materialization_ladder.FreshEffect => true
+    std.materialization_ladder.IdempotentEffect => false
+    std.materialization_ladder.PureComputation => false
+    std.materialization_ladder.WorldRead { staleness_envelope_declared: _ } => false
   }
 }
 
 test fn the_compute_family_derives_kind_outputs_and_demand_nature() -> Bool {
   let subject = tree(hex: tree_a)
-  let wet = req(subject: subject, op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: false, window: none }, rustc: "rustc 1.90.0")
-  let hermetic = req(subject: subject, op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")
-  let build = req(subject: subject, op: work_default_build(), rustc: "rustc 1.90.0")
-  request_kind(req: build) == compute_work_artifact_kind
-    && request_required_outputs(req: build) == [output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs,
-         output_compute_work_gunbc_binary]
-    && request_required_outputs(req: hermetic) == [output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs]
-    && demand_is_fresh(d: request_judgment_contract(req: wet).demand_nature)
-    && !demand_is_fresh(d: request_judgment_contract(req: hermetic).demand_nature)
-    && !demand_is_fresh(d: request_judgment_contract(req: build).demand_nature)
+  let wet = req(subject: subject, op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: false, window: none }, rustc: "rustc 1.90.0")
+  let hermetic = req(subject: subject, op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")
+  let build = req(subject: subject, op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0")
+  std.materialization_provider.request_kind(req: build) == std.cache_identity.compute_work_artifact_kind
+    && std.materialization_provider.request_required_outputs(req: build) == [std.judgment_contract.output_compute_work_outcome, std.judgment_contract.output_compute_work_log, std.judgment_contract.output_compute_work_outputs,
+         std.judgment_contract.output_compute_work_gunbc_binary]
+    && std.materialization_provider.request_required_outputs(req: hermetic) == [std.judgment_contract.output_compute_work_outcome, std.judgment_contract.output_compute_work_log, std.judgment_contract.output_compute_work_outputs]
+    && demand_is_fresh(d: std.materialization_provider.request_judgment_contract(req: wet).demand_nature)
+    && !demand_is_fresh(d: std.materialization_provider.request_judgment_contract(req: hermetic).demand_nature)
+    && !demand_is_fresh(d: std.materialization_provider.request_judgment_contract(req: build).demand_nature)
 }
 
-fn part(text: String) -> ArtifactPart {
-  ArtifactPart { digest: content_hash_atom(value: text as NonEmptyStr), bytes: byte_size(count: 1) }
+fn part(text: String) -> std.materialization_provider.ArtifactPart {
+  std.materialization_provider.ArtifactPart { digest: std.content_hash.content_hash_atom(value: text as std.types.NonEmptyStr), bytes: std.measure.byte_size(count: 1) }
 }
 
 test fn the_compute_artifact_round_trips_its_manifest_and_a_missing_log_is_incomplete() -> Bool {
-  let k = request_key(req: req(subject: tree(hex: tree_a), op: work_default_build(), rustc: "rustc 1.90.0"))
-  let artifact = ComputeWorkArtifact { request_key: k, outcome: part(text: "o"), log: part(text: "l"), outputs: part(text: "x"), gunbc_binary: none }
-  let m = artifact_manifest(artifact: artifact)
-  let dropped = ArtifactManifest { kind: m.kind, request_key: m.request_key, parts: m.parts |> filter(p => p.id != output_compute_work_log) }
-  (match artifact_from_manifest(m: m) {
-    ManifestDecoded { artifact: a } => match a { ComputeWorkArtifact { request_key: rk, outcome: _, log: _, outputs: _, gunbc_binary: _ } => rk == k  _ => false }
+  let k = std.materialization_provider.request_key(req: req(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0"))
+  let artifact = std.materialization_provider.ComputeWorkArtifact { request_key: k, outcome: part(text: "o"), log: part(text: "l"), outputs: part(text: "x"), gunbc_binary: none }
+  let m = std.materialization_provider.artifact_manifest(artifact: artifact)
+  let dropped = std.materialization_provider.ArtifactManifest { kind: m.kind, request_key: m.request_key, parts: m.parts |> filter(p => p.id != std.judgment_contract.output_compute_work_log) }
+  (match std.materialization_provider.artifact_from_manifest(m: m) {
+    std.materialization_provider.ManifestDecoded { artifact: a } => match a { std.materialization_provider.ComputeWorkArtifact { request_key: rk, outcome: _, log: _, outputs: _, gunbc_binary: _ } => rk == k  _ => false }
     _ => false
   })
-    && (match artifact_from_manifest(m: dropped) {
-      ManifestDecoded { artifact: a } => match a { LegacyIncompleteArtifact { kind: kd, request_key: _, carried_outputs: _ } => kd == compute_work_artifact_kind  _ => false }
+    && (match std.materialization_provider.artifact_from_manifest(m: dropped) {
+      std.materialization_provider.ManifestDecoded { artifact: a } => match a { std.materialization_provider.LegacyIncompleteArtifact { kind: kd, request_key: _, carried_outputs: _ } => kd == std.cache_identity.compute_work_artifact_kind  _ => false }
       _ => false
     })
 }
 
 test fn declared_outputs_follow_the_operation() -> Bool {
-  let build = work_declared_outputs(op: work_default_build())
-  let debug = work_declared_outputs(op: BuildGunbcBinaries { profile: CargoDebug, bins: [GunbcDriver] })
+  let build = gunbc.compute.work_request.work_declared_outputs(op: gunbc.compute.work_request.work_default_build())
+  let debug = gunbc.compute.work_request.work_declared_outputs(op: gunbc.compute.work_request.BuildGunbcBinaries { profile: gunbc.compute.work_request.CargoDebug, bins: [gunbc.compute.work_request.GunbcDriver] })
   map(build, d => d.path) == ["release/gunbc"]
-    && all(build, d => match d.root { TargetRoot => true  CheckoutRoot => false })
+    && all(build, d => match d.root { gunbc.compute.work_output.TargetRoot => true  gunbc.compute.work_output.CheckoutRoot => false })
     && map(debug, d => d.path) == ["debug/gunbc"]
-    && count(work_declared_outputs(op: CompileEntry { entry: "dag/x.dag" as FilePath })) == 0
-    && count(work_declared_outputs(op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: true, window: none })) == 0
+    && count(gunbc.compute.work_request.work_declared_outputs(op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" as std.types.FilePath })) == 0
+    && count(gunbc.compute.work_request.work_declared_outputs(op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: true, window: none })) == 0
 }
 
 test fn the_stored_outcome_round_trips_and_a_broken_one_is_unreadable() -> Bool {
   let subject = tree(hex: tree_a)
-  let ok = work_outcome_wire(o: WorkSucceeded { identity: "abc", outputs: [WorkOutput { declared: "target/release/gunbc", blob: "deadbeef" }], log_path: "/l" }, subject: subject, op: work_default_build())
-  let failed = work_outcome_wire(o: WorkFailed { identity: "abc", exit_code: 101, log_path: "/l" }, subject: subject, op: work_default_build())
-  let refused = work_outcome_wire(o: WorkRefusedByInfrastructure { identity: "abc", cause: HostComputeCapacityFull { wire: "pool-full (attempt 1)" } }, subject: subject, op: work_default_build())
-  (match stored_outcome_decode(text: ok) { StoredOutcomeFound { ending, identity, document: _ } => ending == "succeeded" && identity == "abc"  StoredOutcomeUnreadable { reason: _ } => false })
-    && stored_outcome_is_success(r: stored_outcome_decode(text: ok))
-    && !stored_outcome_is_success(r: stored_outcome_decode(text: failed))
-    && (match stored_outcome_decode(text: refused) { StoredOutcomeFound { ending, identity: _, document: _ } => ending == "refused_by_infrastructure"  StoredOutcomeUnreadable { reason: _ } => false })
+  let ok = gunbc.compute.work_request.work_outcome_wire(o: gunbc.compute.work_request.WorkSucceeded { identity: "abc", outputs: [gunbc.compute.work_request.WorkOutput { declared: "target/release/gunbc", blob: "deadbeef" }], log_path: "/l" }, subject: subject, op: gunbc.compute.work_request.work_default_build())
+  let failed = gunbc.compute.work_request.work_outcome_wire(o: gunbc.compute.work_request.WorkFailed { identity: "abc", exit_code: 101, log_path: "/l" }, subject: subject, op: gunbc.compute.work_request.work_default_build())
+  let refused = gunbc.compute.work_request.work_outcome_wire(o: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "abc", cause: gunbc.compute.work_request.HostComputeCapacityFull { wire: "pool-full (attempt 1)" } }, subject: subject, op: gunbc.compute.work_request.work_default_build())
+  (match gunbc.compute.work_request.stored_outcome_decode(text: ok) { gunbc.compute.work_request.StoredOutcomeFound { ending, identity, document: _ } => ending == "succeeded" && identity == "abc"  gunbc.compute.work_request.StoredOutcomeUnreadable { reason: _ } => false })
+    && gunbc.compute.work_request.stored_outcome_is_success(r: gunbc.compute.work_request.stored_outcome_decode(text: ok))
+    && !gunbc.compute.work_request.stored_outcome_is_success(r: gunbc.compute.work_request.stored_outcome_decode(text: failed))
+    && (match gunbc.compute.work_request.stored_outcome_decode(text: refused) { gunbc.compute.work_request.StoredOutcomeFound { ending, identity: _, document: _ } => ending == "refused_by_infrastructure"  gunbc.compute.work_request.StoredOutcomeUnreadable { reason: _ } => false })
     && string_contains(s: refused, pattern: "pool-full")
     && string_contains(s: ok, pattern: "\"blob\": \"deadbeef\"")
-    && (match stored_outcome_decode(text: "{\"identity\": \"abc\"}") { StoredOutcomeUnreadable { reason: _ } => true  StoredOutcomeFound { ending: _, identity: _, document: _ } => false })
-    && (match stored_outcome_decode(text: "not json") { StoredOutcomeUnreadable { reason: _ } => true  StoredOutcomeFound { ending: _, identity: _, document: _ } => false })
+    && (match gunbc.compute.work_request.stored_outcome_decode(text: "{\"identity\": \"abc\"}") { gunbc.compute.work_request.StoredOutcomeUnreadable { reason: _ } => true  gunbc.compute.work_request.StoredOutcomeFound { ending: _, identity: _, document: _ } => false })
+    && (match gunbc.compute.work_request.stored_outcome_decode(text: "not json") { gunbc.compute.work_request.StoredOutcomeUnreadable { reason: _ } => true  gunbc.compute.work_request.StoredOutcomeFound { ending: _, identity: _, document: _ } => false })
 }
 
-fn reading(queried: Bool, value: String) -> UnitPropertyReading {
-  UnitPropertyReading { queried: queried, value: value }
+fn reading(queried: Bool, value: String) -> gunbc.compute.work_provider_local.UnitPropertyReading {
+  gunbc.compute.work_provider_local.UnitPropertyReading { queried: queried, value: value }
 }
 
-fn decided(done: Bool, load: UnitPropertyReading, cg: UnitPropertyReading, ev: UnitPropertyReading) -> UnitTermination {
-  decided_with(done: done, record: SeatStopRecordNone, load: load, cg: cg, ev: ev)
+fn decided(done: Bool, load: gunbc.compute.work_provider_local.UnitPropertyReading, cg: gunbc.compute.work_provider_local.UnitPropertyReading, ev: gunbc.compute.work_provider_local.UnitPropertyReading) -> gunbc.compute.work_provider_local.UnitTermination {
+  decided_with(done: done, record: gunbc.compute.work_provider_local.SeatStopRecordNone, load: load, cg: cg, ev: ev)
 }
 
-fn decided_with(done: Bool, record: SeatStopRecord, load: UnitPropertyReading, cg: UnitPropertyReading, ev: UnitPropertyReading) -> UnitTermination {
-  unit_termination_decide(o: UnitObservations { attempt: AttemptWaitRecorded { completed: done }, stop_record: record, load_state: load, control_group: cg, events: ev })
+fn decided_with(done: Bool, record: gunbc.compute.work_provider_local.SeatStopRecord, load: gunbc.compute.work_provider_local.UnitPropertyReading, cg: gunbc.compute.work_provider_local.UnitPropertyReading, ev: gunbc.compute.work_provider_local.UnitPropertyReading) -> gunbc.compute.work_provider_local.UnitTermination {
+  gunbc.compute.work_provider_local.unit_termination_decide(o: gunbc.compute.work_provider_local.UnitObservations { attempt: gunbc.compute.work_provider_local.AttemptWaitRecorded { completed: done }, stop_record: record, load_state: load, control_group: cg, events: ev })
 }
 
-fn decided_no_wait(load: UnitPropertyReading, cg: UnitPropertyReading, ev: UnitPropertyReading) -> UnitTermination {
-  unit_termination_decide(o: UnitObservations {
-    attempt: AttemptWaitUnrecorded { cause: "witness: no provider recorded a wait for this seat" },
-    stop_record: SeatStopRecordNone,
+fn decided_no_wait(load: gunbc.compute.work_provider_local.UnitPropertyReading, cg: gunbc.compute.work_provider_local.UnitPropertyReading, ev: gunbc.compute.work_provider_local.UnitPropertyReading) -> gunbc.compute.work_provider_local.UnitTermination {
+  gunbc.compute.work_provider_local.unit_termination_decide(o: gunbc.compute.work_provider_local.UnitObservations {
+    attempt: gunbc.compute.work_provider_local.AttemptWaitUnrecorded { cause: "witness: no provider recorded a wait for this seat" },
+    stop_record: gunbc.compute.work_provider_local.SeatStopRecordNone,
     load_state: load,
     control_group: cg,
     events: ev })
@@ -326,48 +244,48 @@ test fn only_proven_absence_or_an_ended_cgroup_frees_a_seat() -> Bool {
   let misleading = decided(done: false, load: reading(queried: false, value: "Failed to connect to bus: not-found"), cg: unread, ev: no_events)
   let absent_recorded = decided_with(
     done: false,
-    record: SeatStopRecordFound { invocation_id: "0123456789abcdef0123456789abcdef", end: "exit(0)" },
+    record: gunbc.compute.work_provider_local.SeatStopRecordFound { invocation_id: "0123456789abcdef0123456789abcdef", end: "exit(0)" },
     load: reading(queried: true, value: "not-found"), cg: unread, ev: no_events)
   let empty_load = decided(done: false, load: reading(queried: true, value: ""), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))
   let pending = decided(done: false, load: reading(queried: true, value: "loaded"), cg: reading(queried: true, value: ""), ev: no_events)
   let empty_no_completion = decided(done: false, load: reading(queried: true, value: "loaded"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))
   let populated_no_completion = decided(done: false, load: reading(queried: true, value: "loaded"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 1\n"))
   let undecodable = decided(done: false, load: reading(queried: true, value: "loaded"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "garbage\n"))
-  unit_termination_frees_capacity(t: completed_empty)
-    && unit_termination_frees_capacity(t: absent_recorded)
-    && !unit_termination_frees_capacity(t: absent)
-    && !unit_termination_frees_capacity(t: completed_unknown)
-    && !unit_termination_frees_capacity(t: completed_populated)
-    && !unit_termination_frees_capacity(t: empty_no_completion)
-    && !unit_termination_frees_capacity(t: populated_no_completion)
-    && !unit_termination_frees_capacity(t: misleading)
-    && !unit_termination_frees_capacity(t: empty_load)
-    && !unit_termination_frees_capacity(t: pending)
-    && !unit_termination_frees_capacity(t: undecodable)
-    && string_contains(s: unit_termination_wire(t: completed_populated), pattern: "STILL POPULATED")
-    && string_contains(s: unit_termination_wire(t: completed_unknown), pattern: "establishes nothing even beside a completed wait")
-    && string_contains(s: unit_termination_wire(t: empty_no_completion), pattern: "did not complete")
-    && string_contains(s: unit_termination_wire(t: pending), pattern: "pending")
-    && string_contains(s: unit_termination_wire(t: misleading), pattern: "UNESTABLISHED")
-    && string_contains(s: unit_termination_wire(t: absent), pattern: "left no record")
-    && string_contains(s: unit_termination_wire(t: absent_recorded), pattern: "its stop hook recorded")
-  && unit_termination_frees_capacity(t: decided_with(done: true, record: SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n")))
-  && !unit_termination_frees_capacity(t: decided_with(done: true, record: SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: ""), ev: no_events))
-  && !unit_termination_frees_capacity(t: decided_with(done: true, record: SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 1\n")))
-  && !unit_termination_frees_capacity(t: decided_with(done: false, record: SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n")))
-  && string_contains(s: unit_termination_wire(t: decided_with(done: false, record: SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))), pattern: "did not complete")
-  && !unit_termination_frees_capacity(t: decided_no_wait(load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n")))
-  && string_contains(s: unit_termination_wire(t: decided_no_wait(load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))), pattern: "no wait was ever recorded")
-  && string_contains(s: unit_termination_wire(t: decided_no_wait(load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))), pattern: "the seat releases when")
-  && !unit_termination_frees_capacity(t: decided_with(done: false, record: SeatStopRecordNotConsulted { reason: "manager-only reading" }, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n")))
-  && string_contains(s: unit_termination_wire(t: decided_with(done: false, record: SeatStopRecordNotConsulted { reason: "manager-only reading" }, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))), pattern: "read no exit spool")
+  gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: completed_empty)
+    && gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: absent_recorded)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: absent)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: completed_unknown)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: completed_populated)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: empty_no_completion)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: populated_no_completion)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: misleading)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: empty_load)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: pending)
+    && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: undecodable)
+    && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: completed_populated), pattern: "STILL POPULATED")
+    && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: completed_unknown), pattern: "establishes nothing even beside a completed wait")
+    && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: empty_no_completion), pattern: "did not complete")
+    && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: pending), pattern: "pending")
+    && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: misleading), pattern: "UNESTABLISHED")
+    && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: absent), pattern: "left no record")
+    && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: absent_recorded), pattern: "its stop hook recorded")
+  && gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: decided_with(done: true, record: gunbc.compute.work_provider_local.SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n")))
+  && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: decided_with(done: true, record: gunbc.compute.work_provider_local.SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: ""), ev: no_events))
+  && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: decided_with(done: true, record: gunbc.compute.work_provider_local.SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 1\n")))
+  && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: decided_with(done: false, record: gunbc.compute.work_provider_local.SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n")))
+  && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: decided_with(done: false, record: gunbc.compute.work_provider_local.SeatStopRecordNone, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))), pattern: "did not complete")
+  && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: decided_no_wait(load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n")))
+  && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: decided_no_wait(load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))), pattern: "no wait was ever recorded")
+  && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: decided_no_wait(load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))), pattern: "the seat releases when")
+  && !gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: decided_with(done: false, record: gunbc.compute.work_provider_local.SeatStopRecordNotConsulted { reason: "manager-only reading" }, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n")))
+  && string_contains(s: gunbc.compute.work_provider_local.unit_termination_wire(t: decided_with(done: false, record: gunbc.compute.work_provider_local.SeatStopRecordNotConsulted { reason: "manager-only reading" }, load: reading(queried: true, value: "not-found"), cg: reading(queried: true, value: "/x"), ev: reading(queried: true, value: "populated 0\n"))), pattern: "read no exit spool")
 }
 
 test fn only_the_provider_holds_the_wait_and_the_folds_diverge_there() -> Bool {
   let not_found = reading(queried: true, value: "not-found")
   let settled = decided_with(
     done: true,
-    record: SeatStopRecordNone,
+    record: gunbc.compute.work_provider_local.SeatStopRecordNone,
     load: not_found,
     cg: reading(queried: true, value: "/x"),
     ev: reading(queried: true, value: "populated 0\n"))
@@ -375,22 +293,22 @@ test fn only_the_provider_holds_the_wait_and_the_folds_diverge_there() -> Bool {
     load: not_found,
     active: unqueried,
     result: unqueried,
-    pop: PopulationEmpty { detail: "cgroup /x reports populated 0" })
-  unit_termination_frees_capacity(t: settled)
-  && !unit_lifecycle_ended(u: recovered)
+    pop: gunbc.compute.work_provider_local.PopulationEmpty { detail: "cgroup /x reports populated 0" })
+  gunbc.compute.work_provider_local.unit_termination_frees_capacity(t: settled)
+  && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: recovered)
   && lifecycle_word(u: recovered) == "unknown"
-  && string_contains(s: unit_lifecycle_wire(u: recovered), pattern: "no stop-hook record")
-  && string_contains(s: unit_lifecycle_wire(u: recovered), pattern: "no wait was ever recorded")
-  && (match seat_end_without_record(
-        attempt: AttemptWaitRecorded { completed: true },
-        population: PopulationEmpty { detail: "cgroup /x reports populated 0" },
+  && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: recovered), pattern: "no stop-hook record")
+  && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: recovered), pattern: "no wait was ever recorded")
+  && (match gunbc.compute.work_provider_local.seat_end_without_record(
+        attempt: (gunbc.compute.work_provider_local.AttemptWaitRecorded { completed: true }),
+        population: (gunbc.compute.work_provider_local.PopulationEmpty { detail: "cgroup /x reports populated 0" }),
         missing: "the manager lists no unit") {
         EstablishedByWait { detail } => string_contains(s: detail, pattern: "populated 0")
         NotEstablished { reason } => false
       })
-  && (match seat_end_without_record(
-        attempt: AttemptWaitUnrecorded { cause: "witness" },
-        population: PopulationEmpty { detail: "cgroup /x reports populated 0" },
+  && (match gunbc.compute.work_provider_local.seat_end_without_record(
+        attempt: (gunbc.compute.work_provider_local.AttemptWaitUnrecorded { cause: "witness" }),
+        population: (gunbc.compute.work_provider_local.PopulationEmpty { detail: "cgroup /x reports populated 0" }),
         missing: "the manager lists no unit") {
         EstablishedByWait { detail } => false
         NotEstablished { reason } => string_contains(s: reason, pattern: "the seat releases when")
@@ -398,94 +316,94 @@ test fn only_the_provider_holds_the_wait_and_the_folds_diverge_there() -> Bool {
 }
 
 test fn the_attempt_completion_fact_is_not_the_works_ending() -> Bool {
-  compute_attempt_completed(outcome: WorkSucceeded { identity: "a", outputs: [], log_path: "/l" })
-    && compute_attempt_completed(outcome: WorkOutputMismatch { identity: "a", detail: "d" })
-    && !compute_attempt_completed(outcome: WorkFailed { identity: "a", exit_code: 1, log_path: "/l" })
-    && !compute_attempt_completed(outcome: WorkCancelled { identity: "a", detail: "d" })
-    && !compute_attempt_completed(outcome: WorkLeaseExpired { identity: "a", stage: ExpiredWhileRunning, detail: "d" })
-    && !compute_attempt_completed(outcome: WorkRefusedByInfrastructure { identity: "a", cause: HostComputeCapacityFull { wire: "pool-full" } })
+  gunbc.compute.work_provider_local.compute_attempt_completed(outcome: gunbc.compute.work_request.WorkSucceeded { identity: "a", outputs: [], log_path: "/l" })
+    && gunbc.compute.work_provider_local.compute_attempt_completed(outcome: WorkOutputMismatch { identity: "a", detail: "d" })
+    && !gunbc.compute.work_provider_local.compute_attempt_completed(outcome: gunbc.compute.work_request.WorkFailed { identity: "a", exit_code: 1, log_path: "/l" })
+    && !gunbc.compute.work_provider_local.compute_attempt_completed(outcome: WorkCancelled { identity: "a", detail: "d" })
+    && !gunbc.compute.work_provider_local.compute_attempt_completed(outcome: gunbc.compute.work_request.WorkLeaseExpired { identity: "a", stage: gunbc.compute.work_request.ExpiredWhileRunning, detail: "d" })
+    && !gunbc.compute.work_provider_local.compute_attempt_completed(outcome: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: "a", cause: gunbc.compute.work_request.HostComputeCapacityFull { wire: "pool-full" } })
 }
 
 test fn a_lost_host_record_changes_no_contract_the_next_caller_reads() -> Bool {
-  let succeeded = WorkSucceeded { identity: "abc", outputs: [], log_path: "/l" }
-  let document = work_outcome_wire(o: succeeded, subject: tree(hex: tree_a), op: work_default_build())
-  let settled = ProvideFresh { outcome: succeeded, document: document, host_record: HostRecordWritten }
-  let attached = ProvideAttached { identity: "abc", ending: "succeeded", document: document, host_record: HostRecordWritten }
-  let layout = compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "abc")
-  let lost = compute_with_lost_host_record(settled: settled, layout: layout, dropped: LeaseNotDropped { detail: "EBUSY" }, error: "ENOSPC")
-  let lost_attached = compute_with_lost_host_record(settled: attached, layout: layout, dropped: LeaseNotDropped { detail: "EBUSY" }, error: "ENOSPC")
-  provide_result_ending(r: lost) == provide_result_ending(r: settled)
-    && provide_result_document(r: lost) == provide_result_document(r: settled)
-    && provide_result_ending(r: lost) == "succeeded"
-    && host_record_was_written(h: provide_result_host_record(r: settled))
-    && !host_record_was_written(h: provide_result_host_record(r: lost))
-    && string_contains(s: host_record_wire(h: provide_result_host_record(r: lost)), pattern: "STILL HELD")
-    && provide_result_ending(r: lost_attached) == "succeeded"
-    && provide_result_document(r: lost_attached) == document
-    && !host_record_was_written(h: provide_result_host_record(r: lost_attached))
-    && string_contains(s: host_record_wire(h: provide_result_host_record(r: lost_attached)), pattern: "STILL HELD")
+  let succeeded = gunbc.compute.work_request.WorkSucceeded { identity: "abc", outputs: [], log_path: "/l" }
+  let document = gunbc.compute.work_request.work_outcome_wire(o: succeeded, subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build())
+  let settled = gunbc.compute.work_provider_local.ProvideFresh { outcome: succeeded, document: document, host_record: gunbc.compute.work_provider_local.HostRecordWritten }
+  let attached = gunbc.compute.work_provider_local.ProvideAttached { identity: "abc", ending: "succeeded", document: document, host_record: gunbc.compute.work_provider_local.HostRecordWritten }
+  let layout = gunbc.compute.work_provider_local.compute_layout_in(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), store_root: std.materialization_store_grant.DurableHostVolume, identity_hex: "abc")
+  let lost = gunbc.compute.work_provider_local.compute_with_lost_host_record(settled: settled, layout: layout, dropped: gunbc.compute.work_provider_local.LeaseNotDropped { detail: "EBUSY" }, error: "ENOSPC")
+  let lost_attached = gunbc.compute.work_provider_local.compute_with_lost_host_record(settled: attached, layout: layout, dropped: gunbc.compute.work_provider_local.LeaseNotDropped { detail: "EBUSY" }, error: "ENOSPC")
+  gunbc.compute.work_provider_local.provide_result_ending(r: lost) == gunbc.compute.work_provider_local.provide_result_ending(r: settled)
+    && gunbc.compute.work_provider_local.provide_result_document(r: lost) == gunbc.compute.work_provider_local.provide_result_document(r: settled)
+    && gunbc.compute.work_provider_local.provide_result_ending(r: lost) == "succeeded"
+    && gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.provide_result_host_record(r: settled))
+    && !gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.provide_result_host_record(r: lost))
+    && string_contains(s: gunbc.compute.work_provider_local.host_record_wire(h: gunbc.compute.work_provider_local.provide_result_host_record(r: lost)), pattern: "STILL HELD")
+    && gunbc.compute.work_provider_local.provide_result_ending(r: lost_attached) == "succeeded"
+    && gunbc.compute.work_provider_local.provide_result_document(r: lost_attached) == document
+    && !gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.provide_result_host_record(r: lost_attached))
+    && string_contains(s: gunbc.compute.work_provider_local.host_record_wire(h: gunbc.compute.work_provider_local.provide_result_host_record(r: lost_attached)), pattern: "STILL HELD")
 }
 
-fn property_words(props: List<SystemdRunProperty>) -> List<String> {
-  props |> map(p => match systemd_run_property_assignment(property: p) {
-    SystemdRunPropertyAssignmentReady { assignment: a } => a
-    SystemdRunPropertyAssignmentRefused { cause: _ } => ""
+fn property_words(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>) -> std.types.List<String> {
+  props |> map(p => match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: p) {
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentReady { assignment: a } => a
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: _ } => ""
   })
 }
 
 test fn the_unit_binds_the_termination_policy_the_release_decision_relies_on() -> Bool {
-  let props = compute_unit_properties(
-    layout: compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "abc"),
-    granted: kibibyte(count: 1048576), path_virtualization: NoPathVirtualization)
-  contains(property_words(props), join([systemd_unit_property_wire(property: compute_kill_mode_property) as String, "=", compute_kill_mode_value() as String], ""))
-    && contains(property_words(props), join([systemd_unit_property_wire(property: KillModeProperty) as String, "=", systemd_kill_mode_wire(mode: KillModeControlGroup) as String], ""))
+  let props = gunbc.compute.work_provider_local.compute_unit_properties(
+    layout: gunbc.compute.work_provider_local.compute_layout_in(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), store_root: std.materialization_store_grant.DurableHostVolume, identity_hex: "abc"),
+    granted: std.measure.kibibyte(count: 1048576), path_virtualization: gunbc.compute.work_provider_local.NoPathVirtualization)
+  contains(property_words(props), join([extdeps.systemd.systemd_unit_property_wire(property: gunbc.compute.unit_bounds.compute_kill_mode_property) as String, "=", gunbc.compute.unit_bounds.compute_kill_mode_value() as String], ""))
+    && contains(property_words(props), join([extdeps.systemd.systemd_unit_property_wire(property: KillModeProperty) as String, "=", extdeps.systemd.unit_file.systemd_kill_mode_wire(mode: extdeps.systemd.unit_file.KillModeControlGroup) as String], ""))
     && count(filter(property_words(props), p => starts_with(s: p, prefix: "MemoryMax="))) == 1
 }
 
 test fn a_lost_record_on_a_dependency_survives_a_successful_dependent() -> Bool {
-  let succeeded = WorkSucceeded { identity: "child", outputs: [], log_path: "/l" }
-  let document = work_outcome_wire(o: succeeded, subject: tree(hex: tree_a), op: work_default_build())
-  let clean_child = ProvideFresh { outcome: succeeded, document: document, host_record: HostRecordWritten }
-  let attached_child = ProvideAttached { identity: "child", ending: "succeeded", document: document, host_record: HostRecordWritten }
-  let build_lost = HostRecordLost { detail: "the build's lease is still held" }
-  let carried_fresh = provide_result_with_host_record(r: clean_child, carried: build_lost)
-  let carried_attached = provide_result_with_host_record(r: attached_child, carried: build_lost)
-  let both_lost = host_record_join(a: build_lost, b: HostRecordLost { detail: "and the dependent lost its reading" })
-  !host_record_was_written(h: provide_result_host_record(r: carried_fresh))
-    && !host_record_was_written(h: provide_result_host_record(r: carried_attached))
-    && provide_result_ending(r: carried_fresh) == "succeeded"
-    && provide_result_document(r: carried_fresh) == document
-    && provide_result_ending(r: carried_attached) == "succeeded"
-    && host_record_was_written(h: provide_result_host_record(r: clean_child))
-    && string_contains(s: host_record_wire(h: both_lost), pattern: "still held")
-    && string_contains(s: host_record_wire(h: both_lost), pattern: "lost its reading")
+  let succeeded = gunbc.compute.work_request.WorkSucceeded { identity: "child", outputs: [], log_path: "/l" }
+  let document = gunbc.compute.work_request.work_outcome_wire(o: succeeded, subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build())
+  let clean_child = gunbc.compute.work_provider_local.ProvideFresh { outcome: succeeded, document: document, host_record: gunbc.compute.work_provider_local.HostRecordWritten }
+  let attached_child = gunbc.compute.work_provider_local.ProvideAttached { identity: "child", ending: "succeeded", document: document, host_record: gunbc.compute.work_provider_local.HostRecordWritten }
+  let build_lost = gunbc.compute.work_provider_local.HostRecordLost { detail: "the build's lease is still held" }
+  let carried_fresh = gunbc.compute.work_provider_local.provide_result_with_host_record(r: clean_child, carried: build_lost)
+  let carried_attached = gunbc.compute.work_provider_local.provide_result_with_host_record(r: attached_child, carried: build_lost)
+  let both_lost = gunbc.compute.work_provider_local.host_record_join(a: build_lost, b: gunbc.compute.work_provider_local.HostRecordLost { detail: "and the dependent lost its reading" })
+  !gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.provide_result_host_record(r: carried_fresh))
+    && !gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.provide_result_host_record(r: carried_attached))
+    && gunbc.compute.work_provider_local.provide_result_ending(r: carried_fresh) == "succeeded"
+    && gunbc.compute.work_provider_local.provide_result_document(r: carried_fresh) == document
+    && gunbc.compute.work_provider_local.provide_result_ending(r: carried_attached) == "succeeded"
+    && gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.provide_result_host_record(r: clean_child))
+    && string_contains(s: gunbc.compute.work_provider_local.host_record_wire(h: both_lost), pattern: "still held")
+    && string_contains(s: gunbc.compute.work_provider_local.host_record_wire(h: both_lost), pattern: "lost its reading")
 }
 
 
-fn lifecycle_word(u: UnitLifecycle) -> String {
+fn lifecycle_word(u: gunbc.compute.attempt_lifecycle.UnitLifecycle) -> String {
   match u {
-    UnitTerminatedSuccess { detail: _ } => "terminated-success"
-    UnitTerminatedFailure { detail: _ } => "terminated-failure"
-    UnitTerminatedCauseUnknown { detail: _ } => "terminated-cause-unknown"
-    UnitStillRunning { detail: _ } => "still-running"
-    UnitLifecycleUnknown { detail: _ } => "unknown"
+    gunbc.compute.attempt_lifecycle.UnitTerminatedSuccess { detail: _ } => "terminated-success"
+    gunbc.compute.attempt_lifecycle.UnitTerminatedFailure { detail: _ } => "terminated-failure"
+    gunbc.compute.attempt_lifecycle.UnitTerminatedCauseUnknown { detail: _ } => "terminated-cause-unknown"
+    gunbc.compute.attempt_lifecycle.UnitStillRunning { detail: _ } => "still-running"
+    gunbc.compute.attempt_lifecycle.UnitLifecycleUnknown { detail: _ } => "unknown"
   }
 }
 
-data unqueried: UnitPropertyReading = UnitPropertyReading { queried: false, value: "" }
+data unqueried: gunbc.compute.work_provider_local.UnitPropertyReading = gunbc.compute.work_provider_local.UnitPropertyReading { queried: false, value: "" }
 
-fn lifecycle_of(load: UnitPropertyReading, active: UnitPropertyReading, result: UnitPropertyReading, pop: UnitPopulation) -> UnitLifecycle {
-  lifecycle_of_record(record: SeatStopRecordNone, load: load, active: active, result: result, pop: pop)
+fn lifecycle_of(load: gunbc.compute.work_provider_local.UnitPropertyReading, active: gunbc.compute.work_provider_local.UnitPropertyReading, result: gunbc.compute.work_provider_local.UnitPropertyReading, pop: gunbc.compute.work_provider_local.UnitPopulation) -> gunbc.compute.attempt_lifecycle.UnitLifecycle {
+  lifecycle_of_record(record: gunbc.compute.work_provider_local.SeatStopRecordNone, load: load, active: active, result: result, pop: pop)
 }
 
-fn lifecycle_of_record(record: SeatStopRecord, load: UnitPropertyReading, active: UnitPropertyReading, result: UnitPropertyReading, pop: UnitPopulation) -> UnitLifecycle {
-  unit_lifecycle_decide(o: UnitLifecycleObservations { stop_record: record, load_state: load, active_state: active, result: result, population: pop, seat_cgroup: SeatCgroupUnobservable { detail: "not consulted by this claim" } })
+fn lifecycle_of_record(record: gunbc.compute.work_provider_local.SeatStopRecord, load: gunbc.compute.work_provider_local.UnitPropertyReading, active: gunbc.compute.work_provider_local.UnitPropertyReading, result: gunbc.compute.work_provider_local.UnitPropertyReading, pop: gunbc.compute.work_provider_local.UnitPopulation) -> gunbc.compute.attempt_lifecycle.UnitLifecycle {
+  gunbc.compute.work_provider_local.unit_lifecycle_decide(o: gunbc.compute.work_provider_local.UnitLifecycleObservations { stop_record: record, load_state: load, active_state: active, result: result, population: pop, seat_cgroup: gunbc.compute.seat_cgroup_absence.SeatCgroupUnobservable { detail: "not consulted by this claim" } })
 }
 
 test fn the_lifecycle_verdict_has_four_states_and_unknown_carries_why() -> Bool {
-  let empty = PopulationEmpty { detail: "cg reports populated 0" }
-  let occupied = PopulationOccupied { detail: "processes remain in /user.slice/x" }
-  let unknown_pop = PopulationUnknown { detail: "the cgroup events could not be read" }
+  let empty = gunbc.compute.work_provider_local.PopulationEmpty { detail: "cg reports populated 0" }
+  let occupied = gunbc.compute.work_provider_local.PopulationOccupied { detail: "processes remain in /user.slice/x" }
+  let unknown_pop = gunbc.compute.work_provider_local.PopulationUnknown { detail: "the cgroup events could not be read" }
 
   let succeeded = lifecycle_of(load: reading(queried: true, value: "loaded"), active: reading(queried: true, value: "inactive"), result: reading(queried: true, value: "success"), pop: empty)
   let failed = lifecycle_of(load: reading(queried: true, value: "loaded"), active: reading(queried: true, value: "failed"), result: reading(queried: true, value: "exit-code"), pop: empty)
@@ -493,10 +411,10 @@ test fn the_lifecycle_verdict_has_four_states_and_unknown_carries_why() -> Bool 
   let running = lifecycle_of(load: reading(queried: true, value: "loaded"), active: reading(queried: true, value: "active"), result: reading(queried: true, value: "success"), pop: unknown_pop)
   let collected = lifecycle_of(load: reading(queried: true, value: "not-found"), active: unqueried, result: unqueried, pop: unknown_pop)
   let collected_recorded = lifecycle_of_record(
-    record: SeatStopRecordFound { invocation_id: "0123456789abcdef0123456789abcdef", end: "exit(0)" },
+    record: gunbc.compute.work_provider_local.SeatStopRecordFound { invocation_id: "0123456789abcdef0123456789abcdef", end: "exit(0)" },
     load: reading(queried: true, value: "not-found"), active: unqueried, result: unqueried, pop: unknown_pop)
   let collected_not_consulted = lifecycle_of_record(
-    record: SeatStopRecordNotConsulted { reason: "manager-only reading" },
+    record: gunbc.compute.work_provider_local.SeatStopRecordNotConsulted { reason: "manager-only reading" },
     load: reading(queried: true, value: "not-found"), active: unqueried, result: unqueried, pop: unknown_pop)
 
   let occupied_but_forgotten = lifecycle_of(load: reading(queried: true, value: "not-found"), active: unqueried, result: unqueried, pop: occupied)
@@ -507,75 +425,75 @@ test fn the_lifecycle_verdict_has_four_states_and_unknown_carries_why() -> Bool 
   lifecycle_word(u: succeeded) == "terminated-success"
     && lifecycle_word(u: failed) == "terminated-failure"
     && lifecycle_word(u: oom) == "terminated-failure"
-    && string_contains(s: unit_lifecycle_wire(u: oom), pattern: "oom-kill")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: oom), pattern: "oom-kill")
     && lifecycle_word(u: running) == "still-running"
     && lifecycle_word(u: collected) == "unknown"
-    && string_contains(s: unit_lifecycle_wire(u: collected), pattern: "no stop-hook record")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: collected), pattern: "no stop-hook record")
     && lifecycle_word(u: collected_not_consulted) == "unknown"
-    && string_contains(s: unit_lifecycle_wire(u: collected_not_consulted), pattern: "read no exit spool")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: collected_not_consulted), pattern: "read no exit spool")
     && lifecycle_word(u: collected_recorded) == "terminated-cause-unknown"
-    && string_contains(s: unit_lifecycle_wire(u: collected_recorded), pattern: "its stop hook recorded")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: collected_recorded), pattern: "its stop hook recorded")
 
     && lifecycle_word(u: occupied_but_forgotten) == "still-running"
     && lifecycle_word(u: no_manager) == "unknown"
-    && string_contains(s: unit_lifecycle_wire(u: no_manager), pattern: "load state")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: no_manager), pattern: "load state")
     && lifecycle_word(u: result_unreadable) == "unknown"
-    && string_contains(s: unit_lifecycle_wire(u: result_unreadable), pattern: "Result could not be read")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: result_unreadable), pattern: "Result could not be read")
     && lifecycle_word(u: result_empty) == "unknown"
-    && string_contains(s: unit_lifecycle_wire(u: result_empty), pattern: "not a verdict")
+    && string_contains(s: gunbc.compute.attempt_lifecycle.unit_lifecycle_wire(u: result_empty), pattern: "not a verdict")
 
-    && unit_lifecycle_ended(u: succeeded)
-    && unit_lifecycle_ended(u: failed)
-    && !unit_lifecycle_ended(u: collected)
-    && unit_lifecycle_ended(u: collected_recorded)
-    && !unit_lifecycle_ended(u: running)
-    && !unit_lifecycle_ended(u: occupied_but_forgotten)
-    && !unit_lifecycle_ended(u: no_manager)
-    && !unit_lifecycle_ended(u: result_unreadable)
-    && !unit_lifecycle_ended(u: result_empty)
+    && gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: succeeded)
+    && gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: failed)
+    && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: collected)
+    && gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: collected_recorded)
+    && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: running)
+    && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: occupied_but_forgotten)
+    && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: no_manager)
+    && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: result_unreadable)
+    && !gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: result_empty)
 }
 
 
 test fn an_undropped_lease_is_recorded_and_never_becomes_the_works_verdict() -> Bool {
-  let layout = compute_layout_holding(
-    layout: compute_layout_in(instance: srv1_live_dashboard_instance(), store_root: DurableHostVolume, identity_hex: "abc.occurrence.1"),
-    hold: ComputeProducerHold {
-      identity: "abc", owner: "witness\n", generation: cas_generation_first(),
-      acquisition_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "abc"), generation: cas_generation_first()),
+  let layout = gunbc.compute.work_provider_local.compute_layout_holding(
+    layout: gunbc.compute.work_provider_local.compute_layout_in(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), store_root: std.materialization_store_grant.DurableHostVolume, identity_hex: "abc.occurrence.1"),
+    hold: gunbc.compute.compute_producer_lease.ComputeProducerHold {
+      identity: "abc", owner: "witness\n", generation: std.durable_compare_and_set.cas_generation_first(),
+      acquisition_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "abc"), generation: std.durable_compare_and_set.cas_generation_first()),
     })
-  let succeeded = WorkSucceeded { identity: "abc", outputs: [], log_path: "/l" }
-  let document = work_outcome_wire(o: succeeded, subject: tree(hex: tree_a), op: work_default_build())
-  let settled = ProvideFresh { outcome: succeeded, document: document, host_record: HostRecordWritten }
+  let succeeded = gunbc.compute.work_request.WorkSucceeded { identity: "abc", outputs: [], log_path: "/l" }
+  let document = gunbc.compute.work_request.work_outcome_wire(o: succeeded, subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build())
+  let settled = gunbc.compute.work_provider_local.ProvideFresh { outcome: succeeded, document: document, host_record: gunbc.compute.work_provider_local.HostRecordWritten }
 
-  let clean = compute_lease_drop_record(dropped: LeaseDropped, layout: layout)
-  let stuck = compute_lease_drop_record(dropped: LeaseNotDropped { detail: "EBUSY" }, layout: layout)
-  let carried = provide_result_with_host_record(r: settled, carried: stuck)
+  let clean = gunbc.compute.work_provider_local.compute_lease_drop_record(dropped: gunbc.compute.work_provider_local.LeaseDropped, layout: layout)
+  let stuck = gunbc.compute.work_provider_local.compute_lease_drop_record(dropped: gunbc.compute.work_provider_local.LeaseNotDropped { detail: "EBUSY" }, layout: layout)
+  let carried = gunbc.compute.work_provider_local.provide_result_with_host_record(r: settled, carried: stuck)
 
-  host_record_was_written(h: clean)
-    && !host_record_was_written(h: stuck)
-    && string_contains(s: host_record_wire(h: stuck), pattern: "STALE PRODUCER LEASE")
-    && string_contains(s: host_record_wire(h: stuck), pattern: compute_producer_leases_reading_label(reading: layout.leases, identity: "abc"))
-    && !string_contains(s: host_record_wire(h: stuck), pattern: "abc.occurrence.1")
-    && string_contains(s: host_record_wire(h: stuck), pattern: "EBUSY")
+  gunbc.compute.work_provider_local.host_record_was_written(h: clean)
+    && !gunbc.compute.work_provider_local.host_record_was_written(h: stuck)
+    && string_contains(s: gunbc.compute.work_provider_local.host_record_wire(h: stuck), pattern: "STALE PRODUCER LEASE")
+    && string_contains(s: gunbc.compute.work_provider_local.host_record_wire(h: stuck), pattern: gunbc.compute.compute_producer_lease.compute_producer_leases_reading_label(reading: layout.leases, identity: "abc"))
+    && !string_contains(s: gunbc.compute.work_provider_local.host_record_wire(h: stuck), pattern: "abc.occurrence.1")
+    && string_contains(s: gunbc.compute.work_provider_local.host_record_wire(h: stuck), pattern: "EBUSY")
 
-    && provide_result_ending(r: carried) == "succeeded"
-    && provide_result_document(r: carried) == document
-    && !host_record_was_written(h: provide_result_host_record(r: carried))
+    && gunbc.compute.work_provider_local.provide_result_ending(r: carried) == "succeeded"
+    && gunbc.compute.work_provider_local.provide_result_document(r: carried) == document
+    && !gunbc.compute.work_provider_local.host_record_was_written(h: gunbc.compute.work_provider_local.provide_result_host_record(r: carried))
 
-    && string_contains(s: compute_stale_lease_note(layout: layout, error: "EBUSY"), pattern: "the attach is decided before this name is consulted")
-    && string_contains(s: compute_stale_lease_note(layout: layout, error: "EBUSY"), pattern: "matters only to a request that must PRODUCE again")
-    && string_contains(s: compute_stuck_reservation_remedy, pattern: "compute_seat_term")
+    && string_contains(s: gunbc.compute.work_provider_local.compute_stale_lease_note(layout: layout, error: "EBUSY"), pattern: "the attach is decided before this name is consulted")
+    && string_contains(s: gunbc.compute.work_provider_local.compute_stale_lease_note(layout: layout, error: "EBUSY"), pattern: "matters only to a request that must PRODUCE again")
+    && string_contains(s: gunbc.compute.work_provider_local.compute_stuck_reservation_remedy, pattern: "compute_seat_term")
 }
 
 test fn a_refused_spawn_is_a_property_not_queried_and_never_a_reading() -> Bool {
-  let refused = unit_property_from_shell(
-    outcome: ShellSpawnRefused { program: "systemctl" as NonEmptyStr, cause: "No such file or directory" as NonEmptyStr },
+  let refused = gunbc.compute.work_provider_local.unit_property_from_shell(
+    outcome: extdeps.transports.shell.ShellSpawnRefused { program: "systemctl" as std.types.NonEmptyStr, cause: "No such file or directory" as std.types.NonEmptyStr },
     success: false, value: "")
-  let refused_with_a_flattering_flag = unit_property_from_shell(
-    outcome: ShellSpawnRefused { program: "systemctl" as NonEmptyStr, cause: "No such file or directory" as NonEmptyStr },
+  let refused_with_a_flattering_flag = gunbc.compute.work_provider_local.unit_property_from_shell(
+    outcome: extdeps.transports.shell.ShellSpawnRefused { program: "systemctl" as std.types.NonEmptyStr, cause: "No such file or directory" as std.types.NonEmptyStr },
     success: true, value: "active")
-  let answered = unit_property_from_shell(outcome: ShellExited, success: true, value: "inactive")
-  let nonzero = unit_property_from_shell(outcome: ShellExited, success: false, value: "")
+  let answered = gunbc.compute.work_provider_local.unit_property_from_shell(outcome: extdeps.transports.shell.ShellExited, success: true, value: "inactive")
+  let nonzero = gunbc.compute.work_provider_local.unit_property_from_shell(outcome: extdeps.transports.shell.ShellExited, success: false, value: "")
   !refused.queried
     && refused.value == ""
     && !refused_with_a_flattering_flag.queried
@@ -585,35 +503,35 @@ test fn a_refused_spawn_is_a_property_not_queried_and_never_a_reading() -> Bool 
     && !nonzero.queried
 }
 
-fn plan_word(req: ArtifactRequest) -> String {
-  match compute_materialization_plan(budgets: materialization_store_durable_family_budgets, req: req) {
-    ComputeMaterializationRefused { detail: _ } => "refused"
-    ComputeMaterializationPlanned { plan } => match plan { ComputeMemoized => "memoized"  ComputeRecomputed { verdict: _ } => "recomputed" }
+fn plan_word(req: std.materialization_provider.ArtifactRequest) -> String {
+  match gunbc.compute.work_provider_local.compute_materialization_plan(budgets: gunbc.materialization_store_budgets.materialization_store_durable_family_budgets, req: req) {
+    gunbc.compute.work_provider_local.ComputeMaterializationRefused { detail: _ } => "refused"
+    gunbc.compute.work_provider_local.ComputeMaterializationPlanned { plan } => match plan { gunbc.compute.work_provider_local.ComputeMemoized => "memoized"  gunbc.compute.work_provider_local.ComputeRecomputed { verdict: _ } => "recomputed" }
   }
 }
 
 test fn the_ladder_memoizes_repeatable_compute_and_exempts_a_wet_claim_run() -> Bool {
   let subject = tree(hex: tree_a)
-  plan_word(req: req(subject: subject, op: work_default_build(), rustc: "rustc 1.90.0")) == "memoized"
-    && plan_word(req: req(subject: subject, op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")) == "memoized"
-    && plan_word(req: req(subject: subject, op: RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: false, window: none }, rustc: "rustc 1.90.0")) == "recomputed"
+  plan_word(req: req(subject: subject, op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0")) == "memoized"
+    && plan_word(req: req(subject: subject, op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: true, window: none }, rustc: "rustc 1.90.0")) == "memoized"
+    && plan_word(req: req(subject: subject, op: gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: false, window: none }, rustc: "rustc 1.90.0")) == "recomputed"
 }
 
 test fn a_refused_store_lookup_is_never_a_miss() -> Bool {
-  let k = request_key(req: req(subject: tree(hex: tree_a), op: work_default_build(), rustc: "rustc 1.90.0"))
-  match sha256_hex_digest(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+  let k = std.materialization_provider.request_key(req: req(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0"))
+  match std.content_hash.sha256_hex_digest(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
     Absent => false
-    Present { value: expected } => match sha256_hex_digest(hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") {
+    Present { value: expected } => match std.content_hash.sha256_hex_digest(hex: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") {
       Absent => false
       Present { value: found } => {
         let refusals = [
-          StoreLookupObjectMalformed { cause: "fixture" },
-          StoreLookupOutputContentRefused { cause: StoreRequiredBytePartMissing { part: "fixture" as ArtifactOutputId } },
-          StoreLookupOutputContentRefused { cause: StoreRequiredBytePartDifferent { part: "fixture" as ArtifactOutputId, expected: expected, found: found } },
+          std.materialization_object.StoreLookupObjectMalformed { cause: "fixture" },
+          std.materialization_object.StoreLookupOutputContentRefused { cause: std.materialization_object.StoreRequiredBytePartMissing { part: "fixture" as std.judgment_contract.ArtifactOutputId } },
+          std.materialization_object.StoreLookupOutputContentRefused { cause: std.materialization_object.StoreRequiredBytePartDifferent { part: "fixture" as std.judgment_contract.ArtifactOutputId, expected: expected, found: found } },
         ]
-        (match compute_store_read_decide(lookup: StoreLookupMiss { key: k }) { ComputeStoreAbsent => true  _ => false })
-          && all(refusals, r => match compute_store_read_decide(lookup: StoreLookupRefused { key: k, refusal: r }) {
-            ComputeStoreRefused { detail } => string_contains(s: detail, pattern: "fixture")
+        (match gunbc.compute.work_provider_local.compute_store_read_decide(lookup: (std.materialization_object.StoreLookupMiss { key: k })) { gunbc.compute.work_provider_local.ComputeStoreAbsent => true  _ => false })
+          && all(refusals, r => match gunbc.compute.work_provider_local.compute_store_read_decide(lookup: (std.materialization_object.StoreLookupRefused { key: k, refusal: r })) {
+            gunbc.compute.work_provider_local.ComputeStoreRefused { detail } => string_contains(s: detail, pattern: "fixture")
             _ => false
           })
       }
@@ -621,41 +539,41 @@ test fn a_refused_store_lookup_is_never_a_miss() -> Bool {
   }
 }
 
-fn windowed(w: ClaimDiffWindow) -> WorkOperation {
-  RunClaims { entry: "dag/t.dag" as FilePath, functions: "a" as NonEmptyStr, hermetic: false, window: Present { value: w } }
+fn windowed(w: gunbc.compute.work_request.ClaimDiffWindow) -> gunbc.compute.work_request.WorkOperation {
+  gunbc.compute.work_request.RunClaims { entry: "dag/t.dag" as std.types.FilePath, functions: "a" as std.types.NonEmptyStr, hermetic: false, window: Present { value: w } }
 }
 
 test fn the_claim_window_keys_apart_and_binds_the_unit_environment() -> Bool {
   let subject = tree(hex: tree_a)
-  let w1 = ClaimDiffWindow { identity: content_hash_tagged_structural(tag: "w" as NonEmptyStr, payload: content_hash_atom(value: "one" as NonEmptyStr)), path: "/v/one.json" as FilePath }
-  let w2 = ClaimDiffWindow { identity: content_hash_tagged_structural(tag: "w" as NonEmptyStr, payload: content_hash_atom(value: "two" as NonEmptyStr)), path: "/v/two.json" as FilePath }
-  let w1_moved = ClaimDiffWindow { identity: w1.identity, path: "/elsewhere/one.json" as FilePath }
+  let w1 = gunbc.compute.work_request.ClaimDiffWindow { identity: std.content_hash.content_hash_tagged_structural(tag: "w" as std.types.NonEmptyStr, payload: std.content_hash.content_hash_atom(value: "one" as std.types.NonEmptyStr)), path: "/v/one.json" as std.types.FilePath }
+  let w2 = gunbc.compute.work_request.ClaimDiffWindow { identity: std.content_hash.content_hash_tagged_structural(tag: "w" as std.types.NonEmptyStr, payload: std.content_hash.content_hash_atom(value: "two" as std.types.NonEmptyStr)), path: "/v/two.json" as std.types.FilePath }
+  let w1_moved = gunbc.compute.work_request.ClaimDiffWindow { identity: w1.identity, path: "/elsewhere/one.json" as std.types.FilePath }
   key(subject: subject, op: windowed(w: w1), rustc: "rustc 1.90.0") != key(subject: subject, op: windowed(w: w2), rustc: "rustc 1.90.0")
     && key(subject: subject, op: windowed(w: w1), rustc: "rustc 1.90.0") == key(subject: subject, op: windowed(w: w1_moved), rustc: "rustc 1.90.0")
-    && (match compute_operation_env(op: windowed(w: w1)) |> first() {
+    && (match gunbc.compute.work_provider_local.compute_operation_env(op: windowed(w: w1)) |> first() {
       Present { value: b } => (b.name as String) == "GUNBC_DIFF_WINDOW_PATH" && (b.value as String) == "/v/one.json"
       Absent => false
     })
-    && count(compute_operation_env(op: windowed(w: w1))) == 1
-    && count(compute_operation_env(op: work_default_build())) == 0
+    && count(gunbc.compute.work_provider_local.compute_operation_env(op: windowed(w: w1))) == 1
+    && count(gunbc.compute.work_provider_local.compute_operation_env(op: gunbc.compute.work_request.work_default_build())) == 0
 }
 
-fn request_witness_instance() -> HostDashboardInstance {
-  fleet_compute_hermetic_dashboard_instance_at(
-    workspace: "/job-workspace" as FilePath,
+fn request_witness_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(
+    workspace: "/job-workspace" as std.types.FilePath,
     frame: 7,
-    toolchain_homes: IsolatedJobToolchainHomes {
-      cargo_home: "/job-temp/cargo" as FilePath,
-      rustup_home: "/job-temp/rustup" as FilePath,
+    toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes {
+      cargo_home: "/job-temp/cargo" as std.types.FilePath,
+      rustup_home: "/job-temp/rustup" as std.types.FilePath,
     },
   )
 }
 
-fn command_fixture_layout(instance: HostDashboardInstance) -> ComputeLayout {
-  let records = compute_work_records(instance: instance, identity: "command")
-  ComputeLayout {
-    root: "/job", work_dir: compute_work_dir(records: records), checkout: "/job/checkout",
-    out_dir: "/job/out", leases: ComputeProducerLeasesUnready { detail: "offline" },
+fn command_fixture_layout(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.compute.work_provider_local.ComputeLayout {
+  let records = gunbc.compute.compute_work_records.compute_work_records(instance: instance, identity: "command")
+  gunbc.compute.work_provider_local.ComputeLayout {
+    root: "/job", work_dir: gunbc.compute.compute_work_records.compute_work_dir(records: records), checkout: "/job/checkout",
+    out_dir: "/job/out", leases: gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: "offline" },
     producer_hold: none, identity_hex: "command", staging_dir: "/job/staging",
     target_dir: "/job/target", records: records,
   }
@@ -664,234 +582,234 @@ fn command_fixture_layout(instance: HostDashboardInstance) -> ComputeLayout {
 test fn compute_claim_arguments_respect_the_compiler_route() -> Bool {
   let instance = request_witness_instance()
   let layout = command_fixture_layout(instance: instance)
-  let seed = compute_command_argv(
-    instance: instance, layout: layout, dependency: NoComputeDependency,
-    op: RunClaims { entry: "dag/test/claim/example.dag" as FilePath, functions: "one,two" as NonEmptyStr, hermetic: false, window: none }
+  let seed = gunbc.compute.work_provider_local.compute_command_argv(
+    instance: instance, layout: layout, dependency: gunbc.compute.work_provider_local.NoComputeDependency,
+    op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/example.dag" as std.types.FilePath, functions: "one,two" as std.types.NonEmptyStr, hermetic: false, window: none }
   )
-  let native = compute_command_argv(
-    instance: instance, layout: layout, dependency: NoComputeDependency,
-    op: RunClaims { entry: "src/v2/test/claim/example.dag" as FilePath, functions: "one" as NonEmptyStr, hermetic: false, window: none }
+  let native = gunbc.compute.work_provider_local.compute_command_argv(
+    instance: instance, layout: layout, dependency: gunbc.compute.work_provider_local.NoComputeDependency,
+    op: gunbc.compute.work_request.RunClaims { entry: "src/v2/test/claim/example.dag" as std.types.FilePath, functions: "one" as std.types.NonEmptyStr, hermetic: false, window: none }
   )
-  let combined = compute_command_argv(
-    instance: instance, layout: layout, dependency: NoComputeDependency,
-    op: RunClaims { entry: "src/v2/test/claim/example.dag" as FilePath, functions: "one,two" as NonEmptyStr, hermetic: false, window: none }
+  let combined = gunbc.compute.work_provider_local.compute_command_argv(
+    instance: instance, layout: layout, dependency: gunbc.compute.work_provider_local.NoComputeDependency,
+    op: gunbc.compute.work_request.RunClaims { entry: "src/v2/test/claim/example.dag" as std.types.FilePath, functions: "one,two" as std.types.NonEmptyStr, hermetic: false, window: none }
   )
-  let args = compute_command_argv_words_of(command: seed)
-  !is_compute_command_refused(command: seed)
+  let args = gunbc.compute.work_provider_local.compute_command_argv_words_of(command: seed)
+  !gunbc.compute.work_provider_local.is_compute_command_refused(command: seed)
     && any(args, arg => arg == concat(layout.checkout, "/src/v1"))
     && any(args, arg => arg == "--wet")
     && any(args, arg => arg == "//test/claim/example:two")
-    && !is_compute_command_refused(command: native)
-    && compute_command_argv_words_of(command: native) == [compute_dependency_program(dependency: NoComputeDependency, bin: GunbcDriver), "test", "//v2/test/claim/example:one"]
-    && is_compute_command_refused(command: combined)
+    && !gunbc.compute.work_provider_local.is_compute_command_refused(command: native)
+    && gunbc.compute.work_provider_local.compute_command_argv_words_of(command: native) == [gunbc.compute.work_provider_local.compute_dependency_program(dependency: gunbc.compute.work_provider_local.NoComputeDependency, bin: gunbc.compute.work_request.GunbcDriver), "test", "//v2/test/claim/example:one"]
+    && gunbc.compute.work_provider_local.is_compute_command_refused(command: combined)
 }
 
 test fn a_claim_run_names_its_mode_in_both_directions() -> Bool {
   let instance = request_witness_instance()
   let layout = command_fixture_layout(instance: instance)
-  let wet = compute_command_argv(
+  let wet = gunbc.compute.work_provider_local.compute_command_argv(
     instance: instance,
     layout: layout,
-    op: RunClaims {
-      entry: "dag/test/claim/github_pull_request_decode_witness.dag" as FilePath,
-      functions: "the_recorded_pull_request_body_decodes_at_all" as NonEmptyStr,
+    op: gunbc.compute.work_request.RunClaims {
+      entry: "dag/test/claim/github_pull_request_decode_witness.dag" as std.types.FilePath,
+      functions: "the_recorded_pull_request_body_decodes_at_all" as std.types.NonEmptyStr,
       hermetic: false,
       window: none
     },
-    dependency: NoComputeDependency
+    dependency: gunbc.compute.work_provider_local.NoComputeDependency
   )
-  let hermetic = compute_command_argv(
+  let hermetic = gunbc.compute.work_provider_local.compute_command_argv(
     instance: instance,
     layout: layout,
-    op: RunClaims {
-      entry: "dag/test/claim/github_pull_request_decode_witness.dag" as FilePath,
-      functions: "the_recorded_pull_request_body_decodes_at_all" as NonEmptyStr,
+    op: gunbc.compute.work_request.RunClaims {
+      entry: "dag/test/claim/github_pull_request_decode_witness.dag" as std.types.FilePath,
+      functions: "the_recorded_pull_request_body_decodes_at_all" as std.types.NonEmptyStr,
       hermetic: true,
       window: none
     },
-    dependency: NoComputeDependency
+    dependency: gunbc.compute.work_provider_local.NoComputeDependency
   )
-  !is_compute_command_refused(command: wet)
-    && !is_compute_command_refused(command: hermetic)
-    && any(compute_command_argv_words_of(command: wet), a => a == "--wet")
-    && !any(compute_command_argv_words_of(command: wet), a => a == "--hermetic")
-    && any(compute_command_argv_words_of(command: hermetic), a => a == "--hermetic")
-    && !any(compute_command_argv_words_of(command: hermetic), a => a == "--wet")
+  !gunbc.compute.work_provider_local.is_compute_command_refused(command: wet)
+    && !gunbc.compute.work_provider_local.is_compute_command_refused(command: hermetic)
+    && any(gunbc.compute.work_provider_local.compute_command_argv_words_of(command: wet), a => a == "--wet")
+    && !any(gunbc.compute.work_provider_local.compute_command_argv_words_of(command: wet), a => a == "--hermetic")
+    && any(gunbc.compute.work_provider_local.compute_command_argv_words_of(command: hermetic), a => a == "--hermetic")
+    && !any(gunbc.compute.work_provider_local.compute_command_argv_words_of(command: hermetic), a => a == "--wet")
 }
 
 test fn a_compute_claim_request_refuses_a_subject_that_is_not_a_claim() -> Bool {
   let instance = request_witness_instance()
   let layout = command_fixture_layout(instance: instance)
-  let not_a_claim = compute_command_argv(
+  let not_a_claim = gunbc.compute.work_provider_local.compute_command_argv(
     instance: instance,
     layout: layout,
-    op: RunClaims {
-      entry: "dag/gunbc/compute/work_request.dag" as FilePath,
-      functions: "work_refusal_detail" as NonEmptyStr,
+    op: gunbc.compute.work_request.RunClaims {
+      entry: "dag/gunbc/compute/work_request.dag" as std.types.FilePath,
+      functions: "work_refusal_detail" as std.types.NonEmptyStr,
       hermetic: true,
       window: none
     },
-    dependency: NoComputeDependency
+    dependency: gunbc.compute.work_provider_local.NoComputeDependency
   )
-  let is_a_claim = compute_command_argv(
+  let is_a_claim = gunbc.compute.work_provider_local.compute_command_argv(
     instance: instance,
     layout: layout,
-    op: RunClaims {
-      entry: "dag/test/claim/github_pull_request_decode_witness.dag" as FilePath,
-      functions: "the_recorded_pull_request_body_decodes_at_all" as NonEmptyStr,
+    op: gunbc.compute.work_request.RunClaims {
+      entry: "dag/test/claim/github_pull_request_decode_witness.dag" as std.types.FilePath,
+      functions: "the_recorded_pull_request_body_decodes_at_all" as std.types.NonEmptyStr,
       hermetic: true,
       window: none
     },
-    dependency: NoComputeDependency
+    dependency: gunbc.compute.work_provider_local.NoComputeDependency
   )
-  is_compute_command_refused(command: not_a_claim) && !is_compute_command_refused(command: is_a_claim)
+  gunbc.compute.work_provider_local.is_compute_command_refused(command: not_a_claim) && !gunbc.compute.work_provider_local.is_compute_command_refused(command: is_a_claim)
 }
 
 test fn a_compute_record_admits_binary_parts_and_refuses_any_other() -> Bool {
-  let k = request_key(req: req(subject: tree(hex: tree_a), op: work_default_build(), rustc: "rustc 1.90.0"))
-  let artifact = ComputeWorkArtifact { request_key: k, outcome: part(text: "o"), log: part(text: "l"), outputs: part(text: "x"), gunbc_binary: none }
-  let m = artifact_manifest(artifact: artifact)
-  let bin = ArtifactManifest { kind: m.kind, request_key: m.request_key, parts: concat(m.parts, [CarriedOutput { id: output_compute_work_gunbc_binary, digest: content_hash_atom(value: "b" as NonEmptyStr), bytes: byte_size(count: 1) }]) }
-  let stray = ArtifactManifest { kind: m.kind, request_key: m.request_key, parts: concat(m.parts, [CarriedOutput { id: "stray" as ArtifactOutputId, digest: content_hash_atom(value: "s" as NonEmptyStr), bytes: byte_size(count: 1) }]) }
-  (match artifact_from_manifest(m: bin) {
-    ManifestDecoded { artifact: a } => match a { ComputeWorkArtifact { request_key: _, outcome: _, log: _, outputs: _, gunbc_binary: g } => match g { Present { value: _ } => true  Absent => false }  _ => false }
+  let k = std.materialization_provider.request_key(req: req(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0"))
+  let artifact = std.materialization_provider.ComputeWorkArtifact { request_key: k, outcome: part(text: "o"), log: part(text: "l"), outputs: part(text: "x"), gunbc_binary: none }
+  let m = std.materialization_provider.artifact_manifest(artifact: artifact)
+  let bin = std.materialization_provider.ArtifactManifest { kind: m.kind, request_key: m.request_key, parts: concat(m.parts, [std.materialization_provider.CarriedOutput { id: std.judgment_contract.output_compute_work_gunbc_binary, digest: std.content_hash.content_hash_atom(value: "b" as std.types.NonEmptyStr), bytes: std.measure.byte_size(count: 1) }]) }
+  let stray = std.materialization_provider.ArtifactManifest { kind: m.kind, request_key: m.request_key, parts: concat(m.parts, [std.materialization_provider.CarriedOutput { id: "stray" as std.judgment_contract.ArtifactOutputId, digest: std.content_hash.content_hash_atom(value: "s" as std.types.NonEmptyStr), bytes: std.measure.byte_size(count: 1) }]) }
+  (match std.materialization_provider.artifact_from_manifest(m: bin) {
+    std.materialization_provider.ManifestDecoded { artifact: a } => match a { std.materialization_provider.ComputeWorkArtifact { request_key: _, outcome: _, log: _, outputs: _, gunbc_binary: g } => match g { Present { value: _ } => true  Absent => false }  _ => false }
     _ => false
   })
-    && (match artifact_from_manifest(m: stray) { ManifestPartUndeclared { kind: _, part: p } => (p as String) == "stray"  _ => false })
+    && (match std.materialization_provider.artifact_from_manifest(m: stray) { std.materialization_provider.ManifestPartUndeclared { kind: _, part: p } => (p as String) == "stray"  _ => false })
 }
 
 test fn a_dependency_read_refuses_an_absent_or_refused_build() -> Bool {
-  let k = request_key(req: req(subject: tree(hex: tree_a), op: work_default_build(), rustc: "rustc 1.90.0"))
-  (match compute_dependency_decide(read: LocalStorePartsLookup { lookup: StoreLookupMiss { key: k }, parts: [] }) { ComputeDependencyRefused { detail: _ } => true  ComputeDependencyResolved { dependency: _ } => false })
-    && (match compute_dependency_decide(read: LocalStorePartsLookup { lookup: StoreLookupRefused { key: k, refusal: StoreLookupObjectMalformed { cause: "tampered" } }, parts: [] }) {
-      ComputeDependencyRefused { detail } => string_contains(s: detail, pattern: "tampered")
-      ComputeDependencyResolved { dependency: _ } => false
+  let k = std.materialization_provider.request_key(req: req(subject: tree(hex: tree_a), op: gunbc.compute.work_request.work_default_build(), rustc: "rustc 1.90.0"))
+  (match gunbc.compute.work_provider_local.compute_dependency_decide(read: (extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: (std.materialization_object.StoreLookupMiss { key: k }), parts: [] })) { gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: _ } => true  gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => false })
+    && (match gunbc.compute.work_provider_local.compute_dependency_decide(read: (extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: (std.materialization_object.StoreLookupRefused { key: k, refusal: (std.materialization_object.StoreLookupObjectMalformed { cause: "tampered" }) }), parts: [] })) {
+      gunbc.compute.work_provider_local.ComputeDependencyRefused { detail } => string_contains(s: detail, pattern: "tampered")
+      gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency: _ } => false
     })
 }
 
-fn req_isolated(subject: WorkSubject, op: WorkOperation, isolation: IsolationProfile) -> ArtifactRequest {
-  ComputeWorkRequest { subject: subject, operation: op, toolchain: tc_default(rustc: "rustc 1.90.0"), isolation: isolation }
+fn req_isolated(subject: gunbc.compute.work_request.WorkSubject, op: gunbc.compute.work_request.WorkOperation, isolation: product.fabric.isolation.IsolationProfile) -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.ComputeWorkRequest { subject: subject, operation: op, toolchain: tc_default(rustc: "rustc 1.90.0"), isolation: isolation }
 }
 
 test fn the_required_isolation_keys_a_compute_request_apart() -> Bool {
   let subject = tree(hex: tree_a)
-  let op = CompileEntry { entry: "dag/x.dag" as FilePath }
-  let shared = serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_shared_os_isolation))) as String
-  let dedicated = serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_dedicated_kernel_isolation))) as String
+  let op = gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" as std.types.FilePath }
+  let shared = std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: req_isolated(subject: subject, op: op, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation))) as String
+  let dedicated = std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: req_isolated(subject: subject, op: op, isolation: gunbc.compute.work_provider_local.compute_dedicated_kernel_isolation))) as String
   shared != dedicated
-    && serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_shared_os_isolation))) as String == shared
-    && request_judgment_contract(req: req_isolated(subject: subject, op: op, isolation: compute_dedicated_kernel_isolation)).demand_identity.declared_inputs
+    && std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: req_isolated(subject: subject, op: op, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation))) as String == shared
+    && std.materialization_provider.request_judgment_contract(req: req_isolated(subject: subject, op: op, isolation: gunbc.compute.work_provider_local.compute_dedicated_kernel_isolation)).demand_identity.declared_inputs
       |> any(i => (i.ref as String) == "compute_work.requirement.isolation")
 }
 
 test fn one_isolation_requirement_in_two_orders_keys_alike_and_a_repeated_guarantee_refuses() -> Bool {
   let subject = tree(hex: tree_a)
-  let op = CompileEntry { entry: "dag/x.dag" as FilePath }
-  let forward = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel, DefaultDenyEgress] }
-  let reversed = IsolationProfile { guarantees: [DefaultDenyEgress, DedicatedKernel, FreshWritableRoot] }
-  let repeated = IsolationProfile { guarantees: [DedicatedKernel, FreshWritableRoot, DedicatedKernel] }
-  let forward_key = serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: forward))) as String
-  forward_key == serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: reversed))) as String
-    && (isolation_material(profile: reversed) as String) == "isolation:fresh-writable-root,default-deny-egress,dedicated-kernel"
-    && forward_key != serialize_content_hash(hash: request_key(req: req_isolated(subject: subject, op: op, isolation: compute_dedicated_kernel_isolation))) as String
-    && duplicated_as(r: compute_isolation_admission(isolation: repeated), label: "dedicated-kernel")
-    && admitted_isolation(r: compute_isolation_admission(isolation: reversed))
+  let op = gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" as std.types.FilePath }
+  let forward = product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.FreshWritableRoot, product.fabric.isolation.DedicatedKernel, product.fabric.isolation.DefaultDenyEgress] }
+  let reversed = product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.DefaultDenyEgress, product.fabric.isolation.DedicatedKernel, product.fabric.isolation.FreshWritableRoot] }
+  let repeated = product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.DedicatedKernel, product.fabric.isolation.FreshWritableRoot, product.fabric.isolation.DedicatedKernel] }
+  let forward_key = std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: req_isolated(subject: subject, op: op, isolation: forward))) as String
+  forward_key == std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: req_isolated(subject: subject, op: op, isolation: reversed))) as String
+    && (product.fabric.work.isolation_material(profile: reversed) as String) == "isolation:fresh-writable-root,default-deny-egress,dedicated-kernel"
+    && forward_key != std.content_hash.serialize_content_hash(hash: std.materialization_provider.request_key(req: req_isolated(subject: subject, op: op, isolation: gunbc.compute.work_provider_local.compute_dedicated_kernel_isolation))) as String
+    && duplicated_as(r: gunbc.compute.work_provider_local.compute_isolation_admission(isolation: repeated), label: "dedicated-kernel")
+    && admitted_isolation(r: gunbc.compute.work_provider_local.compute_isolation_admission(isolation: reversed))
 }
 
-fn duplicated_as(r: WorkInfrastructureRefusal?, label: String) -> Bool {
+fn duplicated_as(r: gunbc.compute.work_request.WorkInfrastructureRefusal?, label: String) -> Bool {
   match r {
     Present { value: cause } => match cause {
-      IsolationRequirementDuplicated { guarantee } => guarantee == label
+      gunbc.compute.work_request.IsolationRequirementDuplicated { guarantee } => guarantee == label
       _ => false
     }
     Absent => false
   }
 }
 
-fn admitted_isolation(r: WorkInfrastructureRefusal?) -> Bool {
+fn admitted_isolation(r: gunbc.compute.work_request.WorkInfrastructureRefusal?) -> Bool {
   match r {
     Present { value: _ } => false
     Absent => true
   }
 }
 
-fn selected_shared(s: ComputeRealizationSelection) -> Bool {
+fn selected_shared(s: gunbc.compute.work_provider_local.ComputeRealizationSelection) -> Bool {
   match s {
-    ComputeRealizationSelected { realization } => match realization { ComputeOnSharedOs => true  ComputeInDedicatedKernel => false }
-    ComputeIsolationUnrealized { missing: _, reason: _ } => false
+    gunbc.compute.work_provider_local.ComputeRealizationSelected { realization } => match realization { gunbc.compute.work_provider_local.ComputeOnSharedOs => true  gunbc.compute.work_provider_local.ComputeInDedicatedKernel => false }
+    gunbc.compute.work_provider_local.ComputeIsolationUnrealized { missing: _, reason: _ } => false
   }
 }
 
-fn selected_dedicated(s: ComputeRealizationSelection) -> Bool {
+fn selected_dedicated(s: gunbc.compute.work_provider_local.ComputeRealizationSelection) -> Bool {
   match s {
-    ComputeRealizationSelected { realization } => match realization { ComputeOnSharedOs => false  ComputeInDedicatedKernel => true }
-    ComputeIsolationUnrealized { missing: _, reason: _ } => false
+    gunbc.compute.work_provider_local.ComputeRealizationSelected { realization } => match realization { gunbc.compute.work_provider_local.ComputeOnSharedOs => false  gunbc.compute.work_provider_local.ComputeInDedicatedKernel => true }
+    gunbc.compute.work_provider_local.ComputeIsolationUnrealized { missing: _, reason: _ } => false
   }
 }
 
-fn unrealized_missing(s: ComputeRealizationSelection, label: String) -> Bool {
+fn unrealized_missing(s: gunbc.compute.work_provider_local.ComputeRealizationSelection, label: String) -> Bool {
   match s {
-    ComputeRealizationSelected { realization: _ } => false
-    ComputeIsolationUnrealized { missing, reason: _ } => count(missing) == 1 && missing |> all(g => isolation_guarantee_label(g: g) == label)
+    gunbc.compute.work_provider_local.ComputeRealizationSelected { realization: _ } => false
+    gunbc.compute.work_provider_local.ComputeIsolationUnrealized { missing, reason: _ } => count(missing) == 1 && missing |> all(g => product.fabric.isolation.isolation_guarantee_label(g: g) == label)
   }
 }
 
-data realization_ops: List<WorkOperation> = [
-  BuildGunbcBinaries { profile: CargoRelease, bins: [GunbcDriver] },
-  CompileEntry { entry: "dag/x.dag" as FilePath },
-  RunClaims { entry: "dag/x.dag" as FilePath, functions: "f" as NonEmptyStr, hermetic: true, window: none },
+data realization_ops: std.types.List<gunbc.compute.work_request.WorkOperation> = [
+  gunbc.compute.work_request.BuildGunbcBinaries { profile: gunbc.compute.work_request.CargoRelease, bins: [gunbc.compute.work_request.GunbcDriver] },
+  gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" as std.types.FilePath },
+  gunbc.compute.work_request.RunClaims { entry: "dag/x.dag" as std.types.FilePath, functions: "f" as std.types.NonEmptyStr, hermetic: true, window: none },
 ]
 
 test fn the_weakest_realization_that_gives_every_required_guarantee_is_selected() -> Bool {
-  let compile = CompileEntry { entry: "dag/x.dag" as FilePath }
-  realization_ops |> all(op => selected_shared(s: compute_select_realization(op: op, required: compute_shared_os_isolation)))
-    && selected_dedicated(s: compute_select_realization(op: compile, required: compute_dedicated_kernel_isolation))
-    && unrealized_missing(s: compute_select_realization(op: work_default_build(), required: compute_dedicated_kernel_isolation), label: "dedicated-kernel")
-    && unrealized_missing(s: compute_select_realization(op: RunClaims { entry: "dag/x.dag" as FilePath, functions: "f" as NonEmptyStr, hermetic: true, window: none }, required: compute_dedicated_kernel_isolation), label: "dedicated-kernel")
-    && unrealized_missing(s: compute_select_realization(op: compile, required: IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel, DefaultDenyEgress] }), label: "default-deny-egress")
+  let compile = gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" as std.types.FilePath }
+  realization_ops |> all(op => selected_shared(s: gunbc.compute.work_provider_local.compute_select_realization(op: op, required: gunbc.compute.work_provider_local.compute_shared_os_isolation)))
+    && selected_dedicated(s: gunbc.compute.work_provider_local.compute_select_realization(op: compile, required: gunbc.compute.work_provider_local.compute_dedicated_kernel_isolation))
+    && unrealized_missing(s: gunbc.compute.work_provider_local.compute_select_realization(op: gunbc.compute.work_request.work_default_build(), required: gunbc.compute.work_provider_local.compute_dedicated_kernel_isolation), label: "dedicated-kernel")
+    && unrealized_missing(s: gunbc.compute.work_provider_local.compute_select_realization(op: gunbc.compute.work_request.RunClaims { entry: "dag/x.dag" as std.types.FilePath, functions: "f" as std.types.NonEmptyStr, hermetic: true, window: none }, required: gunbc.compute.work_provider_local.compute_dedicated_kernel_isolation), label: "dedicated-kernel")
+    && unrealized_missing(s: gunbc.compute.work_provider_local.compute_select_realization(op: compile, required: product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.FreshWritableRoot, product.fabric.isolation.DedicatedKernel, product.fabric.isolation.DefaultDenyEgress] }), label: "default-deny-egress")
 }
 
 test fn a_compile_in_the_dedicated_kernel_reads_its_tree_from_the_source_drive() -> Bool {
-  (match compute_vm_guest_words(op: CompileEntry { entry: "dag/x.dag" as FilePath }, dependency: NoComputeDependency) {
-    VmGuestUnrealizable { reason: _ } => false
-    VmGuestWords { workdir, words } =>
+  (match gunbc.compute.work_provider_local.compute_vm_guest_words(op: (gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" as std.types.FilePath }), dependency: gunbc.compute.work_provider_local.NoComputeDependency) {
+    gunbc.compute.work_provider_local.VmGuestUnrealizable { reason: _ } => false
+    gunbc.compute.work_provider_local.VmGuestWords { workdir, words } =>
       workdir == "/run/gunbc/input/src"
-        && words == [compute_dependency_program(dependency: NoComputeDependency, bin: GunbcDriver), "compile", "--source-root", "dag", "--source-root", "src/v2",
+        && words == [gunbc.compute.work_provider_local.compute_dependency_program(dependency: gunbc.compute.work_provider_local.NoComputeDependency, bin: gunbc.compute.work_request.GunbcDriver), "compile", "--source-root", "dag", "--source-root", "src/v2",
           "--entry", "dag/x.dag", "--output-dir", "/run/gunbc/scratch/out", "--target", "dag"]
-  }) && (match compute_vm_guest_words(op: RunClaims { entry: "dag/x.dag" as FilePath, functions: "f" as NonEmptyStr, hermetic: true, window: none }, dependency: NoComputeDependency) {
-    VmGuestUnrealizable { reason } => reason.contains("no declared workspace root")
-    VmGuestWords { workdir: _, words: _ } => false
+  }) && (match gunbc.compute.work_provider_local.compute_vm_guest_words(op: (gunbc.compute.work_request.RunClaims { entry: "dag/x.dag" as std.types.FilePath, functions: "f" as std.types.NonEmptyStr, hermetic: true, window: none }), dependency: gunbc.compute.work_provider_local.NoComputeDependency) {
+    gunbc.compute.work_provider_local.VmGuestUnrealizable { reason } => reason.contains("no declared workspace root")
+    gunbc.compute.work_provider_local.VmGuestWords { workdir: _, words: _ } => false
   })
 }
 
-fn vm_unit(exec: ComputeExec, result: SystemdServiceResult) -> ComputeUnitRun {
-  ComputeUnitRun {
+fn vm_unit(exec: gunbc.compute.compute_exec.ComputeExec, result: extdeps.systemd.systemd_run.SystemdServiceResult) -> gunbc.compute.work_provider_local.ComputeUnitRun {
+  gunbc.compute.work_provider_local.ComputeUnitRun {
     exec: exec,
-    summary: SystemdRunWaitSummary { result: ServiceResultRead { result: result }, memory_peak: MemoryPeakNotReported { absence: SummaryNoInvocation } },
+    summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary { result: extdeps.systemd.systemd_run.ServiceResultRead { result: result }, memory_peak: extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation } },
     lease: none,
     ended_at: none,
   }
 }
 
-fn vm_unit_stopped_at_its_term(exit_code: Int) -> ComputeUnitRun {
-  ComputeUnitRun {
-    exec: ComputeExecFailed { exit_code: exit_code, stdout: "c", stderr: "" },
-    summary: SystemdRunWaitSummary { result: ServiceResultRead { result: ServiceResultTimeout }, memory_peak: MemoryPeakNotReported { absence: SummaryNoInvocation } },
-    lease: compute_unit_lease_bound_at(work_deadline: 1000, now: 900),
+fn vm_unit_stopped_at_its_term(exit_code: Int) -> gunbc.compute.work_provider_local.ComputeUnitRun {
+  gunbc.compute.work_provider_local.ComputeUnitRun {
+    exec: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: exit_code, stdout: "c", stderr: "" },
+    summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary { result: extdeps.systemd.systemd_run.ServiceResultRead { result: extdeps.systemd.systemd_run.ServiceResultTimeout }, memory_peak: extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation } },
+    lease: gunbc.compute.unit_bounds.compute_unit_lease_bound_at(work_deadline: 1000, now: 900),
     ended_at: Present { value: 1000 },
   }
 }
 
-fn vm_verdict(unit: ComputeUnitRun, guest: VmReadback) -> ComputeVmVerdict {
-  compute_vm_verdict(identity: "id", op: CompileEntry { entry: "dag/x.dag" as FilePath }, granted: kibibyte(count: 8388608), grant_was_ceiling: true, unit: unit, guest: guest, log_path: "log")
+fn vm_verdict(unit: gunbc.compute.work_provider_local.ComputeUnitRun, guest: gunbc.compute.vm.VmReadback) -> gunbc.compute.work_provider_local.ComputeVmVerdict {
+  gunbc.compute.work_provider_local.compute_vm_verdict(identity: "id", op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" as std.types.FilePath }, granted: std.measure.kibibyte(count: 8388608), grant_was_ceiling: true, unit: unit, guest: guest, log_path: "log")
 }
 
-fn ended_refused_as(v: ComputeVmVerdict, readback: String) -> Bool {
+fn ended_refused_as(v: gunbc.compute.work_provider_local.ComputeVmVerdict, readback: String) -> Bool {
   match v {
-    ComputeVmCommandSucceeded => false
-    ComputeVmEnded { outcome } => match outcome {
-      WorkRefusedByInfrastructure { identity: _, cause } => match cause {
-        DedicatedKernelRefused { readback: r, detail: _ } => r == readback
+    gunbc.compute.work_provider_local.ComputeVmCommandSucceeded => false
+    gunbc.compute.work_provider_local.ComputeVmEnded { outcome } => match outcome {
+      gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause } => match cause {
+        gunbc.compute.work_request.DedicatedKernelRefused { readback: r, detail: _ } => r == readback
         _ => false
       }
       _ => false
@@ -901,30 +819,30 @@ fn ended_refused_as(v: ComputeVmVerdict, readback: String) -> Bool {
 
 test fn a_vm_seats_exit_is_the_realizations_and_the_guests_frame_is_the_works() -> Bool {
   let console = "c"
-  ended_refused_as(v: vm_verdict(unit: vm_unit(exec: ComputeExecFailed { exit_code: 78, stdout: console, stderr: "" }, result: ServiceResultExitCode), guest: VmKvmAbsent { device: "/dev/kvm" as FilePath }), readback: "kvm-absent")
-    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: ComputeExecFailed { exit_code: 1, stdout: console, stderr: "" }, result: ServiceResultExitCode), guest: VmVmmFailed { exit: 1, console: console }), readback: "vmm-failed")
-    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: ComputeExecOk { stdout: console, stderr: "" }, result: ServiceResultSuccess), guest: VmGuestNoResult { detail: "the guest wrote no result", console: console }), readback: "no-result")
-    && match vm_verdict(unit: vm_unit(exec: ComputeExecOk { stdout: console, stderr: "" }, result: ServiceResultSuccess), guest: VmCommandFailed { attempt: "a" as NonEmptyStr, exit: 3, console: console }) {
-      ComputeVmEnded { outcome } => match outcome { WorkFailed { identity: _, exit_code: e, log_path: _ } => e == 3  _ => false }
-      ComputeVmCommandSucceeded => false
+  ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 78, stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultExitCode), guest: gunbc.compute.vm.VmKvmAbsent { device: "/dev/kvm" as std.types.FilePath }), readback: "kvm-absent")
+    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultExitCode), guest: gunbc.compute.vm.VmVmmFailed { exit: 1, console: console }), readback: "vmm-failed")
+    && ended_refused_as(v: vm_verdict(unit: vm_unit(exec: gunbc.compute.compute_exec.ComputeExecOk { stdout: console, stderr: "" }, result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: gunbc.compute.vm.VmGuestNoResult { detail: "the guest wrote no result", console: console }), readback: "no-result")
+    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.compute_exec.ComputeExecOk { stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: (gunbc.compute.vm.VmCommandFailed { attempt: "a" as std.types.NonEmptyStr, exit: 3, console: console })) {
+      gunbc.compute.work_provider_local.ComputeVmEnded { outcome } => match outcome { gunbc.compute.work_request.WorkFailed { identity: _, exit_code: e, log_path: _ } => e == 3  _ => false }
+      gunbc.compute.work_provider_local.ComputeVmCommandSucceeded => false
     }
-    && match vm_verdict(unit: vm_unit(exec: ComputeExecOk { stdout: console, stderr: "" }, result: ServiceResultSuccess), guest: VmCommandSucceeded { attempt: "a" as NonEmptyStr, console: console }) {
-      ComputeVmCommandSucceeded => true
-      ComputeVmEnded { outcome: _ } => false
+    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.compute_exec.ComputeExecOk { stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultSuccess), guest: (gunbc.compute.vm.VmCommandSucceeded { attempt: "a" as std.types.NonEmptyStr, console: console })) {
+      gunbc.compute.work_provider_local.ComputeVmCommandSucceeded => true
+      gunbc.compute.work_provider_local.ComputeVmEnded { outcome: _ } => false
     }
-    && match vm_verdict(unit: vm_unit(exec: ComputeExecFailed { exit_code: 137, stdout: console, stderr: "" }, result: ServiceResultOomKill), guest: VmVmmFailed { exit: 137, console: console }) {
-      ComputeVmEnded { outcome } => match outcome { WorkRefusedByInfrastructure { identity: _, cause } => match cause { UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => true  _ => false }  _ => false }
-      ComputeVmCommandSucceeded => false
+    && match vm_verdict(unit: vm_unit(exec: (gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 137, stdout: console, stderr: "" }), result: extdeps.systemd.systemd_run.ServiceResultOomKill), guest: (gunbc.compute.vm.VmVmmFailed { exit: 137, console: console })) {
+      gunbc.compute.work_provider_local.ComputeVmEnded { outcome } => match outcome { gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: _, cause } => match cause { gunbc.compute.work_request.UnitMemoryGrantExceeded { class: _, granted: _, peak: _, grant_was_ceiling: _ } => true  _ => false }  _ => false }
+      gunbc.compute.work_provider_local.ComputeVmCommandSucceeded => false
     }
-    && vm_verdict_is_expiry_while_running(v: vm_verdict(unit: vm_unit_stopped_at_its_term(exit_code: 143), guest: VmVmmFailed { exit: 143, console: console }))
+    && vm_verdict_is_expiry_while_running(v: vm_verdict(unit: vm_unit_stopped_at_its_term(exit_code: 143), guest: gunbc.compute.vm.VmVmmFailed { exit: 143, console: console }))
 }
 
-fn vm_verdict_is_expiry_while_running(v: ComputeVmVerdict) -> Bool {
+fn vm_verdict_is_expiry_while_running(v: gunbc.compute.work_provider_local.ComputeVmVerdict) -> Bool {
   match v {
-    ComputeVmEnded { outcome } => match outcome {
-      WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredWhileRunning => true  _ => false }
+    gunbc.compute.work_provider_local.ComputeVmEnded { outcome } => match outcome {
+      gunbc.compute.work_request.WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { gunbc.compute.work_request.ExpiredWhileRunning => true  _ => false }
       _ => false
     }
-    ComputeVmCommandSucceeded => false
+    gunbc.compute.work_provider_local.ComputeVmCommandSucceeded => false
   }
 }

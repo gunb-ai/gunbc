@@ -1,21 +1,7 @@
 module gunbc.roadmap.roadmap_refused_retry
 
-import std.types { String, Int, Bool, List }
-import gunbc.compute.work_request { WorkEnding, work_ending_wire, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired }
-import gunbc.roadmap.roadmap_validation_oracle {
-  ValidationRefusalCause, validation_refusal_cause_detail,
-  ValidationContractUnspecified, ValidationContractClosesNothing, ValidationNotAgentWork, ValidationOracleUnpinnable, ValidationOracleMissing,
-  ValidationOracleAmbiguous, ValidationOracleUnpinnedDependency, ValidationOracleMoved, ValidationOracleCrossFamilyIdentityIncomparable,
-  ValidationOraclePinUnrecorded, ValidationPinReceiptUnreadable, ValidationCommandUnrealized, ValidationSubjectUnnameable, ValidationCommandRefused,
-  ValidationComputeInfrastructureRefused, ValidationChangeWindowRefused,
-}
-import gunbc.roadmap.roadmap_verification_receipt {
-  BeltVerificationDecision, BeltVerificationDefer, BeltVerificationRun, BeltVerificationRefuse, BeltVerificationEvidenceUnreadable,
-  ExactVerificationReceiptSource, belt_verification_refused_cause,
-}
-import gunbc.design_ruling { DesignRuling, infrastructure_refusal_is_retried_to_a_bound }
 
-data refused_retry_ruling: DesignRuling = infrastructure_refusal_is_retried_to_a_bound
+data refused_retry_ruling: gunbc.design_ruling.DesignRuling = gunbc.design_ruling.infrastructure_refusal_is_retried_to_a_bound
 
 type RefusalCauseClass
   = RefusalCauseInfrastructure
@@ -35,41 +21,41 @@ fn compute_refusal_reason(ending: String, document: String) -> String {
   join(["the claim run ended ", ending, ": ", document], "")
 }
 
-fn compute_refusal_cause(ending: WorkEnding, document: String) -> ValidationRefusalCause {
+fn compute_refusal_cause(ending: gunbc.compute.work_ending.WorkEnding, document: String) -> gunbc.roadmap.roadmap_validation_oracle.ValidationRefusalCause {
   match ending {
-    WorkEndedRefusedByInfrastructure =>
-      ValidationComputeInfrastructureRefused { reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
-    WorkEndedSucceeded =>
-      ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
-    WorkEndedFailed =>
-      ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
-    WorkEndedCancelled =>
-      ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
-    WorkEndedOutputMismatch =>
-      ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
-    WorkEndedLeaseExpired =>
-      ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: work_ending_wire(e: ending), document: document) }
+    gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure =>
+      gunbc.roadmap.roadmap_validation_oracle.ValidationComputeInfrastructureRefused { reason: compute_refusal_reason(ending: gunbc.compute.work_ending.work_ending_wire(e: ending), document: document) }
+    gunbc.compute.work_ending.WorkEndedSucceeded =>
+      gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: gunbc.compute.work_ending.work_ending_wire(e: ending), document: document) }
+    gunbc.compute.work_ending.WorkEndedFailed =>
+      gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: gunbc.compute.work_ending.work_ending_wire(e: ending), document: document) }
+    gunbc.compute.work_ending.WorkEndedCancelled =>
+      gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: gunbc.compute.work_ending.work_ending_wire(e: ending), document: document) }
+    gunbc.compute.work_ending.WorkEndedOutputMismatch =>
+      gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: gunbc.compute.work_ending.work_ending_wire(e: ending), document: document) }
+    gunbc.compute.work_ending.WorkEndedLeaseExpired =>
+      gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: gunbc.compute.work_ending.work_ending_wire(e: ending), document: document) }
   }
 }
 
-fn refusal_cause_class(cause: ValidationRefusalCause) -> RefusalCauseClass {
+fn refusal_cause_class(cause: gunbc.roadmap.roadmap_validation_oracle.ValidationRefusalCause) -> RefusalCauseClass {
   match cause {
-    ValidationComputeInfrastructureRefused { reason: _ } => RefusalCauseInfrastructure
-    ValidationContractUnspecified => RefusalCauseCandidate
-    ValidationContractClosesNothing => RefusalCauseCandidate
-    ValidationNotAgentWork { mode: _ } => RefusalCauseCandidate
-    ValidationOracleUnpinnable { validation_label: _, reason: _ } => RefusalCauseCandidate
-    ValidationOracleMissing { entry: _, function: _, detail: _ } => RefusalCauseCandidate
-    ValidationOracleAmbiguous { entry: _, function: _, declaration_count: _ } => RefusalCauseCandidate
-    ValidationOracleUnpinnedDependency { entry: _, imports: _ } => RefusalCauseCandidate
-    ValidationOracleMoved { expected: _, observed: _ } => RefusalCauseCandidate
-    ValidationOracleCrossFamilyIdentityIncomparable { expected: _, observed: _ } => RefusalCauseCandidate
-    ValidationOraclePinUnrecorded { channel: _ } => RefusalCauseCandidate
-    ValidationPinReceiptUnreadable { detail: _ } => RefusalCauseCandidate
-    ValidationCommandUnrealized => RefusalCauseCandidate
-    ValidationSubjectUnnameable { entry: _, function: _, reason: _ } => RefusalCauseCandidate
-    ValidationCommandRefused { program: _, reason: _ } => RefusalCauseCandidate
-    ValidationChangeWindowRefused { cause: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationComputeInfrastructureRefused { reason: _ } => RefusalCauseInfrastructure
+    gunbc.roadmap.roadmap_validation_oracle.ValidationContractUnspecified => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationContractClosesNothing => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationNotAgentWork { mode: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnable { validation_label: _, reason: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMissing { entry: _, function: _, detail: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleAmbiguous { entry: _, function: _, declaration_count: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleUnpinnedDependency { entry: _, imports: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleMoved { expected: _, observed: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOracleCrossFamilyIdentityIncomparable { expected: _, observed: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationOraclePinUnrecorded { channel: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationPinReceiptUnreadable { detail: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationCommandUnrealized => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationSubjectUnnameable { entry: _, function: _, reason: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationCommandRefused { program: _, reason: _ } => RefusalCauseCandidate
+    gunbc.roadmap.roadmap_validation_oracle.ValidationChangeWindowRefused { cause: _ } => RefusalCauseCandidate
   }
 }
 
@@ -127,24 +113,24 @@ type RefusedRetryVerdict
   | RefusedRetryStop { reason: String }
 
 fn belt_verification_retry_verdict(
-  decision: BeltVerificationDecision,
-  source: ExactVerificationReceiptSource,
+  decision: gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDecision,
+  source: gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptSource,
   retries_recorded: Int,
 ) -> RefusedRetryVerdict {
   match decision {
-    BeltVerificationDefer { reason: _ } =>
-      match belt_verification_refused_cause(source: source) {
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationDefer { reason: _ } =>
+      match gunbc.roadmap.roadmap_verification_receipt.belt_verification_refused_cause(source: source) {
         Absent => RefusedRetryPassThrough
         Present { value: cause } =>
           match refused_retry_standing(class: refusal_cause_class(cause: cause), retries_recorded: retries_recorded) {
-            RefusedRetryOwed { ordinal } => RefusedRetryRun { ordinal: ordinal, cause: validation_refusal_cause_detail(cause: cause) }
+            RefusedRetryOwed { ordinal } => RefusedRetryRun { ordinal: ordinal, cause: gunbc.roadmap.roadmap_validation_oracle.validation_refusal_cause_detail(cause: cause) }
             RefusedRetryExhausted { attempts } => RefusedRetryStop { reason: refused_retry_exhausted_reason(attempts: attempts) }
             RefusedRetryOperatorOnly => RefusedRetryPassThrough
             RefusedRetryUnreadable { reason: _ } => RefusedRetryPassThrough
           }
       }
-    BeltVerificationRun => RefusedRetryPassThrough
-    BeltVerificationRefuse { reason: _ } => RefusedRetryPassThrough
-    BeltVerificationEvidenceUnreadable { reason: _ } => RefusedRetryPassThrough
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRun => RefusedRetryPassThrough
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationRefuse { reason: _ } => RefusedRetryPassThrough
+    gunbc.roadmap.roadmap_verification_receipt.BeltVerificationEvidenceUnreadable { reason: _ } => RefusedRetryPassThrough
   }
 }

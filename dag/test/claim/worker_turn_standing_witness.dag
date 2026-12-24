@@ -1,154 +1,91 @@
 module test.claim.worker_turn_standing_witness
 
-import gunbc.roadmap.dispatch_worker_unit_confinement { CodexDispatchProvider, CursorDispatchProvider }
-import std.types { Bool, List, NonEmptyStr, String, FilePath }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Present, Absent }
-import std.claim_evidence { RecordedFactId }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, srv2_lab_dashboard_instance }
-import gunbc.codex_app_server_press { parse_account_trip_stdout_for_tests, CodexAccountStandingEvidence }
-import gunbc.provider_standing_probe_bridge { provider_standing_bundle_from_codex_account_evidence }
-import gunbc.provider_standing {
-  ProviderStanding,
-  ProviderStandingUnobserved,
-  ProviderStandingFromFact,
-  InstallationReady,
-  ToolEnvironmentReady,
-  LimitDispatchDrawAutomatic,
-  provider_standing_from_observed_bundle,
-  provider_standing_is_selection_eligible,
-}
-import gunbc.dispatch_selection {
-  ProviderInventory,
-  OfferCodex,
-  OfferClaude,
-  OfferCursor,
-  provider_inventory_for_instance,
-  inventory_with_observed_standing,
-  inventory_with_codex_state_root,
-  resolve_dispatch_selection,
-  provider_selection_request_for_kind,
-  DispatchSelectionResolved,
-  DispatchSelectionRefused,
-  NoDerivedSizingExpectation,
-  dispatch_codex_process_fingerprint_unobserved_selection_refusal,
-}
-import extdeps.llm.cli_lifecycle { CodexCliProvider, ProviderInstance }
-import gunbc.codex_harness_credential { codex_harness_credential_context, codex_worker_turn_codex_home }
-import gunbc.cursor_harness_credential {
-  CursorKeyAccepted,
-  CursorKeyRejected,
-  CursorKeyProbeUnreadable,
-  cursor_key_probe_reading,
-  cursor_sandbox_preflight_reading,
-  cursor_sandbox_discriminating_preflight_command,
-  cursor_sandbox_outside_sentinel,
-  CursorSandboxPreflightReading,
-  CursorSandboxReady,
-  CursorSandboxRefused,
-  CursorSandboxUnavailable,
-  CursorSandboxNotEntered,
-  CursorSandboxPreflightUnreadable,
-}
-import gunbc.worker_turn_standing {
-  cursor_standing_from_key,
-  cursor_standing_from_sandbox_refusal,
-  cursor_entitlement_trip_pending_reason,
-  cursor_sandbox_unavailable_reason_prefix,
-}
-import gunbc.dispatch_credential_acquisition { cursor_attempt_runtime_root }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_actuator_worker_turn_selection_observed, DispatchAttemptPrepared, DispatchAttemptSelectionRefused }
-import gunbc.dispatch_attempt { DispatchAttempt }
-import gunbc.host.cursor_agent_realization { cursor_agent_pinned_program }
-import extdeps.exec.command { argv_words }
-import test.claim.roadmap.roadmap_dispatch_actuator_witness { sized_derivable }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data initialize_line: String = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"userAgent\":\"x\"}}\n"
 data account_read_line: String = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"account\":{\"type\":\"chatgpt\",\"planType\":\"pro\",\"email\":\"REDACTED@example.invalid\"},\"requiresOpenaiAuth\":true}}\n"
 data rate_limits_capacity_line: String = "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"rateLimits\":{\"limitId\":\"codex\",\"primary\":{\"usedPercent\":12},\"secondary\":{\"usedPercent\":3},\"spendControlReached\":false}}}\n"
 data rate_limits_exhausted_line: String = "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"rateLimits\":{\"limitId\":\"codex\",\"limitName\":null,\"primary\":{\"usedPercent\":100,\"windowDurationMins\":10080,\"resetsAt\":1786159940},\"secondary\":null,\"spendControlReached\":false,\"planType\":\"pro\",\"rateLimitReachedType\":\"rate_limit_reached\"}}}\n"
 
-fn trip_evidence(rate_limits_line: String) -> CodexAccountStandingEvidence {
-  parse_account_trip_stdout_for_tests(stdout: concat(initialize_line, concat(account_read_line, rate_limits_line)))
+fn trip_evidence(rate_limits_line: String) -> gunbc.codex_app_server_press.CodexAccountStandingEvidence {
+  gunbc.codex_app_server_press.parse_account_trip_stdout_for_tests(stdout: concat(initialize_line, concat(account_read_line, rate_limits_line)))
 }
 
-fn observed_codex_standing(rate_limits_line: String) -> ProviderStanding {
-  match first_codex_instance(inventory: provider_inventory_for_instance(instance: srv2_lab_dashboard_instance())) {
-    Absent => ProviderStandingUnobserved { reason: "no codex offer on srv2 lab" as NonEmptyStr }
-    Present { value: provider } =>
-      provider_standing_from_observed_bundle(
-        fact_id: "witness-codex-harness-trip" as RecordedFactId,
+fn observed_codex_standing(rate_limits_line: String) -> gunbc.provider_standing.ProviderStanding {
+  match first_codex_instance(inventory: gunbc.dispatch_selection.provider_inventory_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance())) {
+    std.optional.Absent => gunbc.provider_standing.ProviderStandingUnobserved { reason: "no codex offer on srv2 lab" as std.types.NonEmptyStr }
+    std.optional.Present { value: provider } =>
+      gunbc.provider_standing.provider_standing_from_observed_bundle(
+        fact_id: "witness-codex-harness-trip" as std.claim_evidence.RecordedFactId,
         provider: provider,
-        bundle: provider_standing_bundle_from_codex_account_evidence(
+        bundle: gunbc.provider_standing_probe_bridge.provider_standing_bundle_from_codex_account_evidence(
           evidence: trip_evidence(rate_limits_line: rate_limits_line),
-          credential: codex_harness_credential_context(),
-          installation: InstallationReady,
-          tool_environment: ToolEnvironmentReady,
+          credential: gunbc.codex_harness_credential.codex_harness_credential_context(),
+          installation: gunbc.provider_standing.InstallationReady,
+          tool_environment: gunbc.provider_standing.ToolEnvironmentReady,
         ),
       )
   }
 }
 
-fn first_codex_instance(inventory: ProviderInventory) -> ProviderInstance? {
+fn first_codex_instance(inventory: gunbc.dispatch_selection.ProviderInventory) -> extdeps.llm.cli_lifecycle.ProviderInstance? {
   fold(inventory.offers, init: none, f: (acc, offer) =>
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match offer {
-          OfferCodex { offer: o } => Present { value: o.instance }
-          OfferClaude { offer: _ } => acc
-          OfferCursor { offer: _ } => acc
+          gunbc.dispatch_selection.OfferCodex { offer: o } => std.optional.Present { value: o.instance }
+          gunbc.dispatch_selection.OfferClaude { offer: _ } => acc
+          gunbc.dispatch_selection.OfferCursor { offer: _ } => acc
         }
     }
   )
 }
 
-fn codex_selection_reason(standing: ProviderStanding) -> String {
-  match resolve_dispatch_selection(
-    inventory: inventory_with_codex_state_root(
-      inventory: inventory_with_observed_standing(inventory: provider_inventory_for_instance(instance: srv2_lab_dashboard_instance()), kind: CodexCliProvider, standing: standing),
-      account_state_root: codex_worker_turn_codex_home as FilePath,
+fn codex_selection_reason(standing: gunbc.provider_standing.ProviderStanding) -> String {
+  match gunbc.dispatch_selection.resolve_dispatch_selection(
+    inventory: gunbc.dispatch_selection.inventory_with_codex_state_root(
+      inventory: gunbc.dispatch_selection.inventory_with_observed_standing(inventory: gunbc.dispatch_selection.provider_inventory_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()), kind: extdeps.llm.cli_lifecycle.CodexCliProvider, standing: standing),
+      account_state_root: gunbc.codex_harness_credential.codex_worker_turn_codex_home as std.types.FilePath,
     ),
-    request: provider_selection_request_for_kind(kind: CodexCliProvider),
-    sizing_expectation: NoDerivedSizingExpectation,
+    request: gunbc.dispatch_selection.provider_selection_request_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+    sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
   ) {
-    DispatchSelectionResolved { receipt: _ } => "RESOLVED"
-    DispatchSelectionRefused { sizing_expectation: _, requested_selection: _, reason } => reason as String
+    gunbc.dispatch_selection.DispatchSelectionResolved { receipt: _ } => "RESOLVED"
+    gunbc.dispatch_selection.DispatchSelectionRefused { sizing_expectation: _, requested_selection: _, reason } => reason as String
   }
 }
 
 test fn a_healthy_custody_trip_passes_eligibility_and_an_exhausted_one_does_not() -> Bool {
   let healthy = codex_selection_reason(standing: observed_codex_standing(rate_limits_line: rate_limits_capacity_line))
   let exhausted = codex_selection_reason(standing: observed_codex_standing(rate_limits_line: rate_limits_exhausted_line))
-  healthy == (dispatch_codex_process_fingerprint_unobserved_selection_refusal as String)
+  healthy == (gunbc.dispatch_selection.dispatch_codex_process_fingerprint_unobserved_selection_refusal as String)
     && exhausted != healthy
     && exhausted != "RESOLVED"
 }
 
 test fn the_exhausted_custody_trip_is_not_selection_eligible_and_the_healthy_one_is() -> Bool {
-  provider_standing_is_selection_eligible(
+  gunbc.provider_standing.provider_standing_is_selection_eligible(
     standing: observed_codex_standing(rate_limits_line: rate_limits_capacity_line),
-    draw: LimitDispatchDrawAutomatic,
+    draw: gunbc.provider_standing.LimitDispatchDrawAutomatic,
   )
-    && !provider_standing_is_selection_eligible(
+    && !gunbc.provider_standing.provider_standing_is_selection_eligible(
       standing: observed_codex_standing(rate_limits_line: rate_limits_exhausted_line),
-      draw: LimitDispatchDrawAutomatic,
+      draw: gunbc.provider_standing.LimitDispatchDrawAutomatic,
     )
 }
 
 test fn the_observed_codex_offer_names_the_custody_codex_home() -> Bool {
-  let inventory = inventory_with_codex_state_root(
-    inventory: inventory_with_observed_standing(inventory: provider_inventory_for_instance(instance: srv2_lab_dashboard_instance()), kind: CodexCliProvider, standing: observed_codex_standing(rate_limits_line: rate_limits_capacity_line)),
-    account_state_root: codex_worker_turn_codex_home as FilePath,
+  let inventory = gunbc.dispatch_selection.inventory_with_codex_state_root(
+    inventory: gunbc.dispatch_selection.inventory_with_observed_standing(inventory: gunbc.dispatch_selection.provider_inventory_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()), kind: extdeps.llm.cli_lifecycle.CodexCliProvider, standing: observed_codex_standing(rate_limits_line: rate_limits_capacity_line)),
+    account_state_root: gunbc.codex_harness_credential.codex_worker_turn_codex_home as std.types.FilePath,
   )
   any(inventory.offers, offer =>
     match offer {
-      OfferCodex { offer: o } => (o.account_state_root as String) == (codex_worker_turn_codex_home as String)
-      OfferClaude { offer: _ } => false
-      OfferCursor { offer: _ } => false
+      gunbc.dispatch_selection.OfferCodex { offer: o } => (o.account_state_root as String) == (gunbc.codex_harness_credential.codex_worker_turn_codex_home as String)
+      gunbc.dispatch_selection.OfferClaude { offer: _ } => false
+      gunbc.dispatch_selection.OfferCursor { offer: _ } => false
     })
 }
 
@@ -164,129 +101,129 @@ data observed_srv2_sandbox_unsupported_stderr: String = "Error: command failed u
 data supplied_sandbox_entered_stdout: String = "Executing command: printenv CURSOR_SANDBOX\nWorking directory: /w\nSandbox policy: {\n  \"type\": \"workspace_readwrite\"\n}\nnative\n"
 data supplied_sandbox_not_entered_stdout: String = "Executing command: printenv CURSOR_SANDBOX\nWorking directory: /w\nSandbox policy: {\n  \"type\": \"workspace_readwrite\"\n}\n"
 
-fn sandbox_ready() -> CursorSandboxPreflightReading {
-  cursor_sandbox_preflight_reading(exit_code: 0, stdout: supplied_sandbox_entered_stdout, stderr: "")
+fn sandbox_ready() -> gunbc.cursor_harness_credential.CursorSandboxPreflightReading {
+  gunbc.cursor_harness_credential.cursor_sandbox_preflight_reading(exit_code: 0, stdout: supplied_sandbox_entered_stdout, stderr: "")
 }
 
-fn sandbox_unsupported_on_srv2() -> CursorSandboxPreflightReading {
-  cursor_sandbox_preflight_reading(exit_code: 1, stdout: observed_srv2_sandbox_unsupported_stdout, stderr: observed_srv2_sandbox_unsupported_stderr)
+fn sandbox_unsupported_on_srv2() -> gunbc.cursor_harness_credential.CursorSandboxPreflightReading {
+  gunbc.cursor_harness_credential.cursor_sandbox_preflight_reading(exit_code: 1, stdout: observed_srv2_sandbox_unsupported_stdout, stderr: observed_srv2_sandbox_unsupported_stderr)
 }
 
 test fn the_key_reading_never_makes_the_offer_selectable_before_the_entitlement_trip() -> Bool {
-  let accepted = cursor_standing_from_key(key: cursor_key_probe_reading(exit_code: 0, stdout: observed_valid_key_stdout, stderr: ""))
-  let rejected = cursor_standing_from_key(key: cursor_key_probe_reading(exit_code: 1, stdout: "", stderr: observed_invalid_key_stderr))
-  let unreadable = cursor_standing_from_key(key: cursor_key_probe_reading(exit_code: 3, stdout: "", stderr: "boom"))
+  let accepted = gunbc.worker_turn_standing.cursor_standing_from_key(key: gunbc.cursor_harness_credential.cursor_key_probe_reading(exit_code: 0, stdout: observed_valid_key_stdout, stderr: ""))
+  let rejected = gunbc.worker_turn_standing.cursor_standing_from_key(key: gunbc.cursor_harness_credential.cursor_key_probe_reading(exit_code: 1, stdout: "", stderr: observed_invalid_key_stderr))
+  let unreadable = gunbc.worker_turn_standing.cursor_standing_from_key(key: gunbc.cursor_harness_credential.cursor_key_probe_reading(exit_code: 3, stdout: "", stderr: "boom"))
   let accepted_pending = match accepted {
-    ProviderStandingUnobserved { reason } => reason == cursor_entitlement_trip_pending_reason
-    ProviderStandingFromFact { fact: _ } => false
+    gunbc.provider_standing.ProviderStandingUnobserved { reason } => reason == gunbc.worker_turn_standing.cursor_entitlement_trip_pending_reason
+    gunbc.provider_standing.ProviderStandingFromFact { fact: _ } => false
   }
   let rejected_named = match rejected {
-    ProviderStandingUnobserved { reason } => string_contains(s: reason as String, pattern: "rejected the custody key")
-    ProviderStandingFromFact { fact: _ } => false
+    gunbc.provider_standing.ProviderStandingUnobserved { reason } => string_contains(s: reason as String, pattern: "rejected the custody key")
+    gunbc.provider_standing.ProviderStandingFromFact { fact: _ } => false
   }
   let unreadable_named = match unreadable {
-    ProviderStandingUnobserved { reason } => string_contains(s: reason as String, pattern: "key probe exited 3")
-    ProviderStandingFromFact { fact: _ } => false
+    gunbc.provider_standing.ProviderStandingUnobserved { reason } => string_contains(s: reason as String, pattern: "key probe exited 3")
+    gunbc.provider_standing.ProviderStandingFromFact { fact: _ } => false
   }
   accepted_pending && rejected_named && unreadable_named
-    && !provider_standing_is_selection_eligible(standing: accepted, draw: LimitDispatchDrawAutomatic)
+    && !gunbc.provider_standing.provider_standing_is_selection_eligible(standing: accepted, draw: gunbc.provider_standing.LimitDispatchDrawAutomatic)
 }
 
 test fn the_srv2_sandbox_capture_refuses_the_accepted_key_with_the_host_cause() -> Bool {
   match sandbox_unsupported_on_srv2() {
-    CursorSandboxReady => false
-    CursorSandboxRefused { refusal } => {
+    gunbc.cursor_harness_credential.CursorSandboxReady => false
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal } => {
       let reading_unavailable = match refusal {
-        CursorSandboxUnavailable { detail } => string_contains(s: detail, pattern: "uid_map") && string_contains(s: detail, pattern: "SandboxUnsupportedError")
-        CursorSandboxNotEntered { detail: _ } => false
-        CursorSandboxPreflightUnreadable { exit_code: _, detail: _ } => false
+        gunbc.cursor_harness_credential.CursorSandboxUnavailable { detail } => string_contains(s: detail, pattern: "uid_map") && string_contains(s: detail, pattern: "SandboxUnsupportedError")
+        gunbc.cursor_harness_credential.CursorSandboxNotEntered { detail: _ } => false
+        gunbc.cursor_harness_credential.CursorSandboxPreflightUnreadable { exit_code: _, detail: _ } => false
       }
-      let standing = cursor_standing_from_sandbox_refusal(refusal: refusal)
+      let standing = gunbc.worker_turn_standing.cursor_standing_from_sandbox_refusal(refusal: refusal)
       let host_cause = match standing {
-        ProviderStandingUnobserved { reason } =>
-          string_contains(s: reason as String, pattern: cursor_sandbox_unavailable_reason_prefix)
-            && reason != cursor_entitlement_trip_pending_reason
-        ProviderStandingFromFact { fact: _ } => false
+        gunbc.provider_standing.ProviderStandingUnobserved { reason } =>
+          string_contains(s: reason as String, pattern: gunbc.worker_turn_standing.cursor_sandbox_unavailable_reason_prefix)
+            && reason != gunbc.worker_turn_standing.cursor_entitlement_trip_pending_reason
+        gunbc.provider_standing.ProviderStandingFromFact { fact: _ } => false
       }
-      reading_unavailable && host_cause && !provider_standing_is_selection_eligible(standing: standing, draw: LimitDispatchDrawAutomatic)
+      reading_unavailable && host_cause && !gunbc.provider_standing.provider_standing_is_selection_eligible(standing: standing, draw: gunbc.provider_standing.LimitDispatchDrawAutomatic)
     }
   }
 }
 
 test fn a_preflight_exit_0_without_the_in_sandbox_read_is_not_ready() -> Bool {
-  let reading = cursor_sandbox_preflight_reading(exit_code: 0, stdout: supplied_sandbox_not_entered_stdout, stderr: "")
+  let reading = gunbc.cursor_harness_credential.cursor_sandbox_preflight_reading(exit_code: 0, stdout: supplied_sandbox_not_entered_stdout, stderr: "")
   let refused_not_entered = match reading {
-    CursorSandboxReady => false
-    CursorSandboxRefused { refusal } => {
+    gunbc.cursor_harness_credential.CursorSandboxReady => false
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal } => {
       let not_entered = match refusal {
-        CursorSandboxNotEntered { detail: _ } => true
-        CursorSandboxUnavailable { detail: _ } => false
-        CursorSandboxPreflightUnreadable { exit_code: _, detail: _ } => false
+        gunbc.cursor_harness_credential.CursorSandboxNotEntered { detail: _ } => true
+        gunbc.cursor_harness_credential.CursorSandboxUnavailable { detail: _ } => false
+        gunbc.cursor_harness_credential.CursorSandboxPreflightUnreadable { exit_code: _, detail: _ } => false
       }
-      let refused = match cursor_standing_from_sandbox_refusal(refusal: refusal) {
-        ProviderStandingUnobserved { reason } => string_contains(s: reason as String, pattern: "CURSOR_SANDBOX=native")
-        ProviderStandingFromFact { fact: _ } => false
+      let refused = match gunbc.worker_turn_standing.cursor_standing_from_sandbox_refusal(refusal: refusal) {
+        gunbc.provider_standing.ProviderStandingUnobserved { reason } => string_contains(s: reason as String, pattern: "CURSOR_SANDBOX=native")
+        gunbc.provider_standing.ProviderStandingFromFact { fact: _ } => false
       }
       not_entered && refused
     }
   }
   let ready_reads_ready = match sandbox_ready() {
-    CursorSandboxReady => true
-    CursorSandboxRefused { refusal: _ } => false
+    gunbc.cursor_harness_credential.CursorSandboxReady => true
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: _ } => false
   }
   refused_not_entered && ready_reads_ready
 }
 
 test fn an_unmarked_nonzero_preflight_is_unreadable_and_keeps_its_status() -> Bool {
-  let on_124 = match cursor_sandbox_preflight_reading(exit_code: 124, stdout: "", stderr: "") {
-    CursorSandboxRefused { refusal: CursorSandboxPreflightUnreadable { exit_code, detail: _ } } => exit_code == 124
-    CursorSandboxRefused { refusal: CursorSandboxNotEntered { detail: _ } } => false
-    CursorSandboxRefused { refusal: CursorSandboxUnavailable { detail: _ } } => false
-    CursorSandboxReady => false
+  let on_124 = match gunbc.cursor_harness_credential.cursor_sandbox_preflight_reading(exit_code: 124, stdout: "", stderr: "") {
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxPreflightUnreadable { exit_code, detail: _ } } => exit_code == 124
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxNotEntered { detail: _ } } => false
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxUnavailable { detail: _ } } => false
+    gunbc.cursor_harness_credential.CursorSandboxReady => false
   }
-  let on_other = match cursor_sandbox_preflight_reading(exit_code: 1, stdout: "Executing command: printenv CURSOR_SANDBOX\n", stderr: "boom\n") {
-    CursorSandboxRefused { refusal: CursorSandboxPreflightUnreadable { exit_code, detail } } => exit_code == 1 && detail == "boom"
-    CursorSandboxRefused { refusal: CursorSandboxNotEntered { detail: _ } } => false
-    CursorSandboxRefused { refusal: CursorSandboxUnavailable { detail: _ } } => false
-    CursorSandboxReady => false
+  let on_other = match gunbc.cursor_harness_credential.cursor_sandbox_preflight_reading(exit_code: 1, stdout: "Executing command: printenv CURSOR_SANDBOX\n", stderr: "boom\n") {
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxPreflightUnreadable { exit_code, detail } } => exit_code == 1 && detail == "boom"
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxNotEntered { detail: _ } } => false
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxUnavailable { detail: _ } } => false
+    gunbc.cursor_harness_credential.CursorSandboxReady => false
   }
   on_124 && on_other
 }
 
 test fn an_inherited_native_cannot_make_an_unsandboxed_preflight_ready() -> Bool {
-  let argv = join(argv_words(command: cursor_sandbox_discriminating_preflight_command(program: cursor_agent_pinned_program(), root: cursor_attempt_runtime_root(instance_root: "/i", reference: "r"))), " ")
-  let sentinel_set_outside = argv == concat(concat("env -u CURSOR_API_KEY CURSOR_SANDBOX=", cursor_sandbox_outside_sentinel as String), " env HOME=/i/cursor-attempt-runtime/r/home XDG_CONFIG_HOME=/i/cursor-attempt-runtime/r/config /opt/gunbc/cursor-agent/2026.09.15-d2fe57e/cursor-agent --disable-auto-update sandbox run printenv CURSOR_SANDBOX")
-  let unsandboxed_stdout = concat(concat("Executing command: printenv CURSOR_SANDBOX\nWorking directory: /w\n", cursor_sandbox_outside_sentinel as String), "\n")
-  let not_ready = match cursor_sandbox_preflight_reading(exit_code: 0, stdout: unsandboxed_stdout, stderr: "") {
-    CursorSandboxRefused { refusal: CursorSandboxNotEntered { detail } } => string_contains(s: detail, pattern: "sentinel survived")
-    CursorSandboxRefused { refusal: CursorSandboxUnavailable { detail: _ } } => false
-    CursorSandboxRefused { refusal: CursorSandboxPreflightUnreadable { exit_code: _, detail: _ } } => false
-    CursorSandboxReady => false
+  let argv = join(extdeps.exec.command.argv_words(command: gunbc.cursor_harness_credential.cursor_sandbox_discriminating_preflight_command(program: gunbc.host.cursor_agent_realization.cursor_agent_pinned_program(), root: gunbc.dispatch_credential_acquisition.cursor_attempt_runtime_root(instance_root: "/i", reference: "r"))), " ")
+  let sentinel_set_outside = argv == concat(concat("env -u CURSOR_API_KEY CURSOR_SANDBOX=", gunbc.cursor_harness_credential.cursor_sandbox_outside_sentinel as String), " env HOME=/i/cursor-attempt-runtime/r/home XDG_CONFIG_HOME=/i/cursor-attempt-runtime/r/config /opt/gunbc/cursor-agent/2026.09.15-d2fe57e/cursor-agent --disable-auto-update sandbox run printenv CURSOR_SANDBOX")
+  let unsandboxed_stdout = concat(concat("Executing command: printenv CURSOR_SANDBOX\nWorking directory: /w\n", gunbc.cursor_harness_credential.cursor_sandbox_outside_sentinel as String), "\n")
+  let not_ready = match gunbc.cursor_harness_credential.cursor_sandbox_preflight_reading(exit_code: 0, stdout: unsandboxed_stdout, stderr: "") {
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxNotEntered { detail } } => string_contains(s: detail, pattern: "sentinel survived")
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxUnavailable { detail: _ } } => false
+    gunbc.cursor_harness_credential.CursorSandboxRefused { refusal: gunbc.cursor_harness_credential.CursorSandboxPreflightUnreadable { exit_code: _, detail: _ } } => false
+    gunbc.cursor_harness_credential.CursorSandboxReady => false
   }
   sentinel_set_outside && not_ready
 }
 
 test fn worker_turn_draws_on_a_non_custody_instance_refuse() -> Bool {
-  let attempt = DispatchAttempt {
-    instance: srv1_live_dashboard_instance(),
-    node: sized_derivable(id: "node-worker-turn", prs: [], title: "Worker turn"),
+  let attempt = gunbc.dispatch_attempt.DispatchAttempt {
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "node-worker-turn", prs: [], title: "Worker turn"),
     attempt_key: "0123456789abcdef",
   }
-  let codex = match dispatch_actuator_worker_turn_selection_observed(
+  let codex = match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_actuator_worker_turn_selection_observed(
     attempt: attempt,
-    provider: CodexDispatchProvider,
-    sizing_expectation: NoDerivedSizingExpectation,
+    provider: gunbc.roadmap.dispatch_worker_unit_confinement.CodexDispatchProvider,
+    sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
   ) {
-    DispatchAttemptSelectionRefused { reason: _ } => true
-    DispatchAttemptPrepared { prepared: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptSelectionRefused { reason: _ } => true
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptPrepared { prepared: _ } => false
   }
-  let cursor = match dispatch_actuator_worker_turn_selection_observed(
+  let cursor = match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_actuator_worker_turn_selection_observed(
     attempt: attempt,
-    provider: CursorDispatchProvider,
-    sizing_expectation: NoDerivedSizingExpectation,
+    provider: gunbc.roadmap.dispatch_worker_unit_confinement.CursorDispatchProvider,
+    sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
   ) {
-    DispatchAttemptSelectionRefused { reason: _ } => true
-    DispatchAttemptPrepared { prepared: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptSelectionRefused { reason: _ } => true
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptPrepared { prepared: _ } => false
   }
   codex && cursor
 }

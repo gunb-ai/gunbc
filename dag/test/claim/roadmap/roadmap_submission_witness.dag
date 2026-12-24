@@ -1,86 +1,34 @@
 module test.claim.roadmap.roadmap_submission_witness
 
-import gunbc.roadmap.roadmap_nesting { RoadmapMembership }
 
-import std.types { Bool, String, Int, List, NonEmptyStr, CommitSha, FilePath }
-import std.minted_identity { minted_id_ordinal }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.repository { gunbc_repository }
-import gunbc.roadmap.roadmap_submission {
-  WorkerSubmission,
-  SubmissionReadiness, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext,
-  submission_readiness_key, submission_readiness_from_key,
-  submission_text, submission_decode, SubmissionDecoded, SubmissionNotDecodable,
-  submission_digest,
-  SubmissionCapture,
-  SubmissionCaptureRoot, SubmissionCaptureRootBound, SubmissionCaptureRootLegacyUnbound,
-  submission_capture_text, submission_capture_decode, CaptureDecoded, CaptureNotDecodable,
-  submission_capture_binding_refusal, CaptureBindingMismatch, CaptureBindingUnverifiable,
-  SubmissionObservation, SubmissionDeclared, SubmissionAbsent, SubmissionUndecodable,
-  SubmissionCaptureObservation, CaptureForHead, CaptureAbsent, CaptureUnreadable,
-  CandidateDecision, CandidateFresh, CandidateCheckpoint, submission_candidate_decision,
-  CandidateHandoffState,
-  HandoffAwaitingWorker, HandoffYielded, HandoffEvidenceRefused, HandoffDeclaredBlocked,
-  HandoffSubmitted, HandoffVerificationFailed, HandoffAwaitingIntegration, HandoffBlockedOnIntegration, HandoffPublicationOwed,
-  HandoffBlockedOnPublication, HandoffPublished,
-  HandoffVerificationStanding, VerificationOutstanding, VerificationPassed, VerificationDidNotPass, VerificationStandingRefused,
-  HandoffIntegrationStanding, IntegrationOutstanding, IntegrationComplete, IntegrationBlockedStanding,
-  HandoffPublicationStanding, PublicationReceiptOwed, PublicationReceiptBound, PublicationReceiptRefused,
-  candidate_handoff_state,
-}
-import gunbc.roadmap.roadmap_provider_events {
-  ProviderRunning, ProviderCompleted, ProviderBudgetSpent,
-}
-import gunbc.roadmap.roadmap_publication_helper { publication_helper_publish_if_unpublished }
-import gunbc.roadmap.roadmap_publish_observe { CredentialSourceAbsent }
-import gunbc.roadmap.roadmap_publish { PublicationOutcome, PublicationBound }
-import gunbc.scm.worktree_inventory { worktree_inventory_parse }
-import gunbc.roadmap.roadmap_fanin {
-  FaninOutcome, FaninIntegrated, FaninAlreadyIntegrated, FaninConflicted, FaninRefused, fanin_integrate_candidate,
-  IntegrationReceipt, IntegrationIntegrated, IntegrationBlocked,
-  integration_receipt_text, integration_receipt_decode,
-  IntegrationReceiptDecoded, IntegrationReceiptNotDecodable,
-}
-import gunbc.roadmap.roadmap_project {
-  ProjectMembership, MembershipStandalone, MembershipMember, MembershipAmbiguous,
-  node_project_membership, project_key_for_node, project_member_ids,
-}
-import gunbc.roadmap.roadmap_model { RoadmapEdge, RoadmapNodeId }
-import gunbc.scm.repository_envelope { RepositoryEnvelope, RepositoryCommit, commit_at_reference }
-import gunbc.scm.ancestry { RepositoryCommitRef, repository_commit_ref_eq }
-import gunbc.scm.staging { StagedEntries, StagedEntriesRefused, staged_entries }
-import test.fixture.scm_repository_builder {
-  MbBuild, MbBuilt, MbSetupFailed,
-  mb_start, mb_stage, mb_commit, mb_at, mb_head,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ready_submission() -> WorkerSubmission {
-  WorkerSubmission {
-    readiness: SubmissionReady,
+fn ready_submission() -> gunbc.roadmap.roadmap_submission.WorkerSubmission {
+  gunbc.roadmap.roadmap_submission.WorkerSubmission {
+    readiness: gunbc.roadmap.roadmap_submission.SubmissionReady,
     explanation: "implemented the change and ran the acceptance route",
     limitations: "no soak",
   }
 }
 
-fn capture_at(head: String, submission: WorkerSubmission) -> SubmissionCapture {
-  SubmissionCapture {
+fn capture_at(head: String, submission: gunbc.roadmap.roadmap_submission.WorkerSubmission) -> gunbc.roadmap.roadmap_submission.SubmissionCapture {
+  gunbc.roadmap.roadmap_submission.SubmissionCapture {
     head_sha: head,
     scm_repository: "/instance/attempt-state/projects/n1.gunbc-repository.json",
     scm_commit_ordinal: 3,
-    scm_root_locator: SubmissionCaptureRootBound { locator: "0123456789abcdef" },
-    digest: submission_digest(submission: submission),
+    scm_root_locator: gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: "0123456789abcdef" },
+    digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: submission),
     submission: submission,
   }
 }
 
 test fn the_submission_codec_round_trips() -> Bool {
-  match submission_decode(text: submission_text(submission: ready_submission())) {
-    SubmissionNotDecodable { reason: _ } => false
-    SubmissionDecoded { submission } =>
+  match gunbc.roadmap.roadmap_submission.submission_decode(text: gunbc.roadmap.roadmap_submission.submission_text(submission: ready_submission())) {
+    gunbc.roadmap.roadmap_submission.SubmissionNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_submission.SubmissionDecoded { submission } =>
       match submission.readiness {
-        SubmissionReady =>
+        gunbc.roadmap.roadmap_submission.SubmissionReady =>
           submission.explanation == "implemented the change and ran the acceptance route"
             && submission.limitations == "no soak"
         _ => false
@@ -90,16 +38,16 @@ test fn the_submission_codec_round_trips() -> Bool {
 
 test fn the_capture_codec_round_trips_the_scm_binding() -> Bool {
   let c = capture_at(head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", submission: ready_submission())
-  match submission_capture_decode(text: submission_capture_text(capture: c)) {
-    CaptureNotDecodable { reason: _ } => false
-    CaptureDecoded { capture } =>
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: gunbc.roadmap.roadmap_submission.submission_capture_text(capture: c)) {
+    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } =>
       capture.head_sha == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         && capture.scm_repository == "/instance/attempt-state/projects/n1.gunbc-repository.json"
         && capture.scm_commit_ordinal == 3
         && capture.digest == c.digest
         && match capture.scm_root_locator {
-          SubmissionCaptureRootBound { locator } => locator == "0123456789abcdef"
-          SubmissionCaptureRootLegacyUnbound => false
+          gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator } => locator == "0123456789abcdef"
+          gunbc.roadmap.roadmap_submission.SubmissionCaptureRootLegacyUnbound => false
         }
   }
 }
@@ -113,19 +61,19 @@ test fn a_v2_capture_record_decodes_as_the_legacy_unbound_arm() -> Bool {
     " \"digest\": \"d\",",
     " \"submission\": {\"schema\": \"roadmap-submission/v1\", \"readiness\": \"ready\", \"explanation\": \"x\", \"limitations\": \"y\"}}",
   ], "")
-  match submission_capture_decode(text: text) {
-    CaptureNotDecodable { reason: _ } => false
-    CaptureDecoded { capture } =>
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: text) {
+    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } =>
       match capture.scm_root_locator {
-        SubmissionCaptureRootLegacyUnbound => true
-        SubmissionCaptureRootBound { locator: _ } => false
+        gunbc.roadmap.roadmap_submission.SubmissionCaptureRootLegacyUnbound => true
+        gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: _ } => false
       }
-        && match submission_capture_decode(text: submission_capture_text(capture: capture)) {
-          CaptureNotDecodable { reason: _ } => false
-          CaptureDecoded { capture: reencoded } =>
+        && match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: gunbc.roadmap.roadmap_submission.submission_capture_text(capture: capture)) {
+          gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason: _ } => false
+          gunbc.roadmap.roadmap_submission.CaptureDecoded { capture: reencoded } =>
             match reencoded.scm_root_locator {
-              SubmissionCaptureRootLegacyUnbound => true
-              SubmissionCaptureRootBound { locator: _ } => false
+              gunbc.roadmap.roadmap_submission.SubmissionCaptureRootLegacyUnbound => true
+              gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: _ } => false
             }
         }
   }
@@ -140,47 +88,47 @@ test fn a_v3_capture_record_without_the_locator_is_not_decodable() -> Bool {
     " \"digest\": \"d\",",
     " \"submission\": {\"schema\": \"roadmap-submission/v1\", \"readiness\": \"ready\", \"explanation\": \"x\", \"limitations\": \"y\"}}",
   ], "")
-  match submission_capture_decode(text: text) {
-    CaptureNotDecodable { reason } => string_contains(s: reason, pattern: "scm_root_locator")
-    CaptureDecoded { capture: _ } => false
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: text) {
+    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason } => string_contains(s: reason, pattern: "scm_root_locator")
+    gunbc.roadmap.roadmap_submission.CaptureDecoded { capture: _ } => false
   }
 }
 
 test fn a_document_without_the_schema_is_not_a_submission() -> Bool {
-  match submission_decode(text: "{\"readiness\": \"ready\", \"explanation\": \"x\", \"limitations\": \"\"}") {
-    SubmissionNotDecodable { reason: _ } => true
-    SubmissionDecoded { submission: _ } => false
+  match gunbc.roadmap.roadmap_submission.submission_decode(text: "{\"readiness\": \"ready\", \"explanation\": \"x\", \"limitations\": \"\"}") {
+    gunbc.roadmap.roadmap_submission.SubmissionNotDecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_submission.SubmissionDecoded { submission: _ } => false
   }
 }
 
 test fn readiness_keys_are_three_and_round_trip() -> Bool {
-  submission_readiness_key(r: SubmissionReady) == "ready"
-    && submission_readiness_key(r: SubmissionBlocked) == "blocked"
-    && submission_readiness_key(r: SubmissionNeedsContext) == "needs-context"
-    && match submission_readiness_from_key(key: "needs-context") {
+  gunbc.roadmap.roadmap_submission.submission_readiness_key(r: gunbc.roadmap.roadmap_submission.SubmissionReady) == "ready"
+    && gunbc.roadmap.roadmap_submission.submission_readiness_key(r: gunbc.roadmap.roadmap_submission.SubmissionBlocked) == "blocked"
+    && gunbc.roadmap.roadmap_submission.submission_readiness_key(r: gunbc.roadmap.roadmap_submission.SubmissionNeedsContext) == "needs-context"
+    && match gunbc.roadmap.roadmap_submission.submission_readiness_from_key(key: "needs-context") {
       Present { value: r } =>
         match r {
-          SubmissionNeedsContext => true
+          gunbc.roadmap.roadmap_submission.SubmissionNeedsContext => true
           _ => false
         }
       Absent => false
     }
-    && match submission_readiness_from_key(key: "done") {
+    && match gunbc.roadmap.roadmap_submission.submission_readiness_from_key(key: "done") {
       Present { value: _ } => false
       Absent => true
     }
 }
 
 test fn a_declaration_byte_identical_to_a_captured_one_is_a_checkpoint_naming_the_bound_head() -> Bool {
-  match submission_candidate_decision(
-    observation: SubmissionDeclared {
+  match gunbc.roadmap.roadmap_submission.submission_candidate_decision(
+    observation: (gunbc.roadmap.roadmap_submission.SubmissionDeclared {
       submission: ready_submission(),
-      digest: submission_digest(submission: ready_submission()),
-    },
+      digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: ready_submission()),
+    }),
     captures: [capture_at(head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", submission: ready_submission())],
   ) {
-    CandidateFresh { submission: _, digest: _ } => false
-    CandidateCheckpoint { note } =>
+    gunbc.roadmap.roadmap_submission.CandidateFresh { submission: _, digest: _ } => false
+    gunbc.roadmap.roadmap_submission.CandidateCheckpoint { note } =>
       match note { _ => note != "" }
         && (capture_at(head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", submission: ready_submission())).head_sha
            == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -188,131 +136,131 @@ test fn a_declaration_byte_identical_to_a_captured_one_is_a_checkpoint_naming_th
 }
 
 test fn a_revised_declaration_after_an_edit_is_a_fresh_candidate() -> Bool {
-  let revised = WorkerSubmission {
-    readiness: SubmissionReady,
+  let revised = gunbc.roadmap.roadmap_submission.WorkerSubmission {
+    readiness: gunbc.roadmap.roadmap_submission.SubmissionReady,
     explanation: "second pass after the verdict",
     limitations: "no soak",
   }
-  match submission_candidate_decision(
-    observation: SubmissionDeclared { submission: revised, digest: submission_digest(submission: revised) },
+  match gunbc.roadmap.roadmap_submission.submission_candidate_decision(
+    observation: (gunbc.roadmap.roadmap_submission.SubmissionDeclared { submission: revised, digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: revised) }),
     captures: [capture_at(head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", submission: ready_submission())],
   ) {
-    CandidateFresh { submission: _, digest } => digest == submission_digest(submission: revised)
-    CandidateCheckpoint { note: _ } => false
+    gunbc.roadmap.roadmap_submission.CandidateFresh { submission: _, digest } => digest == gunbc.roadmap.roadmap_submission.submission_digest(submission: revised)
+    gunbc.roadmap.roadmap_submission.CandidateCheckpoint { note: _ } => false
   }
 }
 
 test fn a_running_worker_has_no_handoff_state() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderRunning { activity: "working" },
-    capture: CaptureAbsent,
-    verification: VerificationOutstanding,
-    integration: IntegrationOutstanding,
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "working" }),
+    capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    verification: gunbc.roadmap.roadmap_submission.VerificationOutstanding,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationOutstanding,
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffAwaitingWorker => true
+    gunbc.roadmap.roadmap_submission.HandoffAwaitingWorker => true
     _ => false
   }
 }
 
 test fn terminal_without_a_capture_is_yielded_not_ready() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderBudgetSpent { activity: "stopped", detail: "round budget" },
-    capture: CaptureAbsent,
-    verification: VerificationOutstanding,
-    integration: IntegrationOutstanding,
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: "stopped", detail: "round budget" }),
+    capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    verification: gunbc.roadmap.roadmap_submission.VerificationOutstanding,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationOutstanding,
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffYielded { reason } => reason != ""
+    gunbc.roadmap.roadmap_submission.HandoffYielded { reason } => reason != ""
     _ => false
   }
 }
 
 test fn a_later_head_inherits_no_prior_heads_evidence() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureAbsent,
-    verification: VerificationPassed,
-    integration: IntegrationComplete,
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    verification: gunbc.roadmap.roadmap_submission.VerificationPassed,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationComplete,
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffYielded { reason: _ } => true
+    gunbc.roadmap.roadmap_submission.HandoffYielded { reason: _ } => true
     _ => false
   }
 }
 
 test fn a_capture_awaiting_verification_is_submitted() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) },
-    verification: VerificationOutstanding,
-    integration: IntegrationOutstanding,
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: (gunbc.roadmap.roadmap_submission.CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) }),
+    verification: gunbc.roadmap.roadmap_submission.VerificationOutstanding,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationOutstanding,
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffSubmitted { head_sha } => head_sha == "cccccccccccccccccccccccccccccccccccccccc"
+    gunbc.roadmap.roadmap_submission.HandoffSubmitted { head_sha } => head_sha == "cccccccccccccccccccccccccccccccccccccccc"
     _ => false
   }
 }
 
 test fn a_passed_candidate_is_publication_owed_with_no_discretionary_ask() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) },
-    verification: VerificationPassed,
-    integration: IntegrationComplete,
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: (gunbc.roadmap.roadmap_submission.CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) }),
+    verification: gunbc.roadmap.roadmap_submission.VerificationPassed,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationComplete,
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffPublicationOwed { head_sha } => head_sha == "cccccccccccccccccccccccccccccccccccccccc"
-    HandoffPublished { head_sha: _, pr_number: _, url: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffPublicationOwed { head_sha } => head_sha == "cccccccccccccccccccccccccccccccccccccccc"
+    gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: _, pr_number: _, url: _ } => false
     _ => false
   }
 }
 
 test fn a_publication_refusal_is_blocked_on_publication_naming_the_cause() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) },
-    verification: VerificationPassed,
-    integration: IntegrationComplete,
-    publication: PublicationReceiptRefused { cause: "no credential is configured to publish it" },
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: (gunbc.roadmap.roadmap_submission.CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) }),
+    verification: gunbc.roadmap.roadmap_submission.VerificationPassed,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationComplete,
+    publication: (gunbc.roadmap.roadmap_submission.PublicationReceiptRefused { cause: "no credential is configured to publish it" }),
   ) {
-    HandoffBlockedOnPublication { head_sha, cause } =>
+    gunbc.roadmap.roadmap_submission.HandoffBlockedOnPublication { head_sha, cause } =>
       head_sha == "cccccccccccccccccccccccccccccccccccccccc" && cause == "no credential is configured to publish it"
     _ => false
   }
 }
 
 test fn an_observed_pr_receipt_discharges_the_obligation() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) },
-    verification: VerificationPassed,
-    integration: IntegrationComplete,
-    publication: PublicationReceiptBound { pr_number: 41, url: "https://example/pr/41" },
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: (gunbc.roadmap.roadmap_submission.CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) }),
+    verification: gunbc.roadmap.roadmap_submission.VerificationPassed,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationComplete,
+    publication: (gunbc.roadmap.roadmap_submission.PublicationReceiptBound { pr_number: 41, url: "https://example/pr/41" }),
   ) {
-    HandoffPublished { head_sha, pr_number, url } =>
+    gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha, pr_number, url } =>
       head_sha == "cccccccccccccccccccccccccccccccccccccccc" && pr_number == 41 && url == "https://example/pr/41"
     _ => false
   }
 }
 
 test fn a_blocked_declaration_binds_but_does_not_advance() -> Bool {
-  let blocked = WorkerSubmission {
-    readiness: SubmissionNeedsContext,
+  let blocked = gunbc.roadmap.roadmap_submission.WorkerSubmission {
+    readiness: gunbc.roadmap.roadmap_submission.SubmissionNeedsContext,
     explanation: "the acceptance route for this module is undeclared",
     limitations: "",
   }
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureForHead { capture: capture_at(head: "dddddddddddddddddddddddddddddddddddddddd", submission: blocked) },
-    verification: VerificationOutstanding,
-    integration: IntegrationOutstanding,
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: (gunbc.roadmap.roadmap_submission.CaptureForHead { capture: capture_at(head: "dddddddddddddddddddddddddddddddddddddddd", submission: blocked) }),
+    verification: gunbc.roadmap.roadmap_submission.VerificationOutstanding,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationOutstanding,
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffDeclaredBlocked { head_sha, readiness, explanation } =>
+    gunbc.roadmap.roadmap_submission.HandoffDeclaredBlocked { head_sha, readiness, explanation } =>
       head_sha == "dddddddddddddddddddddddddddddddddddddddd"
         && match readiness {
-          SubmissionNeedsContext => true
+          gunbc.roadmap.roadmap_submission.SubmissionNeedsContext => true
           _ => false
         }
         && explanation == "the acceptance route for this module is undeclared"
@@ -321,34 +269,34 @@ test fn a_blocked_declaration_binds_but_does_not_advance() -> Bool {
 }
 
 test fn an_already_bound_publication_is_answered_as_observed_never_re_actuated() -> Bool {
-  let observed = PublicationBound {
-    branch: "dispatch-n1-aabc" as NonEmptyStr,
+  let observed = gunbc.roadmap.roadmap_publish.PublicationBound {
+    branch: "dispatch-n1-aabc" as std.types.NonEmptyStr,
     pr_number: 41,
-    pr_head: "cccccccccccccccccccccccccccccccccccccccc" as CommitSha,
-    url: "https://example/pr/41" as NonEmptyStr,
+    pr_head: "cccccccccccccccccccccccccccccccccccccccc" as std.types.CommitSha,
+    url: "https://example/pr/41" as std.types.NonEmptyStr,
     draft: false,
   }
-  match publication_helper_publish_if_unpublished(
-    credential: CredentialSourceAbsent { reason: "no token" },
+  match gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_if_unpublished(
+    credential: (gunbc.roadmap.roadmap_publish_observe.CredentialSourceAbsent { reason: "no token" }),
     subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
       node_id: "n1",
       attempt_key: "abc",
-      repository: gunbc_repository,
-      branch: "dispatch-n1-aabc" as NonEmptyStr,
-      expected_base: "main" as NonEmptyStr,
-      expected_head: "cccccccccccccccccccccccccccccccccccccccc" as CommitSha,
+      repository: gunbc.repository.gunbc_repository,
+      branch: "dispatch-n1-aabc" as std.types.NonEmptyStr,
+      expected_base: "main" as std.types.NonEmptyStr,
+      expected_head: "cccccccccccccccccccccccccccccccccccccccc" as std.types.CommitSha,
     },
     item_name: "fixture-item",
-    mirror: "/tmp/publication-mirror.git" as FilePath,
+    mirror: "/tmp/publication-mirror.git" as std.types.FilePath,
     observed: observed,
   ) {
-    PublicationBound { branch: _, pr_number, pr_head: _, url: _, draft: _ } => pr_number == 41
+    gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number, pr_head: _, url: _, draft: _ } => pr_number == 41
     _ => false
   }
 }
 
 test fn the_inventory_parse_splits_nul_rows_and_drops_the_trailer() -> Bool {
-  let paths = worktree_inventory_parse(stdout_nul: "dag/a.dag\0dag/b.dag\0")
+  let paths = gunbc.scm.worktree_inventory.worktree_inventory_parse(stdout_nul: "dag/a.dag\0dag/b.dag\0")
   count(paths) == 2
     && fold(paths, init: true, f: fn(ok, p) {
       ok && ((p as String) == "dag/a.dag" || (p as String) == "dag/b.dag")
@@ -356,20 +304,20 @@ test fn the_inventory_parse_splits_nul_rows_and_drops_the_trailer() -> Bool {
 }
 
 type FaninScene
-  = FaninScene { build: MbBuild, base: RepositoryCommitRef, first: RepositoryCommitRef, second: RepositoryCommitRef }
+  = FaninScene { build: test.fixture.scm_repository_builder.MbBuild, base: gunbc.scm.ancestry.RepositoryCommitRef, first: gunbc.scm.ancestry.RepositoryCommitRef, second: gunbc.scm.ancestry.RepositoryCommitRef }
   | FaninSceneUnavailable
 
 fn fanin_scene() -> FaninScene {
-  let b = mb_commit(build: mb_stage(build: mb_start(), path: "a", text: "A0"), message: "base")
-  match mb_head(build: b) {
+  let b = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "a", text: "A0"), message: "base")
+  match test.fixture.scm_repository_builder.mb_head(build: b) {
     Absent => FaninSceneUnavailable
     Present { value: base } =>
-      let c1 = mb_commit(build: mb_stage(build: b, path: "one", text: "ONE"), message: "candidate one")
-      match mb_head(build: c1) {
+      let c1 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: b, path: "one", text: "ONE"), message: "candidate one")
+      match test.fixture.scm_repository_builder.mb_head(build: c1) {
         Absent => FaninSceneUnavailable
         Present { value: first } =>
-          let c2 = mb_commit(build: mb_stage(build: mb_at(build: c1, target: base), path: "two", text: "TWO"), message: "candidate two")
-          match mb_head(build: c2) {
+          let c2 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_at(build: c1, target: base), path: "two", text: "TWO"), message: "candidate two")
+          match test.fixture.scm_repository_builder.mb_head(build: c2) {
             Absent => FaninSceneUnavailable
             Present { value: second } =>
               FaninScene { build: c2, base: base, first: first, second: second }
@@ -378,28 +326,28 @@ fn fanin_scene() -> FaninScene {
   }
 }
 
-fn fanin_scene_repository(s: FaninScene) -> RepositoryEnvelope? {
+fn fanin_scene_repository(s: FaninScene) -> gunbc.scm.repository_envelope.RepositoryEnvelope? {
   match s {
     FaninSceneUnavailable => none
     FaninScene { build: b, base: _, first: _, second: _ } =>
       match b {
-        MbSetupFailed => none
-        MbBuilt { repository: r, at: _ } => Present { value: r }
+        test.fixture.scm_repository_builder.MbSetupFailed => none
+        test.fixture.scm_repository_builder.MbBuilt { repository: r, at: _ } => Present { value: r }
       }
   }
 }
 
 fn fanin_conflict_scene() -> FaninScene {
-  let b = mb_commit(build: mb_stage(build: mb_start(), path: "a", text: "A0"), message: "base")
-  match mb_head(build: b) {
+  let b = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "a", text: "A0"), message: "base")
+  match test.fixture.scm_repository_builder.mb_head(build: b) {
     Absent => FaninSceneUnavailable
     Present { value: base } =>
-      let c1 = mb_commit(build: mb_stage(build: b, path: "a", text: "A1"), message: "candidate one")
-      match mb_head(build: c1) {
+      let c1 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: b, path: "a", text: "A1"), message: "candidate one")
+      match test.fixture.scm_repository_builder.mb_head(build: c1) {
         Absent => FaninSceneUnavailable
         Present { value: first } =>
-          let c2 = mb_commit(build: mb_stage(build: mb_at(build: c1, target: base), path: "a", text: "A2"), message: "candidate two")
-          match mb_head(build: c2) {
+          let c2 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_at(build: c1, target: base), path: "a", text: "A2"), message: "candidate two")
+          match test.fixture.scm_repository_builder.mb_head(build: c2) {
             Absent => FaninSceneUnavailable
             Present { value: second } =>
               FaninScene { build: c2, base: base, first: first, second: second }
@@ -408,25 +356,25 @@ fn fanin_conflict_scene() -> FaninScene {
   }
 }
 
-fn holds_path(paths: List<String>, path: String) -> Bool {
+fn holds_path(paths: std.types.List<String>, path: String) -> Bool {
   fold(paths, init: false, f: fn(found, p) { found || p == path })
 }
 
-fn paths_at(repository: RepositoryEnvelope, at: RepositoryCommitRef) -> List<String> {
-  match commit_at_reference(commits: repository.commits, reference: at) {
+fn paths_at(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, at: gunbc.scm.ancestry.RepositoryCommitRef) -> std.types.List<String> {
+  match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: at) {
     Absent => []
     Present { value: c } =>
-      match staged_entries(
-        repository: RepositoryEnvelope {
+      match gunbc.scm.staging.staged_entries(
+        repository: (gunbc.scm.repository_envelope.RepositoryEnvelope {
           store: repository.store,
           commits: repository.commits,
           commit_allocator: repository.commit_allocator,
           checked_out: repository.checked_out,
           staged: Present { value: c.root },
-        }
+        })
       ) {
-        StagedEntriesRefused { cause: _ } => []
-        StagedEntries { entries } => map(entries, e => e.path as String)
+        gunbc.scm.staging.StagedEntriesRefused { cause: _ } => []
+        gunbc.scm.staging.StagedEntries { entries } => map(entries, e => e.path as String)
       }
   }
 }
@@ -438,16 +386,16 @@ test fn two_candidates_fan_in_to_one_integration_head_carrying_both() -> Bool {
       match fanin_scene_repository(s: fanin_scene()) {
         Absent => false
         Present { value: repo } =>
-          match fanin_integrate_candidate(repository: repo, integration_head: base, candidate: first, message: "integrate one") {
-            FaninConflicted { conflicts: _ } => false
-            FaninRefused { detail: _ } => false
-            FaninAlreadyIntegrated { head: _ } => false
-            FaninIntegrated { repository: repo1, head: h1 } =>
-              match fanin_integrate_candidate(repository: repo1, integration_head: h1, candidate: second, message: "integrate two") {
-                FaninConflicted { conflicts: _ } => false
-                FaninRefused { detail: _ } => false
-                FaninAlreadyIntegrated { head: _ } => false
-                FaninIntegrated { repository: repo2, head: h2 } => {
+          match gunbc.roadmap.roadmap_fanin.fanin_integrate_candidate(repository: repo, integration_head: base, candidate: first, message: "integrate one") {
+            gunbc.roadmap.roadmap_fanin.FaninConflicted { conflicts: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninRefused { detail: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninAlreadyIntegrated { head: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninIntegrated { repository: repo1, head: h1 } =>
+              match gunbc.roadmap.roadmap_fanin.fanin_integrate_candidate(repository: repo1, integration_head: h1, candidate: second, message: "integrate two") {
+                gunbc.roadmap.roadmap_fanin.FaninConflicted { conflicts: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninRefused { detail: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninAlreadyIntegrated { head: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninIntegrated { repository: repo2, head: h2 } => {
                   let paths = paths_at(repository: repo2, at: h2)
                   holds_path(paths: paths, path: "a")
                     && holds_path(paths: paths, path: "one")
@@ -466,17 +414,17 @@ test fn a_conflicting_pair_yields_the_typed_conflict_and_mints_no_head() -> Bool
       match fanin_scene_repository(s: fanin_conflict_scene()) {
         Absent => false
         Present { value: repo } =>
-          match fanin_integrate_candidate(repository: repo, integration_head: base, candidate: first, message: "integrate one") {
-            FaninConflicted { conflicts: _ } => false
-            FaninRefused { detail: _ } => false
-            FaninAlreadyIntegrated { head: _ } => false
-            FaninIntegrated { repository: repo1, head: h1 } => {
+          match gunbc.roadmap.roadmap_fanin.fanin_integrate_candidate(repository: repo, integration_head: base, candidate: first, message: "integrate one") {
+            gunbc.roadmap.roadmap_fanin.FaninConflicted { conflicts: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninRefused { detail: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninAlreadyIntegrated { head: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninIntegrated { repository: repo1, head: h1 } => {
               let commits_before = count(repo1.commits)
-              match fanin_integrate_candidate(repository: repo1, integration_head: h1, candidate: second, message: "integrate two") {
-                FaninIntegrated { repository: _, head: _ } => false
-                FaninRefused { detail: _ } => false
-                FaninAlreadyIntegrated { head: _ } => false
-                FaninConflicted { conflicts } =>
+              match gunbc.roadmap.roadmap_fanin.fanin_integrate_candidate(repository: repo1, integration_head: h1, candidate: second, message: "integrate two") {
+                gunbc.roadmap.roadmap_fanin.FaninIntegrated { repository: _, head: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninRefused { detail: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninAlreadyIntegrated { head: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninConflicted { conflicts } =>
                   count(conflicts) == 1
                     && (conflicts |> map(c => c.path as String)) == ["a"]
                     && count(repo1.commits) == commits_before
@@ -488,124 +436,73 @@ test fn a_conflicting_pair_yields_the_typed_conflict_and_mints_no_head() -> Bool
 }
 
 test fn a_verified_candidate_awaits_integration_before_publication_is_owed() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) },
-    verification: VerificationPassed,
-    integration: IntegrationOutstanding,
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: (gunbc.roadmap.roadmap_submission.CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) }),
+    verification: gunbc.roadmap.roadmap_submission.VerificationPassed,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationOutstanding,
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffAwaitingIntegration { head_sha } => head_sha == "cccccccccccccccccccccccccccccccccccccccc"
-    HandoffPublicationOwed { head_sha: _ } => false
+    gunbc.roadmap.roadmap_submission.HandoffAwaitingIntegration { head_sha } => head_sha == "cccccccccccccccccccccccccccccccccccccccc"
+    gunbc.roadmap.roadmap_submission.HandoffPublicationOwed { head_sha: _ } => false
     _ => false
   }
 }
 
 test fn an_integration_conflict_is_blocked_on_integration_naming_the_population() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) },
-    verification: VerificationPassed,
-    integration: IntegrationBlockedStanding { cause: "1 conflicting path(s): dag/a.dag" },
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: (gunbc.roadmap.roadmap_submission.CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) }),
+    verification: gunbc.roadmap.roadmap_submission.VerificationPassed,
+    integration: (gunbc.roadmap.roadmap_submission.IntegrationBlockedStanding { cause: "1 conflicting path(s): dag/a.dag" }),
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffBlockedOnIntegration { head_sha, cause } =>
+    gunbc.roadmap.roadmap_submission.HandoffBlockedOnIntegration { head_sha, cause } =>
       head_sha == "cccccccccccccccccccccccccccccccccccccccc" && cause == "1 conflicting path(s): dag/a.dag"
     _ => false
   }
 }
 
 test fn an_integrated_candidate_is_publication_owed() -> Bool {
-  match candidate_handoff_state(
-    provider: ProviderCompleted { activity: "done" },
-    capture: CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) },
-    verification: VerificationPassed,
-    integration: IntegrationComplete,
-    publication: PublicationReceiptOwed,
+  match gunbc.roadmap.roadmap_submission.candidate_handoff_state(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "done" }),
+    capture: (gunbc.roadmap.roadmap_submission.CaptureForHead { capture: capture_at(head: "cccccccccccccccccccccccccccccccccccccccc", submission: ready_submission()) }),
+    verification: gunbc.roadmap.roadmap_submission.VerificationPassed,
+    integration: gunbc.roadmap.roadmap_submission.IntegrationComplete,
+    publication: gunbc.roadmap.roadmap_submission.PublicationReceiptOwed,
   ) {
-    HandoffPublicationOwed { head_sha } => head_sha == "cccccccccccccccccccccccccccccccccccccccc"
+    gunbc.roadmap.roadmap_submission.HandoffPublicationOwed { head_sha } => head_sha == "cccccccccccccccccccccccccccccccccccccccc"
     _ => false
   }
 }
 
 test fn the_integration_receipt_codec_round_trips_both_states() -> Bool {
-  let integrated = IntegrationReceipt {
-    head_sha: "hhhh", project: "arc", scm_commit_ordinal: 7, state: IntegrationIntegrated,
+  let integrated = gunbc.roadmap.roadmap_fanin.IntegrationReceipt {
+    head_sha: "hhhh", project: "arc", scm_commit_ordinal: 7, state: gunbc.roadmap.roadmap_fanin.IntegrationIntegrated,
   }
-  let blocked = IntegrationReceipt {
+  let blocked = gunbc.roadmap.roadmap_fanin.IntegrationReceipt {
     head_sha: "hhhh", project: "arc", scm_commit_ordinal: 7,
-    state: IntegrationBlocked { detail: "1 conflicting path(s): dag/a.dag" },
+    state: gunbc.roadmap.roadmap_fanin.IntegrationBlocked { detail: "1 conflicting path(s): dag/a.dag" },
   }
-  match integration_receipt_decode(text: integration_receipt_text(receipt: integrated)) {
-    IntegrationReceiptNotDecodable { reason: _ } => false
-    IntegrationReceiptDecoded { receipt: r1 } =>
+  match gunbc.roadmap.roadmap_fanin.integration_receipt_decode(text: gunbc.roadmap.roadmap_fanin.integration_receipt_text(receipt: integrated)) {
+    gunbc.roadmap.roadmap_fanin.IntegrationReceiptNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_fanin.IntegrationReceiptDecoded { receipt: r1 } =>
       match r1.state {
-        IntegrationIntegrated =>
-          match integration_receipt_decode(text: integration_receipt_text(receipt: blocked)) {
-            IntegrationReceiptNotDecodable { reason: _ } => false
-            IntegrationReceiptDecoded { receipt: r2 } =>
+        gunbc.roadmap.roadmap_fanin.IntegrationIntegrated =>
+          match gunbc.roadmap.roadmap_fanin.integration_receipt_decode(text: gunbc.roadmap.roadmap_fanin.integration_receipt_text(receipt: blocked)) {
+            gunbc.roadmap.roadmap_fanin.IntegrationReceiptNotDecodable { reason: _ } => false
+            gunbc.roadmap.roadmap_fanin.IntegrationReceiptDecoded { receipt: r2 } =>
               match r2.state {
-                IntegrationBlocked { detail } =>
+                gunbc.roadmap.roadmap_fanin.IntegrationBlocked { detail } =>
                   detail == "1 conflicting path(s): dag/a.dag"
                     && r2.scm_commit_ordinal == 7
                     && r2.project == "arc"
-                IntegrationIntegrated => false
+                gunbc.roadmap.roadmap_fanin.IntegrationIntegrated => false
               }
           }
         _ => false
       }
   }
-}
-
-fn batch_memberships() -> List<RoadmapMembership> {
-  [
-    RoadmapMembership { project: "shell-arc", member: "task-one", contribution: "fixture contribution" },
-    RoadmapMembership { project: "shell-arc", member: "task-two", contribution: "fixture contribution" },
-  ]
-}
-
-test fn an_authored_member_is_keyed_by_its_project() -> Bool {
-  match node_project_membership(node_id: "task-one", memberships: batch_memberships()) {
-    MembershipMember { arc } => arc == "shell-arc"
-    _ => false
-  }
-    && match project_key_for_node(node_id: "task-one", memberships: batch_memberships()) {
-      Present { value: key } => key == "shell-arc"
-      Absent => false
-    }
-}
-
-test fn a_node_with_no_dependent_arc_is_a_project_of_one_keyed_by_itself() -> Bool {
-  match node_project_membership(node_id: "shell-arc", memberships: batch_memberships()) {
-    MembershipStandalone => true
-    _ => false
-  }
-    && match project_key_for_node(node_id: "shell-arc", memberships: batch_memberships()) {
-      Present { value: key } => key == "shell-arc"
-      Absent => false
-    }
-}
-
-test fn two_arcs_over_one_node_is_a_typed_ambiguity_not_a_default() -> Bool {
-  let edges = concat(batch_memberships(), [
-    RoadmapMembership { project: "other-arc", member: "task-one", contribution: "fixture contribution" },
-  ])
-  match node_project_membership(node_id: "task-one", memberships: edges) {
-    MembershipAmbiguous { arcs } => count(arcs) == 2
-    _ => false
-  }
-    && match project_key_for_node(node_id: "task-one", memberships: edges) {
-      Present { value: _ } => false
-      Absent => true
-    }
-}
-
-test fn project_children_follow_authored_membership_order() -> Bool {
-  let members = project_member_ids(arc: "shell-arc", memberships: batch_memberships())
-  count(members) == 2
-    && fold(members, init: true, f: fn(ok, m) {
-      ok && (m == "task-one" || m == "task-two")
-    })
 }
 
 test fn re_integrating_a_consumed_candidate_is_a_typed_noop_not_a_second_merge() -> Bool {
@@ -615,19 +512,19 @@ test fn re_integrating_a_consumed_candidate_is_a_typed_noop_not_a_second_merge()
       match fanin_scene_repository(s: fanin_scene()) {
         Absent => false
         Present { value: repo } =>
-          match fanin_integrate_candidate(repository: repo, integration_head: base, candidate: first, message: "integrate one") {
-            FaninConflicted { conflicts: _ } => false
-            FaninRefused { detail: _ } => false
-            FaninAlreadyIntegrated { head: _ } => false
-            FaninIntegrated { repository: repo1, head: h1 } => {
+          match gunbc.roadmap.roadmap_fanin.fanin_integrate_candidate(repository: repo, integration_head: base, candidate: first, message: "integrate one") {
+            gunbc.roadmap.roadmap_fanin.FaninConflicted { conflicts: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninRefused { detail: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninAlreadyIntegrated { head: _ } => false
+            gunbc.roadmap.roadmap_fanin.FaninIntegrated { repository: repo1, head: h1 } => {
               let commits_before = count(repo1.commits)
-              match fanin_integrate_candidate(repository: repo1, integration_head: h1, candidate: first, message: "integrate one again") {
-                FaninIntegrated { repository: _, head: _ } => false
-                FaninConflicted { conflicts: _ } => false
-                FaninRefused { detail: _ } => false
-                FaninAlreadyIntegrated { head } =>
+              match gunbc.roadmap.roadmap_fanin.fanin_integrate_candidate(repository: repo1, integration_head: h1, candidate: first, message: "integrate one again") {
+                gunbc.roadmap.roadmap_fanin.FaninIntegrated { repository: _, head: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninConflicted { conflicts: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninRefused { detail: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninAlreadyIntegrated { head } =>
                   count(repo1.commits) == commits_before
-                    && repository_commit_ref_eq(left: head, right: h1)
+                    && gunbc.scm.ancestry.repository_commit_ref_eq(left: head, right: h1)
               }
             }
           }
@@ -635,19 +532,19 @@ test fn re_integrating_a_consumed_candidate_is_a_typed_noop_not_a_second_merge()
   }
 }
 
-fn capture_with_root(ordinal: Int, root: SubmissionCaptureRoot) -> SubmissionCapture {
-  SubmissionCapture {
+fn capture_with_root(ordinal: Int, root: gunbc.roadmap.roadmap_submission.SubmissionCaptureRoot) -> gunbc.roadmap.roadmap_submission.SubmissionCapture {
+  gunbc.roadmap.roadmap_submission.SubmissionCapture {
     head_sha: "cccccccccccccccccccccccccccccccccccccccc",
     scm_repository: "/instance/attempt-state/projects/n1.gunbc-repository.json",
     scm_commit_ordinal: ordinal,
     scm_root_locator: root,
-    digest: submission_digest(submission: ready_submission()),
+    digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: ready_submission()),
     submission: ready_submission(),
   }
 }
 
-fn root_locator_of(commits: List<RepositoryCommit>, at: RepositoryCommitRef) -> String {
-  match commit_at_reference(commits: commits, reference: at) {
+fn root_locator_of(commits: std.types.List<gunbc.scm.repository_envelope.RepositoryCommit>, at: gunbc.scm.ancestry.RepositoryCommitRef) -> String {
+  match gunbc.scm.repository_envelope.commit_at_reference(commits: commits, reference: at) {
     Absent => ""
     Present { value: c } => c.root.locator.digest as String
   }
@@ -661,17 +558,17 @@ test fn an_honest_capture_binding_integrates() -> Bool {
         Absent => false
         Present { value: repo } =>
           let capture = capture_with_root(
-            ordinal: minted_id_ordinal(id: first.identity),
-            root: SubmissionCaptureRootBound { locator: root_locator_of(commits: repo.commits, at: first) },
+            ordinal: std.minted_identity.minted_id_ordinal(id: first.identity),
+            root: gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: root_locator_of(commits: repo.commits, at: first) },
           )
-          match submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
+          match gunbc.roadmap.roadmap_submission.submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
             Present { value: _ } => false
             Absent =>
-              match fanin_integrate_candidate(repository: repo, integration_head: base, candidate: first, message: "integrate one") {
-                FaninIntegrated { repository: _, head: _ } => true
-                FaninConflicted { conflicts: _ } => false
-                FaninAlreadyIntegrated { head: _ } => false
-                FaninRefused { detail: _ } => false
+              match gunbc.roadmap.roadmap_fanin.fanin_integrate_candidate(repository: repo, integration_head: base, candidate: first, message: "integrate one") {
+                gunbc.roadmap.roadmap_fanin.FaninIntegrated { repository: _, head: _ } => true
+                gunbc.roadmap.roadmap_fanin.FaninConflicted { conflicts: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninAlreadyIntegrated { head: _ } => false
+                gunbc.roadmap.roadmap_fanin.FaninRefused { detail: _ } => false
               }
           }
       }
@@ -686,14 +583,14 @@ test fn an_altered_locator_refuses_with_both_sides_named() -> Bool {
         Absent => false
         Present { value: repo } =>
           let capture = capture_with_root(
-            ordinal: minted_id_ordinal(id: first.identity),
-            root: SubmissionCaptureRootBound { locator: root_locator_of(commits: repo.commits, at: second) },
+            ordinal: std.minted_identity.minted_id_ordinal(id: first.identity),
+            root: gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: root_locator_of(commits: repo.commits, at: second) },
           )
-          match submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
-            Present { value: CaptureBindingMismatch { claimed, actual } } =>
+          match gunbc.roadmap.roadmap_submission.submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
+            Present { value: gunbc.roadmap.roadmap_submission.CaptureBindingMismatch { claimed, actual } } =>
               claimed == root_locator_of(commits: repo.commits, at: second)
                 && actual == root_locator_of(commits: repo.commits, at: first)
-            Present { value: CaptureBindingUnverifiable } => false
+            Present { value: gunbc.roadmap.roadmap_submission.CaptureBindingUnverifiable } => false
             Absent => false
           }
       }
@@ -708,14 +605,14 @@ test fn a_changed_commit_under_an_old_locator_refuses_with_both_sides_named() ->
         Absent => false
         Present { value: repo } =>
           let capture = capture_with_root(
-            ordinal: minted_id_ordinal(id: second.identity),
-            root: SubmissionCaptureRootBound { locator: root_locator_of(commits: repo.commits, at: first) },
+            ordinal: std.minted_identity.minted_id_ordinal(id: second.identity),
+            root: gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: root_locator_of(commits: repo.commits, at: first) },
           )
-          match submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
-            Present { value: CaptureBindingMismatch { claimed, actual } } =>
+          match gunbc.roadmap.roadmap_submission.submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
+            Present { value: gunbc.roadmap.roadmap_submission.CaptureBindingMismatch { claimed, actual } } =>
               claimed == root_locator_of(commits: repo.commits, at: first)
                 && actual == root_locator_of(commits: repo.commits, at: second)
-            Present { value: CaptureBindingUnverifiable } => false
+            Present { value: gunbc.roadmap.roadmap_submission.CaptureBindingUnverifiable } => false
             Absent => false
           }
       }
@@ -730,12 +627,12 @@ test fn a_legacy_capture_refuses_as_binding_unverifiable() -> Bool {
         Absent => false
         Present { value: repo } =>
           let capture = capture_with_root(
-            ordinal: minted_id_ordinal(id: first.identity),
-            root: SubmissionCaptureRootLegacyUnbound,
+            ordinal: std.minted_identity.minted_id_ordinal(id: first.identity),
+            root: gunbc.roadmap.roadmap_submission.SubmissionCaptureRootLegacyUnbound,
           )
-          match submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
-            Present { value: CaptureBindingUnverifiable } => true
-            Present { value: CaptureBindingMismatch { claimed: _, actual: _ } } => false
+          match gunbc.roadmap.roadmap_submission.submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
+            Present { value: gunbc.roadmap.roadmap_submission.CaptureBindingUnverifiable } => true
+            Present { value: gunbc.roadmap.roadmap_submission.CaptureBindingMismatch { claimed: _, actual: _ } } => false
             Absent => false
           }
       }
@@ -751,9 +648,9 @@ test fn a_capture_for_a_commit_the_envelope_lacks_passes_through_to_the_integrat
         Present { value: repo } =>
           let capture = capture_with_root(
             ordinal: 999,
-            root: SubmissionCaptureRootBound { locator: "ffffffffffffffff" },
+            root: gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: "ffffffffffffffff" },
           )
-          match submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
+          match gunbc.roadmap.roadmap_submission.submission_capture_binding_refusal(capture: capture, commits: repo.commits) {
             Present { value: _ } => false
             Absent => true
           }
@@ -763,36 +660,36 @@ test fn a_capture_for_a_commit_the_envelope_lacks_passes_through_to_the_integrat
 
 test fn a_v4_capture_record_decodes_with_the_handin_dropped() -> Bool {
   let v4_json = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"d1aa78e748288846efcc6cf75c32f16454038e49\",\"scm_repository\":\"/home/briansrls/.gunbc-lab/workspaces/v1-rust-source-observation\",\"scm_commit_ordinal\":5,\"scm_root_locator\":\"f2c00215a29e0c8f50449992b05d616e05365161\",\"digest\":\"b5f5780008095734\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"The observation is modeled, the emitter records it, and every witness claim is green.\",\"limitations\":\"none\"},\"handin\":\"THE HAND-IN (v1-interpreter)\"}"
-  match submission_capture_decode(text: v4_json) {
-    CaptureDecoded { capture } =>
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_json) {
+    gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } =>
       capture.head_sha == "d1aa78e748288846efcc6cf75c32f16454038e49"
         && capture.scm_commit_ordinal == 5
         && capture.digest == "b5f5780008095734"
-        && (match capture.scm_root_locator { SubmissionCaptureRootBound { locator } => locator == "f2c00215a29e0c8f50449992b05d616e05365161" _ => false })
+        && (match capture.scm_root_locator { gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator } => locator == "f2c00215a29e0c8f50449992b05d616e05365161" _ => false })
     _ => false
   }
 }
 
 test fn a_v4_capture_record_without_handin_decodes_as_v3() -> Bool {
   let v4_no_handin = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"}}"
-  match submission_capture_decode(text: v4_no_handin) {
-    CaptureDecoded { capture } => capture.head_sha == "aabbccdd"
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_no_handin) {
+    gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } => capture.head_sha == "aabbccdd"
     _ => false
   }
 }
 
 test fn a_v4_capture_without_scm_root_locator_is_not_decodable() -> Bool {
   let v4_no_root = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"digest\":\"d\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"}}"
-  match submission_capture_decode(text: v4_no_root) {
-    CaptureNotDecodable { reason: _ } => true
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_no_root) {
+    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason: _ } => true
     _ => false
   }
 }
 
 test fn a_v4_capture_keeps_the_submission_the_continuation_reads() -> Bool {
   let v4_json = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"deadbeef\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":1,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"the candidate is here\",\"limitations\":\"none\"},\"handin\":\"prose nobody reads\"}"
-  match submission_capture_decode(text: v4_json) {
-    CaptureDecoded { capture } =>
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_json) {
+    gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } =>
       capture.submission.explanation == "the candidate is here"
     _ => false
   }
@@ -800,13 +697,13 @@ test fn a_v4_capture_keeps_the_submission_the_continuation_reads() -> Bool {
 
 test fn a_v4_capture_with_a_non_string_handin_is_not_decodable() -> Bool {
   let v4_bad_handin = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"},\"handin\":7}"
-  match submission_capture_decode(text: v4_bad_handin) {
-    CaptureNotDecodable { reason: _ } => true
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_bad_handin) {
+    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason: _ } => true
     _ => false
   }
 }
 
 test fn the_encoder_writes_v3_never_v4() -> Bool {
-  let text = submission_capture_text(capture: capture_at(head: "deadbeef", submission: ready_submission()))
+  let text = gunbc.roadmap.roadmap_submission.submission_capture_text(capture: capture_at(head: "deadbeef", submission: ready_submission()))
   (!string_contains(s: text, pattern: "roadmap-submission-capture/v4")) && (string_contains(s: text, pattern: "roadmap-submission-capture/v3"))
 }

@@ -1,148 +1,63 @@
 module test.claim.spark.spark_oobe_screen_observation_witness
 
-import std.types { Bool, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import extdeps.systems.nvidia_dgx_spark_setup {
-  OobeLanguage,
-  OobeTimeZone,
-  OobeKeyboardLayout,
-  OobeTermsAndConditions,
-  OobeUserAccount,
-  OobeAnalytics,
-  OobeWirelessNetwork,
-  OobeHostnameAssignment,
-  ObservedOobeScreen,
-  OobeControl,
-  OobeControlIdentity,
-  AdvanceButton,
-  SubmitButton,
-  WelcomeGetStartedAction,
-  SettingsContinueAction,
-  EulaAcceptAction,
-  ComboBoxOverHiddenField,
-  HiddenBackingField,
-  TextEntryField,
-  AccountContinueAction,
-  PlainTextEntry,
-  MaskedSecretEntry,
-  RequiredField,
-  OptionalField,
-  TestId,
-  FormFieldName,
-  ControlLabel,
-  SubmittedValueRepresentation,
-  VendorOpaqueOrdinal,
-  Bcp47LanguageTagValue,
-  ForwardControlEnabledOnArrival,
-  ForwardControlEnabledAfterScrollToEnd,
-  ForwardControlEnabledWhenFieldsValidate,
-  FieldRequiredNonEmpty,
-  FieldMinimumLength,
-  FieldMustEqual,
-  ObservedFieldValidationRule,
-  OobeScreenRoute,
-  PresentsNoConfigurableField,
-  SubmitsSelections,
-  AcceptsLegalAgreement,
-  CreatesDeviceAccount,
-  oobe_screen_welcome,
-  oobe_screen_settings,
-  oobe_screen_eula,
-  oobe_screen_account,
-  ClientAdmittedUsername,
-  ClientRefusedUsername,
-}
-import gunbc.spark.oobe_screen_observation {
-  observed_account_username_probes,
-  WalkReachedFlowCompletion,
-  WalkHaltedAwaitingOperatorAuthority,
-  observed_screens_across_runs,
-  observed_transitions_across_runs,
-  ObservedScreenTransition,
-  observed_walk_termination,
-  observed_account_walk_termination,
-  account_route_direct_navigation,
-  RouteRequiresPredecessorCompletion,
-  RouteRenderedWithoutPredecessorCompletion,
-  dgx_spark_0c75_oobe_account_run,
-  oobe_observation_runs,
-  PortalReachUnrecorded,
-  RendererThroughForwardedEndpoint,
-  observed_screen_covers_field,
-  screen_presents_field,
-  field_is_pending_observation,
-  initial_navigation_observation,
-  ResolvedByHttpRedirect,
-  ResolvedByClientSideRoute,
-  dgx_spark_0c75_oobe_prefix_run,
-  OobeScreenObservationRun,
-  InterfaceContinuityEvidence,
-  SittingsProvenSameInterface,
-  SittingContinuityUnobserved,
-  spark_0c75_sitting_continuity,
-  VerifiedInterfaceRequest,
-  VerifiedInterfaceRefused,
-  VerifiedInterfaceAcross,
-  verified_interface_across_sittings,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_eula_gate_requires_scroll_to_a_named_container() -> Bool {
-  match oobe_screen_eula.advance_gate {
-    ForwardControlEnabledOnArrival => false
-    ForwardControlEnabledAfterScrollToEnd { scroll_container: c } => c == "nv-modal-main"
-    ForwardControlEnabledWhenFieldsValidate { rules: _ } => false
+  match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_eula.advance_gate {
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledOnArrival => false
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledAfterScrollToEnd { scroll_container: c } => c == "nv-modal-main"
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledWhenFieldsValidate { rules: _ } => false
   }
 }
 
 test fn w_only_the_welcome_and_settings_screens_advance_on_arrival() -> Bool {
-  match oobe_screen_welcome.advance_gate {
-    ForwardControlEnabledOnArrival => true
-    ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
-    ForwardControlEnabledWhenFieldsValidate { rules: _ } => false
+  match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_welcome.advance_gate {
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledOnArrival => true
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledWhenFieldsValidate { rules: _ } => false
   }
-    && match oobe_screen_settings.advance_gate {
-      ForwardControlEnabledOnArrival => true
-      ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
-      ForwardControlEnabledWhenFieldsValidate { rules: _ } => false
+    && match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings.advance_gate {
+      extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledOnArrival => true
+      extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
+      extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledWhenFieldsValidate { rules: _ } => false
     }
-    && match oobe_screen_account.advance_gate {
-      ForwardControlEnabledOnArrival => false
-      ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
-      ForwardControlEnabledWhenFieldsValidate { rules: _ } => true
+    && match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account.advance_gate {
+      extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledOnArrival => false
+      extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
+      extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledWhenFieldsValidate { rules: _ } => true
     }
 }
 
-fn account_rule_holds(r: ObservedFieldValidationRule) -> Bool {
+fn account_rule_holds(r: extdeps.systems.nvidia_dgx_spark_setup.ObservedFieldValidationRule) -> Bool {
   match r {
-    FieldRequiredNonEmpty { field: f, message: m } =>
+    extdeps.systems.nvidia_dgx_spark_setup.FieldRequiredNonEmpty { field: f, message: m } =>
       f == "username" && m == "This field is required"
-    FieldMinimumLength { field: f, minimum: n, message: m } =>
+    extdeps.systems.nvidia_dgx_spark_setup.FieldMinimumLength { field: f, minimum: n, message: m } =>
       f == "password" && n == 6 && m == "Password must be at least 6 characters long"
-    FieldMustEqual { field: f, other: o, message: m } =>
+    extdeps.systems.nvidia_dgx_spark_setup.FieldMustEqual { field: f, other: o, message: m } =>
       f == "confirmPassword" && o == "password" && m == "Passwords do not match"
   }
 }
 
-fn rule_kind(r: ObservedFieldValidationRule) -> String {
+fn rule_kind(r: extdeps.systems.nvidia_dgx_spark_setup.ObservedFieldValidationRule) -> String {
   match r {
-    FieldRequiredNonEmpty { field: _, message: _ } => "required"
-    FieldMinimumLength { field: _, minimum: _, message: _ } => "minimum"
-    FieldMustEqual { field: _, other: _, message: _ } => "equals"
+    extdeps.systems.nvidia_dgx_spark_setup.FieldRequiredNonEmpty { field: _, message: _ } => "required"
+    extdeps.systems.nvidia_dgx_spark_setup.FieldMinimumLength { field: _, minimum: _, message: _ } => "minimum"
+    extdeps.systems.nvidia_dgx_spark_setup.FieldMustEqual { field: _, other: _, message: _ } => "equals"
   }
 }
 
-fn rule_kind_count(rs: List<ObservedFieldValidationRule>, kind: String) -> Int {
+fn rule_kind_count(rs: std.types.List<extdeps.systems.nvidia_dgx_spark_setup.ObservedFieldValidationRule>, kind: String) -> Int {
   fold(rs, init: 0, f: (n, r) => if (rule_kind(r: r) == kind) { n + 1 } else { n })
 }
 
 test fn w_account_gate_carries_the_three_measured_validation_rules() -> Bool {
-  match oobe_screen_account.advance_gate {
-    ForwardControlEnabledOnArrival => false
-    ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
-    ForwardControlEnabledWhenFieldsValidate { rules: rs } =>
+  match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account.advance_gate {
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledOnArrival => false
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledWhenFieldsValidate { rules: rs } =>
       length(rs) == 3
       && fold(rs, init: true, f: (acc, r) => acc && account_rule_holds(r: r))
       && rule_kind_count(rs: rs, kind: "required") == 1
@@ -151,19 +66,19 @@ test fn w_account_gate_carries_the_three_measured_validation_rules() -> Bool {
   }
 }
 
-fn declared_minimum_length(r: ObservedFieldValidationRule) -> Int {
+fn declared_minimum_length(r: extdeps.systems.nvidia_dgx_spark_setup.ObservedFieldValidationRule) -> Int {
   match r {
-    FieldMinimumLength { field: _, minimum: n, message: _ } => n
-    FieldRequiredNonEmpty { field: _, message: _ } => 0
-    FieldMustEqual { field: _, other: _, message: _ } => 0
+    extdeps.systems.nvidia_dgx_spark_setup.FieldMinimumLength { field: _, minimum: n, message: _ } => n
+    extdeps.systems.nvidia_dgx_spark_setup.FieldRequiredNonEmpty { field: _, message: _ } => 0
+    extdeps.systems.nvidia_dgx_spark_setup.FieldMustEqual { field: _, other: _, message: _ } => 0
   }
 }
 
 test fn w_the_only_password_length_rule_is_six_characters() -> Bool {
-  match oobe_screen_account.advance_gate {
-    ForwardControlEnabledOnArrival => false
-    ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
-    ForwardControlEnabledWhenFieldsValidate { rules: rs } =>
+  match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account.advance_gate {
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledOnArrival => false
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledAfterScrollToEnd { scroll_container: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.ForwardControlEnabledWhenFieldsValidate { rules: rs } =>
       fold(rs, init: 0, f: (n, r) => n + declared_minimum_length(r: r)) == 6
   }
 }
@@ -171,148 +86,148 @@ test fn w_the_only_password_length_rule_is_six_characters() -> Bool {
 
 test fn w_exactly_one_screen_in_the_prefix_accepts_a_legal_agreement() -> Bool {
   fold(
-    observed_screens_across_runs(),
+    gunbc.spark.oobe_screen_observation.observed_screens_across_runs(),
     init: 0,
-    f: (n, s) => if (s.effect == AcceptsLegalAgreement) { n + 1 } else { n }
+    f: (n, s) => if (s.effect == extdeps.systems.nvidia_dgx_spark_setup.AcceptsLegalAgreement) { n + 1 } else { n }
   ) == 1
-    && (oobe_screen_eula.effect == AcceptsLegalAgreement)
+    && (extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_eula.effect == extdeps.systems.nvidia_dgx_spark_setup.AcceptsLegalAgreement)
 }
 
 test fn w_settings_screen_submits_exactly_language_and_timezone() -> Bool {
-  match oobe_screen_settings.effect {
-    SubmitsSelections { fields: f } =>
+  match extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings.effect {
+    extdeps.systems.nvidia_dgx_spark_setup.SubmitsSelections { fields: f } =>
       length(f) == 2
-        && fold(f, init: false, f: (a, x) => a || x == OobeLanguage)
-        && fold(f, init: false, f: (a, x) => a || x == OobeTimeZone)
-        && !fold(f, init: false, f: (a, x) => a || x == OobeAnalytics)
-        && !fold(f, init: false, f: (a, x) => a || x == OobeWirelessNetwork)
-    AcceptsLegalAgreement => false
-    PresentsNoConfigurableField => false
-    CreatesDeviceAccount { fields: _ } => false
+        && fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
+        && fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeTimeZone)
+        && !fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeAnalytics)
+        && !fold(f, init: false, f: (a, x) => a || x == extdeps.systems.nvidia_dgx_spark_setup.OobeWirelessNetwork)
+    extdeps.systems.nvidia_dgx_spark_setup.AcceptsLegalAgreement => false
+    extdeps.systems.nvidia_dgx_spark_setup.PresentsNoConfigurableField => false
+    extdeps.systems.nvidia_dgx_spark_setup.CreatesDeviceAccount { fields: _ } => false
   }
 }
 
-fn prefix_route_spelling(screens: List<ObservedOobeScreen>) -> String {
+fn prefix_route_spelling(screens: std.types.List<extdeps.systems.nvidia_dgx_spark_setup.ObservedOobeScreen>) -> String {
   join(map(screens, s => s.route as String), "|")
 }
 
 test fn w_the_prefix_run_walked_welcome_settings_eula_in_order() -> Bool {
-  prefix_route_spelling(screens: dgx_spark_0c75_oobe_prefix_run.screens)
+  prefix_route_spelling(screens: gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.screens)
     == "/welcome|/welcome/settings|/welcome/eula"
 }
 
 test fn w_no_observed_transition_enters_the_account_screen() -> Bool {
-  !fold(observed_transitions_across_runs(), init: false,
+  !fold(gunbc.spark.oobe_screen_observation.observed_transitions_across_runs(), init: false,
     f: (acc, t) => acc || (t.to_route as String) == "/welcome/account")
 }
 
 test fn w_the_prefix_run_crossed_two_observed_transitions() -> Bool {
-  join(map(observed_transitions_across_runs(),
+  join(map(gunbc.spark.oobe_screen_observation.observed_transitions_across_runs(),
     t => (t.from_route as String) + ">" + (t.to_route as String)), "|")
     == "/welcome>/welcome/settings|/welcome/settings>/welcome/eula"
 }
 
 test fn w_each_run_carries_its_own_screens_and_they_compose_the_population() -> Bool {
-  prefix_route_spelling(screens: dgx_spark_0c75_oobe_prefix_run.screens)
+  prefix_route_spelling(screens: gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.screens)
     == "/welcome|/welcome/settings|/welcome/eula"
-    && prefix_route_spelling(screens: dgx_spark_0c75_oobe_account_run.screens)
+    && prefix_route_spelling(screens: gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_account_run.screens)
       == "/welcome/account"
-    && prefix_route_spelling(screens: observed_screens_across_runs())
+    && prefix_route_spelling(screens: gunbc.spark.oobe_screen_observation.observed_screens_across_runs())
       == "/welcome|/welcome/settings|/welcome/eula|/welcome/account"
 }
 
 test fn w_both_runs_halted_awaiting_operator_authority_at_distinct_routes() -> Bool {
-  match dgx_spark_0c75_oobe_prefix_run.termination {
-    WalkReachedFlowCompletion => false
-    WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/eula"
+  match gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.termination {
+    gunbc.spark.oobe_screen_observation.WalkReachedFlowCompletion => false
+    gunbc.spark.oobe_screen_observation.WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/eula"
   }
-    && match dgx_spark_0c75_oobe_account_run.termination {
-      WalkReachedFlowCompletion => false
-      WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/account"
+    && match gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_account_run.termination {
+      gunbc.spark.oobe_screen_observation.WalkReachedFlowCompletion => false
+      gunbc.spark.oobe_screen_observation.WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/account"
     }
-    && length(oobe_observation_runs) == 2
+    && length(gunbc.spark.oobe_screen_observation.oobe_observation_runs) == 2
 }
 
 test fn w_only_the_forwarded_run_names_a_proxy_locus() -> Bool {
-  match dgx_spark_0c75_oobe_prefix_run.portal_reach {
-    PortalReachUnrecorded => true
-    RendererThroughForwardedEndpoint { proxy_locus: _, renderer_origin: _, unit_origin: _ } => false
+  match gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.portal_reach {
+    gunbc.spark.oobe_screen_observation.PortalReachUnrecorded => true
+    gunbc.spark.oobe_screen_observation.RendererThroughForwardedEndpoint { proxy_locus: _, renderer_origin: _, unit_origin: _ } => false
   }
-    && match dgx_spark_0c75_oobe_account_run.portal_reach {
-      PortalReachUnrecorded => false
-      RendererThroughForwardedEndpoint { proxy_locus: p, renderer_origin: r, unit_origin: u } =>
+    && match gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_account_run.portal_reach {
+      gunbc.spark.oobe_screen_observation.PortalReachUnrecorded => false
+      gunbc.spark.oobe_screen_observation.RendererThroughForwardedEndpoint { proxy_locus: p, renderer_origin: r, unit_origin: u } =>
         p == "sleek-bear-442" && r.locator != u.locator && u.locator == "10.92.7.127"
     }
 }
 
 test fn w_root_resolves_to_welcome_by_client_side_route_not_http_redirect() -> Bool {
-  initial_navigation_observation.requested_path == "/"
-    && initial_navigation_observation.resulting_route == "/welcome"
-    && initial_navigation_observation.http_status == 200
-    && match initial_navigation_observation.resolution {
-      ResolvedByClientSideRoute => true
-      ResolvedByHttpRedirect => false
+  gunbc.spark.oobe_screen_observation.initial_navigation_observation.requested_path == "/"
+    && gunbc.spark.oobe_screen_observation.initial_navigation_observation.resulting_route == "/welcome"
+    && gunbc.spark.oobe_screen_observation.initial_navigation_observation.http_status == 200
+    && match gunbc.spark.oobe_screen_observation.initial_navigation_observation.resolution {
+      gunbc.spark.oobe_screen_observation.ResolvedByClientSideRoute => true
+      gunbc.spark.oobe_screen_observation.ResolvedByHttpRedirect => false
     }
 }
 
 test fn w_walk_is_not_complete_and_names_where_it_halted() -> Bool {
-  match observed_walk_termination {
-    WalkReachedFlowCompletion => false
-    WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/eula"
+  match gunbc.spark.oobe_screen_observation.observed_walk_termination {
+    gunbc.spark.oobe_screen_observation.WalkReachedFlowCompletion => false
+    gunbc.spark.oobe_screen_observation.WalkHaltedAwaitingOperatorAuthority { at_route: r } => r == "/welcome/eula"
   }
 }
 
 test fn w_reached_fields_are_covered() -> Bool {
-  observed_screen_covers_field(field: OobeLanguage)
-    && observed_screen_covers_field(field: OobeTimeZone)
-    && observed_screen_covers_field(field: OobeTermsAndConditions)
-    && observed_screen_covers_field(field: OobeUserAccount)
+  gunbc.spark.oobe_screen_observation.observed_screen_covers_field(field: extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
+    && gunbc.spark.oobe_screen_observation.observed_screen_covers_field(field: extdeps.systems.nvidia_dgx_spark_setup.OobeTimeZone)
+    && gunbc.spark.oobe_screen_observation.observed_screen_covers_field(field: extdeps.systems.nvidia_dgx_spark_setup.OobeTermsAndConditions)
+    && gunbc.spark.oobe_screen_observation.observed_screen_covers_field(field: extdeps.systems.nvidia_dgx_spark_setup.OobeUserAccount)
 }
 
 test fn w_unreached_documented_fields_are_pending() -> Bool {
-  field_is_pending_observation(field: OobeKeyboardLayout)
-    && field_is_pending_observation(field: OobeAnalytics)
-    && field_is_pending_observation(field: OobeWirelessNetwork)
-    && !field_is_pending_observation(field: OobeUserAccount)
+  gunbc.spark.oobe_screen_observation.field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeKeyboardLayout)
+    && gunbc.spark.oobe_screen_observation.field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeAnalytics)
+    && gunbc.spark.oobe_screen_observation.field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeWirelessNetwork)
+    && !gunbc.spark.oobe_screen_observation.field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeUserAccount)
 }
 
 test fn w_hostname_is_not_pending_because_it_is_not_documented_as_prompted() -> Bool {
-  !field_is_pending_observation(field: OobeHostnameAssignment)
+  !gunbc.spark.oobe_screen_observation.field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeHostnameAssignment)
 }
 
 test fn w_covered_fields_are_not_also_pending() -> Bool {
-  !field_is_pending_observation(field: OobeLanguage)
-    && !field_is_pending_observation(field: OobeTimeZone)
-    && !field_is_pending_observation(field: OobeTermsAndConditions)
+  !gunbc.spark.oobe_screen_observation.field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
+    && !gunbc.spark.oobe_screen_observation.field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeTimeZone)
+    && !gunbc.spark.oobe_screen_observation.field_is_pending_observation(field: extdeps.systems.nvidia_dgx_spark_setup.OobeTermsAndConditions)
 }
 
 test fn w_run_records_the_relay_and_rendering_hosts_separately() -> Bool {
-  dgx_spark_0c75_oobe_prefix_run.environment.radio_relay_host
-    != dgx_spark_0c75_oobe_prefix_run.environment.rendering_host
-    && dgx_spark_0c75_oobe_prefix_run.environment.unit_access_point == "spark-0c75"
+  gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.environment.radio_relay_host
+    != gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.environment.rendering_host
+    && gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.environment.unit_access_point == "spark-0c75"
 }
 
 
 fn control_matches(
-  c: OobeControl,
-  identity: OobeControlIdentity,
-  address: TestId,
-  label: ControlLabel,
+  c: extdeps.systems.nvidia_dgx_spark_setup.OobeControl,
+  identity: extdeps.systems.nvidia_dgx_spark_setup.OobeControlIdentity,
+  address: extdeps.systems.nvidia_dgx_spark_setup.TestId,
+  label: extdeps.systems.nvidia_dgx_spark_setup.ControlLabel,
 ) -> Bool {
   match c {
-    AdvanceButton { identity: i, address: a, label: l } => i == identity && a == address && l == label
-    SubmitButton { identity: i, address: a, label: l } => i == identity && a == address && l == label
-    ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => false
-    HiddenBackingField { field: _, submitted_representation: _ } => false
-    TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.AdvanceButton { identity: i, address: a, label: l } => i == identity && a == address && l == label
+    extdeps.systems.nvidia_dgx_spark_setup.SubmitButton { identity: i, address: a, label: l } => i == identity && a == address && l == label
+    extdeps.systems.nvidia_dgx_spark_setup.ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.HiddenBackingField { field: _, submitted_representation: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => false
   }
 }
 
 fn screen_has_control(
-  screen: ObservedOobeScreen,
-  identity: OobeControlIdentity,
-  address: TestId,
-  label: ControlLabel,
+  screen: extdeps.systems.nvidia_dgx_spark_setup.ObservedOobeScreen,
+  identity: extdeps.systems.nvidia_dgx_spark_setup.OobeControlIdentity,
+  address: extdeps.systems.nvidia_dgx_spark_setup.TestId,
+  label: extdeps.systems.nvidia_dgx_spark_setup.ControlLabel,
 ) -> Bool {
   fold(
     screen.controls,
@@ -322,178 +237,178 @@ fn screen_has_control(
 }
 
 test fn w_screen_headings_are_the_observed_text() -> Bool {
-  oobe_screen_welcome.heading == "Welcome To DGX Spark"
-    && oobe_screen_settings.heading == "Set Up Your NVIDIA DGX Spark"
-    && oobe_screen_eula.heading == "Terms Of Use"
-    && oobe_screen_account.heading == "Set Up Your NVIDIA DGX Spark"
+  extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_welcome.heading == "Welcome To DGX Spark"
+    && extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings.heading == "Set Up Your NVIDIA DGX Spark"
+    && extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_eula.heading == "Terms Of Use"
+    && extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account.heading == "Set Up Your NVIDIA DGX Spark"
 }
 
 test fn w_each_screen_carries_its_observed_forward_control() -> Bool {
-  screen_has_control(screen: oobe_screen_welcome, identity: WelcomeGetStartedAction, address: "nv-button", label: "Get Started")
-    && screen_has_control(screen: oobe_screen_settings, identity: SettingsContinueAction, address: "nv-button", label: "Continue")
-    && screen_has_control(screen: oobe_screen_eula, identity: EulaAcceptAction, address: "nv-button", label: "Accept")
-    && screen_has_control(screen: oobe_screen_account, identity: AccountContinueAction, address: "nv-button", label: "Continue")
+  screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_welcome, identity: extdeps.systems.nvidia_dgx_spark_setup.WelcomeGetStartedAction, address: "nv-button", label: "Get Started")
+    && screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings, identity: extdeps.systems.nvidia_dgx_spark_setup.SettingsContinueAction, address: "nv-button", label: "Continue")
+    && screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_eula, identity: extdeps.systems.nvidia_dgx_spark_setup.EulaAcceptAction, address: "nv-button", label: "Accept")
+    && screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account, identity: extdeps.systems.nvidia_dgx_spark_setup.AccountContinueAction, address: "nv-button", label: "Continue")
 }
 
 test fn w_screens_do_not_share_control_identities() -> Bool {
-  !screen_has_control(screen: oobe_screen_welcome, identity: EulaAcceptAction, address: "nv-button", label: "Get Started")
-    && !screen_has_control(screen: oobe_screen_eula, identity: WelcomeGetStartedAction, address: "nv-button", label: "Accept")
-    && !screen_has_control(screen: oobe_screen_settings, identity: EulaAcceptAction, address: "nv-button", label: "Continue")
-    && !screen_has_control(screen: oobe_screen_account, identity: SettingsContinueAction, address: "nv-button", label: "Continue")
-    && !screen_has_control(screen: oobe_screen_settings, identity: AccountContinueAction, address: "nv-button", label: "Continue")
+  !screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_welcome, identity: extdeps.systems.nvidia_dgx_spark_setup.EulaAcceptAction, address: "nv-button", label: "Get Started")
+    && !screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_eula, identity: extdeps.systems.nvidia_dgx_spark_setup.WelcomeGetStartedAction, address: "nv-button", label: "Accept")
+    && !screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings, identity: extdeps.systems.nvidia_dgx_spark_setup.EulaAcceptAction, address: "nv-button", label: "Continue")
+    && !screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account, identity: extdeps.systems.nvidia_dgx_spark_setup.SettingsContinueAction, address: "nv-button", label: "Continue")
+    && !screen_has_control(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings, identity: extdeps.systems.nvidia_dgx_spark_setup.AccountContinueAction, address: "nv-button", label: "Continue")
 }
 
-fn forward_control_address(c: OobeControl) -> Bool {
+fn forward_control_address(c: extdeps.systems.nvidia_dgx_spark_setup.OobeControl) -> Bool {
   match c {
-    AdvanceButton { identity: _, address: a, label: _ } => a == "nv-button"
-    SubmitButton { identity: _, address: a, label: _ } => a == "nv-button"
-    ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => true
-    HiddenBackingField { field: _, submitted_representation: _ } => true
-    TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => true
+    extdeps.systems.nvidia_dgx_spark_setup.AdvanceButton { identity: _, address: a, label: _ } => a == "nv-button"
+    extdeps.systems.nvidia_dgx_spark_setup.SubmitButton { identity: _, address: a, label: _ } => a == "nv-button"
+    extdeps.systems.nvidia_dgx_spark_setup.ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => true
+    extdeps.systems.nvidia_dgx_spark_setup.HiddenBackingField { field: _, submitted_representation: _ } => true
+    extdeps.systems.nvidia_dgx_spark_setup.TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => true
   }
 }
 
 test fn w_all_forward_controls_share_one_address_so_identity_must_be_separate() -> Bool {
-  fold(observed_screens_across_runs(), init: true,
+  fold(gunbc.spark.oobe_screen_observation.observed_screens_across_runs(), init: true,
     f: (acc, s) => acc && fold(s.controls, init: true, f: (a, c) => a && forward_control_address(c: c)))
 }
 
-fn control_binds_field(c: OobeControl, field: FormFieldName, rep: SubmittedValueRepresentation) -> Bool {
+fn control_binds_field(c: extdeps.systems.nvidia_dgx_spark_setup.OobeControl, field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.SubmittedValueRepresentation) -> Bool {
   match c {
-    ComboBoxOverHiddenField { placeholder: _, backing_field: f, submitted_representation: r } =>
+    extdeps.systems.nvidia_dgx_spark_setup.ComboBoxOverHiddenField { placeholder: _, backing_field: f, submitted_representation: r } =>
       f == field && r == rep
-    HiddenBackingField { field: f, submitted_representation: r } => f == field && r == rep
-    AdvanceButton { identity: _, address: _, label: _ } => false
-    SubmitButton { identity: _, address: _, label: _ } => false
-    TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.HiddenBackingField { field: f, submitted_representation: r } => f == field && r == rep
+    extdeps.systems.nvidia_dgx_spark_setup.AdvanceButton { identity: _, address: _, label: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.SubmitButton { identity: _, address: _, label: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => false
   }
 }
 
-fn settings_binds_field(field: FormFieldName, rep: SubmittedValueRepresentation) -> Bool {
-  fold(oobe_screen_settings.controls, init: false,
+fn settings_binds_field(field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.SubmittedValueRepresentation) -> Bool {
+  fold(extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings.controls, init: false,
     f: (acc, c) => acc || control_binds_field(c: c, field: field, rep: rep))
 }
 
 test fn w_settings_screen_carries_all_three_backing_fields() -> Bool {
-  settings_binds_field(field: "language" as FormFieldName, rep: VendorOpaqueOrdinal)
-    && settings_binds_field(field: "timezone" as FormFieldName, rep: VendorOpaqueOrdinal)
-    && settings_binds_field(field: "locale" as FormFieldName, rep: Bcp47LanguageTagValue)
+  settings_binds_field(field: "language" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.VendorOpaqueOrdinal)
+    && settings_binds_field(field: "timezone" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.VendorOpaqueOrdinal)
+    && settings_binds_field(field: "locale" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.Bcp47LanguageTagValue)
 }
 
 test fn w_settings_screen_carries_no_field_beyond_the_three_named() -> Bool {
   fold(
-    oobe_screen_settings.controls,
+    extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings.controls,
     init: 0,
     f: (n, c) => match c {
-      ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => n + 1
-      HiddenBackingField { field: _, submitted_representation: _ } => n + 1
-      AdvanceButton { identity: _, address: _, label: _ } => n
-      SubmitButton { identity: _, address: _, label: _ } => n
-      TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => n
+      extdeps.systems.nvidia_dgx_spark_setup.ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => n + 1
+      extdeps.systems.nvidia_dgx_spark_setup.HiddenBackingField { field: _, submitted_representation: _ } => n + 1
+      extdeps.systems.nvidia_dgx_spark_setup.AdvanceButton { identity: _, address: _, label: _ } => n
+      extdeps.systems.nvidia_dgx_spark_setup.SubmitButton { identity: _, address: _, label: _ } => n
+      extdeps.systems.nvidia_dgx_spark_setup.TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => n
     }
   ) == 3
 }
 
 test fn w_language_and_timezone_submit_vendor_ordinals_not_identifiers() -> Bool {
-  settings_binds_field(field: "language" as FormFieldName, rep: VendorOpaqueOrdinal)
-    && settings_binds_field(field: "timezone" as FormFieldName, rep: VendorOpaqueOrdinal)
-    && !settings_binds_field(field: "language" as FormFieldName, rep: Bcp47LanguageTagValue)
-    && !settings_binds_field(field: "timezone" as FormFieldName, rep: Bcp47LanguageTagValue)
-    && settings_binds_field(field: "locale" as FormFieldName, rep: Bcp47LanguageTagValue)
+  settings_binds_field(field: "language" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.VendorOpaqueOrdinal)
+    && settings_binds_field(field: "timezone" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.VendorOpaqueOrdinal)
+    && !settings_binds_field(field: "language" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.Bcp47LanguageTagValue)
+    && !settings_binds_field(field: "timezone" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.Bcp47LanguageTagValue)
+    && settings_binds_field(field: "locale" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, rep: extdeps.systems.nvidia_dgx_spark_setup.Bcp47LanguageTagValue)
 }
 
 test fn w_receipt_names_the_observed_browser_and_origin() -> Bool {
-  dgx_spark_0c75_oobe_prefix_run.environment.portal_origin.locator == "10.92.7.127"
-    && dgx_spark_0c75_oobe_prefix_run.environment.rendering_host == "srv4"
-    && dgx_spark_0c75_oobe_prefix_run.environment.radio_relay_host == "pi1"
+  gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.environment.portal_origin.locator == "10.92.7.127"
+    && gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.environment.rendering_host == "srv4"
+    && gunbc.spark.oobe_screen_observation.dgx_spark_0c75_oobe_prefix_run.environment.radio_relay_host == "pi1"
 }
 
 test fn w_coverage_follows_the_screens_presented_subjects() -> Bool {
-  screen_presents_field(screen: oobe_screen_settings, field: OobeLanguage)
-    && screen_presents_field(screen: oobe_screen_eula, field: OobeTermsAndConditions)
-    && screen_presents_field(screen: oobe_screen_account, field: OobeUserAccount)
-    && !screen_presents_field(screen: oobe_screen_welcome, field: OobeLanguage)
-    && !screen_presents_field(screen: oobe_screen_account, field: OobeLanguage)
-    && observed_screen_covers_field(field: OobeLanguage)
-    && observed_screen_covers_field(field: OobeUserAccount)
-    && !observed_screen_covers_field(field: OobeWirelessNetwork)
+  gunbc.spark.oobe_screen_observation.screen_presents_field(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_settings, field: extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
+    && gunbc.spark.oobe_screen_observation.screen_presents_field(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_eula, field: extdeps.systems.nvidia_dgx_spark_setup.OobeTermsAndConditions)
+    && gunbc.spark.oobe_screen_observation.screen_presents_field(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account, field: extdeps.systems.nvidia_dgx_spark_setup.OobeUserAccount)
+    && !gunbc.spark.oobe_screen_observation.screen_presents_field(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_welcome, field: extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
+    && !gunbc.spark.oobe_screen_observation.screen_presents_field(screen: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account, field: extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
+    && gunbc.spark.oobe_screen_observation.observed_screen_covers_field(field: extdeps.systems.nvidia_dgx_spark_setup.OobeLanguage)
+    && gunbc.spark.oobe_screen_observation.observed_screen_covers_field(field: extdeps.systems.nvidia_dgx_spark_setup.OobeUserAccount)
+    && !gunbc.spark.oobe_screen_observation.observed_screen_covers_field(field: extdeps.systems.nvidia_dgx_spark_setup.OobeWirelessNetwork)
 }
 
 fn entry_field_matches(
-  c: OobeControl,
-  field: FormFieldName,
+  c: extdeps.systems.nvidia_dgx_spark_setup.OobeControl,
+  field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName,
   placeholder: PlaceholderText,
   secret: Bool,
 ) -> Bool {
   match c {
-    TextEntryField { address: a, field: f, placeholder: ph, secrecy: sec, requiredness: req } =>
+    extdeps.systems.nvidia_dgx_spark_setup.TextEntryField { address: a, field: f, placeholder: ph, secrecy: sec, requiredness: req } =>
       f == field
         && a == "nv-text-input-element"
         && ph == placeholder
-        && req == RequiredField
+        && req == extdeps.systems.nvidia_dgx_spark_setup.RequiredField
         && (match sec {
-          MaskedSecretEntry => secret
-          PlainTextEntry => !secret
+          extdeps.systems.nvidia_dgx_spark_setup.MaskedSecretEntry => secret
+          extdeps.systems.nvidia_dgx_spark_setup.PlainTextEntry => !secret
         })
-    AdvanceButton { identity: _, address: _, label: _ } => false
-    SubmitButton { identity: _, address: _, label: _ } => false
-    ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => false
-    HiddenBackingField { field: _, submitted_representation: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.AdvanceButton { identity: _, address: _, label: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.SubmitButton { identity: _, address: _, label: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.HiddenBackingField { field: _, submitted_representation: _ } => false
   }
 }
 
-fn account_binds_entry_field(field: FormFieldName, placeholder: PlaceholderText, secret: Bool) -> Bool {
+fn account_binds_entry_field(field: extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: PlaceholderText, secret: Bool) -> Bool {
   fold(
-    oobe_screen_account.controls,
+    extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account.controls,
     init: false,
     f: (acc, c) => acc || entry_field_matches(c: c, field: field, placeholder: placeholder, secret: secret)
   )
 }
 
 test fn w_account_screen_binds_three_named_fields_with_measured_secrecy() -> Bool {
-  account_binds_entry_field(field: "username" as FormFieldName, placeholder: "Username" as PlaceholderText, secret: false)
-    && account_binds_entry_field(field: "password" as FormFieldName, placeholder: "Password" as PlaceholderText, secret: true)
-    && account_binds_entry_field(field: "confirmPassword" as FormFieldName, placeholder: "Confirm Password" as PlaceholderText, secret: true)
-    && !account_binds_entry_field(field: "username" as FormFieldName, placeholder: "Username" as PlaceholderText, secret: true)
-    && !account_binds_entry_field(field: "password" as FormFieldName, placeholder: "Password" as PlaceholderText, secret: false)
+  account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as PlaceholderText, secret: false)
+    && account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as PlaceholderText, secret: true)
+    && account_binds_entry_field(field: "confirmPassword" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Confirm Password" as PlaceholderText, secret: true)
+    && !account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as PlaceholderText, secret: true)
+    && !account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as PlaceholderText, secret: false)
 }
 
 test fn w_account_screen_carries_no_entry_field_beyond_the_three_named() -> Bool {
   fold(
-    oobe_screen_account.controls,
+    extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account.controls,
     init: 0,
     f: (n, c) => match c {
-      TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => n + 1
-      ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => n
-      HiddenBackingField { field: _, submitted_representation: _ } => n
-      AdvanceButton { identity: _, address: _, label: _ } => n
-      SubmitButton { identity: _, address: _, label: _ } => n
+      extdeps.systems.nvidia_dgx_spark_setup.TextEntryField { address: _, field: _, placeholder: _, secrecy: _, requiredness: _ } => n + 1
+      extdeps.systems.nvidia_dgx_spark_setup.ComboBoxOverHiddenField { placeholder: _, backing_field: _, submitted_representation: _ } => n
+      extdeps.systems.nvidia_dgx_spark_setup.HiddenBackingField { field: _, submitted_representation: _ } => n
+      extdeps.systems.nvidia_dgx_spark_setup.AdvanceButton { identity: _, address: _, label: _ } => n
+      extdeps.systems.nvidia_dgx_spark_setup.SubmitButton { identity: _, address: _, label: _ } => n
     }
   ) == 3
 }
 
-fn screen_creates_account(s: ObservedOobeScreen) -> Bool {
+fn screen_creates_account(s: extdeps.systems.nvidia_dgx_spark_setup.ObservedOobeScreen) -> Bool {
   match s.effect {
-    CreatesDeviceAccount { fields: _ } => true
-    AcceptsLegalAgreement => false
-    SubmitsSelections { fields: _ } => false
-    PresentsNoConfigurableField => false
+    extdeps.systems.nvidia_dgx_spark_setup.CreatesDeviceAccount { fields: _ } => true
+    extdeps.systems.nvidia_dgx_spark_setup.AcceptsLegalAgreement => false
+    extdeps.systems.nvidia_dgx_spark_setup.SubmitsSelections { fields: _ } => false
+    extdeps.systems.nvidia_dgx_spark_setup.PresentsNoConfigurableField => false
   }
 }
 
 test fn w_exactly_one_screen_in_the_prefix_creates_a_device_account() -> Bool {
-  fold(observed_screens_across_runs(), init: 0, f: (n, s) => if (screen_creates_account(s: s)) { n + 1 } else { n }) == 1
-    && screen_creates_account(s: oobe_screen_account)
-    && !screen_creates_account(s: oobe_screen_eula)
+  fold(gunbc.spark.oobe_screen_observation.observed_screens_across_runs(), init: 0, f: (n, s) => if (screen_creates_account(s: s)) { n + 1 } else { n }) == 1
+    && screen_creates_account(s: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_account)
+    && !screen_creates_account(s: extdeps.systems.nvidia_dgx_spark_setup.oobe_screen_eula)
 }
 
-fn username_recorded_as_admitted(name: NonEmptyStr) -> Bool {
+fn username_recorded_as_admitted(name: std.types.NonEmptyStr) -> Bool {
   fold(
-    observed_account_username_probes,
+    gunbc.spark.oobe_screen_observation.observed_account_username_probes,
     init: false,
     f: (acc, a) => acc || match a {
-      ClientAdmittedUsername { username: u } => u == name
-      ClientRefusedUsername { username: _, message: _ } => false
+      extdeps.systems.nvidia_dgx_spark_setup.ClientAdmittedUsername { username: u } => u == name
+      extdeps.systems.nvidia_dgx_spark_setup.ClientRefusedUsername { username: _, message: _ } => false
     }
   )
 }
@@ -505,12 +420,12 @@ test fn w_the_client_was_measured_to_admit_the_username_root() -> Bool {
 }
 
 test fn w_account_route_rendered_without_its_predecessors_completing() -> Bool {
-  account_route_direct_navigation.requested_route == "/welcome/account"
-    && account_route_direct_navigation.resulting_route == "/welcome/account"
-    && account_route_direct_navigation.root_still_resolves_to == "/welcome"
-    && match account_route_direct_navigation.gating {
-      RouteRenderedWithoutPredecessorCompletion => true
-      RouteRequiresPredecessorCompletion => false
+  gunbc.spark.oobe_screen_observation.account_route_direct_navigation.requested_route == "/welcome/account"
+    && gunbc.spark.oobe_screen_observation.account_route_direct_navigation.resulting_route == "/welcome/account"
+    && gunbc.spark.oobe_screen_observation.account_route_direct_navigation.root_still_resolves_to == "/welcome"
+    && match gunbc.spark.oobe_screen_observation.account_route_direct_navigation.gating {
+      gunbc.spark.oobe_screen_observation.RouteRenderedWithoutPredecessorCompletion => true
+      gunbc.spark.oobe_screen_observation.RouteRequiresPredecessorCompletion => false
     }
 }
 
@@ -520,23 +435,23 @@ test fn w_account_route_rendered_without_its_predecessors_completing() -> Bool {
 
 
 test fn w_interface_continuity_between_the_two_sittings_is_unobserved() -> Bool {
-  match spark_0c75_sitting_continuity {
-    SittingsProvenSameInterface { earlier: _, later: _, firmware_identity: _ } => false
-    SittingContinuityUnobserved { earlier: e, later: l, missing: _ } =>
+  match gunbc.spark.oobe_screen_observation.spark_0c75_sitting_continuity {
+    gunbc.spark.oobe_screen_observation.SittingsProvenSameInterface { earlier: _, later: _, firmware_identity: _ } => false
+    gunbc.spark.oobe_screen_observation.SittingContinuityUnobserved { earlier: e, later: l, missing: _ } =>
       (e as String) == "2026-09-02T02:39:00Z" && (l as String) == "2026-09-03T02:42:20Z"
   }
 }
 
 test fn w_a_verified_interface_across_sittings_is_refused_not_assembled() -> Bool {
-  match verified_interface_across_sittings() {
-    VerifiedInterfaceAcross { screens: _ } => false
-    VerifiedInterfaceRefused { cause: c } => match c {
-      SittingsProvenSameInterface { earlier: _, later: _, firmware_identity: _ } => false
-      SittingContinuityUnobserved { earlier: _, later: _, missing: _ } => true
+  match gunbc.spark.oobe_screen_observation.verified_interface_across_sittings() {
+    gunbc.spark.oobe_screen_observation.VerifiedInterfaceAcross { screens: _ } => false
+    gunbc.spark.oobe_screen_observation.VerifiedInterfaceRefused { cause: c } => match c {
+      gunbc.spark.oobe_screen_observation.SittingsProvenSameInterface { earlier: _, later: _, firmware_identity: _ } => false
+      gunbc.spark.oobe_screen_observation.SittingContinuityUnobserved { earlier: _, later: _, missing: _ } => true
     }
   }
 }
 
 test fn w_the_union_still_reports_every_screen_ever_observed() -> Bool {
-  length(observed_screens_across_runs()) == 4
+  length(gunbc.spark.oobe_screen_observation.observed_screens_across_runs()) == 4
 }

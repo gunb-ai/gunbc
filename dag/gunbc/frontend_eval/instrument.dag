@@ -1,28 +1,23 @@
 module gunbc.frontend_eval.instrument
 
-import std.types { String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.frontend_eval.task { frontend_eval_model_tasks_json, frontend_eval_judge_spec_json }
-import gunbc.frontend_eval.card { frontend_language_card }
 
-fn write_projection(path: String, content: String) -> ProcessExit {
-  let w = Filesystem.Write(path: path, content: content)
+fn write_projection(path: String, content: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
   if w.success {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: join(["write failed for ", path, ": ", w.error], ""))
+    std.process.exit_failure(reason: join(["write failed for ", path, ": ", w.error], ""))
   }
 }
 
-fn write_model_tasks(path: String) -> ProcessExit {
-  write_projection(path: path, content: frontend_eval_model_tasks_json())
+fn write_model_tasks(path: String) -> std.process.ProcessExit {
+  write_projection(path: path, content: gunbc.frontend_eval.task.frontend_eval_model_tasks_json())
 }
 
-fn write_judge_spec(path: String) -> ProcessExit {
-  write_projection(path: path, content: frontend_eval_judge_spec_json())
+fn write_judge_spec(path: String) -> std.process.ProcessExit {
+  write_projection(path: path, content: gunbc.frontend_eval.task.frontend_eval_judge_spec_json())
 }
 
-fn write_card(path: String) -> ProcessExit {
-  write_projection(path: path, content: frontend_language_card())
+fn write_card(path: String) -> std.process.ProcessExit {
+  write_projection(path: path, content: gunbc.frontend_eval.card.frontend_language_card())
 }

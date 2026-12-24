@@ -10,10 +10,6 @@ use self::ContainerSource::*;
 use self::CostShape::*;
 use self::ListAtLookup::*;
 use self::Ordering::*;
-use crate::std_error_primitives::DivError::*;
-use crate::std_error_primitives::Result::*;
-pub use crate::std_error_primitives::{pure_dag_seam_unreachable_string, DivError, Result};
-pub use crate::std_optional::{optional_absent, optional_present, Optional};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -180,7 +176,13 @@ pub struct OrderedRing<T> {
     pub zero: T,
     pub negate: Rc<dyn Fn(T) -> T>,
     pub mul: Rc<dyn Fn(T, T) -> T>,
-    pub div: Rc<dyn Fn(T, T) -> Rc<Result<T, DivError>>>,
+    pub div: Rc<
+        dyn Fn(
+            T,
+            T,
+        )
+            -> Rc<crate::std_error_primitives::Result<T, crate::std_error_primitives::DivError>>,
+    >,
     pub one: T,
     pub order: Rc<TotalOrder<T>>,
     pub eq: Rc<dyn Fn(T, T) -> bool>,
@@ -298,7 +300,7 @@ pub struct PartialFunction<K, V> {
 }
 
 #[derive(Clone)]
-pub struct FinitelySupportedFunction<K: std::cmp::Eq + std::hash::Hash, V> {
+pub struct FinitelySupportedFunction<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone> {
     pub lookup: Rc<dyn Fn(K) -> Option<V>>,
     pub empty: Rc<HashMap<K, V>>,
     pub get: Rc<dyn Fn(K) -> Option<V>>,

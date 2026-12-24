@@ -1,41 +1,26 @@
 module test.claim.extdeps.flashinfer_authority_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Present, Absent }
-import extdeps.flashinfer.flashinfer {
-  FlashInferWheel, FlashInferAcquisition, FlashInferPublishedRelease, FlashInferSourceRevision,
-  FlashInferPyPi, FlashInferProjectStable, FlashInferProjectNightly,
-  flashinfer_0_6_18_post1, flashinfer_0_6_18_post1_version, flashinfer_0_6_18_post1_wheels,
-  flashinfer_published_version, flashinfer_wheel_platform_tag,
-  flashinfer_channel_is_referenced_by_upstream_dockerfile,
-  FlashInferWheelAdmission, FlashInferWheelAdmitted, FlashInferWheelRefused,
-  FlashInferWheelRefusal, FlashInferWheelFilenameMalformed, FlashInferWheelDigestMalformed, FlashInferWheelFilenameNotForPackage,
-  FlashInferWheelFilenameNotForVersion, FlashInferWheelAcquisitionUnpublished,
-  admit_flashinfer_wheel,
-}
-import extdeps.vllm.source_build { vllm_07b75534_default_recipe, vllm_07b75534_aarch64_release_recipe }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn admitted(a: FlashInferWheelAdmission) -> Bool {
+fn admitted(a: extdeps.flashinfer.flashinfer.FlashInferWheelAdmission) -> Bool {
   match a {
-    FlashInferWheelAdmitted { wheel: _ } => true
-    FlashInferWheelRefused { refusal: _ } => false
+    extdeps.flashinfer.flashinfer.FlashInferWheelAdmitted { wheel: _ } => true
+    extdeps.flashinfer.flashinfer.FlashInferWheelRefused { refusal: _ } => false
   }
 }
 
-fn refusal_of(a: FlashInferWheelAdmission) -> FlashInferWheelRefusal? {
+fn refusal_of(a: extdeps.flashinfer.flashinfer.FlashInferWheelAdmission) -> extdeps.flashinfer.flashinfer.FlashInferWheelRefusal? {
   match a {
-    FlashInferWheelAdmitted { wheel: _ } => none
-    FlashInferWheelRefused { refusal: r } => Present { value: r }
+    extdeps.flashinfer.flashinfer.FlashInferWheelAdmitted { wheel: _ } => none
+    extdeps.flashinfer.flashinfer.FlashInferWheelRefused { refusal: r } => std.optional.Present { value: r }
   }
 }
 
 test fn every_cited_0_6_18_post1_wheel_readmits_through_the_mint() -> Bool {
-  count(flashinfer_0_6_18_post1_wheels) == 3
-    && all(flashinfer_0_6_18_post1_wheels, w => admitted(a: admit_flashinfer_wheel(
-      acquisition: flashinfer_0_6_18_post1,
+  count(extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1_wheels) == 3
+    && all(extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1_wheels, w => admitted(a: extdeps.flashinfer.flashinfer.admit_flashinfer_wheel(
+      acquisition: extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1,
       package: w.package,
       filename: w.filename,
       sha256_hex: w.sha256.hex as String,
@@ -43,89 +28,89 @@ test fn every_cited_0_6_18_post1_wheel_readmits_through_the_mint() -> Bool {
 }
 
 test fn a_malformed_sha256_refuses() -> Bool {
-  let upper = admit_flashinfer_wheel(
-    acquisition: flashinfer_0_6_18_post1,
-    package: "flashinfer-python" as NonEmptyStr,
-    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as NonEmptyStr,
+  let upper = extdeps.flashinfer.flashinfer.admit_flashinfer_wheel(
+    acquisition: extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1,
+    package: "flashinfer-python" as std.types.NonEmptyStr,
+    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as std.types.NonEmptyStr,
     sha256_hex: "ADB6D2952B47131138E108BD2999B1FE18B71F1A4C0B2684F168753DB9563991",
   )
-  let short = admit_flashinfer_wheel(
-    acquisition: flashinfer_0_6_18_post1,
-    package: "flashinfer-python" as NonEmptyStr,
-    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as NonEmptyStr,
+  let short = extdeps.flashinfer.flashinfer.admit_flashinfer_wheel(
+    acquisition: extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1,
+    package: "flashinfer-python" as std.types.NonEmptyStr,
+    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as std.types.NonEmptyStr,
     sha256_hex: "adb6d2952b47131138e108bd2999b1fe18b71f1a4c0b2684f168753db956399",
   )
   (match refusal_of(a: upper) {
-    Present { value: FlashInferWheelDigestMalformed { digest: _ } } => true
-    Present { value: _ } => false
-    Absent => false
+    std.optional.Present { value: extdeps.flashinfer.flashinfer.FlashInferWheelDigestMalformed { digest: _ } } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }) && (match refusal_of(a: short) {
-    Present { value: FlashInferWheelDigestMalformed { digest: _ } } => true
-    Present { value: _ } => false
-    Absent => false
+    std.optional.Present { value: extdeps.flashinfer.flashinfer.FlashInferWheelDigestMalformed { digest: _ } } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   })
 }
 
 test fn a_wheel_from_a_neighbouring_version_refuses() -> Bool {
-  let bare_0_6_18 = FlashInferPublishedRelease {
-    version: "0.6.18" as NonEmptyStr,
-    channel: FlashInferProjectStable,
-    index: "flashinfer.ai/whl" as NonEmptyStr,
+  let bare_0_6_18 = extdeps.flashinfer.flashinfer.FlashInferPublishedRelease {
+    version: "0.6.18" as std.types.NonEmptyStr,
+    channel: extdeps.flashinfer.flashinfer.FlashInferProjectStable,
+    index: "flashinfer.ai/whl" as std.types.NonEmptyStr,
   }
-  match refusal_of(a: admit_flashinfer_wheel(
+  match refusal_of(a: extdeps.flashinfer.flashinfer.admit_flashinfer_wheel(
     acquisition: bare_0_6_18,
-    package: "flashinfer-python" as NonEmptyStr,
-    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as NonEmptyStr,
+    package: "flashinfer-python" as std.types.NonEmptyStr,
+    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as std.types.NonEmptyStr,
     sha256_hex: "adb6d2952b47131138e108bd2999b1fe18b71f1a4c0b2684f168753db9563991",
   )) {
-    Present { value: FlashInferWheelFilenameNotForVersion { version: _, filename: _ } } => true
-    Present { value: _ } => false
-    Absent => false
+    std.optional.Present { value: extdeps.flashinfer.flashinfer.FlashInferWheelFilenameNotForVersion { version: _, filename: _ } } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_wheel_filed_under_another_package_refuses() -> Bool {
-  match refusal_of(a: admit_flashinfer_wheel(
-    acquisition: flashinfer_0_6_18_post1,
-    package: "flashinfer-cubin" as NonEmptyStr,
-    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as NonEmptyStr,
+  match refusal_of(a: extdeps.flashinfer.flashinfer.admit_flashinfer_wheel(
+    acquisition: extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1,
+    package: "flashinfer-cubin" as std.types.NonEmptyStr,
+    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as std.types.NonEmptyStr,
     sha256_hex: "adb6d2952b47131138e108bd2999b1fe18b71f1a4c0b2684f168753db9563991",
   )) {
-    Present { value: FlashInferWheelFilenameNotForPackage { package: _, filename: _ } } => true
-    Present { value: _ } => false
-    Absent => false
+    std.optional.Present { value: extdeps.flashinfer.flashinfer.FlashInferWheelFilenameNotForPackage { package: _, filename: _ } } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
 }
 
 test fn an_unpublished_source_revision_refuses_a_wheel_pin_and_has_no_version() -> Bool {
-  let unpublished = FlashInferSourceRevision {
-    revision: "0000000000000000000000000000000000000000" as NonEmptyStr,
-    reason_unreleased: "fixture: a revision with no published release" as NonEmptyStr,
+  let unpublished = extdeps.flashinfer.flashinfer.FlashInferSourceRevision {
+    revision: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr,
+    reason_unreleased: "fixture: a revision with no published release" as std.types.NonEmptyStr,
   }
-  (match refusal_of(a: admit_flashinfer_wheel(
+  (match refusal_of(a: extdeps.flashinfer.flashinfer.admit_flashinfer_wheel(
     acquisition: unpublished,
-    package: "flashinfer-python" as NonEmptyStr,
-    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as NonEmptyStr,
+    package: "flashinfer-python" as std.types.NonEmptyStr,
+    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as std.types.NonEmptyStr,
     sha256_hex: "adb6d2952b47131138e108bd2999b1fe18b71f1a4c0b2684f168753db9563991",
   )) {
-    Present { value: FlashInferWheelAcquisitionUnpublished { revision: _ } } => true
-    Present { value: _ } => false
-    Absent => false
-  }) && (match flashinfer_published_version(a: unpublished) {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: extdeps.flashinfer.flashinfer.FlashInferWheelAcquisitionUnpublished { revision: _ } } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
+  }) && (match extdeps.flashinfer.flashinfer.flashinfer_published_version(a: unpublished) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   })
 }
 
-fn platform_tag_is(w: FlashInferWheel, tag: String) -> Bool {
-  match flashinfer_wheel_platform_tag(w: w) {
-    Present { value: t } => t == tag
-    Absent => false
+fn platform_tag_is(w: extdeps.flashinfer.flashinfer.FlashInferWheel, tag: String) -> Bool {
+  match extdeps.flashinfer.flashinfer.flashinfer_wheel_platform_tag(w: w) {
+    std.optional.Present { value: t } => t == tag
+    std.optional.Absent => false
   }
 }
 
-fn rows_for(package: String) -> List<FlashInferWheel> {
-  filter(flashinfer_0_6_18_post1_wheels, w => (w.package as String) == package)
+fn rows_for(package: String) -> std.types.List<extdeps.flashinfer.flashinfer.FlashInferWheel> {
+  filter(extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1_wheels, w => (w.package as String) == package)
 }
 
 test fn only_the_jit_cache_wheel_is_cuda_and_architecture_specific() -> Bool {
@@ -137,47 +122,47 @@ test fn only_the_jit_cache_wheel_is_cuda_and_architecture_specific() -> Bool {
     && all(python, w => platform_tag_is(w: w, tag: "any"))
 }
 
-fn refuses_as_malformed(filename: NonEmptyStr) -> Bool {
-  match refusal_of(a: admit_flashinfer_wheel(
-    acquisition: flashinfer_0_6_18_post1,
-    package: "flashinfer-python" as NonEmptyStr,
+fn refuses_as_malformed(filename: std.types.NonEmptyStr) -> Bool {
+  match refusal_of(a: extdeps.flashinfer.flashinfer.admit_flashinfer_wheel(
+    acquisition: extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1,
+    package: "flashinfer-python" as std.types.NonEmptyStr,
     filename: filename,
     sha256_hex: "adb6d2952b47131138e108bd2999b1fe18b71f1a4c0b2684f168753db9563991",
   )) {
-    Present { value: FlashInferWheelFilenameMalformed { filename: _ } } => true
-    Present { value: _ } => false
-    Absent => false
+    std.optional.Present { value: extdeps.flashinfer.flashinfer.FlashInferWheelFilenameMalformed { filename: _ } } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
 }
 
 test fn an_incomplete_wheel_filename_refuses_as_malformed() -> Bool {
-  refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-garbage" as NonEmptyStr)
-    && refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-py3-none.whl" as NonEmptyStr)
-    && refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-py3-none-any" as NonEmptyStr)
-    && refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-py3--any.whl" as NonEmptyStr)
-    && refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-x1-py3-none-any.whl" as NonEmptyStr)
-    && admitted(a: admit_flashinfer_wheel(
-      acquisition: flashinfer_0_6_18_post1,
-      package: "flashinfer-python" as NonEmptyStr,
-      filename: "flashinfer_python-0.6.18.post1-1-py3-none-any.whl" as NonEmptyStr,
+  refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-garbage" as std.types.NonEmptyStr)
+    && refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-py3-none.whl" as std.types.NonEmptyStr)
+    && refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-py3-none-any" as std.types.NonEmptyStr)
+    && refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-py3--any.whl" as std.types.NonEmptyStr)
+    && refuses_as_malformed(filename: "flashinfer_python-0.6.18.post1-x1-py3-none-any.whl" as std.types.NonEmptyStr)
+    && admitted(a: extdeps.flashinfer.flashinfer.admit_flashinfer_wheel(
+      acquisition: extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1,
+      package: "flashinfer-python" as std.types.NonEmptyStr,
+      filename: "flashinfer_python-0.6.18.post1-1-py3-none-any.whl" as std.types.NonEmptyStr,
       sha256_hex: "adb6d2952b47131138e108bd2999b1fe18b71f1a4c0b2684f168753db9563991",
     ))
 }
 
 test fn the_vllm_recipes_pin_the_authority_release_version() -> Bool {
-  (vllm_07b75534_default_recipe.flashinfer_version as String) == (flashinfer_0_6_18_post1_version as String)
-    && (vllm_07b75534_aarch64_release_recipe.flashinfer_version as String) == (flashinfer_0_6_18_post1_version as String)
-    && (match flashinfer_published_version(a: flashinfer_0_6_18_post1) {
-      Present { value: v } => (v as String) == (flashinfer_0_6_18_post1_version as String)
-      Absent => false
+  (extdeps.vllm.source_build.vllm_07b75534_default_recipe.flashinfer_version as String) == (extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1_version as String)
+    && (extdeps.vllm.source_build.vllm_07b75534_aarch64_release_recipe.flashinfer_version as String) == (extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1_version as String)
+    && (match extdeps.flashinfer.flashinfer.flashinfer_published_version(a: extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1) {
+      std.optional.Present { value: v } => (v as String) == (extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1_version as String)
+      std.optional.Absent => false
     })
 }
 
 test fn the_stable_channel_is_referenced_by_the_upstream_dockerfile_and_the_nightly_is_not() -> Bool {
-  flashinfer_channel_is_referenced_by_upstream_dockerfile(a: flashinfer_0_6_18_post1)
-    && !flashinfer_channel_is_referenced_by_upstream_dockerfile(a: FlashInferPublishedRelease {
-      version: "0.7.0.dev20260910" as NonEmptyStr,
-      channel: FlashInferProjectNightly,
-      index: "flashinfer.ai/whl/nightly" as NonEmptyStr,
+  extdeps.flashinfer.flashinfer.flashinfer_channel_is_referenced_by_upstream_dockerfile(a: extdeps.flashinfer.flashinfer.flashinfer_0_6_18_post1)
+    && !extdeps.flashinfer.flashinfer.flashinfer_channel_is_referenced_by_upstream_dockerfile(a: extdeps.flashinfer.flashinfer.FlashInferPublishedRelease {
+      version: "0.7.0.dev20260910" as std.types.NonEmptyStr,
+      channel: extdeps.flashinfer.flashinfer.FlashInferProjectNightly,
+      index: "flashinfer.ai/whl/nightly" as std.types.NonEmptyStr,
     })
 }

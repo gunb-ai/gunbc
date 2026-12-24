@@ -1,29 +1,7 @@
 module test.claim.rust_item_scan_witness
 
-import gunbc.rust_item_identity {
-  RustFunction,
-  RustImplMethod,
-  RustItemIdentity,
-  rust_item_identity_key
-}
-import gunbc.rust_item_scan {
-  AttributedToFileLevel,
-  AttributedToItem,
-  AttributedToUnnamedMacroBlock,
-  AttributionOutOfRange,
-  RustFileScanned,
-  RustFileScanRefused,
-  RustMacroRegion,
-  attribute_scanned_line,
-  rust_item_kind_keyword_mapping_is_total,
-  scan_item_keys,
-  scan_rust_source
-}
-import std.types { Bool, Int, List, String }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fixture_ordinary_source: String = "use std::fmt;\nuse std::io::Write;\n\npub struct Thing {\n    field: u32,\n}\n\n/// doc line\n#[derive(Debug)]\npub enum Mood {\n    Calm,\n    Loud,\n}\n\npub fn free_function(x: u32) -> u32 {\n    x + 1\n}\n\nimpl std::fmt::Display for Mood {\n    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {\n        write!(f, \"mood\")\n    }\n}\n\nmod inner_tests {\n    use super::*;\n\n    fn helper() -> bool {\n        true\n    }\n}\n"
 
@@ -55,14 +33,14 @@ data fixture_thread_local_non_static: String = "thread_local! {\n    fn not_a_st
 
 data fixture_thread_local_one_line: String = "thread_local!(static ONE: u32 = 1);\n"
 
-fn ordinary_scan_keys() -> List<String> {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_ordinary_source) {
-    RustFileScanned { repo_path: _, items: items, macro_regions: _, line_count: _ } => scan_item_keys(items: items)
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => []
+fn ordinary_scan_keys() -> std.types.List<String> {
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_ordinary_source) {
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: _, line_count: _ } => gunbc.rust_item_scan.scan_item_keys(items: items)
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => []
   }
 }
 
-fn key_present(keys: List<String>, key: String) -> Bool {
+fn key_present(keys: std.types.List<String>, key: String) -> Bool {
   any(xs: keys, predicate: fn(k) { k == key })
 }
 
@@ -84,61 +62,61 @@ test fn inline_module_members_are_qualified_not_bare() -> Bool {
 }
 
 test fn a_wrapped_use_list_and_derive_attribute_do_not_hide_the_following_item() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_wrapped_use_and_derive) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
-      let keys = scan_item_keys(items: items)
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_wrapped_use_and_derive) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
       key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::struct::Wrapped")
         && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::after_the_wrapping")
-        && match attribute_scanned_line(
+        && match gunbc.rust_item_scan.attribute_scanned_line(
           items: items,
           macro_regions: macro_regions,
           line_count: line_count,
           line: 5
         ) {
-          AttributedToItem { item_key: key } => key == "src/v1/stage0/src/probe.rs::struct::Wrapped"
-          AttributedToFileLevel => false
-          AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
-          AttributionOutOfRange { line: _, line_count: _ } => false
+          gunbc.rust_item_scan.AttributedToItem { item_key: key } => key == "src/v1/stage0/src/probe.rs::struct::Wrapped"
+          gunbc.rust_item_scan.AttributedToFileLevel => false
+          gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
+          gunbc.rust_item_scan.AttributionOutOfRange { line: _, line_count: _ } => false
         }
     }
   }
 }
 
 test fn a_macro_block_is_an_extent_with_no_item_and_its_lines_are_unattributed() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_macro_block) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
-      let keys = scan_item_keys(items: items)
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_macro_block) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
       key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::after_the_macro")
-        && length(xs: items) == 1
-        && length(xs: macro_regions) == 1
-        && match attribute_scanned_line(
+        && std.algebra.length(xs: items) == 1
+        && std.algebra.length(xs: macro_regions) == 1
+        && match gunbc.rust_item_scan.attribute_scanned_line(
           items: items,
           macro_regions: macro_regions,
           line_count: line_count,
           line: 4
         ) {
-          AttributedToUnnamedMacroBlock { macro_name: name, line: _ } => name == "macro_rules"
-          AttributedToFileLevel => false
-          AttributedToItem { item_key: _ } => false
-          AttributionOutOfRange { line: _, line_count: _ } => false
+          gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: name, line: _ } => name == "macro_rules"
+          gunbc.rust_item_scan.AttributedToFileLevel => false
+          gunbc.rust_item_scan.AttributedToItem { item_key: _ } => false
+          gunbc.rust_item_scan.AttributionOutOfRange { line: _, line_count: _ } => false
         }
     }
   }
 }
 
 test fn a_thread_local_static_is_an_item_of_the_enclosing_module_and_its_lines_attribute_to_it() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_thread_local_block) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
-      let keys = scan_item_keys(items: items)
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_thread_local_block) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
       key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::static::probe_inner.COUNTER")
         && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::static::probe_inner.BIG")
         && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::mod::probe_inner")
         && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::after_the_thread_local")
-        && length(xs: items) == 4
-        && length(xs: macro_regions) == 0
+        && std.algebra.length(xs: items) == 4
+        && std.algebra.length(xs: macro_regions) == 0
         && fixture_line_attributes_to(
           items: items,
           macro_regions: macro_regions,
@@ -158,41 +136,41 @@ test fn a_thread_local_static_is_an_item_of_the_enclosing_module_and_its_lines_a
 }
 
 test fn a_non_static_line_inside_thread_local_refuses() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_thread_local_non_static) {
-    RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 2
-    RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_thread_local_non_static) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 2
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
   }
 }
 
 test fn a_one_line_thread_local_refuses_rather_than_reading_file_level() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_thread_local_one_line) {
-    RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 1
-    RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_thread_local_one_line) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 1
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
   }
 }
 
 test fn an_unrecognized_structural_line_refuses() -> Bool {
-  match scan_rust_source(
+  match gunbc.rust_item_scan.scan_rust_source(
     repo_path: "src/v1/stage0/src/probe.rs",
     content: "use std::fmt;\n\n{\n    1\n}\n"
   ) {
-    RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 3
-    RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 3
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
   }
 }
 
 test fn a_body_opened_raw_string_is_skipped_whole_and_its_lines_attribute_to_the_owning_fn() -> Bool {
-  match scan_rust_source(
+  match gunbc.rust_item_scan.scan_rust_source(
     repo_path: "src/v1/stage0/src/probe.rs",
     content: fixture_raw_string_reaching_column_zero
   ) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
-      let keys = scan_item_keys(items: items)
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
       key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::fixture_text")
         && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::after_the_body_literal")
         && !key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::phantom_item")
-        && length(xs: items) == 2
+        && std.algebra.length(xs: items) == 2
         && fixture_line_attributes_to(
           items: items,
           macro_regions: macro_regions,
@@ -219,25 +197,25 @@ test fn a_body_opened_raw_string_is_skipped_whole_and_its_lines_attribute_to_the
 }
 
 fn fixture_line_attributes_to(
-  items: List<RustItemIdentity>,
-  macro_regions: List<RustMacroRegion>,
+  items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+  macro_regions: std.types.List<gunbc.rust_item_scan.RustMacroRegion>,
   line_count: Int,
   line: Int,
   key: String
 ) -> Bool {
-  match attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: line) {
-    AttributedToItem { item_key: k } => k == key
-    AttributedToFileLevel => false
-    AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
-    AttributionOutOfRange { line: _, line_count: _ } => false
+  match gunbc.rust_item_scan.attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: line) {
+    gunbc.rust_item_scan.AttributedToItem { item_key: k } => k == key
+    gunbc.rust_item_scan.AttributedToFileLevel => false
+    gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
+    gunbc.rust_item_scan.AttributionOutOfRange { line: _, line_count: _ } => false
   }
 }
 
 test fn a_continued_static_initializer_ends_at_its_semicolon_and_the_next_fn_is_an_item() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_continued_initializer) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
-      length(xs: items) == 2
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_continued_initializer) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
+      std.algebra.length(xs: items) == 2
         && fixture_line_attributes_to(
           items: items,
           macro_regions: macro_regions,
@@ -256,11 +234,11 @@ test fn a_continued_static_initializer_ends_at_its_semicolon_and_the_next_fn_is_
 }
 
 test fn a_string_continued_with_a_backslash_is_text_and_the_const_ends_at_its_semicolon() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_continued_string_literal) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
-      let keys = scan_item_keys(items: items)
-      length(xs: items) == 2
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_continued_string_literal) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
+      std.algebra.length(xs: items) == 2
         && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::after_the_string")
         && !key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::tail")
         && fixture_line_attributes_to(
@@ -275,10 +253,10 @@ test fn a_string_continued_with_a_backslash_is_text_and_the_const_ends_at_its_se
 }
 
 test fn a_trailing_comment_does_not_hold_a_declaration_open() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_trailing_comment_after_a_declaration) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
-      length(xs: items) == 3
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_trailing_comment_after_a_declaration) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
+      std.algebra.length(xs: items) == 3
         && fixture_line_attributes_to(
           items: items,
           macro_regions: macro_regions,
@@ -290,37 +268,37 @@ test fn a_trailing_comment_does_not_hold_a_declaration_open() -> Bool {
 }
 
 test fn an_item_header_at_the_open_items_own_indent_refuses_rather_than_being_swallowed() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_header_swallowed_by_an_open_item) {
-    RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 3
-    RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_header_swallowed_by_an_open_item) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 3
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
   }
 }
 
 test fn an_ordinary_string_reaching_column_zero_still_refuses() -> Bool {
-  match scan_rust_source(
+  match gunbc.rust_item_scan.scan_rust_source(
     repo_path: "src/v1/stage0/src/probe.rs",
     content: fixture_ordinary_string_reaching_column_zero
   ) {
-    RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 3
-    RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 3
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
   }
 }
 
 test fn an_extern_block_still_refuses() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_extern_block) {
-    RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 1
-    RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_extern_block) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: _ } => line == 1
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
   }
 }
 
 test fn a_header_opened_raw_string_is_skipped_whole_and_mints_no_item() -> Bool {
-  match scan_rust_source(
+  match gunbc.rust_item_scan.scan_rust_source(
     repo_path: "src/v1/stage0/src/probe.rs",
     content: fixture_header_opened_raw_string
   ) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: _, line_count: _ } => {
-      let keys = scan_item_keys(items: items)
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: _, line_count: _ } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
       key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::const::FIXTURE_SRC")
         && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::after_the_literal")
         && !key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::phantom_item")
@@ -329,10 +307,10 @@ test fn a_header_opened_raw_string_is_skipped_whole_and_mints_no_item() -> Bool 
 }
 
 test fn const_item_and_const_fn_are_distinguished() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_const_and_const_fn) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: _, line_count: _ } => {
-      let keys = scan_item_keys(items: items)
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_const_and_const_fn) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: _, line_count: _ } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
       key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::const::LIMIT")
         && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::doubled")
     }
@@ -340,45 +318,45 @@ test fn const_item_and_const_fn_are_distinguished() -> Bool {
 }
 
 test fn attribution_reports_the_innermost_item() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_ordinary_source) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
-      match attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: 20) {
-        AttributedToItem { item_key: key } =>
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_ordinary_source) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
+      match gunbc.rust_item_scan.attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: 20) {
+        gunbc.rust_item_scan.AttributedToItem { item_key: key } =>
           key == "src/v1/stage0/src/probe.rs::impl_method::std::fmt::Display for Mood::fmt"
-        AttributedToFileLevel => false
-        AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
-        AttributionOutOfRange { line: _, line_count: _ } => false
+        gunbc.rust_item_scan.AttributedToFileLevel => false
+        gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
+        gunbc.rust_item_scan.AttributionOutOfRange { line: _, line_count: _ } => false
       }
   }
 }
 
 test fn a_use_line_attributes_to_file_level_and_not_to_an_item() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_ordinary_source) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
-      match attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: 1) {
-        AttributedToFileLevel => true
-        AttributedToItem { item_key: _ } => false
-        AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
-        AttributionOutOfRange { line: _, line_count: _ } => false
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_ordinary_source) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
+      match gunbc.rust_item_scan.attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: 1) {
+        gunbc.rust_item_scan.AttributedToFileLevel => true
+        gunbc.rust_item_scan.AttributedToItem { item_key: _ } => false
+        gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
+        gunbc.rust_item_scan.AttributionOutOfRange { line: _, line_count: _ } => false
       }
   }
 }
 
 test fn a_line_beyond_the_file_is_out_of_range_and_not_file_level() -> Bool {
-  match scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_const_and_const_fn) {
-    RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
-      match attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: line_count + 50) {
-        AttributionOutOfRange { line: _, line_count: _ } => true
-        AttributedToFileLevel => false
-        AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
-        AttributedToItem { item_key: _ } => false
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_const_and_const_fn) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } =>
+      match gunbc.rust_item_scan.attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: line_count + 50) {
+        gunbc.rust_item_scan.AttributionOutOfRange { line: _, line_count: _ } => true
+        gunbc.rust_item_scan.AttributedToFileLevel => false
+        gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: _, line: _ } => false
+        gunbc.rust_item_scan.AttributedToItem { item_key: _ } => false
       }
   }
 }
 
 test fn every_grammar_authority_item_keyword_has_a_named_kind() -> Bool {
-  rust_item_kind_keyword_mapping_is_total()
+  gunbc.rust_item_scan.rust_item_kind_keyword_mapping_is_total()
 }

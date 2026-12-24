@@ -1,72 +1,58 @@
 module test.claim.job_admission_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.roster_frontier { FrontierRow }
-import std.measure { MoneyAmountMicro, money_amount_micro, money_amount_micro_count }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.fabric.identity { FabricIdentity, WorkKey, fabric_identity_eq }
-import product.fabric.job_admission {
-  classification_receipt_issuer_frontier, job_admission_billing_frontier, job_admission_runner_frontier,
-  job_admission_mutation_harness_frontier,
-  JobAdmission, JobClassification, JobClassificationReceipt, JobAdmitted, JobHeld, JobRefused,
-  DeclaredNonEphi, DeclaredEphi, ClassificationUnresolved,
-  EphiHandlingAuthorityHasNoProducer, ClassificationReceiptMissing,
-  ClassificationReceiptSubjectMismatch, classify_job, admit_job,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data subject: FabricIdentity<NonEmptyStr, WorkKey> = FabricIdentity {
+data subject: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey> = product.fabric.identity.FabricIdentity {
   principal: "pilot-customer",
-  key: "job-a" as WorkKey,
+  key: "job-a" as product.fabric.identity.WorkKey,
 }
 
-fn receipt() -> JobClassificationReceipt<NonEmptyStr>? {
-  match classify_job(subject: subject, classification: DeclaredNonEphi) {
-    JobAdmitted { receipt: r } => Present { value: r }
-    _ => Absent
+fn receipt() -> product.fabric.job_admission.JobClassificationReceipt<std.types.NonEmptyStr>? {
+  match product.fabric.job_admission.classify_job(subject: subject, classification: product.fabric.job_admission.DeclaredNonEphi) {
+    product.fabric.job_admission.JobAdmitted { receipt: r } => std.optional.Present { value: r }
+    _ => std.optional.Absent
   }
 }
 
 test fn declared_ephi_refuses_for_absent_handling_authority() -> Bool {
-  match admit_job(subject: subject, classification: DeclaredEphi, receipt: receipt()) {
-    JobRefused { subject: s, reason: EphiHandlingAuthorityHasNoProducer } => fabric_identity_eq(left: s, right: subject)
+  match product.fabric.job_admission.admit_job(subject: subject, classification: product.fabric.job_admission.DeclaredEphi, receipt: receipt()) {
+    product.fabric.job_admission.JobRefused { subject: s, reason: product.fabric.job_admission.EphiHandlingAuthorityHasNoProducer } => product.fabric.identity.fabric_identity_eq(left: s, right: subject)
     _ => false
   }
 }
 
 test fn unresolved_classification_holds_with_a_receipt() -> Bool {
-  match admit_job(subject: subject, classification: ClassificationUnresolved, receipt: receipt()) {
-    JobHeld { subject: s } => fabric_identity_eq(left: s, right: subject)
+  match product.fabric.job_admission.admit_job(subject: subject, classification: product.fabric.job_admission.ClassificationUnresolved, receipt: receipt()) {
+    product.fabric.job_admission.JobHeld { subject: s } => product.fabric.identity.fabric_identity_eq(left: s, right: subject)
     _ => false
   }
 }
 
 test fn ordinary_job_without_receipt_refuses_for_missing_receipt() -> Bool {
-  match admit_job(subject: subject, classification: DeclaredNonEphi, receipt: Absent) {
-    JobRefused { subject: s, reason: ClassificationReceiptMissing } => fabric_identity_eq(left: s, right: subject)
+  match product.fabric.job_admission.admit_job(subject: subject, classification: product.fabric.job_admission.DeclaredNonEphi, receipt: std.optional.Absent) {
+    product.fabric.job_admission.JobRefused { subject: s, reason: product.fabric.job_admission.ClassificationReceiptMissing } => product.fabric.identity.fabric_identity_eq(left: s, right: subject)
     _ => false
   }
 }
 
 test fn ordinary_job_with_its_receipt_is_admitted() -> Bool {
-  match admit_job(subject: subject, classification: DeclaredNonEphi, receipt: receipt()) {
-    JobAdmitted { receipt: r } => fabric_identity_eq(left: r.subject, right: subject)
+  match product.fabric.job_admission.admit_job(subject: subject, classification: product.fabric.job_admission.DeclaredNonEphi, receipt: receipt()) {
+    product.fabric.job_admission.JobAdmitted { receipt: r } => product.fabric.identity.fabric_identity_eq(left: r.subject, right: subject)
     _ => false
   }
 }
 
 test fn unresolved_without_receipt_still_holds() -> Bool {
-  match admit_job(subject: subject, classification: ClassificationUnresolved, receipt: Absent) {
-    JobHeld { subject: s } => fabric_identity_eq(left: s, right: subject)
+  match product.fabric.job_admission.admit_job(subject: subject, classification: product.fabric.job_admission.ClassificationUnresolved, receipt: std.optional.Absent) {
+    product.fabric.job_admission.JobHeld { subject: s } => product.fabric.identity.fabric_identity_eq(left: s, right: subject)
     _ => false
   }
 }
 
 test fn receipt_cannot_cross_customer_boundary() -> Bool {
-  match admit_job(subject: FabricIdentity { principal: "other-customer", key: subject.key }, classification: DeclaredNonEphi, receipt: receipt()) {
-    JobRefused { subject: _, reason: ClassificationReceiptSubjectMismatch } => true
+  match product.fabric.job_admission.admit_job(subject: (product.fabric.identity.FabricIdentity { principal: "other-customer", key: subject.key }), classification: product.fabric.job_admission.DeclaredNonEphi, receipt: receipt()) {
+    product.fabric.job_admission.JobRefused { subject: _, reason: product.fabric.job_admission.ClassificationReceiptSubjectMismatch } => true
     _ => false
   }
 }
@@ -76,43 +62,43 @@ type FixturePromotionalCredit
   | FullFixtureCredit
 
 type InvoiceFixture {
-  gross_charge: MoneyAmountMicro
+  gross_charge: std.measure.MoneyAmountMicro
   promotional_credit: FixturePromotionalCredit
 }
 
-fn applied_credit(invoice: InvoiceFixture) -> MoneyAmountMicro {
+fn applied_credit(invoice: InvoiceFixture) -> std.measure.MoneyAmountMicro {
   match invoice.promotional_credit {
-    NoFixtureCredit => money_amount_micro(count: 0)
+    NoFixtureCredit => std.measure.money_amount_micro(count: 0)
     FullFixtureCredit => invoice.gross_charge
   }
 }
 
-fn net_due(invoice: InvoiceFixture) -> MoneyAmountMicro {
+fn net_due(invoice: InvoiceFixture) -> std.measure.MoneyAmountMicro {
   match invoice.promotional_credit {
     NoFixtureCredit => invoice.gross_charge
-    FullFixtureCredit => money_amount_micro(count: 0)
+    FullFixtureCredit => std.measure.money_amount_micro(count: 0)
   }
 }
 
 type InvoiceAdmissionFixture {
   invoice: InvoiceFixture
-  admission: JobAdmission<NonEmptyStr>
+  admission: product.fabric.job_admission.JobAdmission<std.types.NonEmptyStr>
 }
 
-fn submit_invoice_fixture(invoice: InvoiceFixture, classification: JobClassification, admission_receipt: JobClassificationReceipt<NonEmptyStr>?) -> InvoiceAdmissionFixture {
+fn submit_invoice_fixture(invoice: InvoiceFixture, classification: product.fabric.job_admission.JobClassification, admission_receipt: product.fabric.job_admission.JobClassificationReceipt<std.types.NonEmptyStr>?) -> InvoiceAdmissionFixture {
   InvoiceAdmissionFixture {
     invoice: invoice,
-    admission: admit_job(subject: subject, classification: classification, receipt: admission_receipt),
+    admission: product.fabric.job_admission.admit_job(subject: subject, classification: classification, receipt: admission_receipt),
   }
 }
 
 test fn zero_dollar_net_invoice_cannot_admit_a_job_with_another_jobs_receipt() -> Bool {
-  let invoice = InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }
-  let other_job = FabricIdentity { principal: subject.principal, key: "job-b" as WorkKey }
-  match classify_job(subject: other_job, classification: DeclaredNonEphi) {
-    JobAdmitted { receipt: r } => match submit_invoice_fixture(invoice: invoice, classification: DeclaredNonEphi, admission_receipt: Present { value: r }).admission {
-      JobRefused { subject: s, reason: ClassificationReceiptSubjectMismatch } =>
-        money_amount_micro_count(m: invoice.gross_charge) > 0 && net_due(invoice: invoice) == money_amount_micro(count: 0) && fabric_identity_eq(left: s, right: subject)
+  let invoice = InvoiceFixture { gross_charge: std.measure.money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }
+  let other_job = product.fabric.identity.FabricIdentity { principal: subject.principal, key: "job-b" as product.fabric.identity.WorkKey }
+  match product.fabric.job_admission.classify_job(subject: other_job, classification: product.fabric.job_admission.DeclaredNonEphi) {
+    product.fabric.job_admission.JobAdmitted { receipt: r } => match submit_invoice_fixture(invoice: invoice, classification: product.fabric.job_admission.DeclaredNonEphi, admission_receipt: (std.optional.Present { value: r })).admission {
+      product.fabric.job_admission.JobRefused { subject: s, reason: product.fabric.job_admission.ClassificationReceiptSubjectMismatch } =>
+        std.measure.money_amount_micro_count(m: invoice.gross_charge) > 0 && net_due(invoice: invoice) == std.measure.money_amount_micro(count: 0) && product.fabric.identity.fabric_identity_eq(left: s, right: subject)
       _ => false
     }
     _ => false
@@ -120,37 +106,37 @@ test fn zero_dollar_net_invoice_cannot_admit_a_job_with_another_jobs_receipt() -
 }
 
 test fn zero_dollar_invoice_keeps_an_admitted_customer_admitted() -> Bool {
-  let invoice = InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }
-  match submit_invoice_fixture(invoice: invoice, classification: DeclaredNonEphi, admission_receipt: receipt()).admission {
-    JobAdmitted { receipt: r } => net_due(invoice: invoice) == money_amount_micro(count: 0) && fabric_identity_eq(left: r.subject, right: subject)
+  let invoice = InvoiceFixture { gross_charge: std.measure.money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }
+  match submit_invoice_fixture(invoice: invoice, classification: product.fabric.job_admission.DeclaredNonEphi, admission_receipt: receipt()).admission {
+    product.fabric.job_admission.JobAdmitted { receipt: r } => net_due(invoice: invoice) == std.measure.money_amount_micro(count: 0) && product.fabric.identity.fabric_identity_eq(left: r.subject, right: subject)
     _ => false
   }
 }
 
 test fn zero_dollar_invoice_does_not_resolve_classification() -> Bool {
-  match submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }, classification: ClassificationUnresolved, admission_receipt: receipt()).admission {
-    JobHeld { subject: s } => fabric_identity_eq(left: s, right: subject)
+  match submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: std.measure.money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }, classification: product.fabric.job_admission.ClassificationUnresolved, admission_receipt: receipt()).admission {
+    product.fabric.job_admission.JobHeld { subject: s } => product.fabric.identity.fabric_identity_eq(left: s, right: subject)
     _ => false
   }
 }
 
 test fn paid_invoice_does_not_supply_an_admission_receipt() -> Bool {
-  match submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: NoFixtureCredit }, classification: DeclaredNonEphi, admission_receipt: Absent).admission {
-    JobRefused { subject: _, reason: ClassificationReceiptMissing } => true
+  match submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: std.measure.money_amount_micro(count: 12000000), promotional_credit: NoFixtureCredit }, classification: product.fabric.job_admission.DeclaredNonEphi, admission_receipt: std.optional.Absent).admission {
+    product.fabric.job_admission.JobRefused { subject: _, reason: product.fabric.job_admission.ClassificationReceiptMissing } => true
     _ => false
   }
 }
 
-fn credit_preserves_admission(classification: JobClassification, admission_receipt: JobClassificationReceipt<NonEmptyStr>?) -> Bool {
-  let paid = submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: NoFixtureCredit }, classification: classification, admission_receipt: admission_receipt)
-  let credited = submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }, classification: classification, admission_receipt: admission_receipt)
-  applied_credit(invoice: paid.invoice) == money_amount_micro(count: 0) && applied_credit(invoice: credited.invoice) == credited.invoice.gross_charge &&
-  net_due(invoice: paid.invoice) == money_amount_micro(count: 12000000) && net_due(invoice: credited.invoice) == money_amount_micro(count: 0) && paid.admission == credited.admission
+fn credit_preserves_admission(classification: product.fabric.job_admission.JobClassification, admission_receipt: product.fabric.job_admission.JobClassificationReceipt<std.types.NonEmptyStr>?) -> Bool {
+  let paid = submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: std.measure.money_amount_micro(count: 12000000), promotional_credit: NoFixtureCredit }, classification: classification, admission_receipt: admission_receipt)
+  let credited = submit_invoice_fixture(invoice: InvoiceFixture { gross_charge: std.measure.money_amount_micro(count: 12000000), promotional_credit: FullFixtureCredit }, classification: classification, admission_receipt: admission_receipt)
+  applied_credit(invoice: paid.invoice) == std.measure.money_amount_micro(count: 0) && applied_credit(invoice: credited.invoice) == credited.invoice.gross_charge &&
+  net_due(invoice: paid.invoice) == std.measure.money_amount_micro(count: 12000000) && net_due(invoice: credited.invoice) == std.measure.money_amount_micro(count: 0) && paid.admission == credited.admission
 }
 
 test fn promotional_credit_preserves_every_admission_disposition() -> Bool {
-  credit_preserves_admission(classification: DeclaredNonEphi, admission_receipt: receipt()) &&
-  credit_preserves_admission(classification: DeclaredEphi, admission_receipt: receipt()) &&
-  credit_preserves_admission(classification: ClassificationUnresolved, admission_receipt: receipt()) &&
-  credit_preserves_admission(classification: DeclaredNonEphi, admission_receipt: Absent)
+  credit_preserves_admission(classification: product.fabric.job_admission.DeclaredNonEphi, admission_receipt: receipt()) &&
+  credit_preserves_admission(classification: product.fabric.job_admission.DeclaredEphi, admission_receipt: receipt()) &&
+  credit_preserves_admission(classification: product.fabric.job_admission.ClassificationUnresolved, admission_receipt: receipt()) &&
+  credit_preserves_admission(classification: product.fabric.job_admission.DeclaredNonEphi, admission_receipt: std.optional.Absent)
 }

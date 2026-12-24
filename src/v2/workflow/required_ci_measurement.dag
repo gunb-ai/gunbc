@@ -1,8 +1,5 @@
 module v2.workflow.required_ci_measurement
 
-import std.types { String, List, Bool }
-import std.algebra { is_empty }
-import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_int, json_string }
 
 type RequiredCiBlocker {
   phase: String
@@ -11,12 +8,12 @@ type RequiredCiBlocker {
 }
 
 type RequiredCiMeasurement
-  = MeasurementCompleted { blockers: List<RequiredCiBlocker> }
+  = MeasurementCompleted { blockers: std.types.List<RequiredCiBlocker> }
   | MeasurementUnreached { cause: String }
 
 fn fold_required_ci_measurement<T>(
   measurement: RequiredCiMeasurement,
-  completed: fn(List<RequiredCiBlocker>) -> T,
+  completed: fn(std.types.List<RequiredCiBlocker>) -> T,
   unreached: fn(String) -> T
 ) -> T {
   match measurement {
@@ -28,17 +25,17 @@ fn fold_required_ci_measurement<T>(
 fn required_ci_measurement_admitted(measurement: RequiredCiMeasurement) -> Bool {
   fold_required_ci_measurement(
     measurement: measurement,
-    completed: fn(blockers) { is_empty(xs: blockers) },
+    completed: fn(blockers) { std.algebra.is_empty(xs: blockers) },
     unreached: fn(_) { false }
   )
 }
 
 fn required_ci_measurement_unreached_json(cause: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "version", value: json_int(n: 1)),
-    json_kv(key: "receipt", value: json_object(members: [
-      json_kv(key: "standing", value: json_string(s: "measurement_unreached")),
-      json_kv(key: "cause", value: json_string(s: cause))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "version", value: extdeps.languages.json.emit.json_int(n: 1)),
+    extdeps.languages.json.emit.json_kv(key: "receipt", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: "measurement_unreached")),
+      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause))
     ]))
   ]))
 }

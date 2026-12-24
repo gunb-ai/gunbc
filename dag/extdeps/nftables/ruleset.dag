@@ -1,17 +1,10 @@
 module extdeps.nftables.ruleset
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.types { String, NonEmptyStr, List, Port, FilePath }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_sbin_dir, apt_installed_bin_path, package_nftables }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "wiki.nftables.org/wiki-nftables/index.php/Main_Page",
   }
 }
@@ -104,13 +97,13 @@ fn nft_transport_wire(t: NftTransport) -> String {
 }
 
 type NftMatch
-  = NftInputInterface { device: NonEmptyStr }
-  | NftOutputInterface { device: NonEmptyStr }
-  | NftInputInterfaceWildcard { prefix: NonEmptyStr }
-  | NftOutputInterfaceWildcard { prefix: NonEmptyStr }
-  | NftSourceAddressPrefix { cidr: NonEmptyStr }
-  | NftDestinationAddressPrefix { cidr: NonEmptyStr }
-  | NftTransportDestinationPort { transport: NftTransport, port: Port }
+  = NftInputInterface { device: std.types.NonEmptyStr }
+  | NftOutputInterface { device: std.types.NonEmptyStr }
+  | NftInputInterfaceWildcard { prefix: std.types.NonEmptyStr }
+  | NftOutputInterfaceWildcard { prefix: std.types.NonEmptyStr }
+  | NftSourceAddressPrefix { cidr: std.types.NonEmptyStr }
+  | NftDestinationAddressPrefix { cidr: std.types.NonEmptyStr }
+  | NftTransportDestinationPort { transport: NftTransport, port: std.types.Port }
   | NftNetworkProtocolIpv6
   | NftConnectionTrackingEstablished
 
@@ -130,7 +123,7 @@ fn nft_match_wire(m: NftMatch) -> String {
 }
 
 type NftRule {
-  matches: List<NftMatch>
+  matches: std.types.List<NftMatch>
   verdict: NftVerdict
 }
 
@@ -143,18 +136,18 @@ fn nft_rule_wire(r: NftRule) -> String {
 }
 
 type NftChain {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   chain_type: NftChainType
   hook: NftHook
   priority: NftChainPriority
   policy: NftPolicy
-  rules: List<NftRule>
+  rules: std.types.List<NftRule>
 }
 
 type NftTable {
   family: NftFamily
-  name: NonEmptyStr
-  chains: List<NftChain>
+  name: std.types.NonEmptyStr
+  chains: std.types.List<NftChain>
 }
 
 fn nft_table_wire(t: NftTable) -> String {
@@ -178,31 +171,31 @@ fn nft_chain_wire(family: NftFamily, c: NftChain) -> String {
   ], "")
 }
 
-fn nft_program() -> ProgramIdentity = cataloged_program(invocation: "nft")
+fn nft_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "nft")
 
-fn nft_list_table_arguments_wire(family_wire: NonEmptyStr, name: NonEmptyStr) -> List<NonEmptyStr> {
-  ["list" as NonEmptyStr, "table" as NonEmptyStr, family_wire, name]
+fn nft_list_table_arguments_wire(family_wire: std.types.NonEmptyStr, name: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr> {
+  ["list" as std.types.NonEmptyStr, "table" as std.types.NonEmptyStr, family_wire, name]
 }
 
-fn nft_list_table_arguments(family: NftFamily, name: NonEmptyStr) -> List<NonEmptyStr> {
-  nft_list_table_arguments_wire(family_wire: nft_family_wire(f: family) as NonEmptyStr, name: name)
+fn nft_list_table_arguments(family: NftFamily, name: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr> {
+  nft_list_table_arguments_wire(family_wire: nft_family_wire(f: family) as std.types.NonEmptyStr, name: name)
 }
 
-fn nft_list_table_command(family: NftFamily, name: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: nft_program(), arguments: map(nft_list_table_arguments(family: family, name: name), a => a as String))
+fn nft_list_table_command(family: NftFamily, name: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: nft_program(), arguments: map(nft_list_table_arguments(family: family, name: name), a => a as String))
 }
 
-data nft_list_ruleset_arguments: List<NonEmptyStr> = ["list", "ruleset"]
+data nft_list_ruleset_arguments: std.types.List<std.types.NonEmptyStr> = ["list", "ruleset"]
 
 
-data nft_bin_dir: FilePath = apt_sbin_dir
+data nft_bin_dir: std.types.FilePath = extdeps.package_managers.apt.apt_sbin_dir
 
-fn nft_installed_path() -> FilePath {
-  apt_installed_bin_path(bin_dir: nft_bin_dir, binary: nft_program().invocation)
+fn nft_installed_path() -> std.types.FilePath {
+  extdeps.package_managers.apt.apt_installed_bin_path(bin_dir: nft_bin_dir, binary: nft_program().invocation)
 }
 
-data nft_cli_tool: CliTool = CliTool {
+data nft_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: nft_program(),
   min_version: none,
-  installable_via: [SourceApt { package: package_nftables, bin_dir: nft_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_nftables, bin_dir: nft_bin_dir }],
 }

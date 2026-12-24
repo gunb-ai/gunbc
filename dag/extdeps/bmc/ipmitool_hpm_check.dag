@@ -1,26 +1,19 @@
 module extdeps.bmc.ipmitool_hpm_check
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import extdeps.numeric.base16 { base16_is_digit_code_point }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmitool_hpm_check",
       decl_name: "hpm_check_table_of",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -28,12 +21,12 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type HpmVersionCell
-  = HpmVersionHeld { rendering: NonEmptyStr }
+  = HpmVersionHeld { rendering: std.types.NonEmptyStr }
   | HpmVersionAbsent
 
 type HpmComponentRow {
   id: Int
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   cold_reset_required: Bool
   active: HpmVersionCell
   backup: HpmVersionCell
@@ -41,11 +34,11 @@ type HpmComponentRow {
 }
 
 type HpmCheckTable
-  = HpmCheckRead { rows: List<HpmComponentRow> }
-  | HpmCheckUpgradeVariant { header: NonEmptyStr }
-  | HpmCheckUnreadable { detail: NonEmptyStr }
+  = HpmCheckRead { rows: std.types.List<HpmComponentRow> }
+  | HpmCheckUpgradeVariant { header: std.types.NonEmptyStr }
+  | HpmCheckUnreadable { detail: std.types.NonEmptyStr }
 
-data hpm_version_absent_rendering: NonEmptyStr = "---.-- --------"
+data hpm_version_absent_rendering: std.types.NonEmptyStr = "---.-- --------"
 
 fn hpm_digit(c: String) -> Bool {
   c >= "0" && c <= "9"
@@ -56,7 +49,7 @@ fn hpm_digits_from(t: String, i: Int) -> Bool {
 }
 
 fn hpm_hex_from(t: String, i: Int) -> Bool {
-  if i >= string_length(s: t) { true } else { base16_is_digit_code_point(cp: code_point(char_at(s: t, pos: i))) && hpm_hex_from(t: t, i: i + 1) }
+  if i >= string_length(s: t) { true } else { extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: t, pos: i))) && hpm_hex_from(t: t, i: i + 1) }
 }
 
 fn hpm_decimal(t: String) -> Bool {
@@ -68,14 +61,14 @@ fn hpm_hex8(t: String) -> Bool {
 }
 
 fn hpm_version_cell(raw: String) -> HpmVersionCell? {
-  let t = trim(s: raw)
+  let t = std.algebra.trim(s: raw)
   if t == (hpm_version_absent_rendering as String) {
-    Present { value: HpmVersionAbsent }
+    std.optional.Present { value: HpmVersionAbsent }
   } else {
-    let parts: List<String> = filter(split(s: t, delimiter: " "), x => x != "")
-    let revision: List<String> = split(s: text_at(xs: parts, i: 0), delimiter: ".")
+    let parts: std.types.List<String> = filter(split(s: t, delimiter: " "), x => x != "")
+    let revision: std.types.List<String> = split(s: text_at(xs: parts, i: 0), delimiter: ".")
     if count(parts) == 2 && count(revision) == 2 && hpm_decimal(t: text_at(xs: revision, i: 0)) && hpm_decimal(t: text_at(xs: revision, i: 1)) && hpm_hex8(t: text_at(xs: parts, i: 1)) {
-      Present { value: HpmVersionHeld { rendering: t as NonEmptyStr } }
+      std.optional.Present { value: HpmVersionHeld { rendering: t as std.types.NonEmptyStr } }
     } else {
       none
     }
@@ -83,28 +76,28 @@ fn hpm_version_cell(raw: String) -> HpmVersionCell? {
 }
 
 fn hpm_component_row(line: String) -> HpmComponentRow? {
-  let cells: List<String> = split(s: line, delimiter: "|")
+  let cells: std.types.List<String> = split(s: line, delimiter: "|")
   if count(cells) != 7 {
     none
   } else {
-    let id_cell = trim(s: text_at(xs: cells, i: 1))
+    let id_cell = std.algebra.trim(s: text_at(xs: cells, i: 1))
     let cold = starts_with(s: id_cell, prefix: "*")
-    let id_text = if cold { trim(s: substring(s: id_cell, start: 1, end: string_length(s: id_cell))) } else { id_cell }
-    let name = trim(s: text_at(xs: cells, i: 2))
+    let id_text = if cold { std.algebra.trim(s: substring(s: id_cell, start: 1, end: string_length(s: id_cell))) } else { id_cell }
+    let name = std.algebra.trim(s: text_at(xs: cells, i: 2))
     match if hpm_decimal(t: id_text) { parse_int(s: id_text) } else { none } {
-      Absent => none
-      Present { value: id } =>
+      std.optional.Absent => none
+      std.optional.Present { value: id } =>
         if name == "" { none } else {
           match hpm_version_cell(raw: text_at(xs: cells, i: 3)) {
-            Absent => none
-            Present { value: active } =>
+            std.optional.Absent => none
+            std.optional.Present { value: active } =>
               match hpm_version_cell(raw: text_at(xs: cells, i: 4)) {
-                Absent => none
-                Present { value: backup } =>
+                std.optional.Absent => none
+                std.optional.Present { value: backup } =>
                   match hpm_version_cell(raw: text_at(xs: cells, i: 5)) {
-                    Absent => none
-                    Present { value: deferred } =>
-                      Present { value: HpmComponentRow { id: id, name: name as NonEmptyStr, cold_reset_required: cold, active: active, backup: backup, deferred: deferred } }
+                    std.optional.Absent => none
+                    std.optional.Present { value: deferred } =>
+                      std.optional.Present { value: HpmComponentRow { id: id, name: name as std.types.NonEmptyStr, cold_reset_required: cold, active: active, backup: backup, deferred: deferred } }
                   }
               }
           }
@@ -113,55 +106,55 @@ fn hpm_component_row(line: String) -> HpmComponentRow? {
   }
 }
 
-fn text_at(xs: List<String>, i: Int) -> String {
+fn text_at(xs: std.types.List<String>, i: Int) -> String {
   match xs.skip(n: i).first() {
-    Present { value: x } => x
-    Absent => ""
+    std.optional.Present { value: x } => x
+    std.optional.Absent => ""
   }
 }
 
 fn hpm_header_line(line: String) -> Bool {
-  starts_with(s: trim(s: line), prefix: "|") && string_contains(s: line, pattern: "Active")
+  starts_with(s: std.algebra.trim(s: line), prefix: "|") && string_contains(s: line, pattern: "Active")
 }
 
 fn hpm_data_line(line: String) -> Bool {
-  let t = trim(s: line)
+  let t = std.algebra.trim(s: line)
   starts_with(s: t, prefix: "|") && !string_contains(s: t, pattern: "Name") && !string_contains(s: t, pattern: "Active") && !string_contains(s: t, pattern: "File")
 }
 
 type RowAcc {
-  rows: List<HpmComponentRow>
+  rows: std.types.List<HpmComponentRow>
   bad: String?
 }
 
 fn hpm_check_table_of(stdout: String) -> HpmCheckTable {
-  let lines: List<String> = split(s: stdout, delimiter: "\n")
-  let headers: List<String> = filter(lines, l => hpm_header_line(line: l))
+  let lines: std.types.List<String> = split(s: stdout, delimiter: "\n")
+  let headers: std.types.List<String> = filter(lines, l => hpm_header_line(line: l))
   match headers.first() {
-    Absent => HpmCheckUnreadable { detail: "no component table header (a row naming Active) was printed" }
-    Present { value: h } =>
-      if string_contains(s: h, pattern: "File") || any(lines, l => starts_with(s: trim(s: l), prefix: "|") && string_contains(s: l, pattern: "File")) {
-        HpmCheckUpgradeVariant { header: trim(s: h) as NonEmptyStr }
+    std.optional.Absent => HpmCheckUnreadable { detail: "no component table header (a row naming Active) was printed" }
+    std.optional.Present { value: h } =>
+      if string_contains(s: h, pattern: "File") || any(lines, l => starts_with(s: std.algebra.trim(s: l), prefix: "|") && string_contains(s: l, pattern: "File")) {
+        HpmCheckUpgradeVariant { header: std.algebra.trim(s: h) as std.types.NonEmptyStr }
       } else if !string_contains(s: h, pattern: "Backup") || !string_contains(s: h, pattern: "Deferred") {
-        HpmCheckUnreadable { detail: concat("the component table header does not name Active, Backup and Deferred: ", trim(s: h)) as NonEmptyStr }
+        HpmCheckUnreadable { detail: concat("the component table header does not name Active, Backup and Deferred: ", std.algebra.trim(s: h)) as std.types.NonEmptyStr }
       } else {
-        let none_yet: List<HpmComponentRow> = []
+        let none_yet: std.types.List<HpmComponentRow> = []
         let acc = fold(filter(lines, l => hpm_data_line(line: l)), init: RowAcc { rows: none_yet, bad: none }, f: (a, l) => match a.bad {
-          Present { value: _ } => a
-          Absent => match hpm_component_row(line: l) {
-            Present { value: r } => RowAcc { rows: concat(a.rows, [r]), bad: none }
-            Absent => RowAcc { rows: a.rows, bad: Present { value: trim(s: l) } }
+          std.optional.Present { value: _ } => a
+          std.optional.Absent => match hpm_component_row(line: l) {
+            std.optional.Present { value: r } => RowAcc { rows: concat(a.rows, [r]), bad: none }
+            std.optional.Absent => RowAcc { rows: a.rows, bad: std.optional.Present { value: std.algebra.trim(s: l) } }
           }
         })
         match acc.bad {
-          Present { value: l } => HpmCheckUnreadable { detail: concat("a component row is not |ID|Name|Active|Backup|Deferred|: ", l) as NonEmptyStr }
-          Absent =>
+          std.optional.Present { value: l } => HpmCheckUnreadable { detail: concat("a component row is not |ID|Name|Active|Backup|Deferred|: ", l) as std.types.NonEmptyStr }
+          std.optional.Absent =>
             if count(acc.rows) == 0 {
               HpmCheckUnreadable { detail: "the component table has no rows" }
             } else {
               match hpm_duplicate(rows: acc.rows) {
-                Present { value: d } => HpmCheckUnreadable { detail: d }
-                Absent => HpmCheckRead { rows: acc.rows }
+                std.optional.Present { value: d } => HpmCheckUnreadable { detail: d }
+                std.optional.Absent => HpmCheckRead { rows: acc.rows }
               }
             }
         }
@@ -178,25 +171,25 @@ fn hpm_version_cell_text(c: HpmVersionCell) -> String {
 
 type HpmComponentSelection
   = HpmComponentSelected { row: HpmComponentRow }
-  | HpmComponentNotListed { name: NonEmptyStr, listed: List<NonEmptyStr> }
-  | HpmComponentListedTwice { name: NonEmptyStr, ids: List<Int> }
+  | HpmComponentNotListed { name: std.types.NonEmptyStr, listed: std.types.List<std.types.NonEmptyStr> }
+  | HpmComponentListedTwice { name: std.types.NonEmptyStr, ids: std.types.List<Int> }
 
-fn hpm_component_named(rows: List<HpmComponentRow>, name: NonEmptyStr) -> HpmComponentSelection {
+fn hpm_component_named(rows: std.types.List<HpmComponentRow>, name: std.types.NonEmptyStr) -> HpmComponentSelection {
   let named = filter(rows, r => (r.name as String) == (name as String))
   match named.first() {
-    Absent => HpmComponentNotListed { name: name, listed: map(rows, r => r.name) }
-    Present { value: r } =>
+    std.optional.Absent => HpmComponentNotListed { name: name, listed: map(rows, r => r.name) }
+    std.optional.Present { value: r } =>
       if count(named) > 1 { HpmComponentListedTwice { name: name, ids: map(named, x => x.id) } } else { HpmComponentSelected { row: r } }
   }
 }
 
-fn hpm_duplicate(rows: List<HpmComponentRow>) -> NonEmptyStr? {
+fn hpm_duplicate(rows: std.types.List<HpmComponentRow>) -> std.types.NonEmptyStr? {
   match filter(rows, r => count(filter(rows, x => (x.name as String) == (r.name as String))) > 1).first() {
-    Present { value: r } => Present { value: concat(concat("the component table names '", r.name as String), "' twice") as NonEmptyStr }
-    Absent =>
+    std.optional.Present { value: r } => std.optional.Present { value: concat(concat("the component table names '", r.name as String), "' twice") as std.types.NonEmptyStr }
+    std.optional.Absent =>
       match filter(rows, r => count(filter(rows, x => x.id == r.id)) > 1).first() {
-        Present { value: r } => Present { value: concat("the component table lists id ", to_string(r.id), " twice") as NonEmptyStr }
-        Absent => none
+        std.optional.Present { value: r } => std.optional.Present { value: concat("the component table lists id ", to_string(r.id), " twice") as std.types.NonEmptyStr }
+        std.optional.Absent => none
       }
   }
 }

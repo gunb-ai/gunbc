@@ -1,22 +1,22 @@
 module gunbc.served_clock_members
 
 
-import std.types { String, Bool, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import extdeps.clock { ClockUnixMillisRead }
-import extdeps.units.iso8601_calendar { iso8601_utc_epoch_seconds }
+
+
+
+
 
 type ServedClockValueForm
   = DigitsOrNull
   | QuotedDigits
-  | Iso8601UtcInstantOrRefused { refused: String }
+  | Iso8601UtcInstantOrRefused { refused: std.types.String }
 
 type ServedClockSource
-  = ClockUnixMillis { read: fn () -> ClockUnixMillisRead }
-  | ProbedInstant { read: fn () -> NonEmptyStr? }
+  = ClockUnixMillis { read: fn () -> extdeps.clock.ClockUnixMillisRead }
+  | ProbedInstant { read: fn () -> std.types.NonEmptyStr? }
   | ReadsNoClock
 
-fn served_clock_source_is_key(source: ServedClockSource) -> Bool {
+fn served_clock_source_is_key(source: ServedClockSource) -> std.types.Bool {
   match source {
     ClockUnixMillis { read: _ } => true
     ProbedInstant { read: _ } => true
@@ -27,18 +27,18 @@ fn served_clock_source_is_key(source: ServedClockSource) -> Bool {
 type ServedClockLocation = InJsonDocument | AfterEmitterWord
 
 type ServedClockDerivedMember {
-  route: String,
-  parent_members: List<String>,
-  member: String,
+  route: std.types.String,
+  parent_members: List<std.types.String>,
+  member: std.types.String,
   value_form: ServedClockValueForm,
   source: ServedClockSource,
-  reading_word: String,
-  emitter_word: String,
-  follower_word: String,
+  reading_word: std.types.String,
+  emitter_word: std.types.String,
+  follower_word: std.types.String,
   location: ServedClockLocation,
 }
 
-fn served_clock_value_is_quoted(form: ServedClockValueForm) -> Bool {
+fn served_clock_value_is_quoted(form: ServedClockValueForm) -> std.types.Bool {
   match form {
     QuotedDigits => true
     DigitsOrNull => false
@@ -46,22 +46,22 @@ fn served_clock_value_is_quoted(form: ServedClockValueForm) -> Bool {
   }
 }
 
-fn served_clock_is_text_located(member: ServedClockDerivedMember) -> Bool {
+fn served_clock_is_text_located(member: ServedClockDerivedMember) -> std.types.Bool {
   match member.location {
     AfterEmitterWord => true
     InJsonDocument => false
   }
 }
 
-fn served_clock_text_admits(form: ServedClockValueForm, token: String) -> Bool {
+fn served_clock_text_admits(form: ServedClockValueForm, token: std.types.String) -> std.types.Bool {
   match form {
     Iso8601UtcInstantOrRefused { refused: word } =>
       if token == word {
         true
       } else {
-        match iso8601_utc_epoch_seconds(text: token) {
-          Present { value: _ } => true
-          Absent => false
+        match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: token) {
+          std.optional.Present { value: _ } => true
+          std.optional.Absent => false
         }
       }
     DigitsOrNull => false
@@ -70,7 +70,7 @@ fn served_clock_text_admits(form: ServedClockValueForm, token: String) -> Bool {
 }
 
 fn served_clock_derived_members_for_route(
-  route: String,
+  route: std.types.String,
   declarations: List<ServedClockDerivedMember>,
 ) -> List<ServedClockDerivedMember> {
   declarations |> filter(declaration =>

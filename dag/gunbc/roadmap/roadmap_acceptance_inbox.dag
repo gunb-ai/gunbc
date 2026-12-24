@@ -1,25 +1,5 @@
 module gunbc.roadmap.roadmap_acceptance_inbox
 
-import std.types { Set }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt, RoadmapAcceptanceEvent, AcceptanceRecorded, AcceptanceRevoked, minted_identities_contain, roadmap_node_minted_identity }
-import gunbc.roadmap.roadmap_status { line_ticket }
-import gunbc.roadmap.roadmap_acceptance_history_carrier {
-  RoadmapAcceptanceEventHistoryLoad,
-  RoadmapAcceptanceEventHistoryLoaded,
-  RoadmapAcceptanceEventHistoryLoadRefused,
-}
-import gunbc.roadmap.roadmap_event_log { RoadmapRetiredIdentities, RetiredIdentitiesLoaded, RetiredIdentitiesRefused }
-import gunbc.roadmap.roadmap_authority {
-  declared_roadmap_nodes,
-  declared_roadmap_edges,
-  frontier_sets_projection,
-  FrontierSetsProjected,
-  FrontierSetsProjectionRefused,
-  roadmap_node_id_set,
-  roadmap_acceptance_event_history_load,
-  roadmap_retired_identities_load,
-}
 
 type InboxStatus
   = InboxAwaiting
@@ -27,16 +7,16 @@ type InboxStatus
   | InboxReceiptMismatched
 
 type ParentAcceptance
-  = ParentAccepted { parent: RoadmapNodeId }
-  | ParentWithheld { parent: RoadmapNodeId }
-  | ParentOpen { parent: RoadmapNodeId }
+  = ParentAccepted { parent: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | ParentWithheld { parent: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | ParentOpen { parent: gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
 type PriorReceiptReading
   = NoReceiptEverRecorded
-  | PriorReceiptRevoked { receipt: RoadmapAcceptanceReceipt }
+  | PriorReceiptRevoked { receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt }
 
 type AcceptanceInboxRow {
-  node: RoadmapNode
+  node: gunbc.roadmap.roadmap_model.RoadmapNode
   status: InboxStatus
   parents: List<ParentAcceptance>
   prior: PriorReceiptReading
@@ -46,17 +26,17 @@ type AcceptanceInbox
   = AcceptanceInboxProjected { rows: List<AcceptanceInboxRow> }
   | AcceptanceInboxProjectionRefused { detail: String }
 
-fn node_has_ticket(rn: RoadmapNode) -> Bool {
-  match line_ticket(item: rn.line) {
+fn node_has_ticket(rn: gunbc.roadmap.roadmap_model.RoadmapNode) -> Bool {
+  match gunbc.roadmap.roadmap_status.line_ticket(item: rn.line) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
 fn inbox_parent_state(
-  parent: RoadmapNodeId,
-  accepted: Set<RoadmapNodeId>,
-  withheld: Set<RoadmapNodeId>,
+  parent: gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  accepted: std.types.Set<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
+  withheld: std.types.Set<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
 ) -> ParentAcceptance {
   if set_contains(accepted, parent) {
     ParentAccepted { parent: parent }
@@ -70,16 +50,16 @@ fn inbox_parent_state(
 }
 
 fn inbox_prior_reading(
-  events: List<RoadmapAcceptanceEvent>,
-  identity: MintedIdentity,
+  events: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
+  identity: gunbc.planning.piece.MintedIdentity,
 ) -> PriorReceiptReading {
   fold(
     events,
     init: NoReceiptEverRecorded,
     f: fn(acc, e) {
       match e {
-        AcceptanceRecorded { receipt: _ } => acc
-        AcceptanceRevoked { exact_prior_receipt: r, disposition: _, reason: _, revoked_by: _, revoked_on: _ } =>
+        gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: _ } => acc
+        gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: r, disposition: _, reason: _, revoked_by: _, revoked_on: _ } =>
           if r.identity == identity { PriorReceiptRevoked { receipt: r } } else { acc }
       }
     },
@@ -87,35 +67,35 @@ fn inbox_prior_reading(
 }
 
 fn roadmap_acceptance_inbox(
-  history: RoadmapAcceptanceEventHistoryLoad,
-  retired: RoadmapRetiredIdentities
+  history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad,
+  retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities
 ) -> AcceptanceInbox {
   match history {
-    RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
       AcceptanceInboxProjectionRefused { detail: detail }
-    RoadmapAcceptanceEventHistoryLoaded { events: events } =>
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events } =>
       match retired {
-        RetiredIdentitiesRefused { detail: detail } =>
+        gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: detail } =>
           AcceptanceInboxProjectionRefused { detail: detail }
-        RetiredIdentitiesLoaded { identities: retired_identities } =>
-          match frontier_sets_projection(history: history, retired: retired) {
-            FrontierSetsProjectionRefused { detail: detail } =>
+        gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: retired_identities } =>
+          match gunbc.roadmap.roadmap_authority.frontier_sets_projection(history: history, retired: retired) {
+            gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: detail } =>
               AcceptanceInboxProjectionRefused { detail: detail }
-            FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } => {
-              let accepted_set = roadmap_node_id_set(ids: accepted)
-              let withheld_set = roadmap_node_id_set(ids: withheld)
-              let mismatched_set = roadmap_node_id_set(ids: receipt_mismatched)
-              let edges = declared_roadmap_edges()
+            gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } => {
+              let accepted_set = gunbc.roadmap.roadmap_authority.roadmap_node_id_set(ids: accepted)
+              let withheld_set = gunbc.roadmap.roadmap_authority.roadmap_node_id_set(ids: withheld)
+              let mismatched_set = gunbc.roadmap.roadmap_authority.roadmap_node_id_set(ids: receipt_mismatched)
+              let edges = gunbc.roadmap.roadmap_authority.declared_roadmap_edges()
               AcceptanceInboxProjected {
-                rows: declared_roadmap_nodes()
-                  |> filter(n => node_has_ticket(rn: n) && !set_contains(accepted_set, n.node) && !minted_identities_contain(identities: retired_identities, identity: roadmap_node_minted_identity(rn: n)))
+                rows: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
+                  |> filter(n => node_has_ticket(rn: n) && !set_contains(accepted_set, n.node) && !gunbc.roadmap.roadmap_model.minted_identities_contain(identities: retired_identities, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)))
                   |> map(n => AcceptanceInboxRow {
                     node: n,
                     status: if set_contains(mismatched_set, n.node) { InboxReceiptMismatched } else { if set_contains(withheld_set, n.node) { InboxWithheld } else { InboxAwaiting } },
                     parents: edges
                       |> filter(e => e.child == n.node)
                       |> map(e => inbox_parent_state(parent: e.parent, accepted: accepted_set, withheld: withheld_set)),
-                    prior: inbox_prior_reading(events: events, identity: roadmap_node_minted_identity(rn: n)),
+                    prior: inbox_prior_reading(events: events, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)),
                   }),
               }
             }
@@ -125,5 +105,5 @@ fn roadmap_acceptance_inbox(
 }
 
 fn roadmap_acceptance_inbox_on_authority() -> AcceptanceInbox {
-  roadmap_acceptance_inbox(history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_identities_load())
+  roadmap_acceptance_inbox(history: gunbc.roadmap.roadmap_authority.roadmap_acceptance_event_history_load(), retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load())
 }

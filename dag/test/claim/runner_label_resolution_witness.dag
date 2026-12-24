@@ -1,66 +1,41 @@
 module test.claim.runner_label_resolution_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import extdeps.toolchain.types { Aarch64, X86_64 }
-import extdeps.ci_runner.types { CatalogSnapshot, RunnerLabelRow }
-import extdeps.ci_runner.depot { depot_provider_identity }
-import extdeps.ci_runner.github_actions { github_actions_provider_identity }
-import extdeps.github.actions { github_actions_runs_on_surface }
-import extdeps.ci_runner.circleci { circleci_resource_class_surface, circleci_provider_identity }
-import extdeps.time.rfc3339 {
-  Rfc3339Timestamp, Rfc3339Comparison, Rfc3339Precedes, Rfc3339Follows,
-  Rfc3339Simultaneous, Rfc3339OrderUndecidable, rfc3339_compare,
-}
-import extdeps.github.hosted_runners { GithubHostedRunnerCatalogRow, github_hosted_ubuntu_catalog }
-import gunbc.runner.runner_provider_survey { runs_on_label_rows }
-import gunbc.runner.runner_label_resolution {
-  SnapshotStanding, SnapshotPredatesObservation, SnapshotOrderUndecidable, SnapshotPostdatesObservation,
-  SnapshotAssessment, snapshot_standing_for, assessment_is_untrusted, assessment_is_undecidable,
-  RunnerLabelResolution, RunnerLabelResolved, RunnerLabelSnapshotStale, RunnerLabelAbsentFromSurvey,
-  RunnerLabelDuplicatedWithinCatalog, RunnerLabelClaimedByTwoCatalogs,
-  LabelMatch, resolve_from_matches,
-  resolve_runner_label,
-  ArchitectureReading, ArchitectureFromCatalog, ArchitectureUnresolved, architecture_reading,
-  ProviderReading, ProviderFromCatalog, ProviderUnresolved, provider_reading,
-  ArmStanding, ArmConfirmed, NotArmConfirmed, ArmUndetermined, arm_standing,
-}
 
 data biome_selected_label: String = "depot-ubuntu-24.04-arm-16"
 
 data biome_x64_mutation_label: String = "depot-ubuntu-24.04-16"
 
-data biome_observed_at: Rfc3339Timestamp = "2026-09-04T16:04:06Z"
+data biome_observed_at: extdeps.time.rfc3339.Rfc3339Timestamp = "2026-09-04T16:04:06Z"
 
-fn resolved_arm(label: String, observed_at: Rfc3339Timestamp) -> Bool {
-  match arm_standing(r: resolve_runner_label(label: label, observed_at: observed_at)) {
-    ArmConfirmed { label, snapshot } => true
-    NotArmConfirmed { label, architecture, snapshot } => false
-    ArmUndetermined { label, cause } => false
+fn resolved_arm(label: String, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> Bool {
+  match gunbc.runner.runner_label_resolution.arm_standing(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: label, observed_at: observed_at)) {
+    gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => true
+    gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } => false
+    gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } => false
   }
 }
 
-fn resolved_not_arm(label: String, observed_at: Rfc3339Timestamp) -> Bool {
-  match arm_standing(r: resolve_runner_label(label: label, observed_at: observed_at)) {
-    ArmConfirmed { label, snapshot } => false
-    NotArmConfirmed { label, architecture, snapshot } => architecture == X86_64
-    ArmUndetermined { label, cause } => false
+fn resolved_not_arm(label: String, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> Bool {
+  match gunbc.runner.runner_label_resolution.arm_standing(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: label, observed_at: observed_at)) {
+    gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => false
+    gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } => architecture == extdeps.toolchain.types.X86_64
+    gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } => false
   }
 }
 
-fn arm_undetermined(label: String, observed_at: Rfc3339Timestamp) -> Bool {
-  match arm_standing(r: resolve_runner_label(label: label, observed_at: observed_at)) {
-    ArmConfirmed { label, snapshot } => false
-    NotArmConfirmed { label, architecture, snapshot } => false
-    ArmUndetermined { label, cause } => true
+fn arm_undetermined(label: String, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> Bool {
+  match gunbc.runner.runner_label_resolution.arm_standing(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: label, observed_at: observed_at)) {
+    gunbc.runner.runner_label_resolution.ArmConfirmed { label, snapshot } => false
+    gunbc.runner.runner_label_resolution.NotArmConfirmed { label, architecture, snapshot } => false
+    gunbc.runner.runner_label_resolution.ArmUndetermined { label, cause } => true
   }
 }
 
 test fn witness_biome_selected_label_resolves_arm_from_depots_catalog() -> Bool {
   let arm = resolved_arm(label: biome_selected_label, observed_at: biome_observed_at)
-  let from_depot = match provider_reading(r: resolve_runner_label(label: biome_selected_label, observed_at: biome_observed_at)) {
-    ProviderFromCatalog { provider, label, snapshot } => declaration_ref_eq(a: provider, b: depot_provider_identity)
-    ProviderUnresolved { label, cause } => false
+  let from_depot = match gunbc.runner.runner_label_resolution.provider_reading(r: gunbc.runner.runner_label_resolution.resolve_runner_label(label: biome_selected_label, observed_at: biome_observed_at)) {
+    gunbc.runner.runner_label_resolution.ProviderFromCatalog { provider, label, snapshot } => std.decl_ref.declaration_ref_eq(a: provider, b: extdeps.ci_runner.depot.depot_provider_identity)
+    gunbc.runner.runner_label_resolution.ProviderUnresolved { label, cause } => false
   }
   arm && from_depot
 }
@@ -109,178 +84,178 @@ test fn witness_a_label_outside_every_catalog_yields_no_architecture() -> Bool {
 }
 
 test fn witness_an_unresolved_label_carries_both_readings_unresolved() -> Bool {
-  let r = resolve_runner_label(label: "namespace-profile-default-arm64", observed_at: biome_observed_at)
-  let arch_unresolved = match architecture_reading(r: r) {
-    ArchitectureFromCatalog { architecture, label, provider, snapshot } => false
-    ArchitectureUnresolved { label, cause } => label == "namespace-profile-default-arm64"
+  let r = gunbc.runner.runner_label_resolution.resolve_runner_label(label: "namespace-profile-default-arm64", observed_at: biome_observed_at)
+  let arch_unresolved = match gunbc.runner.runner_label_resolution.architecture_reading(r: r) {
+    gunbc.runner.runner_label_resolution.ArchitectureFromCatalog { architecture, label, provider, snapshot } => false
+    gunbc.runner.runner_label_resolution.ArchitectureUnresolved { label, cause } => label == "namespace-profile-default-arm64"
   }
-  let provider_unresolved = match provider_reading(r: r) {
-    ProviderFromCatalog { provider, label, snapshot } => false
-    ProviderUnresolved { label, cause } => true
+  let provider_unresolved = match gunbc.runner.runner_label_resolution.provider_reading(r: r) {
+    gunbc.runner.runner_label_resolution.ProviderFromCatalog { provider, label, snapshot } => false
+    gunbc.runner.runner_label_resolution.ProviderUnresolved { label, cause } => true
   }
   arch_unresolved && provider_unresolved
 }
 
-data observation_before_every_snapshot: Rfc3339Timestamp = "2026-06-01T00:00:00Z"
+data observation_before_every_snapshot: extdeps.time.rfc3339.Rfc3339Timestamp = "2026-06-01T00:00:00Z"
 
 test fn witness_a_miss_against_an_older_snapshot_is_our_coverage_obligation() -> Bool {
-  match resolve_runner_label(label: "depot-ubuntu-24.04-arm-small", observed_at: biome_observed_at) {
-    RunnerLabelResolved { row, snapshot } => false
-    RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => count(untrusted_snapshots) > 0
-    RunnerLabelAbsentFromSurvey { label, observed_at, snapshots_consulted, cause } => false
-    RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => false
-    RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => false
+  match gunbc.runner.runner_label_resolution.resolve_runner_label(label: "depot-ubuntu-24.04-arm-small", observed_at: biome_observed_at) {
+    gunbc.runner.runner_label_resolution.RunnerLabelResolved { row, snapshot } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => count(untrusted_snapshots) > 0
+    gunbc.runner.runner_label_resolution.RunnerLabelAbsentFromSurvey { label, observed_at, snapshots_consulted, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => false
     RunnerLabelWrongSelectionSurface { label, matches, cause } => false
   }
 }
 
 test fn witness_hosted_label_architecture_does_not_vary_with_repository_visibility() -> Bool {
-  let rows = github_hosted_ubuntu_catalog()
+  let rows = extdeps.github.hosted_runners.github_hosted_ubuntu_catalog()
   let disagreements = filter(rows, r =>
     count(filter(rows, other =>
       other.runs_on_label == r.runs_on_label && other.cpu_architecture != r.cpu_architecture)) > 0)
   count(rows) > 0 && count(disagreements) == 0
 }
 
-fn snapshot_postdates(snapshot: CatalogSnapshot, observed_at: Rfc3339Timestamp) -> Bool {
-  match rfc3339_compare(left: snapshot.fetched_at, right: observed_at) {
-    Rfc3339Follows => true
-    Rfc3339Simultaneous => true
-    Rfc3339Precedes => false
-    Rfc3339OrderUndecidable { cause } => false
+fn snapshot_postdates(snapshot: extdeps.ci_runner.types.CatalogSnapshot, observed_at: extdeps.time.rfc3339.Rfc3339Timestamp) -> Bool {
+  match extdeps.time.rfc3339.rfc3339_compare(left: snapshot.fetched_at, right: observed_at) {
+    extdeps.time.rfc3339.Rfc3339Follows => true
+    extdeps.time.rfc3339.Rfc3339Simultaneous => true
+    extdeps.time.rfc3339.Rfc3339Precedes => false
+    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => false
   }
 }
 
 test fn witness_a_miss_against_snapshots_that_all_postdate_it_is_a_finding() -> Bool {
-  match resolve_runner_label(label: "depot-ubuntu-24.04-arm-small", observed_at: observation_before_every_snapshot) {
-    RunnerLabelResolved { row, snapshot } => false
-    RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => false
-    RunnerLabelAbsentFromSurvey { label, observed_at, snapshots_consulted, cause } =>
+  match gunbc.runner.runner_label_resolution.resolve_runner_label(label: "depot-ubuntu-24.04-arm-small", observed_at: observation_before_every_snapshot) {
+    gunbc.runner.runner_label_resolution.RunnerLabelResolved { row, snapshot } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelAbsentFromSurvey { label, observed_at, snapshots_consulted, cause } =>
       count(snapshots_consulted) > 0
         && count(filter(snapshots_consulted, s => snapshot_postdates(snapshot: s, observed_at: observed_at) == false)) == 0
-    RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => false
-    RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => false
     RunnerLabelWrongSelectionSurface { label, matches, cause } => false
   }
 }
 
 test fn witness_every_snapshot_the_stale_arm_reports_predates_the_observation() -> Bool {
-  match resolve_runner_label(label: "depot-ubuntu-24.04-arm-small", observed_at: biome_observed_at) {
-    RunnerLabelResolved { row, snapshot } => false
-    RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } =>
+  match gunbc.runner.runner_label_resolution.resolve_runner_label(label: "depot-ubuntu-24.04-arm-small", observed_at: biome_observed_at) {
+    gunbc.runner.runner_label_resolution.RunnerLabelResolved { row, snapshot } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } =>
       count(untrusted_snapshots) > 0
         && count(filter(untrusted_snapshots, a => snapshot_postdates(snapshot: a.snapshot, observed_at: observed_at))) == 0
-    RunnerLabelAbsentFromSurvey { label, observed_at, snapshots_consulted, cause } => false
-    RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => false
-    RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelAbsentFromSurvey { label, observed_at, snapshots_consulted, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => false
     RunnerLabelWrongSelectionSurface { label, matches, cause } => false
   }
 }
 
 test fn witness_rfc3339_comparison_orders_utc_values_of_equal_precision() -> Bool {
-  let precedes = match rfc3339_compare(left: "2026-07-11T00:00:00Z", right: "2026-09-04T16:04:06Z") {
-    Rfc3339Precedes => true
+  let precedes = match extdeps.time.rfc3339.rfc3339_compare(left: "2026-07-11T00:00:00Z", right: "2026-09-04T16:04:06Z") {
+    extdeps.time.rfc3339.Rfc3339Precedes => true
     other => false
   }
-  let follows = match rfc3339_compare(left: "2026-09-10T00:00:00Z", right: "2026-09-04T16:04:06Z") {
-    Rfc3339Follows => true
+  let follows = match extdeps.time.rfc3339.rfc3339_compare(left: "2026-09-10T00:00:00Z", right: "2026-09-04T16:04:06Z") {
+    extdeps.time.rfc3339.Rfc3339Follows => true
     other => false
   }
-  let same = match rfc3339_compare(left: "2026-09-04T16:04:06Z", right: "2026-09-04T16:04:06Z") {
-    Rfc3339Simultaneous => true
+  let same = match extdeps.time.rfc3339.rfc3339_compare(left: "2026-09-04T16:04:06Z", right: "2026-09-04T16:04:06Z") {
+    extdeps.time.rfc3339.Rfc3339Simultaneous => true
     other => false
   }
   precedes && follows && same
 }
 
 test fn witness_rfc3339_comparison_refuses_mixed_precision_and_offsets() -> Bool {
-  let mixed_precision = match rfc3339_compare(left: "2026-09-04T16:04:06.1Z", right: "2026-09-04T16:04:06Z") {
-    Rfc3339OrderUndecidable { cause } => true
+  let mixed_precision = match extdeps.time.rfc3339.rfc3339_compare(left: "2026-09-04T16:04:06.1Z", right: "2026-09-04T16:04:06Z") {
+    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => true
     other => false
   }
-  let numeric_offset = match rfc3339_compare(left: "2026-09-04T16:04:06+01:00", right: "2026-09-04T16:04:06Z") {
-    Rfc3339OrderUndecidable { cause } => true
+  let numeric_offset = match extdeps.time.rfc3339.rfc3339_compare(left: "2026-09-04T16:04:06+01:00", right: "2026-09-04T16:04:06Z") {
+    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => true
     other => false
   }
   mixed_precision && numeric_offset
 }
 
 test fn witness_a_resolved_label_carries_its_snapshot_provenance() -> Bool {
-  match resolve_runner_label(label: biome_selected_label, observed_at: biome_observed_at) {
-    RunnerLabelResolved { row, snapshot } =>
+  match gunbc.runner.runner_label_resolution.resolve_runner_label(label: biome_selected_label, observed_at: biome_observed_at) {
+    gunbc.runner.runner_label_resolution.RunnerLabelResolved { row, snapshot } =>
       row.label == biome_selected_label
-        && row.architecture == Aarch64
+        && row.architecture == extdeps.toolchain.types.Aarch64
         && snapshot.fetched_at == "2026-09-10T00:00:00Z"
         && string_length(s: snapshot.declared_scope) > 0
     other => false
   }
 }
 
-data competing_row_depot: RunnerLabelRow = RunnerLabelRow {
-  provider: depot_provider_identity,
+data competing_row_depot: extdeps.ci_runner.types.RunnerLabelRow = extdeps.ci_runner.types.RunnerLabelRow {
+  provider: extdeps.ci_runner.depot.depot_provider_identity,
   label: "contested-label-8",
-  architecture: Aarch64,
+  architecture: extdeps.toolchain.types.Aarch64,
 }
 
-data competing_row_github: RunnerLabelRow = RunnerLabelRow {
-  provider: github_actions_provider_identity,
+data competing_row_github: extdeps.ci_runner.types.RunnerLabelRow = extdeps.ci_runner.types.RunnerLabelRow {
+  provider: extdeps.ci_runner.github_actions.github_actions_provider_identity,
   label: "contested-label-8",
-  architecture: X86_64,
+  architecture: extdeps.toolchain.types.X86_64,
 }
 
-data agreeing_row_depot_copy: RunnerLabelRow = RunnerLabelRow {
-  provider: depot_provider_identity,
+data agreeing_row_depot_copy: extdeps.ci_runner.types.RunnerLabelRow = extdeps.ci_runner.types.RunnerLabelRow {
+  provider: extdeps.ci_runner.depot.depot_provider_identity,
   label: "contested-label-8",
-  architecture: Aarch64,
+  architecture: extdeps.toolchain.types.Aarch64,
 }
 
-data control_snapshot: CatalogSnapshot = CatalogSnapshot {
+data control_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-09-10T00:00:00Z",
   declared_scope: "constructed for this claim; not a vendor reading",
 }
 
-fn control_match_from(row: RunnerLabelRow, catalog: DeclarationRef) -> LabelMatch {
-  LabelMatch {
+fn control_match_from(row: extdeps.ci_runner.types.RunnerLabelRow, catalog: std.decl_ref.DeclarationRef) -> gunbc.runner.runner_label_resolution.LabelMatch {
+  gunbc.runner.runner_label_resolution.LabelMatch {
     row: row, catalog: catalog,
-    selection_surface: github_actions_runs_on_surface, snapshot: control_snapshot,
+    selection_surface: extdeps.github.actions.github_actions_runs_on_surface, snapshot: control_snapshot,
   }
 }
 
-data control_catalog_one: DeclarationRef = decl_ref(
+data control_catalog_one: std.decl_ref.DeclarationRef = decl_ref(
   module_path: "extdeps.ci_runner.github_actions", decl_name: "github_actions_label_catalog")
 
-data control_catalog_two: DeclarationRef = decl_ref(
+data control_catalog_two: std.decl_ref.DeclarationRef = decl_ref(
   module_path: "gunbc.runner.runner_provider_survey", decl_name: "github_hosted_standard_label_catalog")
 
-fn control_match(row: RunnerLabelRow) -> LabelMatch {
+fn control_match(row: extdeps.ci_runner.types.RunnerLabelRow) -> gunbc.runner.runner_label_resolution.LabelMatch {
   control_match_from(row: row, catalog: control_catalog_one)
 }
 
-fn resolution_is_ambiguous(matches: List<LabelMatch>) -> Bool {
-  match resolve_from_matches(label: "contested-label-8", observed_at: biome_observed_at, matches: matches) {
-    RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => count(matches) == 2
-    RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => count(matches) == 2
-    RunnerLabelResolved { row, snapshot } => false
-    RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => false
-    RunnerLabelAbsentFromSurvey { label, observed_at, snapshots_consulted, cause } => false
+fn resolution_is_ambiguous(matches: std.types.List<gunbc.runner.runner_label_resolution.LabelMatch>) -> Bool {
+  match gunbc.runner.runner_label_resolution.resolve_from_matches(label: "contested-label-8", observed_at: biome_observed_at, matches: matches) {
+    gunbc.runner.runner_label_resolution.RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => count(matches) == 2
+    gunbc.runner.runner_label_resolution.RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => count(matches) == 2
+    gunbc.runner.runner_label_resolution.RunnerLabelResolved { row, snapshot } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelAbsentFromSurvey { label, observed_at, snapshots_consulted, cause } => false
     RunnerLabelWrongSelectionSurface { label, matches, cause } => false
   }
 }
 
-data github_row_larger: RunnerLabelRow = RunnerLabelRow {
-  provider: github_actions_provider_identity,
+data github_row_larger: extdeps.ci_runner.types.RunnerLabelRow = extdeps.ci_runner.types.RunnerLabelRow {
+  provider: extdeps.ci_runner.github_actions.github_actions_provider_identity,
   label: "contested-label-8",
-  architecture: X86_64,
+  architecture: extdeps.toolchain.types.X86_64,
 }
 
-data github_row_standard: RunnerLabelRow = RunnerLabelRow {
-  provider: github_actions_provider_identity,
+data github_row_standard: extdeps.ci_runner.types.RunnerLabelRow = extdeps.ci_runner.types.RunnerLabelRow {
+  provider: extdeps.ci_runner.github_actions.github_actions_provider_identity,
   label: "contested-label-8",
-  architecture: Aarch64,
+  architecture: extdeps.toolchain.types.Aarch64,
 }
 
 test fn witness_two_catalogs_sharing_a_provider_still_read_as_two_catalogs() -> Bool {
-  match resolve_from_matches(
+  match gunbc.runner.runner_label_resolution.resolve_from_matches(
     label: "contested-label-8",
     observed_at: biome_observed_at,
     matches: [
@@ -288,9 +263,9 @@ test fn witness_two_catalogs_sharing_a_provider_still_read_as_two_catalogs() -> 
       control_match_from(row: github_row_standard, catalog: control_catalog_two),
     ],
   ) {
-    RunnerLabelClaimedByTwoCatalogs { label, matches, cause } =>
+    gunbc.runner.runner_label_resolution.RunnerLabelClaimedByTwoCatalogs { label, matches, cause } =>
       match first(matches) {
-        Present { value: m } => count(matches) == 2 && declaration_ref_eq(a: m.row.provider, b: github_actions_provider_identity)
+        Present { value: m } => count(matches) == 2 && std.decl_ref.declaration_ref_eq(a: m.row.provider, b: extdeps.ci_runner.github_actions.github_actions_provider_identity)
         Absent => false
       }
     other => false
@@ -298,7 +273,7 @@ test fn witness_two_catalogs_sharing_a_provider_still_read_as_two_catalogs() -> 
 }
 
 test fn witness_one_catalog_listing_a_label_twice_names_that_catalog() -> Bool {
-  match resolve_from_matches(
+  match gunbc.runner.runner_label_resolution.resolve_from_matches(
     label: "contested-label-8",
     observed_at: biome_observed_at,
     matches: [
@@ -306,7 +281,7 @@ test fn witness_one_catalog_listing_a_label_twice_names_that_catalog() -> Bool {
       control_match_from(row: github_row_standard, catalog: control_catalog_one),
     ],
   ) {
-    RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => count(matches) == 2
+    gunbc.runner.runner_label_resolution.RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => count(matches) == 2
     other => false
   }
 }
@@ -318,22 +293,22 @@ test fn witness_two_catalogs_carrying_one_label_refuse_rather_than_race() -> Boo
     control_match(row: competing_row_depot), control_match(row: agreeing_row_depot_copy)])
   let order_does_not_decide = resolution_is_ambiguous(matches: [
     control_match(row: competing_row_github), control_match(row: competing_row_depot)])
-  let single_match_still_resolves = match resolve_from_matches(
+  let single_match_still_resolves = match gunbc.runner.runner_label_resolution.resolve_from_matches(
     label: "contested-label-8", observed_at: biome_observed_at,
     matches: [control_match(row: competing_row_depot)],
   ) {
-    RunnerLabelResolved { row, snapshot } => row.architecture == Aarch64
+    gunbc.runner.runner_label_resolution.RunnerLabelResolved { row, snapshot } => row.architecture == extdeps.toolchain.types.Aarch64
     other => false
   }
   disagreeing_refused && agreeing_refused && order_does_not_decide && single_match_still_resolves
 }
 
 test fn witness_no_surveyed_label_is_carried_by_two_catalogs() -> Bool {
-  let rows = runs_on_label_rows()
+  let rows = gunbc.runner.runner_provider_survey.runs_on_label_rows()
   let colliding = filter(rows, r =>
-    match resolve_runner_label(label: r.label, observed_at: biome_observed_at) {
-      RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => true
-      RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => true
+    match gunbc.runner.runner_label_resolution.resolve_runner_label(label: r.label, observed_at: biome_observed_at) {
+      gunbc.runner.runner_label_resolution.RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => true
+      gunbc.runner.runner_label_resolution.RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => true
       RunnerLabelWrongSelectionSurface { label, matches, cause } => false
       other => false
     })
@@ -341,10 +316,10 @@ test fn witness_no_surveyed_label_is_carried_by_two_catalogs() -> Bool {
 }
 
 test fn witness_every_surveyed_runs_on_label_resolves() -> Bool {
-  let rows = runs_on_label_rows()
+  let rows = gunbc.runner.runner_provider_survey.runs_on_label_rows()
   let unresolved = filter(rows, r =>
-    match resolve_runner_label(label: r.label, observed_at: biome_observed_at) {
-      RunnerLabelResolved { row, snapshot } => false
+    match gunbc.runner.runner_label_resolution.resolve_runner_label(label: r.label, observed_at: biome_observed_at) {
+      gunbc.runner.runner_label_resolution.RunnerLabelResolved { row, snapshot } => false
       other => true
     })
   count(rows) > 0 && count(unresolved) == 0
@@ -357,88 +332,88 @@ test fn witness_another_ci_systems_label_namespace_is_not_consulted() -> Bool {
     && count(filter(circleci_resource_classes, l => resolved_not_arm(label: l, observed_at: biome_observed_at))) == 0
 }
 
-data undecidable_snapshot: CatalogSnapshot = CatalogSnapshot {
+data undecidable_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-09-04T16:04:06.5Z",
   declared_scope: "constructed for this claim; a fractional-second stamp that cannot be lexically ordered against a whole-second one",
 }
 
-data plainly_older_snapshot: CatalogSnapshot = CatalogSnapshot {
+data plainly_older_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-07-11T00:00:00Z",
   declared_scope: "constructed for this claim; unambiguously earlier than the observation",
 }
 
 test fn witness_an_unorderable_snapshot_is_not_reported_as_an_old_one() -> Bool {
-  let undecidable_is_named = match snapshot_standing_for(snapshot: undecidable_snapshot, observed_at: biome_observed_at) {
-    SnapshotOrderUndecidable { cause } => string_length(s: cause) > 0
-    SnapshotPredatesObservation => false
-    SnapshotPostdatesObservation => false
+  let undecidable_is_named = match gunbc.runner.runner_label_resolution.snapshot_standing_for(snapshot: undecidable_snapshot, observed_at: biome_observed_at) {
+    gunbc.runner.runner_label_resolution.SnapshotOrderUndecidable { cause } => string_length(s: cause) > 0
+    gunbc.runner.runner_label_resolution.SnapshotPredatesObservation => false
+    gunbc.runner.runner_label_resolution.SnapshotPostdatesObservation => false
   }
-  let older_is_named_as_older = match snapshot_standing_for(snapshot: plainly_older_snapshot, observed_at: biome_observed_at) {
-    SnapshotPredatesObservation => true
-    SnapshotOrderUndecidable { cause } => false
-    SnapshotPostdatesObservation => false
+  let older_is_named_as_older = match gunbc.runner.runner_label_resolution.snapshot_standing_for(snapshot: plainly_older_snapshot, observed_at: biome_observed_at) {
+    gunbc.runner.runner_label_resolution.SnapshotPredatesObservation => true
+    gunbc.runner.runner_label_resolution.SnapshotOrderUndecidable { cause } => false
+    gunbc.runner.runner_label_resolution.SnapshotPostdatesObservation => false
   }
-  let undecidable_assessment = SnapshotAssessment {
+  let undecidable_assessment = gunbc.runner.runner_label_resolution.SnapshotAssessment {
     snapshot: undecidable_snapshot,
-    standing: snapshot_standing_for(snapshot: undecidable_snapshot, observed_at: biome_observed_at),
+    standing: gunbc.runner.runner_label_resolution.snapshot_standing_for(snapshot: undecidable_snapshot, observed_at: biome_observed_at),
   }
-  let older_assessment = SnapshotAssessment {
+  let older_assessment = gunbc.runner.runner_label_resolution.SnapshotAssessment {
     snapshot: plainly_older_snapshot,
-    standing: snapshot_standing_for(snapshot: plainly_older_snapshot, observed_at: biome_observed_at),
+    standing: gunbc.runner.runner_label_resolution.snapshot_standing_for(snapshot: plainly_older_snapshot, observed_at: biome_observed_at),
   }
-  let both_route_to_refetch = assessment_is_untrusted(a: undecidable_assessment)
-    && assessment_is_untrusted(a: older_assessment)
-  let only_one_is_undecidable = assessment_is_undecidable(a: undecidable_assessment)
-    && assessment_is_undecidable(a: older_assessment) == false
+  let both_route_to_refetch = gunbc.runner.runner_label_resolution.assessment_is_untrusted(a: undecidable_assessment)
+    && gunbc.runner.runner_label_resolution.assessment_is_untrusted(a: older_assessment)
+  let only_one_is_undecidable = gunbc.runner.runner_label_resolution.assessment_is_undecidable(a: undecidable_assessment)
+    && gunbc.runner.runner_label_resolution.assessment_is_undecidable(a: older_assessment) == false
   undecidable_is_named && older_is_named_as_older && both_route_to_refetch && only_one_is_undecidable
 }
 
 test fn witness_the_untrusted_partition_is_readable_from_the_value() -> Bool {
-  match resolve_runner_label(label: "depot-ubuntu-24.04-arm-small", observed_at: biome_observed_at) {
-    RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => {
-      let undecidable = filter(untrusted_snapshots, a => assessment_is_undecidable(a: a))
-      let predating = filter(untrusted_snapshots, a => assessment_is_undecidable(a: a) == false)
+  match gunbc.runner.runner_label_resolution.resolve_runner_label(label: "depot-ubuntu-24.04-arm-small", observed_at: biome_observed_at) {
+    gunbc.runner.runner_label_resolution.RunnerLabelSnapshotStale { label, observed_at, untrusted_snapshots, cause } => {
+      let undecidable = filter(untrusted_snapshots, a => gunbc.runner.runner_label_resolution.assessment_is_undecidable(a: a))
+      let predating = filter(untrusted_snapshots, a => gunbc.runner.runner_label_resolution.assessment_is_undecidable(a: a) == false)
       count(untrusted_snapshots) > 0
         && count(undecidable) + count(predating) == count(untrusted_snapshots)
-        && count(filter(untrusted_snapshots, a => assessment_is_untrusted(a: a) == false)) == 0
+        && count(filter(untrusted_snapshots, a => gunbc.runner.runner_label_resolution.assessment_is_untrusted(a: a) == false)) == 0
         && count(undecidable) == 0
     }
     other => false
   }
 }
 
-data circleci_row: RunnerLabelRow = RunnerLabelRow {
-  provider: circleci_provider_identity,
+data circleci_row: extdeps.ci_runner.types.RunnerLabelRow = extdeps.ci_runner.types.RunnerLabelRow {
+  provider: extdeps.ci_runner.circleci.circleci_provider_identity,
   label: "arm.medium",
-  architecture: Aarch64,
+  architecture: extdeps.toolchain.types.Aarch64,
 }
 
 test fn witness_the_seam_refuses_a_row_from_another_surface() -> Bool {
-  match resolve_from_matches(
+  match gunbc.runner.runner_label_resolution.resolve_from_matches(
     label: "arm.medium",
     observed_at: biome_observed_at,
-    matches: [LabelMatch {
+    matches: [(gunbc.runner.runner_label_resolution.LabelMatch {
       row: circleci_row,
       catalog: decl_ref(module_path: "extdeps.ci_runner.circleci", decl_name: "circleci_label_catalog"),
-      selection_surface: circleci_resource_class_surface,
+      selection_surface: extdeps.ci_runner.circleci.circleci_resource_class_surface,
       snapshot: control_snapshot,
-    }],
+    })],
   ) {
     RunnerLabelWrongSelectionSurface { label, matches, cause } => count(matches) == 1
-    RunnerLabelResolved { row, snapshot } => false
-    RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => false
-    RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelResolved { row, snapshot } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelDuplicatedWithinCatalog { label, matches, cause } => false
+    gunbc.runner.runner_label_resolution.RunnerLabelClaimedByTwoCatalogs { label, matches, cause } => false
     other => false
   }
 }
 
 test fn witness_a_lowercase_separator_is_refused_rather_than_misordered() -> Bool {
-  let lowercase_t = match rfc3339_compare(left: "2026-07-11t00:00:00Z", right: "2026-09-04T16:04:06Z") {
-    Rfc3339OrderUndecidable { cause } => true
+  let lowercase_t = match extdeps.time.rfc3339.rfc3339_compare(left: "2026-07-11t00:00:00Z", right: "2026-09-04T16:04:06Z") {
+    extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause } => true
     other => false
   }
-  let canonical_still_orders = match rfc3339_compare(left: "2026-07-11T00:00:00Z", right: "2026-09-04T16:04:06Z") {
-    Rfc3339Precedes => true
+  let canonical_still_orders = match extdeps.time.rfc3339.rfc3339_compare(left: "2026-07-11T00:00:00Z", right: "2026-09-04T16:04:06Z") {
+    extdeps.time.rfc3339.Rfc3339Precedes => true
     other => false
   }
   lowercase_t && canonical_still_orders

@@ -1,32 +1,27 @@
 module test.claim.claim_run_loads_through_the_run_route_witness
 
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.planning.piece { Piece, Check, Produced, NewModule, creates, owed_tests, new_module }
-import gunbc.planning.piece.run_and_test_load_through_one_route { run_and_test_load_through_one_route }
-import gunbc.planning.piece.run_and_test_evaluate_through_one_entry { run_and_test_evaluate_through_one_entry }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_module: NewModule = new_module(path: "test.claim.claim_run_loads_through_the_run_route_witness")
+data witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.claim_run_loads_through_the_run_route_witness")
 
-fn owes(piece: Piece, check: Check) -> Bool {
+fn owes(piece: gunbc.planning.piece.Piece, check: gunbc.planning.piece.Check) -> Bool {
   count(filter(piece.checks, c => c == check)) > 0
 }
 
-fn makes(piece: Piece, made: Produced) -> Bool {
+fn makes(piece: gunbc.planning.piece.Piece, made: gunbc.planning.piece.Produced) -> Bool {
   count(filter(piece.produces, p => p == made)) > 0
 }
 
 test fn the_load_piece_creates_and_owes_this_witness() -> Bool {
-  makes(piece: run_and_test_load_through_one_route, made: creates(module_path: witness_module))
-    && owes(piece: run_and_test_load_through_one_route, check: owed_tests(module_path: witness_module))
+  makes(piece: gunbc.planning.piece.run_and_test_load_through_one_route.run_and_test_load_through_one_route, made: gunbc.planning.piece.creates(module_path: witness_module))
+    && owes(piece: gunbc.planning.piece.run_and_test_load_through_one_route.run_and_test_load_through_one_route, check: gunbc.planning.piece.owed_tests(module_path: witness_module))
 }
 
 test fn a_module_two_loaded_pieces_share_is_read_by_both() -> Bool {
-  !owes(piece: run_and_test_evaluate_through_one_entry, check: owed_tests(module_path: witness_module))
+  !owes(piece: gunbc.planning.piece.run_and_test_evaluate_through_one_entry.run_and_test_evaluate_through_one_entry, check: gunbc.planning.piece.owed_tests(module_path: witness_module))
     && owes(
-      piece: run_and_test_evaluate_through_one_entry,
-      check: owed_tests(module_path: new_module(path: "test.claim.run_and_test_one_entry_witness"))
+      piece: gunbc.planning.piece.run_and_test_evaluate_through_one_entry.run_and_test_evaluate_through_one_entry,
+      check: gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.run_and_test_one_entry_witness"))
     )
 }

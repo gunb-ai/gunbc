@@ -1,84 +1,53 @@
 module gunbc.roadmap.roadmap_publish_observe
 
-import std.types { String, NonEmptyStr, Int, Bool, List, CommitSha, Secret }
-import extdeps.git
-import extdeps.git {
-  AdvertisedRef,
-  AdvertisedRefScan, AdvertisedRefsRead, AdvertisedRefLineUnparsed,
-  scan_advertised_refs,
-  advertised_ref_branch_name,
-}
-import gunbc.roadmap.roadmap_publish {
-  RemoteBranch,
-  RemoteBranchObservation, RemoteBranchesRead, RemoteBranchesUnreadable,
-  RemoteBranchReadFailure,
-  RefAdvertisementRefused, AdvertisedLineUnparsed, AdvertisedRefProjectsEmptyBranch,
-  PullRequestObservation, PullRequestsRead, PullRequestsUnreadable,
-  PullRequestReadFailure,
-  PullRequestQuotaWithheld, PullRequestCredentialUnavailable, PullRequestStatusRefused,
-  PullRequestTransportRefused, PullRequestBodyUndecodable,
-  PublicationOutcome,
-  RoadmapPublicationSubject,
-  publication_subject_remote,
-  adjudicate_publication,
-}
-import extdeps.github.github { Repository, github_https_clone_url }
-import extdeps.github.pulls { ListStateOpen }
-import extdeps.github.rate_limits { github_core_rate_limit }
-import extdeps.tools.hostname
-import std.algebra { trim }
-import gunbc.fabric.fabric_quota { QuotaLease, QuotaLeased, QuotaFull, QuotaLeaseRefused, fabric_quota_lease, QuotaSettle, QuotaSettled, QuotaSettleRefused, fabric_quota_settle }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable,
-}
 
-fn advertised_ref_to_remote_branch(r: AdvertisedRef, remote: NonEmptyStr) -> RemoteBranch {
-  RemoteBranch {
+fn advertised_ref_to_remote_branch(r: extdeps.git.AdvertisedRef, remote: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_publish.RemoteBranch {
+  gunbc.roadmap.roadmap_publish.RemoteBranch {
     remote: remote,
-    branch: advertised_ref_branch_name(ref_name: r.ref_name) as NonEmptyStr,
+    branch: extdeps.git.advertised_ref_branch_name(ref_name: r.ref_name) as std.types.NonEmptyStr,
     head_sha: r.object_id,
   }
 }
 
-fn advertised_refs_projecting_empty_branch(refs: List<AdvertisedRef>) -> List<AdvertisedRef> {
-  filter(refs, r => advertised_ref_branch_name(ref_name: r.ref_name) == "")
+fn advertised_refs_projecting_empty_branch(refs: std.types.List<extdeps.git.AdvertisedRef>) -> std.types.List<extdeps.git.AdvertisedRef> {
+  filter(refs, r => extdeps.git.advertised_ref_branch_name(ref_name: r.ref_name) == "")
 }
 
 fn remote_branch_observation_of(
-  remote: NonEmptyStr,
+  remote: std.types.NonEmptyStr,
   exit_code: Int,
   stderr: String,
-  advertised: List<String>,
-) -> RemoteBranchObservation {
+  advertised: std.types.List<String>,
+) -> gunbc.roadmap.roadmap_publish.RemoteBranchObservation {
   if exit_code != 0 {
-    RemoteBranchesUnreadable {
-      cause: RefAdvertisementRefused {
+    gunbc.roadmap.roadmap_publish.RemoteBranchesUnreadable {
+      cause: gunbc.roadmap.roadmap_publish.RefAdvertisementRefused {
         remote: remote,
         exit_code: exit_code,
         stderr: stderr,
       },
     }
   } else {
-    match scan_advertised_refs(lines: advertised) {
-      AdvertisedRefLineUnparsed { line, index } =>
-        RemoteBranchesUnreadable {
-          cause: AdvertisedLineUnparsed {
+    match extdeps.git.scan_advertised_refs(lines: advertised) {
+      extdeps.git.AdvertisedRefLineUnparsed { line, index } =>
+        gunbc.roadmap.roadmap_publish.RemoteBranchesUnreadable {
+          cause: gunbc.roadmap.roadmap_publish.AdvertisedLineUnparsed {
             remote: remote,
             index: index,
             line: line,
           },
         }
-      AdvertisedRefsRead { refs } =>
+      extdeps.git.AdvertisedRefsRead { refs } =>
         let degenerate = advertised_refs_projecting_empty_branch(refs: refs)
         if count(degenerate) > 0 {
-          RemoteBranchesUnreadable {
-            cause: AdvertisedRefProjectsEmptyBranch {
+          gunbc.roadmap.roadmap_publish.RemoteBranchesUnreadable {
+            cause: gunbc.roadmap.roadmap_publish.AdvertisedRefProjectsEmptyBranch {
               remote: remote,
               ref_names: map(degenerate, r => r.ref_name),
             },
           }
         } else {
-          RemoteBranchesRead {
+          gunbc.roadmap.roadmap_publish.RemoteBranchesRead {
             branches: map(refs, r => advertised_ref_to_remote_branch(r: r, remote: remote)),
           }
         }
@@ -86,8 +55,8 @@ fn remote_branch_observation_of(
   }
 }
 
-fn observe_remote_branches(remote: NonEmptyStr) -> RemoteBranchObservation {
-  let result = git.Core.LsRemoteHeads(remote: remote as String)
+fn observe_remote_branches(remote: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_publish.RemoteBranchObservation {
+  let result = extdeps.git.git.Core.LsRemoteHeads(remote: remote as String)
   remote_branch_observation_of(
     remote: remote,
     exit_code: result.exit_code,
@@ -98,14 +67,14 @@ fn observe_remote_branches(remote: NonEmptyStr) -> RemoteBranchObservation {
 
 type WorktreeRepositoryBinding
   = WorktreeBoundToRepository
-  | WorktreeBoundElsewhere { observed: String, expected: NonEmptyStr }
+  | WorktreeBoundElsewhere { observed: String, expected: std.types.NonEmptyStr }
   | WorktreeRemoteUnreadable { exit_code: Int, stderr: String }
 
 fn worktree_repository_binding_of(
   exit_code: Int,
   stderr: String,
   url: String,
-  expected: NonEmptyStr,
+  expected: std.types.NonEmptyStr,
 ) -> WorktreeRepositoryBinding {
   if exit_code != 0 {
     WorktreeRemoteUnreadable { exit_code: exit_code, stderr: stderr }
@@ -126,14 +95,14 @@ fn worktree_repository_binding_of(
 
 fn observe_worktree_repository_binding(
   worktree: String,
-  repo: Repository,
+  repo: extdeps.github.github.Repository,
 ) -> WorktreeRepositoryBinding {
-  let result = git.Core.RemoteUrlIn(repository_path: worktree, remote: "origin")
+  let result = extdeps.git.git.Core.RemoteUrlIn(repository_path: worktree, remote: "origin")
   worktree_repository_binding_of(
     exit_code: result.exit_code,
     stderr: result.stderr,
     url: result.url,
-    expected: github_https_clone_url(repo: repo),
+    expected: extdeps.github.github.github_https_clone_url(repo: repo),
   )
 }
 
@@ -143,62 +112,62 @@ type PublicationCredentialSource
 
 fn observe_pull_requests(
   credential: PublicationCredentialSource,
-  repo: Repository,
-) -> PullRequestObservation {
+  repo: extdeps.github.github.Repository,
+) -> gunbc.roadmap.roadmap_publish.PullRequestObservation {
   match credential {
     CredentialSourceAbsent { reason } =>
-      PullRequestsUnreadable {
-        cause: PullRequestCredentialUnavailable {
+      gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+        cause: gunbc.roadmap.roadmap_publish.PullRequestCredentialUnavailable {
           repository: repo.full_name,
           reason: reason,
         },
       }
     CredentialSourceConfigured { token } => {
-      let host = os.Hostname.ReadShort()
-      let lease = fabric_quota_lease(short_hostname: if host.success { trim(s: host.value) } else { "" }, limit: github_core_rate_limit, amount: 1, actor: "belt:publish-observe" as NonEmptyStr, term_seconds: 120)
+      let host = extdeps.tools.hostname.os.Hostname.ReadShort()
+      let lease = gunbc.fabric.fabric_quota.fabric_quota_lease(short_hostname: if host.success { std.algebra.trim(s: host.value) } else { "" }, limit: extdeps.github.rate_limits.github_core_rate_limit, amount: 1, actor: "belt:publish-observe" as std.types.NonEmptyStr, term_seconds: 120)
       match lease {
-        QuotaFull { wire: w } => PullRequestsUnreadable { cause: PullRequestQuotaWithheld { repository: repo.full_name, detail: w } }
-        QuotaLeaseRefused { detail: d } => PullRequestsUnreadable { cause: PullRequestQuotaWithheld { repository: repo.full_name, detail: d } }
-        QuotaLeased { grant: _, partition: _, store: _, limit: _ } => {
-      let result = github.Pulls.List(
+        gunbc.fabric.fabric_quota.QuotaFull { wire: w } => gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause: gunbc.roadmap.roadmap_publish.PullRequestQuotaWithheld { repository: repo.full_name, detail: w } }
+        gunbc.fabric.fabric_quota.QuotaLeaseRefused { detail: d } => gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause: gunbc.roadmap.roadmap_publish.PullRequestQuotaWithheld { repository: repo.full_name, detail: d } }
+        gunbc.fabric.fabric_quota.QuotaLeased { grant: _, partition: _, store: _, limit: _ } => {
+      let result = extdeps.github.pulls.github.Pulls.List(
         auth_token: token,
         owner: repo.owner,
         repo: repo.name,
-        state: ListStateOpen,
+        state: extdeps.github.pulls.ListStateOpen,
       )
-      match fabric_quota_settle(lease: lease, actual: 1) {
-        QuotaSettleRefused { detail: d } => PullRequestsUnreadable { cause: PullRequestQuotaWithheld { repository: repo.full_name, detail: join(["listed, but the settlement refused: ", d], "") } }
-        QuotaSettled { partition: _, actual: _ } =>
+      match gunbc.fabric.fabric_quota.fabric_quota_settle(lease: lease, actual: 1) {
+        gunbc.fabric.fabric_quota.QuotaSettleRefused { detail: d } => gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause: gunbc.roadmap.roadmap_publish.PullRequestQuotaWithheld { repository: repo.full_name, detail: join(["listed, but the settlement refused: ", d], "") } }
+        gunbc.fabric.fabric_quota.QuotaSettled { partition: _, actual: _ } =>
       match result {
-        RestAnswered { answer } => PullRequestsRead { pulls: answer.pulls }
-        RestRefused { refusal } => match refusal {
-          RestStatusRefused { status, body } =>
-            PullRequestsUnreadable {
-              cause: PullRequestStatusRefused {
+        extdeps.transports.rest.RestAnswered { answer } => gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: answer.pulls }
+        extdeps.transports.rest.RestRefused { refusal } => match refusal {
+          extdeps.transports.rest.RestStatusRefused { status, body } =>
+            gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+              cause: gunbc.roadmap.roadmap_publish.PullRequestStatusRefused {
                 repository: repo.full_name,
                 status: status,
                 body: body,
               },
             }
-          RestTransportRefused { cause } =>
-            PullRequestsUnreadable {
-              cause: PullRequestTransportRefused {
+          extdeps.transports.rest.RestTransportRefused { cause } =>
+            gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+              cause: gunbc.roadmap.roadmap_publish.PullRequestTransportRefused {
                 repository: repo.full_name,
                 cause: cause,
               },
             }
-          RestCredentialRefused { refusal: credential_refusal } => {
-            let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-            PullRequestsUnreadable {
-              cause: PullRequestTransportRefused {
+          extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+            let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+            gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+              cause: gunbc.roadmap.roadmap_publish.PullRequestTransportRefused {
                 repository: repo.full_name,
                 cause: cause,
               },
             }
           }
-          RestBodyUndecodable { status, cause } =>
-            PullRequestsUnreadable {
-              cause: PullRequestBodyUndecodable {
+          extdeps.transports.rest.RestBodyUndecodable { status, cause } =>
+            gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+              cause: gunbc.roadmap.roadmap_publish.PullRequestBodyUndecodable {
                 repository: repo.full_name,
                 status: status,
                 cause: cause,
@@ -215,15 +184,15 @@ fn observe_pull_requests(
 
 fn observe_publication_for_subject(
   credential: PublicationCredentialSource,
-  subject: RoadmapPublicationSubject,
-) -> PublicationOutcome {
-  let remote = publication_subject_remote(subject: subject)
+  subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
+) -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
+  let remote = gunbc.roadmap.roadmap_publish.publication_subject_remote(subject: subject)
   let pulls = observe_pull_requests(
     credential: credential,
     repo: subject.repository,
   )
   let remotes = observe_remote_branches(remote: remote)
-  adjudicate_publication(
+  gunbc.roadmap.roadmap_publish.adjudicate_publication(
     pulls: pulls,
     remotes: remotes,
     remote: remote,

@@ -1,29 +1,20 @@
 module test.claim.compilation_unit_artifact_identity_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  expected_blocking_diagnostic,
-  inline_fixture_module,
-  row_refused_named,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_extra_derived_field_is_unwritable() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cuartifact_extra\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn mismatched() -> Unit {\n  Unit { id: \"unit-a\" as UnitId, artifact: \"unit-b\" as UnitId }\n}\n"))
 }
 
-fn w_extra_derived_field_is_unwritable() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module cuartifact_extra\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn mismatched() -> Unit {\n  Unit { id: \"unit-a\" as UnitId, artifact: \"unit-b\" as UnitId }\n}\n"))
+fn w_declared_fields_only_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cuartifact_ok\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn consistent() -> Unit {\n  Unit { id: \"unit-a\" as UnitId }\n}\n"))
 }
 
-fn w_declared_fields_only_compiles_clean() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module cuartifact_ok\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn consistent() -> Unit {\n  Unit { id: \"unit-a\" as UnitId }\n}\n"))
-}
-
-test data mismatched_artifact_identity_is_unwritable: CompileFixtureRow =
-  row_refused_named(
+test data mismatched_artifact_identity_is_unwritable: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     w_extra_derived_field_is_unwritable(),
     "src/cuartifact_extra.rs",
-    [expected_blocking_diagnostic(class: "FieldNotFound", subject: "artifact")]
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "artifact")]
   )
 
-test data declared_fields_only_is_the_accepted_control: CompileFixtureRow =
-  row_with_emitted_text(w_declared_fields_only_compiles_clean(), "src/cuartifact_ok.rs", ["fn consistent"], [])
+test data declared_fields_only_is_the_accepted_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_declared_fields_only_compiles_clean(), "src/cuartifact_ok.rs", ["fn consistent"], [])

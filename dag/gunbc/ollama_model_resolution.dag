@@ -1,83 +1,78 @@
 module gunbc.ollama_model_resolution
 
-import std.types { String, NonEmptyStr, List, Bool, Int, Timestamp }
-import std.content_hash { ContentHash, Fnv1a64, Sha256Hash, Sha1Hash, Sha512Hash, Sha256Digest, Sha256DigestHex, as_content_hash_cryptographic, serialize_content_hash }
-import extdeps.pin { TrackedReferenceResolution, tracked_reference_resolution, tracked_reference_resolution_evidence }
-import extdeps.ollama.api { OllamaModelRef, ollama_model_ref_wire }
-import extdeps.ollama.capability { ollama_gpt_oss_20b_model_ref, ollama_gpt_oss_120b_model_ref }
 
 type OllamaManifestReading sole_constructor {
-  authority: NonEmptyStr
-  observed_at: Timestamp
-  observed_identity: Sha256Digest
+  authority: std.types.NonEmptyStr
+  observed_at: std.types.Timestamp
+  observed_identity: std.content_hash.Sha256Digest
 }
 
-fn ollama_manifest_reading(authority: NonEmptyStr, observed_at: Timestamp, observed_identity: Sha256Digest) -> OllamaManifestReading {
+fn ollama_manifest_reading(authority: std.types.NonEmptyStr, observed_at: std.types.Timestamp, observed_identity: std.content_hash.Sha256Digest) -> OllamaManifestReading {
   OllamaManifestReading { authority: authority, observed_at: observed_at, observed_identity: observed_identity }
 }
 
-data gpt_oss_20b_manifest_digest_2026_08_19: Sha256Digest = Sha256Digest {
-  hex: "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7" as Sha256DigestHex,
+data gpt_oss_20b_manifest_digest_2026_08_19: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7" as std.content_hash.Sha256DigestHex,
 }
 
-data gpt_oss_20b_manifest_digest_2026_08_12: Sha256Digest = Sha256Digest {
-  hex: "49124fc2c622237675273a842019e83bd327d4d6c2d6e076378ca07ec7579d05" as Sha256DigestHex,
+data gpt_oss_20b_manifest_digest_2026_08_12: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "49124fc2c622237675273a842019e83bd327d4d6c2d6e076378ca07ec7579d05" as std.content_hash.Sha256DigestHex,
 }
 
 data gpt_oss_20b_registry_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "registry.ollama.ai/v2/library/gpt-oss/manifests/20b" as NonEmptyStr,
+  authority: "registry.ollama.ai/v2/library/gpt-oss/manifests/20b" as std.types.NonEmptyStr,
   observed_at: "2026-08-19T14:28Z",
   observed_identity: gpt_oss_20b_manifest_digest_2026_08_19,
 }
 
 data gpt_oss_20b_srv6_manifest_file_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "srv6 ollama model store manifest file for gpt-oss:20b" as NonEmptyStr,
+  authority: "srv6 ollama model store manifest file for gpt-oss:20b" as std.types.NonEmptyStr,
   observed_at: "2026-08-19T14:28Z",
   observed_identity: gpt_oss_20b_manifest_digest_2026_08_19,
 }
 
 data gpt_oss_20b_srv6_api_tags_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "srv6 ollama /api/tags digest for gpt-oss:20b" as NonEmptyStr,
+  authority: "srv6 ollama /api/tags digest for gpt-oss:20b" as std.types.NonEmptyStr,
   observed_at: "2026-08-19T14:28Z",
   observed_identity: gpt_oss_20b_manifest_digest_2026_08_19,
 }
 
-fn gpt_oss_20b_resolution() -> TrackedReferenceResolution<OllamaModelRef, OllamaManifestReading> {
-  tracked_reference_resolution(
-    reference: ollama_gpt_oss_20b_model_ref,
-    resolved_identity: as_content_hash_cryptographic(digest: gpt_oss_20b_manifest_digest_2026_08_19),
+fn gpt_oss_20b_resolution() -> extdeps.pin.TrackedReferenceResolution<extdeps.ollama.api.OllamaModelRef, OllamaManifestReading> {
+  extdeps.pin.tracked_reference_resolution(
+    reference: extdeps.ollama.capability.ollama_gpt_oss_20b_model_ref,
+    resolved_identity: std.content_hash.as_content_hash_cryptographic(digest: gpt_oss_20b_manifest_digest_2026_08_19),
     resolved_at: "2026-08-19T14:28Z",
     first_evidence: gpt_oss_20b_registry_reading,
     further_evidence: [gpt_oss_20b_srv6_manifest_file_reading, gpt_oss_20b_srv6_api_tags_reading],
   )
 }
 
-data gpt_oss_120b_manifest_digest_2026_08_30: Sha256Digest = Sha256Digest {
-  hex: "a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f91e04f5a40ecd9" as Sha256DigestHex,
+data gpt_oss_120b_manifest_digest_2026_08_30: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "a951a23b46a1f6093dafee2ea481d634b4e31ac720a8a16f3f91e04f5a40ecd9" as std.content_hash.Sha256DigestHex,
 }
 
 data gpt_oss_120b_registry_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "registry.ollama.ai/v2/library/gpt-oss/manifests/120b" as NonEmptyStr,
+  authority: "registry.ollama.ai/v2/library/gpt-oss/manifests/120b" as std.types.NonEmptyStr,
   observed_at: "2026-08-30T12:00Z",
   observed_identity: gpt_oss_120b_manifest_digest_2026_08_30,
 }
 
 data gpt_oss_120b_srv5_manifest_file_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "srv5 ollama model store manifest file for gpt-oss:120b" as NonEmptyStr,
+  authority: "srv5 ollama model store manifest file for gpt-oss:120b" as std.types.NonEmptyStr,
   observed_at: "2026-08-30T12:00Z",
   observed_identity: gpt_oss_120b_manifest_digest_2026_08_30,
 }
 
 data gpt_oss_120b_srv5_api_tags_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "srv5 ollama /api/tags digest for gpt-oss:120b" as NonEmptyStr,
+  authority: "srv5 ollama /api/tags digest for gpt-oss:120b" as std.types.NonEmptyStr,
   observed_at: "2026-08-30T12:00Z",
   observed_identity: gpt_oss_120b_manifest_digest_2026_08_30,
 }
 
-fn gpt_oss_120b_resolution() -> TrackedReferenceResolution<OllamaModelRef, OllamaManifestReading> {
-  tracked_reference_resolution(
-    reference: ollama_gpt_oss_120b_model_ref,
-    resolved_identity: as_content_hash_cryptographic(digest: gpt_oss_120b_manifest_digest_2026_08_30),
+fn gpt_oss_120b_resolution() -> extdeps.pin.TrackedReferenceResolution<extdeps.ollama.api.OllamaModelRef, OllamaManifestReading> {
+  extdeps.pin.tracked_reference_resolution(
+    reference: extdeps.ollama.capability.ollama_gpt_oss_120b_model_ref,
+    resolved_identity: std.content_hash.as_content_hash_cryptographic(digest: gpt_oss_120b_manifest_digest_2026_08_30),
     resolved_at: "2026-08-30T12:00Z",
     first_evidence: gpt_oss_120b_registry_reading,
     further_evidence: [gpt_oss_120b_srv5_manifest_file_reading, gpt_oss_120b_srv5_api_tags_reading],
@@ -85,34 +80,34 @@ fn gpt_oss_120b_resolution() -> TrackedReferenceResolution<OllamaModelRef, Ollam
 }
 
 type OllamaBlobDigest sole_constructor {
-  hex: NonEmptyStr
-  media_type: NonEmptyStr
+  hex: std.types.NonEmptyStr
+  media_type: std.types.NonEmptyStr
 }
 
-fn ollama_blob_digest(hex: NonEmptyStr, media_type: NonEmptyStr) -> OllamaBlobDigest {
+fn ollama_blob_digest(hex: std.types.NonEmptyStr, media_type: std.types.NonEmptyStr) -> OllamaBlobDigest {
   OllamaBlobDigest { hex: hex, media_type: media_type }
 }
 
-data gpt_oss_20b_blob_closure: List<OllamaBlobDigest> = [
+data gpt_oss_20b_blob_closure: std.types.List<OllamaBlobDigest> = [
   OllamaBlobDigest {
-    hex: "776beb3adb235076157cfea408b8ea2a2d25eae99d7f5da997f607f6b69fa0fa" as NonEmptyStr,
-    media_type: "application/vnd.docker.container.image.v1+json" as NonEmptyStr,
+    hex: "776beb3adb235076157cfea408b8ea2a2d25eae99d7f5da997f607f6b69fa0fa" as std.types.NonEmptyStr,
+    media_type: "application/vnd.docker.container.image.v1+json" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "e7b273f9636059a689e3ddcab3716e4f65abe0143ac978e46673ad0e52d09efb" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.model" as NonEmptyStr,
+    hex: "e7b273f9636059a689e3ddcab3716e4f65abe0143ac978e46673ad0e52d09efb" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.model" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "fa6710a93d78da62641e192361344be7a8c0a1c3737f139cf89f20ce1626b99c" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.template" as NonEmptyStr,
+    hex: "fa6710a93d78da62641e192361344be7a8c0a1c3737f139cf89f20ce1626b99c" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.template" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "f60356777647e927149cbd4c0ec1314a90caba9400ad205ddc4ce47ed001c2d6" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.license" as NonEmptyStr,
+    hex: "f60356777647e927149cbd4c0ec1314a90caba9400ad205ddc4ce47ed001c2d6" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.license" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "d8ba2f9a17b3bbdeb5690efaa409b3fcb0b56296a777c7a69c78aa33bbddf182" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.params" as NonEmptyStr,
+    hex: "d8ba2f9a17b3bbdeb5690efaa409b3fcb0b56296a777c7a69c78aa33bbddf182" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.params" as std.types.NonEmptyStr,
   },
 ]
 
@@ -120,26 +115,26 @@ fn gpt_oss_20b_blob_closure_count() -> Int {
   length(gpt_oss_20b_blob_closure)
 }
 
-data gpt_oss_120b_blob_closure: List<OllamaBlobDigest> = [
+data gpt_oss_120b_blob_closure: std.types.List<OllamaBlobDigest> = [
   OllamaBlobDigest {
-    hex: "0b3eaefc220f88ee3875909c1306654b2fbda9e31dae0133d6cdf488b37f9402" as NonEmptyStr,
-    media_type: "application/vnd.docker.container.image.v1+json" as NonEmptyStr,
+    hex: "0b3eaefc220f88ee3875909c1306654b2fbda9e31dae0133d6cdf488b37f9402" as std.types.NonEmptyStr,
+    media_type: "application/vnd.docker.container.image.v1+json" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "6be6d66a3f546d8c19b130dc41dc24b2fc159f84ffbc76a0ee0676205083cf5a" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.model" as NonEmptyStr,
+    hex: "6be6d66a3f546d8c19b130dc41dc24b2fc159f84ffbc76a0ee0676205083cf5a" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.model" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "fa6710a93d78da62641e192361344be7a8c0a1c3737f139cf89f20ce1626b99c" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.template" as NonEmptyStr,
+    hex: "fa6710a93d78da62641e192361344be7a8c0a1c3737f139cf89f20ce1626b99c" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.template" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "f60356777647e927149cbd4c0ec1314a90caba9400ad205ddc4ce47ed001c2d6" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.license" as NonEmptyStr,
+    hex: "f60356777647e927149cbd4c0ec1314a90caba9400ad205ddc4ce47ed001c2d6" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.license" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "d8ba2f9a17b3bbdeb5690efaa409b3fcb0b56296a777c7a69c78aa33bbddf182" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.params" as NonEmptyStr,
+    hex: "d8ba2f9a17b3bbdeb5690efaa409b3fcb0b56296a777c7a69c78aa33bbddf182" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.params" as std.types.NonEmptyStr,
   },
 ]
 
@@ -148,12 +143,12 @@ fn gpt_oss_120b_blob_closure_count() -> Int {
 }
 
 type OllamaManifestProvenance
-  = UpstreamPublished { registry_authority: NonEmptyStr }
-  | LocallyMaterialized { producer: NonEmptyStr, derived_from: NonEmptyStr }
+  = UpstreamPublished { registry_authority: std.types.NonEmptyStr }
+  | LocallyMaterialized { producer: std.types.NonEmptyStr, derived_from: std.types.NonEmptyStr }
 
 type OllamaResolvedManifest {
-  resolution: TrackedReferenceResolution<OllamaModelRef, OllamaManifestReading>
-  closure: List<OllamaBlobDigest>
+  resolution: extdeps.pin.TrackedReferenceResolution<extdeps.ollama.api.OllamaModelRef, OllamaManifestReading>
+  closure: std.types.List<OllamaBlobDigest>
   provenance: OllamaManifestProvenance
 }
 
@@ -161,46 +156,46 @@ fn ollama_resolved_manifest_provenance(m: OllamaResolvedManifest) -> OllamaManif
   m.provenance
 }
 
-fn ollama_resolved_manifest_reference(m: OllamaResolvedManifest) -> OllamaModelRef {
+fn ollama_resolved_manifest_reference(m: OllamaResolvedManifest) -> extdeps.ollama.api.OllamaModelRef {
   m.resolution.reference
 }
 
 fn ollama_resolved_manifest_identity(m: OllamaResolvedManifest) -> String {
-  serialize_content_hash(hash: m.resolution.resolved_identity) as String
+  std.content_hash.serialize_content_hash(hash: m.resolution.resolved_identity) as String
 }
 
-fn ollama_resolved_manifest_closure(m: OllamaResolvedManifest) -> List<OllamaBlobDigest> {
+fn ollama_resolved_manifest_closure(m: OllamaResolvedManifest) -> std.types.List<OllamaBlobDigest> {
   m.closure
 }
 
-fn ollama_resolved_manifest_sha256_digest(m: OllamaResolvedManifest) -> Sha256Digest? {
+fn ollama_resolved_manifest_sha256_digest(m: OllamaResolvedManifest) -> std.content_hash.Sha256Digest? {
   match m.resolution.resolved_identity {
-    Sha256Hash(d) => Present { value: d }
-    Fnv1a64(_) => Absent
-    Sha1Hash(_) => Absent
-    Sha512Hash(_) => Absent
+    std.content_hash.Sha256Hash(d) => Present { value: d }
+    std.content_hash.Fnv1a64(_) => Absent
+    std.content_hash.Sha1Hash(_) => Absent
+    std.content_hash.Sha512Hash(_) => Absent
   }
 }
 
-fn ollama_resolved_manifest_evidence(m: OllamaResolvedManifest) -> List<OllamaManifestReading> {
-  tracked_reference_resolution_evidence(resolution: m.resolution)
+fn ollama_resolved_manifest_evidence(m: OllamaResolvedManifest) -> std.types.List<OllamaManifestReading> {
+  extdeps.pin.tracked_reference_resolution_evidence(resolution: m.resolution)
 }
 
-fn ollama_resolved_manifest_names_blob(m: OllamaResolvedManifest, hex: NonEmptyStr) -> Bool {
+fn ollama_resolved_manifest_names_blob(m: OllamaResolvedManifest, hex: std.types.NonEmptyStr) -> Bool {
   any(ollama_resolved_manifest_closure(m: m), b => b.hex as String == hex as String)
 }
 
 fn ollama_resolved_manifest_evidence_is_unanimous(m: OllamaResolvedManifest) -> Bool {
   let settled = ollama_resolved_manifest_identity(m: m)
   !any(ollama_resolved_manifest_evidence(m: m), r =>
-    !(serialize_content_hash(hash: as_content_hash_cryptographic(digest: r.observed_identity)) as String == settled))
+    !(std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_cryptographic(digest: r.observed_identity)) as String == settled))
 }
 
 data gpt_oss_20b_manifest: OllamaResolvedManifest = OllamaResolvedManifest {
   resolution: gpt_oss_20b_resolution(),
   closure: gpt_oss_20b_blob_closure,
   provenance: UpstreamPublished {
-    registry_authority: "registry.ollama.ai/v2/library/gpt-oss/manifests/20b" as NonEmptyStr,
+    registry_authority: "registry.ollama.ai/v2/library/gpt-oss/manifests/20b" as std.types.NonEmptyStr,
   },
 }
 
@@ -208,47 +203,47 @@ data gpt_oss_120b_manifest: OllamaResolvedManifest = OllamaResolvedManifest {
   resolution: gpt_oss_120b_resolution(),
   closure: gpt_oss_120b_blob_closure,
   provenance: UpstreamPublished {
-    registry_authority: "registry.ollama.ai/v2/library/gpt-oss/manifests/120b" as NonEmptyStr,
+    registry_authority: "registry.ollama.ai/v2/library/gpt-oss/manifests/120b" as std.types.NonEmptyStr,
   },
 }
 
-data deepseek_v4_no_h3_stop_model_ref: OllamaModelRef = OllamaModelRef {
-  name: "deepseek-v4-gguf" as NonEmptyStr,
-  tag: "no-h3-stop" as NonEmptyStr,
+data deepseek_v4_no_h3_stop_model_ref: extdeps.ollama.api.OllamaModelRef = extdeps.ollama.api.OllamaModelRef {
+  name: "deepseek-v4-gguf" as std.types.NonEmptyStr,
+  tag: "no-h3-stop" as std.types.NonEmptyStr,
 }
 
-data deepseek_v4_no_h3_stop_manifest_digest_2026_09_02: Sha256Digest = Sha256Digest {
-  hex: "52ff2c31b90ec6680869fa0604e4c719a1a8553ee498c2e46109f331e83f6eed" as Sha256DigestHex,
+data deepseek_v4_no_h3_stop_manifest_digest_2026_09_02: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "52ff2c31b90ec6680869fa0604e4c719a1a8553ee498c2e46109f331e83f6eed" as std.content_hash.Sha256DigestHex,
 }
 
 data deepseek_v4_no_h3_stop_srv5_manifest_file_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "srv5 ollama model store manifest file for deepseek-v4-gguf:no-h3-stop" as NonEmptyStr,
+  authority: "srv5 ollama model store manifest file for deepseek-v4-gguf:no-h3-stop" as std.types.NonEmptyStr,
   observed_at: "2026-09-02T17:00Z",
   observed_identity: deepseek_v4_no_h3_stop_manifest_digest_2026_09_02,
 }
 
 data deepseek_v4_no_h3_stop_srv5_api_tags_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "srv5 ollama /api/tags digest for deepseek-v4-gguf:no-h3-stop" as NonEmptyStr,
+  authority: "srv5 ollama /api/tags digest for deepseek-v4-gguf:no-h3-stop" as std.types.NonEmptyStr,
   observed_at: "2026-09-02T17:00Z",
   observed_identity: deepseek_v4_no_h3_stop_manifest_digest_2026_09_02,
 }
 
 data deepseek_v4_no_h3_stop_srv6_manifest_file_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "srv6 ollama model store manifest file for deepseek-v4-gguf:no-h3-stop" as NonEmptyStr,
+  authority: "srv6 ollama model store manifest file for deepseek-v4-gguf:no-h3-stop" as std.types.NonEmptyStr,
   observed_at: "2026-09-02T17:00Z",
   observed_identity: deepseek_v4_no_h3_stop_manifest_digest_2026_09_02,
 }
 
 data deepseek_v4_no_h3_stop_srv6_api_tags_reading: OllamaManifestReading = OllamaManifestReading {
-  authority: "srv6 ollama /api/tags digest for deepseek-v4-gguf:no-h3-stop" as NonEmptyStr,
+  authority: "srv6 ollama /api/tags digest for deepseek-v4-gguf:no-h3-stop" as std.types.NonEmptyStr,
   observed_at: "2026-09-02T17:00Z",
   observed_identity: deepseek_v4_no_h3_stop_manifest_digest_2026_09_02,
 }
 
-fn deepseek_v4_no_h3_stop_resolution() -> TrackedReferenceResolution<OllamaModelRef, OllamaManifestReading> {
-  tracked_reference_resolution(
+fn deepseek_v4_no_h3_stop_resolution() -> extdeps.pin.TrackedReferenceResolution<extdeps.ollama.api.OllamaModelRef, OllamaManifestReading> {
+  extdeps.pin.tracked_reference_resolution(
     reference: deepseek_v4_no_h3_stop_model_ref,
-    resolved_identity: as_content_hash_cryptographic(digest: deepseek_v4_no_h3_stop_manifest_digest_2026_09_02),
+    resolved_identity: std.content_hash.as_content_hash_cryptographic(digest: deepseek_v4_no_h3_stop_manifest_digest_2026_09_02),
     resolved_at: "2026-09-02T17:00Z",
     first_evidence: deepseek_v4_no_h3_stop_srv5_manifest_file_reading,
     further_evidence: [
@@ -259,22 +254,22 @@ fn deepseek_v4_no_h3_stop_resolution() -> TrackedReferenceResolution<OllamaModel
   )
 }
 
-data deepseek_v4_no_h3_stop_blob_closure: List<OllamaBlobDigest> = [
+data deepseek_v4_no_h3_stop_blob_closure: std.types.List<OllamaBlobDigest> = [
   OllamaBlobDigest {
-    hex: "1ad5a11ea2211e0c4bbf043c51c700b72ea9549f7289a1de6e2b23644039b16f" as NonEmptyStr,
-    media_type: "application/vnd.docker.container.image.v1+json" as NonEmptyStr,
+    hex: "1ad5a11ea2211e0c4bbf043c51c700b72ea9549f7289a1de6e2b23644039b16f" as std.types.NonEmptyStr,
+    media_type: "application/vnd.docker.container.image.v1+json" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "31598c67c8b8744d3bcebcd19aa62253c6dc43cef3b8adf9f593656c9e86fd8c" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.model" as NonEmptyStr,
+    hex: "31598c67c8b8744d3bcebcd19aa62253c6dc43cef3b8adf9f593656c9e86fd8c" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.model" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "e7f556cf8c743a7fd7b3fe31bd5c21ca2c6d82ba31e76a17292da22328215935" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.template" as NonEmptyStr,
+    hex: "e7f556cf8c743a7fd7b3fe31bd5c21ca2c6d82ba31e76a17292da22328215935" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.template" as std.types.NonEmptyStr,
   },
   OllamaBlobDigest {
-    hex: "efa91d1caeb37df9399b480bfd40b84da3d8f63544a15983458ed816b7278ee0" as NonEmptyStr,
-    media_type: "application/vnd.ollama.image.params" as NonEmptyStr,
+    hex: "efa91d1caeb37df9399b480bfd40b84da3d8f63544a15983458ed816b7278ee0" as std.types.NonEmptyStr,
+    media_type: "application/vnd.ollama.image.params" as std.types.NonEmptyStr,
   },
 ]
 
@@ -282,8 +277,8 @@ data deepseek_v4_no_h3_stop_manifest: OllamaResolvedManifest = OllamaResolvedMan
   resolution: deepseek_v4_no_h3_stop_resolution(),
   closure: deepseek_v4_no_h3_stop_blob_closure,
   provenance: LocallyMaterialized {
-    producer: "POST /api/create on each serving cell, from a Modelfile removing PARAMETER stop \"###\"" as NonEmptyStr,
-    derived_from: "hf.co/antirez/deepseek-v4-gguf:latest@sha256:32af248f4cab44ffcb631298f66ff0bdf92a9350a3763a86b9a5b304fc4c1e64" as NonEmptyStr,
+    producer: "POST /api/create on each serving cell, from a Modelfile removing PARAMETER stop \"###\"" as std.types.NonEmptyStr,
+    derived_from: "hf.co/antirez/deepseek-v4-gguf:latest@sha256:32af248f4cab44ffcb631298f66ff0bdf92a9350a3763a86b9a5b304fc4c1e64" as std.types.NonEmptyStr,
   },
 }
 
@@ -293,30 +288,30 @@ fn ollama_manifest_reading_wire(reading: OllamaManifestReading) -> String {
 
 fn gpt_oss_20b_resolution_wire() -> String {
   join([
-    ollama_model_ref_wire(ref: gpt_oss_20b_resolution().reference),
+    extdeps.ollama.api.ollama_model_ref_wire(ref: gpt_oss_20b_resolution().reference),
     " -> ",
-    serialize_content_hash(hash: gpt_oss_20b_resolution().resolved_identity) as String,
+    std.content_hash.serialize_content_hash(hash: gpt_oss_20b_resolution().resolved_identity) as String,
     " resolved_at=",
     gpt_oss_20b_resolution().resolved_at,
     " evidence=",
-    join(map(tracked_reference_resolution_evidence(resolution: gpt_oss_20b_resolution()), r => ollama_manifest_reading_wire(reading: r)), " | "),
+    join(map(extdeps.pin.tracked_reference_resolution_evidence(resolution: gpt_oss_20b_resolution()), r => ollama_manifest_reading_wire(reading: r)), " | "),
   ], "")
 }
 
 fn gpt_oss_20b_resolution_evidence_count() -> Int {
-  length(tracked_reference_resolution_evidence(resolution: gpt_oss_20b_resolution()))
+  length(extdeps.pin.tracked_reference_resolution_evidence(resolution: gpt_oss_20b_resolution()))
 }
 
 type OllamaManifestCorroboration
-  = IndependentlySelected { registry_authority: NonEmptyStr, reading_count: Int }
+  = IndependentlySelected { registry_authority: std.types.NonEmptyStr, reading_count: Int }
   | CrossHostAgreementOnly { reading_count: Int }
-  | CorroborationRefused { cause: NonEmptyStr }
+  | CorroborationRefused { cause: std.types.NonEmptyStr }
 
 fn ollama_resolved_manifest_corroboration(m: OllamaResolvedManifest) -> OllamaManifestCorroboration {
   let readings = ollama_resolved_manifest_evidence(m: m)
   if !ollama_resolved_manifest_evidence_is_unanimous(m: m) {
     CorroborationRefused {
-      cause: "a reading disagrees with the identity this resolution settled on" as NonEmptyStr,
+      cause: "a reading disagrees with the identity this resolution settled on" as std.types.NonEmptyStr,
     }
   } else {
     match m.provenance {
@@ -325,7 +320,7 @@ fn ollama_resolved_manifest_corroboration(m: OllamaResolvedManifest) -> OllamaMa
       LocallyMaterialized { producer: _, derived_from: _ } =>
         if length(readings) < 2 {
           CorroborationRefused {
-            cause: "a locally materialized manifest rests on fewer than two readings, so nothing independent corroborates it" as NonEmptyStr,
+            cause: "a locally materialized manifest rests on fewer than two readings, so nothing independent corroborates it" as std.types.NonEmptyStr,
           }
         } else {
           CrossHostAgreementOnly { reading_count: length(readings) }
