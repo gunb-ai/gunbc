@@ -3189,15 +3189,7 @@ fn infer_coproduct_arm_fields_check(
               std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_match_pattern_field_not_declared_diagnostic(pattern: pat))
               std.optional.Present { value: field_type } =>
                 match infer_field_pattern_binds(target: e.target) {
-                  std.optional.Present { value: binder } =>
-                    match infer_match_coproduct_of_type(scrutinee_type: field_type, resolved: resolved) {
-                      CoproductRead { coproduct: field_coproduct } =>
-                        match infer_match_variant_payload(variants: field_coproduct.variants, tag: binder) {
-                          std.optional.Present { value: _ } => v2.std.diagnostic.outcome_rejected(infer_field_binder_names_a_variant_diagnostic(pattern: pat))
-                          std.optional.Absent => acc
-                        }
-                      _ => acc
-                    }
+                  std.optional.Present { value: _ } => acc
                   std.optional.Absent =>
                     if infer_field_pattern_is_wildcard(target: e.target) {
                       acc
@@ -3792,14 +3784,6 @@ fn infer_match_catch_all_binder_widens_over_a_nullary_diagnostic(arm: v2.std.nod
   v2.std.diagnostic.Diagnostic {
     reason: ^infer_match_catch_all_binder_widens_over_a_nullary_variant,
     at: v2.std.diagnostic.node_locus(node: arm),
-    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
-  }
-}
-
-fn infer_field_binder_names_a_variant_diagnostic(pattern: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
-  v2.std.diagnostic.Diagnostic {
-    reason: ^infer_reason_field_binder_names_a_variant,
-    at: v2.std.diagnostic.node_locus(node: pattern),
     correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
