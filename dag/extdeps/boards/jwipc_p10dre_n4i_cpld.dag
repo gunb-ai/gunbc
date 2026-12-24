@@ -250,13 +250,17 @@ fn cpld_image_is_held(held: std.types.List<P10dreCpldImage>, image: P10dreCpldIm
   }
 }
 
+fn debug_led_table_answers(book: DebugLedCodeBook, table: DebugLedCodeTable, observed_positions: std.types.List<std.nat.Nat>) -> Bool {
+  debug_led_table_is_valid(table: table)
+    && cpld_image_is_held(held: book.held_images, image: table.read_from)
+    && debug_led_positions_are_valid(xs: observed_positions, among: debug_led_numbers())
+    && all(table.coded_positions, p => position_in(xs: observed_positions, x: p))
+}
+
 fn debug_led_table_for(book: DebugLedCodeBook, image: std.types.NonEmptyStr, observed_positions: std.types.List<std.nat.Nat>) -> DebugLedCodeTable? {
   match std.list.sole_where(xs: book.tables, keep: t => t.read_from.image == image) {
     std.list.SoleMatchOne { value: t } =>
-      if debug_led_table_is_valid(table: t)
-        && cpld_image_is_held(held: book.held_images, image: t.read_from)
-        && debug_led_positions_are_valid(xs: observed_positions, among: debug_led_numbers())
-        && all(t.coded_positions, p => position_in(xs: observed_positions, x: p)) {
+      if debug_led_table_answers(book: book, table: t, observed_positions: observed_positions) {
         std.optional.Present { value: t }
       } else {
         std.optional.Absent
