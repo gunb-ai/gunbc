@@ -244,8 +244,8 @@ fn pool_lease_is_retired<Q: std.measure.Quantity, S: std.measure.Scale>(lease: p
 fn pool_checkpoint_lease_of<Q: std.measure.Quantity, S: std.measure.Scale>(lease: product.capacity.pool.PoolLease<Q, S>) -> PoolCheckpointLease? {
   match lease.encumbrance.state {
     extdeps.accounting.encumbrance.Released { reason: _, released_at: _ } => none
-    extdeps.accounting.encumbrance.Held { maximum_liability: m } => std.optional.Present { value: PoolCheckpointLease { reference: lease.encumbrance.reference, acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointHeld { maximum_liability: std.measure.measure_count(m) } } }
-    extdeps.accounting.encumbrance.Expended { actual: a, settled_at: t } => std.optional.Present { value: PoolCheckpointLease { reference: lease.encumbrance.reference, acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointExpended { actual: std.measure.measure_count(a), settled_at: t as String } } }
+    extdeps.accounting.encumbrance.Held { maximum_liability: m } => std.optional.Present { value: PoolCheckpointLease { reference: product.capacity.pool.pool_lease_reference(lease: lease), acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointHeld { maximum_liability: std.measure.measure_count(m) } } }
+    extdeps.accounting.encumbrance.Expended { actual: a, settled_at: t } => std.optional.Present { value: PoolCheckpointLease { reference: product.capacity.pool.pool_lease_reference(lease: lease), acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointExpended { actual: std.measure.measure_count(a), settled_at: t as String } } }
   }
 }
 
