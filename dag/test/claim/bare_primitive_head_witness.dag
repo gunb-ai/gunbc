@@ -204,31 +204,33 @@ data bph_algebra_circle_fnvalue: String = "module std.algebra\n\nfn length(xs: I
 data bph_subject_neutral: String = "module p\n\nfn g(x: Int) -> Int {\n  x\n}\n"
 
 test fn bph_circle_bodies_accepted_with_contracts() -> Bool {
-  bph_admits(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies))
+  bph_admits(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contracts_concat_count))
 }
 
 test fn bph_circle_count_binds_the_contract_not_length() -> Bool {
-  bph_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies), dotted: "std.primitives.count_contract")
-    && bph_never_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies), dotted: "std.algebra.length")
+  bph_binds_dotted(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contracts_concat_count), dotted: "std.primitives.count_contract")
+    && bph_never_binds_dotted(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contracts_concat_count), dotted: "std.algebra.length")
 }
 
 test fn bph_circle_concat_binds_the_contract_not_list_append() -> Bool {
-  bph_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies), dotted: "std.primitives.concat_contract")
-    && bph_never_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_bodies), dotted: "std.algebra.list_append")
+  bph_binds_dotted(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contracts_concat_count), dotted: "std.primitives.concat_contract")
+    && bph_never_binds_dotted(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contracts_concat_count), dotted: "std.algebra.list_append")
 }
 
 test fn bph_circle_without_primitives_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_neutral, peers: bph_peers(contract_src: bph_algebra_circle_bodies), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_algebra_circle_bodies, peers: bph_peers(contract_src: bph_contract_peer_text), reason: ^resolve_reason_unbound_symbol)
 }
 
 test fn bph_circle_fnvalue_bodies_reach_the_contract() -> Bool {
-  bph_admits(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_fnvalue))
-    && bph_binds_dotted(subject_src: bph_subject_neutral, peers: bph_two_peers(first_src: bph_contracts_concat_count, second_src: bph_algebra_circle_fnvalue), dotted: "std.primitives.count_contract")
+  bph_admits(subject_src: bph_algebra_circle_fnvalue, peers: bph_peers(contract_src: bph_contracts_concat_count))
+    && bph_binds_dotted(subject_src: bph_algebra_circle_fnvalue, peers: bph_peers(contract_src: bph_contracts_concat_count), dotted: "std.primitives.count_contract")
 }
 
 test fn bph_circle_fnvalue_without_primitives_refuses_unbound() -> Bool {
-  bph_refused_with(subject_src: bph_subject_neutral, peers: bph_peers(contract_src: bph_algebra_circle_fnvalue), reason: ^resolve_reason_unbound_symbol)
+  bph_refused_with(subject_src: bph_algebra_circle_fnvalue, peers: bph_peers(contract_src: bph_contract_peer_text), reason: ^resolve_reason_unbound_symbol)
 }
+
+data bph_contract_peer_text: String = "module std.primitives\n\ntype Certainty = Proven | Amortized | Expected | Conservative\n\ntype CarrierCostSensitivity\n  = CarrierInsensitive\n  | CarrierSensitive { ephemeral_work: String, persistent_work: String }\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n  certainty: Certainty\n  carrier_cost: CarrierCostSensitivity\n}\n"
 
 data bph_algebra_seven_decls: String = "module std.algebra\n\nfn fold_list(xs: Int, empty: Int, cons: Int) -> Int {\n  xs\n}\n\nfn list_map(xs: Int, f: Int) -> Int {\n  xs\n}\n\nfn for_all(xs: Int, predicate: Int) -> Bool {\n  true\n}\n\nfn list_filter(xs: Int, predicate: Int) -> Int {\n  xs\n}\n\nfn for_any(xs: Int, predicate: Int) -> Bool {\n  false\n}\n\nfn list_append(left: Int, right: Int) -> Int {\n  left\n}\n\nfn length(xs: Int) -> Int {\n  0\n}\n"
 
