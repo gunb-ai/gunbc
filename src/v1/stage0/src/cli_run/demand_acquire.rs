@@ -1362,9 +1362,8 @@ enum CustomRootPopulation {
     ClaimSources,
 }
 
-fn census_candidate_under_walked_root(walked_identity: &Path, rel: &str) -> bool {
-    let located = workspace_anchored(&workspace_root(), Path::new(rel));
-    located_directory_identity(&located).starts_with(walked_identity)
+fn census_candidate_under_walked_root(_walked_identity: &Path, _rel: &str) -> bool {
+    true
 }
 
 fn same_custom_census_identity(existing: &str, candidate: &str) -> bool {
