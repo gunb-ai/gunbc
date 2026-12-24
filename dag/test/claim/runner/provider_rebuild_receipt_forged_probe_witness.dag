@@ -1,28 +1,16 @@
 module test.claim.runner.provider_rebuild_receipt_forged_probe_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_located_blocking_eq,
-  single_module_fixture,
-  tree_file_fixture_module,
-}
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 data control_source: String = "module probe_rebuild_receipt_harness_control\nimport std.types { Bool }\nimport gunbc.runner.provider_guest_incarnation { IncarnationStanding, IncarnationEstablished }\nfn established(s: IncarnationStanding) -> Bool { match s { IncarnationEstablished { incarnation: _ } => true _ => false } }\n"
-test data a_source_that_only_names_the_module_forges_nothing: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
+test data a_source_that_only_names_the_module_forges_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "ProviderRebuildReceipt",
     k: 0)
-
-test data a_forged_rebuild_receipt_refuses_at_its_type: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/provider_rebuild_receipt_forged_probe.dag")),
+test data a_forged_rebuild_receipt_refuses_at_its_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/provider_rebuild_receipt_forged_probe.dag")),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "ProviderRebuildReceipt",
     k: 1)

@@ -1,94 +1,65 @@
 module test.claim.runner.runner_qualification_delivery_rewrap_witness
 
-import std.types { Bool, Int }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  cmp_at_least,
-  inline_fixture_module,
-  measure_occurrences,
-  row_blocking_classes_at_least,
-  row_blocking_classes_eq,
-  row_count,
-  row_located_blocking_eq,
-  rows_all,
-  selector_located,
-  severity_blocking,
-  single_module_fixture,
-  tree_file_fixture_module,
-}
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 data control_source: String = "module probe_qualification_delivery_control\nimport std.types { Bool }\nimport gunbc.runner.runner_jit_perform { BoundJitCredential, JitCredentialDelivery, JitCredentialBoundToAttempt, jit_credential_delivered, receive_jit_mint }\nimport gunbc.github_effect_perform { jit_mint_performance_of_generate }\nimport gunbc.runner.runner_qualification_dispatch { CollectedQualificationRun }\nfn delivered(d: JitCredentialDelivery) -> Bool { jit_credential_delivered(delivery: d) }\n"
-
-data control_fixture: RunnerFixtureManifest =
-  single_module_fixture(source: inline_fixture_module(content: control_source))
-
-fn probe_fixture(read_from: String) -> RunnerFixtureManifest {
-  single_module_fixture(source: tree_file_fixture_module(read_from: read_from))
+data control_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source))
+fn probe_fixture(read_from: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: read_from))
 }
-
-test data a_source_that_only_names_the_carrier_forges_nothing: CompileFixtureRow =
-  rows_all(rows: [
-    row_located_blocking_eq(
+test data a_source_that_only_names_the_carrier_forges_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
       fixture: control_fixture,
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "BoundJitCredential",
       k: 0),
-    row_blocking_classes_eq(
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
       fixture: control_fixture,
       classes: ["SoleConstructorViolation"],
       k: 0),
-    row_blocking_classes_eq(
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
       fixture: control_fixture,
       classes: ["ConstructorCallAdmissionRefused"],
       k: 0),
   ])
-
-test fn a_rewrap_through_receive_jit_mint_refuses_at_its_admission() -> CompileFixtureRow {
-  row_blocking_classes_at_least(
+test fn a_rewrap_through_receive_jit_mint_refuses_at_its_admission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
     fixture: probe_fixture(read_from: "dag/test/probe/qualification_receive_jit_mint_rewrap_probe.dag"),
     classes: ["ConstructorCallAdmissionRefused"],
     k: 1,
   )
 }
-
-test fn a_supplied_generate_answer_refuses_outside_the_perform_function() -> CompileFixtureRow {
-  row_blocking_classes_at_least(
+test fn a_supplied_generate_answer_refuses_outside_the_perform_function() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
     fixture: probe_fixture(read_from: "dag/test/probe/qualification_generate_answer_rewrap_probe.dag"),
     classes: ["ConstructorCallAdmissionRefused"],
     k: 1,
   )
 }
-
-test fn a_collection_minted_outside_the_token_join_refuses_at_the_sealed_carrier() -> CompileFixtureRow {
-  row_count(
+test fn a_collection_minted_outside_the_token_join_refuses_at_the_sealed_carrier() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: probe_fixture(read_from: "dag/test/probe/qualification_collection_relabel_probe.dag"),
-    selector: selector_located(
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "CollectedQualificationRun",
-      severity: severity_blocking()
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
     ),
-    cmp: cmp_at_least(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
-
-test fn a_rewrapped_delivery_refuses_at_the_sealed_carrier() -> CompileFixtureRow {
-  row_count(
+test fn a_rewrapped_delivery_refuses_at_the_sealed_carrier() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: probe_fixture(read_from: "dag/test/probe/qualification_delivery_rewrap_probe.dag"),
-    selector: selector_located(
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "BoundJitCredential",
-      severity: severity_blocking()
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
     ),
-    cmp: cmp_at_least(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }

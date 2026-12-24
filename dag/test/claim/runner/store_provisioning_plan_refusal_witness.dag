@@ -1,84 +1,17 @@
 module test.claim.runner.store_provisioning_plan_refusal_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.algebra { length, string_contains, for_all }
-import std.optional { Present, Absent }
-import std.effect_grant { Read, Write, Execute }
-import extdeps.access.posix { PosixUser, LoginShellUnobserved }
-import gunbc.ownership { Owned }
-import gunbc.managed_directory {
-  ManagedDirectory,
-  DirectoryDependent,
-  EntriesUnmanaged,
-  DirectoryOwnerGroupWritableSetgid,
-  DirectoryOwnerAllEveryoneTraverse,
+fn spp_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
 }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryManaged }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation,
-  ExecutorPrivilegedProvisioningPlan,
-  OwnedDirectoryPlanRefusal,
-  EnsureOwnedDirectory,
-  executor_privileged_owned_directory_plan,
-  executor_privileged_owned_directory_plans,
-  executor_privileged_writable_parent_refusals,
-  executor_privileged_plan_rows,
-  executor_privileged_plan_merge,
-  executor_privileged_empty_provisioning_plan,
-  executor_privileged_plan_with_rows,
-  executor_privileged_operations_sudoers_body,
+fn owner_user() -> extdeps.access.posix.PosixUser {
+  extdeps.access.posix.PosixUser { name: "owner", uid: 4001, gid: 4001, shell: extdeps.access.posix.LoginShellUnobserved }
 }
-import gunbc.runner.runner_host_grants {
-  runner_host_sudoers_body_guard,
-  RunnerHostSudoersBodyProduced,
-  RunnerHostSudoersBodyRefused,
-  runner_host_wide_plan,
-  runner_host_provisioning_plan_refusals,
-  printer_state_store_plan,
+fn stranger_user() -> extdeps.access.posix.PosixUser {
+  extdeps.access.posix.PosixUser { name: "outsider", uid: 4002, gid: 4002, shell: extdeps.access.posix.LoginShellUnobserved }
 }
-import gunbc.runner.runner_host_deploy {
-  RunnerHostSpec,
-  RunnerHostSpecFound,
-  RunnerHostSpecAbsent,
-  runner_host_spec_for,
-}
-import gunbc.fleet.printer_workflow_artifact { printer_starts_path, printer_state_directory, printer_state_parent_directory }
-import gunbc.fleet.printer_state_layout { printer_state_directories }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_located_blocking_eq,
-  rows_all,
-  single_module_fixture
-}
-
-import gunbc.fleet.fleet_host_grant_coverage {
-  host_grant_provisioning_target_rows_of,
-  host_grant_blocking_texts,
-  host_grant_awaiting_capability,
-  host_grant_plan_lines,
-  host_grant_queries,
-}
-
-fn spp_fixture(source: String) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(source))
-}
-
-fn owner_user() -> PosixUser {
-  PosixUser { name: "owner", uid: 4001, gid: 4001, shell: LoginShellUnobserved }
-}
-
-fn stranger_user() -> PosixUser {
-  PosixUser { name: "outsider", uid: 4002, gid: 4002, shell: LoginShellUnobserved }
-}
-
-fn managed_with(writers: List<PosixUser>) -> OwnedDirectoryTarget {
+fn managed_with(writers: std.types.List<extdeps.access.posix.PosixUser>) -> gunbc.owned_directory.OwnedDirectoryTarget {
   managed_at(path: "/synthetic/store-root", writers: writers)
 }
-
 fn managed_at(path: String, writers: std.types.List<extdeps.access.posix.PosixUser>) -> gunbc.owned_directory.OwnedDirectoryTarget {
   gunbc.owned_directory.OwnedDirectoryManaged {
     directory: gunbc.managed_directory.ManagedDirectory {
@@ -92,19 +25,15 @@ fn managed_at(path: String, writers: std.types.List<extdeps.access.posix.PosixUs
     },
   }
 }
-
 fn refused_plan() -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
   gunbc.executor_privileged_operation.executor_privileged_owned_directory_plan(t: managed_with(writers: [stranger_user()]))
 }
-
 fn second_refused_plan() -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
   gunbc.executor_privileged_operation.executor_privileged_owned_directory_plan(t: managed_at(path: "/synthetic/second-root", writers: [stranger_user()]))
 }
-
 fn admitted_plan() -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
   gunbc.executor_privileged_operation.executor_privileged_owned_directory_plan(t: managed_with(writers: [owner_user()]))
 }
-
 test fn the_admitted_target_contributes_one_directory_row() -> Bool {
   let plan = admitted_plan()
   count(gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: plan)) == 1
@@ -119,7 +48,6 @@ test fn the_admitted_target_contributes_one_directory_row() -> Bool {
         }
     }
 }
-
 test fn the_refused_target_contributes_a_located_refusal_and_no_rows() -> Bool {
   let plan = refused_plan()
   count(gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: plan)) == 0
@@ -131,7 +59,6 @@ test fn the_refused_target_contributes_a_located_refusal_and_no_rows() -> Bool {
           && std.algebra.string_contains(s: r.reason as String, pattern: "outsider")
     }
 }
-
 test fn a_refusal_can_never_be_rendered_as_a_grant() -> Bool {
   let body = gunbc.executor_privileged_operation.executor_privileged_operations_sudoers_body(grantee: "ghrunner", ops: gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: refused_plan()))
   !std.algebra.string_contains(s: body, pattern: "NOPASSWD")
@@ -143,7 +70,6 @@ test fn a_refusal_can_never_be_rendered_as_a_grant() -> Bool {
     && count(gunbc.fleet.fleet_host_grant_coverage.host_grant_queries(host: "no-such-host" as std.types.NonEmptyStr, lease_owner: "lease", invoker_ops: gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: admitted_plan()))) == 1
     && std.algebra.length(xs: gunbc.fleet.fleet_host_grant_coverage.host_grant_queries(host: "no-such-host" as std.types.NonEmptyStr, lease_owner: "lease", invoker_ops: gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: refused_plan()))) == 0
 }
-
 test fn a_refusal_survives_a_merge_with_a_later_admitted_plan() -> Bool {
   let merged = gunbc.executor_privileged_operation.executor_privileged_plan_merge(a: refused_plan(), b: admitted_plan())
   std.algebra.length(xs: merged.refusals) == 1
@@ -154,7 +80,6 @@ test fn a_refusal_survives_a_merge_with_a_later_admitted_plan() -> Bool {
     && std.algebra.length(xs: gunbc.executor_privileged_operation.executor_privileged_plan_merge(a: admitted_plan(), b: refused_plan()).refusals) == 1
     && std.algebra.length(xs: gunbc.executor_privileged_operation.executor_privileged_plan_merge(a: gunbc.executor_privileged_operation.executor_privileged_empty_provisioning_plan(), b: admitted_plan()).refusals) == 0
 }
-
 test fn every_refused_target_is_counted() -> Bool {
   let folded = gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: [
     managed_at(path: "/synthetic/store-root", writers: [stranger_user()]),
@@ -181,7 +106,6 @@ test fn every_refused_target_is_counted() -> Bool {
       std.algebra.string_contains(s: line, pattern: "provisioning-target-refused (2): /synthetic/store-root; /synthetic/third-root")
     })
 }
-
 test fn the_sudoers_gate_withholds_the_artifact_on_a_refusal() -> Bool {
   match gunbc.runner.runner_host_grants.runner_host_sudoers_body_guard(refusals: refused_plan().refusals, content: "ghrunner ALL=(ALL) NOPASSWD: /usr/bin/true") {
     gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: _ } => false
@@ -195,7 +119,6 @@ test fn the_sudoers_gate_withholds_the_artifact_on_a_refusal() -> Bool {
       gunbc.runner.runner_host_grants.RunnerHostSudoersBodyRefused { reason: _ } => false
     }
 }
-
 test fn the_census_blocks_the_apply_on_a_refused_target() -> Bool {
   let rows = gunbc.fleet.fleet_host_grant_coverage.host_grant_provisioning_target_rows_of(refusals: refused_plan().refusals, lease_owner: "lease")
   let texts = gunbc.fleet.fleet_host_grant_coverage.host_grant_blocking_texts(rows: rows)
@@ -213,7 +136,6 @@ test fn the_census_blocks_the_apply_on_a_refused_target() -> Bool {
       std.algebra.string_contains(s: line, pattern: "host-grants provisioning-target-refused (1): /synthetic/store-root")
     })
 }
-
 test fn an_admitted_target_blocks_nothing() -> Bool {
   let rows = gunbc.fleet.fleet_host_grant_coverage.host_grant_provisioning_target_rows_of(refusals: admitted_plan().refusals, lease_owner: "lease")
   count(rows) == 0
@@ -223,20 +145,15 @@ test fn an_admitted_target_blocks_nothing() -> Bool {
       std.optional.Present { value: _ } => false
     }
 }
-
 fn refused_printer_target() -> gunbc.owned_directory.OwnedDirectoryTarget {
   managed_at(path: gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: gunbc.host_state_root.host_state_tree()) as String, writers: [stranger_user()])
 }
-
 data census_reads_combined_source: String = "module probe_census_reads_combined\nimport std.types { NonEmptyStr }\nimport std.algebra { length }\nimport gunbc.runner.runner_host_deploy { srv1_runner_host_spec }\nimport gunbc.runner.runner_host_grants { runner_host_provisioning_plan_refusals }\nfn f() -> Int {\n  length(xs: runner_host_provisioning_plan_refusals(spec: srv1_runner_host_spec))\n}\n"
-
 data census_reads_forked_source: String = "module probe_census_reads_forked\nimport std.types { NonEmptyStr }\nimport std.algebra { length }\nimport gunbc.runner.runner_host_deploy { srv1_runner_host_spec }\nimport gunbc.runner.runner_host_grants { runner_host_wide_plan_refusals }\nfn f() -> Int {\n  length(xs: runner_host_wide_plan_refusals(spec: srv1_runner_host_spec))\n}\n"
-
-test fn the_census_reads_the_combined_refusal_population() -> CompileFixtureRow {
-  rows_all([row_located_blocking_eq(fixture: spp_fixture(census_reads_combined_source), diagnostic_class: "MissingExport", subject_name: "runner_host_provisioning_plan_refusals", k: 0),
-   row_located_blocking_eq(fixture: spp_fixture(census_reads_forked_source), diagnostic_class: "MissingExport", subject_name: "runner_host_wide_plan_refusals", k: 1)])
+test fn the_census_reads_the_combined_refusal_population() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(census_reads_combined_source), diagnostic_class: "MissingExport", subject_name: "runner_host_provisioning_plan_refusals", k: 0),
+   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(census_reads_forked_source), diagnostic_class: "MissingExport", subject_name: "runner_host_wide_plan_refusals", k: 1)])
 }
-
 test fn a_refused_printer_state_target_blocks_the_apply() -> Bool {
   let refusals = gunbc.executor_privileged_operation.executor_privileged_owned_directory_plan(t: refused_printer_target()).refusals
   let rows = gunbc.fleet.fleet_host_grant_coverage.host_grant_provisioning_target_rows_of(refusals: refusals, lease_owner: "lease")
@@ -257,7 +174,6 @@ test fn a_refused_printer_state_target_blocks_the_apply() -> Bool {
         std.algebra.string_contains(s: why, pattern: "/var/lib/gunbc/printer-starts")
     }
 }
-
 test fn an_admitted_printer_state_target_blocks_nothing() -> Bool {
   let admitted = gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: gunbc.fleet.printer_state_layout.printer_state_directories(tree: gunbc.host_state_root.host_state_tree()))
   let rows = gunbc.fleet.fleet_host_grant_coverage.host_grant_provisioning_target_rows_of(refusals: admitted.refusals, lease_owner: "lease")
@@ -271,7 +187,6 @@ test fn an_admitted_printer_state_target_blocks_nothing() -> Bool {
       gunbc.runner.runner_host_grants.RunnerHostSudoersBodyRefused { reason: _ } => false
     }
 }
-
 test fn the_printer_host_demands_every_printer_state_directory() -> Bool {
   match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => false
@@ -294,7 +209,6 @@ test fn the_printer_host_demands_every_printer_state_directory() -> Bool {
       )
   }
 }
-
 test fn a_non_printer_host_demands_no_printer_state_directory() -> Bool {
   match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => false
@@ -304,26 +218,19 @@ test fn a_non_printer_host_demands_no_printer_state_directory() -> Bool {
         == std.algebra.length(xs: gunbc.runner.runner_host_grants.runner_host_wide_plan(spec: spec).refusals)
   }
 }
-
 data plan_refusals_dropped_source: String = "module probe_plan_refusals_dropped\nimport std.types { NonEmptyStr, List }\nimport gunbc.executor_privileged_operation { ExecutorPrivilegedProvisioningPlan, OwnedDirectoryPlanRefusal, executor_privileged_plan_rows }\nfn f(plan: ExecutorPrivilegedProvisioningPlan) -> ExecutorPrivilegedProvisioningPlan {\n  ExecutorPrivilegedProvisioningPlan { rows: executor_privileged_plan_rows(plan: plan), refusals: [] }\n}\n"
-
 data refusal_forged_source: String = "module probe_refusal_forged\nimport std.types { List }\nimport gunbc.executor_privileged_operation { ExecutorPrivilegedProvisioningPlan, OwnedDirectoryPlanRefusal }\nimport gunbc.fleet.printer_workflow_artifact { printer_start_claim_directory }\nfn f() -> ExecutorPrivilegedProvisioningPlan {\n  ExecutorPrivilegedProvisioningPlan { rows: [], refusals: [OwnedDirectoryPlanRefusal { path: printer_start_claim_directory, reason: printer_start_claim_directory }] }\n}\n"
-
 data plan_refusals_preserved_source: String = "module probe_plan_refusals_preserved\nimport std.types { NonEmptyStr, List }\nimport gunbc.executor_privileged_operation { ExecutorPrivilegedProvisioningPlan, OwnedDirectoryPlanRefusal, executor_privileged_plan_rows, executor_privileged_plan_with_rows, executor_privileged_plan_merge, executor_privileged_empty_provisioning_plan }\nfn f(plan: ExecutorPrivilegedProvisioningPlan, other: ExecutorPrivilegedProvisioningPlan) -> ExecutorPrivilegedProvisioningPlan {\n  executor_privileged_plan_merge(a: executor_privileged_plan_with_rows(plan: plan, rows: []), b: other)\n}\n"
-
-test fn a_foreign_module_cannot_drop_a_plans_refusals() -> CompileFixtureRow {
-  rows_all([row_located_blocking_eq(fixture: spp_fixture(plan_refusals_dropped_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 1),
-   row_located_blocking_eq(fixture: spp_fixture(refusal_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 1),
-   row_located_blocking_eq(fixture: spp_fixture(refusal_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "OwnedDirectoryPlanRefusal", k: 1),
-   row_located_blocking_eq(fixture: spp_fixture(plan_refusals_preserved_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 0)])
+test fn a_foreign_module_cannot_drop_a_plans_refusals() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(plan_refusals_dropped_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 1),
+   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(refusal_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 1),
+   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(refusal_forged_source), diagnostic_class: "SoleConstructorViolation", subject_name: "OwnedDirectoryPlanRefusal", k: 1),
+   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(plan_refusals_preserved_source), diagnostic_class: "SoleConstructorViolation", subject_name: "ExecutorPrivilegedProvisioningPlan", k: 0)])
 }
-
 data plan_of_rows_removed_source: String = "module probe_plan_of_rows_removed\nimport std.types { NonEmptyStr, List }\nimport gunbc.executor_privileged_operation { ExecutorPrivilegedProvisioningPlan, executor_privileged_plan_of_rows }\nfn f(rows: List<ExecutorPrivilegedOperation>) -> ExecutorPrivilegedProvisioningPlan {\n  executor_privileged_plan_of_rows(rows: rows)\n}\n"
-
-test fn the_refusal_dropping_builder_is_deleted() -> CompileFixtureRow {
-  row_located_blocking_eq(fixture: spp_fixture(plan_of_rows_removed_source), diagnostic_class: "MissingExport", subject_name: "executor_privileged_plan_of_rows", k: 1)
+test fn the_refusal_dropping_builder_is_deleted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: spp_fixture(plan_of_rows_removed_source), diagnostic_class: "MissingExport", subject_name: "executor_privileged_plan_of_rows", k: 1)
 }
-
 fn vulnerable_parent_and_member_targets() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   let parent = gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: gunbc.host_state_root.host_state_tree()) as String
   [
@@ -331,7 +238,6 @@ fn vulnerable_parent_and_member_targets() -> std.types.List<gunbc.owned_director
     gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: "requests", path: concat(parent, "/requests") as std.types.NonEmptyStr, mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid),
   ]
 }
-
 fn safe_parent_and_member_targets() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   let parent = gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: gunbc.host_state_root.host_state_tree()) as String
   [
@@ -339,7 +245,6 @@ fn safe_parent_and_member_targets() -> std.types.List<gunbc.owned_directory.Owne
     gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: "requests", path: concat(parent, "/requests") as std.types.NonEmptyStr, mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid),
   ]
 }
-
 fn owner_writable_parent_and_member_targets() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   let parent = gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: gunbc.host_state_root.host_state_tree()) as String
   [
@@ -347,7 +252,6 @@ fn owner_writable_parent_and_member_targets() -> std.types.List<gunbc.owned_dire
     gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: "requests", path: concat(parent, "/requests") as std.types.NonEmptyStr, mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid),
   ]
 }
-
 fn unresolvable_mode_parent_and_member_targets() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   let parent = gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: gunbc.host_state_root.host_state_tree()) as String
   [
@@ -355,7 +259,6 @@ fn unresolvable_mode_parent_and_member_targets() -> std.types.List<gunbc.owned_d
     gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: "requests", path: concat(parent, "/requests") as std.types.NonEmptyStr, mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid),
   ]
 }
-
 test fn a_group_writable_parent_of_a_privileged_install_is_refused() -> Bool {
   let refusals = gunbc.executor_privileged_operation.executor_privileged_writable_parent_refusals(targets: vulnerable_parent_and_member_targets())
   std.algebra.length(xs: refusals) == 1
@@ -367,7 +270,6 @@ test fn a_group_writable_parent_of_a_privileged_install_is_refused() -> Bool {
           && std.algebra.string_contains(s: r.reason as String, pattern: "can write it")
     }
 }
-
 test fn an_owner_writable_parent_of_a_privileged_install_is_refused() -> Bool {
   let refusals = gunbc.executor_privileged_operation.executor_privileged_writable_parent_refusals(targets: owner_writable_parent_and_member_targets())
   std.algebra.length(xs: refusals) == 1
@@ -378,7 +280,6 @@ test fn an_owner_writable_parent_of_a_privileged_install_is_refused() -> Bool {
           && std.algebra.string_contains(s: r.reason as String, pattern: "can write it")
     }
 }
-
 test fn a_parent_with_unresolvable_mode_fails_closed() -> Bool {
   let refusals = gunbc.executor_privileged_operation.executor_privileged_writable_parent_refusals(targets: unresolvable_mode_parent_and_member_targets())
   std.algebra.length(xs: refusals) == 1
@@ -389,29 +290,24 @@ test fn a_parent_with_unresolvable_mode_fails_closed() -> Bool {
           && std.algebra.string_contains(s: r.reason as String, pattern: "can write it")
     }
 }
-
 test fn a_root_owned_parent_of_a_privileged_install_is_admitted() -> Bool {
   let targets = safe_parent_and_member_targets()
   std.algebra.length(xs: gunbc.executor_privileged_operation.executor_privileged_writable_parent_refusals(targets: targets)) == 0
     && std.algebra.length(xs: gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: targets))) == 2
 }
-
 test fn a_single_writable_parent_offender_is_refused_exactly_once() -> Bool {
   let targets = vulnerable_parent_and_member_targets()
   std.algebra.length(xs: gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: targets).refusals) == 0
     && std.algebra.length(xs: gunbc.executor_privileged_operation.executor_privileged_writable_parent_refusals(targets: targets)) == 1
 }
-
 fn vulnerable_parent_plan_alone_targets() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   let parent = gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: gunbc.host_state_root.host_state_tree()) as String
   [ gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: "printer-starts", path: parent as std.types.NonEmptyStr, mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid) ]
 }
-
 fn cross_plan_member_plan_alone_targets() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   let parent = gunbc.fleet.printer_workflow_artifact.printer_starts_path(tree: gunbc.host_state_root.host_state_tree()) as String
   [ gunbc.fleet.printer_workflow_artifact.printer_state_directory(member: "requests", path: concat(parent, "/requests") as std.types.NonEmptyStr, mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid) ]
 }
-
 test fn a_cross_plan_writable_parent_is_missed_per_plan_but_refused_by_the_host_union() -> Bool {
   let parent_plan_refusals = gunbc.executor_privileged_operation.executor_privileged_writable_parent_refusals(targets: vulnerable_parent_plan_alone_targets())
   let member_plan_refusals = gunbc.executor_privileged_operation.executor_privileged_writable_parent_refusals(targets: cross_plan_member_plan_alone_targets())

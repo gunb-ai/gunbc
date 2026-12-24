@@ -1,131 +1,86 @@
 module test.claim.shared_type_consistency_guard_witness
-import gunbc.instruments.multi_module_compile_fixture {
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  inline_fixture_module_at,
-  manifest_fixture,
-  measure_rows,
-  row_completed_emission,
-  row_count,
-  row_selector_counts_eq,
-  row_with_emitted_text,
-  rows_all,
-  selector_all_blocking,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  single_module_fixture,
-  CompileFixtureRow,
-}
 
 data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn card_of() -> Int \{ 1 \}\n"
 data guard_twin_source: String = "module guard_twin_generic_set\ntype Set<T> \{ card: T \}\nfn tag(s:Set<Int>)->Int\{0\}\n"
-
-
-
-
-test data w_shared_type_consistency_guard_refuses_inconsistent_leaf: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: guard_red_source)),
-    selector: selector_located(diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "Set", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data w_shared_type_consistency_guard_refuses_inconsistent_leaf: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: guard_red_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "Set", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   ),
-    row_selector_counts_eq(
-    fixture: single_module_fixture(source: inline_fixture_module(content: guard_red_source)),
-    selector_a: selector_classes(classes: ["SharedTypeSharingDisagreement"], severity: severity_blocking()),
-    cmp: cmp_eq(),
-    selector_b: selector_all_blocking()
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: guard_red_source)),
+    selector_a: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SharedTypeSharingDisagreement"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    selector_b: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking()
   )
   ])
-
-test data w_shared_type_consistency_guard_allows_consistent_leaf: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: guard_twin_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data w_shared_type_consistency_guard_allows_consistent_leaf: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: guard_twin_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   )
-
 data route_set_owner_source: String = "module fx.route.set_owner\n\ntype Set \{ card: Int \}\n\nfn owner_rank() -> Int \{\n  1\n\}\n"
 data route_set_policy_source: String = "module fx.route.set_policy\n\nimport fx.route.set_owner \{ owner_rank \}\n\nfn policy_rank() -> Int \{\n  owner_rank() + 1\n\}\n"
 data route_entry_source: String = "module fx.route.entry\n\nimport fx.route.set_policy \{ policy_rank \}\n\nfn total() -> Int \{\n  policy_rank() + 1\n\}\n"
-
-
-
-
-test data w_route_rust_emission_refuses_the_representation_disagreement: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "fx/route/set_owner.dag", content: route_set_owner_source), inline_fixture_module_at(path: "fx/route/set_policy.dag", content: route_set_policy_source), inline_fixture_module_at(path: "fx/route/entry.dag", content: route_entry_source)], entry: "fx/route/entry.dag"),
-    selector: selector_classes(classes: ["SharedTypeSharingDisagreement"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data w_route_rust_emission_refuses_the_representation_disagreement: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/route/set_owner.dag", content: route_set_owner_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/route/set_policy.dag", content: route_set_policy_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/route/entry.dag", content: route_entry_source)], entry: "fx/route/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SharedTypeSharingDisagreement"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   ),
-    row_selector_counts_eq(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "fx/route/set_owner.dag", content: route_set_owner_source), inline_fixture_module_at(path: "fx/route/set_policy.dag", content: route_set_policy_source), inline_fixture_module_at(path: "fx/route/entry.dag", content: route_entry_source)], entry: "fx/route/entry.dag"),
-    selector_a: selector_classes(classes: ["SharedTypeSharingDisagreement"], severity: severity_blocking()),
-    cmp: cmp_eq(),
-    selector_b: selector_all_blocking()
+    gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/route/set_owner.dag", content: route_set_owner_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/route/set_policy.dag", content: route_set_policy_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/route/entry.dag", content: route_entry_source)], entry: "fx/route/entry.dag"),
+    selector_a: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SharedTypeSharingDisagreement"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    selector_b: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking()
   )
   ])
-
-
-
 data homonym_std_source: String = "module probe.homonym.std_value_ops\nimport std.decl_ref \{ DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref \}\nimport std.types \{ Bool, Int, List, String \}\n\nfn build() -> DeclarationRef \{ decl_ref(module_path: \"m\", decl_name: \"d\") \}\nfn build_variant() -> DeclarationRef \{ decl_field_ref(module_path: \"m\", decl_name: \"d\", field_name: \"f\") \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    WholeDeclaration => true\n    NamedField \{ field_name: _ \} => false\n    TypeParameter \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
 data homonym_foreign_source: String = "module fx.homonym.foreign_value_ops\nimport std.types \{ Bool, Int, List, String \}\n\ntype ForeignField = Whole | Named \{ name: String \}\ntype DeclarationRef \{\n  module_path: String\n  decl_name: String\n  field: ForeignField\n\}\n\nfn build() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Whole \} \}\nfn build_variant() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Named \{ name: \"f\" \} \} \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    Whole => true\n    Named \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
-
-test data w_homonym_std_value_ops_emit_shared: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(homonym_std_source)), "src/probe_homonym_std_value_ops.rs", ["Rc<DeclarationRef>"], [])
-test data w_homonym_foreign_value_ops_emit_own_representation: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(homonym_foreign_source)), "src/fx_homonym_foreign_value_ops.rs", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
-
+test data w_homonym_std_value_ops_emit_shared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_std_source)), "src/probe_homonym_std_value_ops.rs", ["Rc<DeclarationRef>"], [])
+test data w_homonym_foreign_value_ops_emit_own_representation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_source)), "src/fx_homonym_foreign_value_ops.rs", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
 data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ decl_ref \}\nimport std.types \{ Int, String \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn std_name() -> String \{ decl_ref(module_path: \"m\", decl_name: \"d\").decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\n"
-
-test data w_homonym_marking_differs_emits_by_declaration_not_by_leaf: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: homonym_const_clash_source)),
-    selector: selector_located(diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "DeclarationRef", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data w_homonym_marking_differs_emits_by_declaration_not_by_leaf: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: homonym_const_clash_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "DeclarationRef", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   )
-
-test data w_homonym_marking_differs_foreign_compile_completed: CompileFixtureRow =
-  row_completed_emission(xdecl_manifest())
-
-test data w_homonym_marking_differs_foreign_declaration_renders_bare: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(homonym_const_clash_source)), "src/fx_homonym_const_clash.rs", ["pub struct DeclarationRef {", "pub count: i64,", "pub fn make_local() -> DeclarationRef"], ["Rc<DeclarationRef>"])
-
+test data w_homonym_marking_differs_foreign_compile_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(xdecl_manifest())
+test data w_homonym_marking_differs_foreign_declaration_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_const_clash_source)), "src/fx_homonym_const_clash.rs", ["pub struct DeclarationRef {", "pub count: i64,", "pub fn make_local() -> DeclarationRef"], ["Rc<DeclarationRef>"])
 data homonym_foreign_only_const_source: String = "module fx.homonym.foreign_only_const\nimport std.types \{ Int \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\nfn read_local(r: DeclarationRef) -> Int \{ r.count \}\n"
-
-test data w_homonym_marking_agrees_bare_renders_bare: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(homonym_foreign_only_const_source)), "src/fx_homonym_foreign_only_const.rs", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
-
+test data w_homonym_marking_agrees_bare_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_only_const_source)), "src/fx_homonym_foreign_only_const.rs", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
 data rcpair_bare_source: String = "module fx_rcpair_bare\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
 data rcpair_dotted_source: String = "module fx_rcpair_dotted\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->std.decl_ref.DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
-
-test data w_rcpair_bare_emits_shared_return: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(rcpair_bare_source)), "src/fx_rcpair_bare.rs", ["Rc<DeclarationRef>"], [])
-test data w_rcpair_dotted_emits_shared_return_identically: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(rcpair_dotted_source)), "src/fx_rcpair_dotted.rs", ["Rc<DeclarationRef>"], [])
-
+test data w_rcpair_bare_emits_shared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rcpair_bare_source)), "src/fx_rcpair_bare.rs", ["Rc<DeclarationRef>"], [])
+test data w_rcpair_dotted_emits_shared_return_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rcpair_dotted_source)), "src/fx_rcpair_dotted.rs", ["Rc<DeclarationRef>"], [])
 data pfpair_bare_source: String = "module fx_pfpair_bare\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
 data pfpair_dotted_source: String = "module fx_pfpair_dotted\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> std.algebra.PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
-
-test data w_pfpair_bare_emits_shared_applied_return: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(pfpair_bare_source)), "src/fx_pfpair_bare.rs", ["Rc<PartialFunction<"], [])
-test data w_pfpair_dotted_emits_shared_applied_return_identically: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(pfpair_dotted_source)), "src/fx_pfpair_dotted.rs", ["Rc<PartialFunction<"], [])
-
+test data w_pfpair_bare_emits_shared_applied_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pfpair_bare_source)), "src/fx_pfpair_bare.rs", ["Rc<PartialFunction<"], [])
+test data w_pfpair_dotted_emits_shared_applied_return_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pfpair_dotted_source)), "src/fx_pfpair_dotted.rs", ["Rc<PartialFunction<"], [])
 data container_pair_bare_source: String = "module fx_container_pair_bare\nimport std.types \{ List, Map, Set, String, Int \}\nimport std.algebra \{ empty_map, map_insert \}\n\ntype Bag \{\n  tags: List<String>\n  index: Map<String, List<String>>\n  uniq: Set<String>\n\}\n\nfn make_bag() -> Bag \{\n  Bag \{\n    tags: [\"a\", \"b\"],\n    index: map_insert(empty_map(), \"a\", [\"x\"]),\n    uniq: set_insert(empty_set(), \"a\")\n  \}\n\}\n\nfn pick_tags(b: Bag) -> List<String> \{ b.tags \}\nfn pick_index(b: Bag) -> Map<String, List<String>> \{ b.index \}\nfn pick_uniq(b: Bag) -> Set<String> \{ b.uniq \}\n\nfn total(tags: List<String>, index: Map<String, List<String>>, uniq: Set<String>) -> Int \{\n  tags |> count\n\}\n"
 data container_pair_dotted_source: String = "module fx_container_pair_dotted\nimport std.types \{ List, Map, Set, String, Int \}\nimport std.algebra \{ empty_map, map_insert \}\n\ntype Bag \{\n  tags: std.types.List<String>\n  index: std.types.Map<String, std.types.List<String>>\n  uniq: std.types.Set<String>\n\}\n\nfn make_bag() -> Bag \{\n  Bag \{\n    tags: [\"a\", \"b\"],\n    index: map_insert(empty_map(), \"a\", [\"x\"]),\n    uniq: set_insert(empty_set(), \"a\")\n  \}\n\}\n\nfn pick_tags(b: Bag) -> std.types.List<String> \{ b.tags \}\nfn pick_index(b: Bag) -> std.types.Map<String, std.types.List<String>> \{ b.index \}\nfn pick_uniq(b: Bag) -> std.types.Set<String> \{ b.uniq \}\n\nfn total(tags: std.types.List<String>, index: std.types.Map<String, std.types.List<String>>, uniq: std.types.Set<String>) -> Int \{\n  tags |> count\n\}\n"
-
 fn container_pair_include_list() -> List<String> {
   [
     "pub tags: Rc<Vec<String>>,",
@@ -137,177 +92,135 @@ fn container_pair_include_list() -> List<String> {
     "pub fn total(tags: Rc<Vec<String>>, index: Rc<HashMap<String, Rc<Vec<String>>>>, uniq: Rc<BTreeSet<String>>) -> i64"
   ]
 }
-
-test data w_container_pair_bare_emits_container_lowering: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(container_pair_bare_source)), "src/fx_container_pair_bare.rs", container_pair_include_list(), [])
-test data w_container_pair_dotted_emits_the_same_lowering: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(container_pair_dotted_source)), "src/fx_container_pair_dotted.rs", container_pair_include_list(), [])
-
+test data w_container_pair_bare_emits_container_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(container_pair_bare_source)), "src/fx_container_pair_bare.rs", container_pair_include_list(), [])
+test data w_container_pair_dotted_emits_the_same_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(container_pair_dotted_source)), "src/fx_container_pair_dotted.rs", container_pair_include_list(), [])
 data aliashom_consumer_source: String = "module fx_aliashom_consumer\nimport std.integer \{ PositiveInt, NonNegativeInt \}\nimport v2.std.refinement \{ make_positive_int \}\nimport std.types \{ Int, List \}\nimport v2.std.diagnostic \{ Locus \}\n\ntype Consumer \{\n  count: PositiveInt\n  plain: NonNegativeInt\n\}\n\nfn use_alias(c: Consumer, n: NonNegativeInt) -> List<PositiveInt> \{ [] \}\n"
-
 data aliashom_alias_owner_source: String = "module fx_aliashom_alias_owner\n\nimport std.types \{ Int \}\n\ntype AliashomCarrier = Int\n"
-
 data aliashom_alias_twin_source: String = "module fx_aliashom_alias_twin\n\nimport std.types \{ Int \}\n\ntype AliashomCarrier = Int\n"
-
 data aliashom_record_owner_source: String = "module fx_aliashom_record_owner\n\nimport std.types \{ Int \}\n\ntype AliashomCarrier \{ n: Int \}\n"
-
 data aliashom_read_source: String = "module fx_aliashom_read\n\nimport std.types \{ Int \}\nimport fx_aliashom_alias_owner \{ AliashomCarrier \}\n\nfn carrier_as_int(c: AliashomCarrier) -> Int \{\n  c\n\}\n"
-
-
-
-
-test data w_aliashom_declarers_agreeing_on_sharing_complete_without_the_guard: CompileFixtureRow =
-  rows_all(rows: [
-    row_completed_emission(fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "fx/aliashom/alias_owner.dag", content: aliashom_alias_owner_source), inline_fixture_module_at(path: "fx/aliashom/alias_twin.dag", content: aliashom_alias_twin_source), inline_fixture_module_at(path: "fx/aliashom/read.dag", content: aliashom_read_source)], entry: "fx/aliashom/read.dag")),
-    row_count(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "fx/aliashom/alias_owner.dag", content: aliashom_alias_owner_source), inline_fixture_module_at(path: "fx/aliashom/alias_twin.dag", content: aliashom_alias_twin_source), inline_fixture_module_at(path: "fx/aliashom/read.dag", content: aliashom_read_source)], entry: "fx/aliashom/read.dag"),
-    selector: selector_located(diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data w_aliashom_declarers_agreeing_on_sharing_complete_without_the_guard: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/alias_owner.dag", content: aliashom_alias_owner_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/alias_twin.dag", content: aliashom_alias_twin_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/read.dag", content: aliashom_read_source)], entry: "fx/aliashom/read.dag")),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/alias_owner.dag", content: aliashom_alias_owner_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/alias_twin.dag", content: aliashom_alias_twin_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/read.dag", content: aliashom_read_source)], entry: "fx/aliashom/read.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   )
   ])
-
-test data w_aliashom_declarers_disagreeing_on_sharing_are_blocked_by_name: CompileFixtureRow =
-  row_count(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "fx/aliashom/alias_owner.dag", content: aliashom_alias_owner_source), inline_fixture_module_at(path: "fx/aliashom/record_owner.dag", content: aliashom_record_owner_source), inline_fixture_module_at(path: "fx/aliashom/read.dag", content: aliashom_read_source)], entry: "fx/aliashom/read.dag"),
-    selector: selector_located(diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data w_aliashom_declarers_disagreeing_on_sharing_are_blocked_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/alias_owner.dag", content: aliashom_alias_owner_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/record_owner.dag", content: aliashom_record_owner_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/aliashom/read.dag", content: aliashom_read_source)], entry: "fx/aliashom/read.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "SharedTypeSharingDisagreement", subject_name: "AliashomCarrier", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   )
-
-test data w_aliashom_alias_sites_render_target_answer: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(aliashom_consumer_source)), "src/fx_aliashom_consumer.rs", [
+test data w_aliashom_alias_sites_render_target_answer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(aliashom_consumer_source)), "src/fx_aliashom_consumer.rs", [
     "pub count: PositiveInt,",
     "pub plain: NonNegativeInt,",
     "pub fn use_alias(c: Rc<Consumer>, n: NonNegativeInt) -> Rc<Vec<i64>>"
   ], ["Rc<PositiveInt>", "Rc<NonNegativeInt>", "pub count: Rc<i64>", "pub plain: Rc<i64>", "n: Rc<i64>"])
-
 data optqual_source: String = "module fx.redctrl.optqual\nimport std.types \{ Int \}\nimport std.optional \{ Optional, Present, Absent \}\n\nfn mk_bare(x: Int) -> Optional<Int> \{\n  Present \{ value: x \}\n\}\n\nfn mk_qualified(x: Int) -> Optional<Int> \{\n  std.optional.Present \{ value: x \}\n\}\n\nfn mk_absent_bare() -> Optional<Int> \{\n  Absent\n\}\n\nfn mk_absent_qualified() -> Optional<Int> \{\n  std.optional.Absent\n\}\n"
-
-test data w_optqual_present_bare_and_dotted_emit_some: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(optqual_source)), "src/fx_redctrl_optqual.rs", [
+test data w_optqual_present_bare_and_dotted_emit_some: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optqual_source)), "src/fx_redctrl_optqual.rs", [
     "Some(x.clone())",
     "std::option::Option::None"
   ], ["Optional::Present", "Optional::Absent"])
-
 data foreign_opt_clash_source: String = "module fx.redctrl.foreign_opt\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = Absent | Present \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Present \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Absent\n\}\n"
-
-test data w_foreign_variant_homonym_is_refused_before_lowering: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: foreign_opt_clash_source)),
-    selector: selector_located(diagnostic_class: "VariantCollision", subject_name: "Present", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data w_foreign_variant_homonym_is_refused_before_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: foreign_opt_clash_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "VariantCollision", subject_name: "Present", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   ),
-    row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: foreign_opt_clash_source)),
-    selector: selector_located(diagnostic_class: "VariantCollision", subject_name: "Absent", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: foreign_opt_clash_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "VariantCollision", subject_name: "Absent", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   )
   ])
-
 data foreign_opt_own_source: String = "module fx.redctrl.foreign_opt2\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = FxAbsent | FxPresent \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxPresent \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxAbsent\n\}\n"
-
-test data w_foreign_variant_own_constructor_emits: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(foreign_opt_own_source)), "src/fx_redctrl_foreign_opt2.rs", [
+test data w_foreign_variant_own_constructor_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(foreign_opt_own_source)), "src/fx_redctrl_foreign_opt2.rs", [
     "Maybe::FxPresent",
     "Maybe::FxAbsent"
   ], ["Some(", "Option::None"])
-
 data xdecl_unmarked_source: String = "module fx.xdecl.unmarked\ntype Placement = North | South | East | West\nfn turn() -> Placement \{ North \}\nfn is_north(p: Placement) -> Bool \{\n  match p \{\n    North => true\n    South => false\n    East => false\n    West => false\n  \}\n\}\n"
 data xdecl_marked_source: String = "module fx.xdecl.marked\nimport fx.xdecl.unmarked \{ turn, is_north \}\n\ntype LaneTag \{ name: String \}\ntype Placement \{ key: String, tag: LaneTag \}\nfn build() -> Placement \{ Placement \{ key: \"k\", tag: LaneTag \{ name: \"l\" \} \} \}\nfn read_tag(p: Placement) -> String \{ p.tag.name \}\nfn peer_turn_is_north() -> Bool \{ is_north(turn()) \}\nfn change(p: Placement) -> Placement \{ with(p, \{ key: \"next\" \}) \}\n"
-
-fn xdecl_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([
-    inline_fixture_module_at("fx/xdecl/marked.dag", xdecl_marked_source),
-    inline_fixture_module_at("fx/xdecl/unmarked.dag", xdecl_unmarked_source)
+fn xdecl_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/xdecl/marked.dag", xdecl_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/xdecl/unmarked.dag", xdecl_unmarked_source)
   ], "fx/xdecl/marked.dag")
 }
-
-test data w_two_declarations_of_one_leaf_closure_compiles_clean: CompileFixtureRow =
-  row_count(xdecl_manifest(), selector_all_blocking(), cmp_eq(), 0, measure_rows())
-
-test data w_two_declarations_of_one_leaf_emission_completed: CompileFixtureRow =
-  row_completed_emission(xdecl_manifest())
-
-test data w_two_declarations_of_one_leaf_marked_declaration_renders_shared: CompileFixtureRow =
-  row_with_emitted_text(xdecl_manifest(), "src/fx_xdecl_marked.rs", ["pub struct Placement {", "pub tag: Rc<LaneTag>,", "pub fn build() -> Rc<Placement>", "Rc::new(Placement {", "pub fn change(p: Rc<Placement>) -> Rc<Placement>", "..(*p).clone()"], ["..p.clone() }"])
-
-test data w_two_declarations_of_one_leaf_bare_declaration_renders_bare: CompileFixtureRow =
-  row_with_emitted_text(xdecl_manifest(), "src/fx_xdecl_unmarked.rs", ["pub enum Placement {", "pub fn turn() -> Placement"], ["Rc<Placement>", "Rc::new(Placement"])
-
+test data w_two_declarations_of_one_leaf_closure_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(xdecl_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, gunbc.instruments.multi_module_compile_fixture.measure_rows())
+test data w_two_declarations_of_one_leaf_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(xdecl_manifest())
+test data w_two_declarations_of_one_leaf_marked_declaration_renders_shared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(xdecl_manifest(), "src/fx_xdecl_marked.rs", ["pub struct Placement {", "pub tag: Rc<LaneTag>,", "pub fn build() -> Rc<Placement>", "Rc::new(Placement {", "pub fn change(p: Rc<Placement>) -> Rc<Placement>", "..(*p).clone()"], ["..p.clone() }"])
+test data w_two_declarations_of_one_leaf_bare_declaration_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(xdecl_manifest(), "src/fx_xdecl_unmarked.rs", ["pub enum Placement {", "pub fn turn() -> Placement"], ["Rc<Placement>", "Rc::new(Placement"])
 data enumtwin_unmarked_source: String = "module fx.enumtwin.unmarked\ntype Choice = Idle | Away\nfn spin() -> Choice \{ Idle \}\nfn is_away(c: Choice) -> Bool \{\n  match c \{\n    Idle => false\n    Away => true\n  \}\n\}\n"
 data enumtwin_marked_source: String = "module fx.enumtwin.marked\nimport fx.enumtwin.unmarked \{ spin, is_away \}\n\ntype Payload \{ name: String \}\ntype Choice = Idle | Hot \{ payload: Payload \}\nfn make() -> Choice \{ Hot \{ payload: Payload \{ name: \"p\" \} \} \}\nfn describe(c: Choice) -> Bool \{\n  match c \{\n    Idle => false\n    Hot \{ payload: _ \} => true\n  \}\n\}\nfn peer_away() -> Bool \{ is_away(spin()) \}\n"
-
-fn enumtwin_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([
-    inline_fixture_module_at("fx/enumtwin/marked.dag", enumtwin_marked_source),
-    inline_fixture_module_at("fx/enumtwin/unmarked.dag", enumtwin_unmarked_source)
+fn enumtwin_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumtwin/marked.dag", enumtwin_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumtwin/unmarked.dag", enumtwin_unmarked_source)
   ], "fx/enumtwin/marked.dag")
 }
-
-test data w_enum_twin_variant_pattern_emits_by_declaration: CompileFixtureRow =
-  row_count(enumtwin_manifest(), selector_all_blocking(), cmp_eq(), 0, measure_rows())
-
-test data w_enum_twin_mixed_closure_emission_completed: CompileFixtureRow =
-  row_completed_emission(enumtwin_manifest())
-
+test data w_enum_twin_variant_pattern_emits_by_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(enumtwin_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, gunbc.instruments.multi_module_compile_fixture.measure_rows())
+test data w_enum_twin_mixed_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(enumtwin_manifest())
 data enumopt_marked_source: String = "module fx.enumopt.marked\nimport fx.enumopt.unmarked \{ ping_idle \}\n\ntype Payload \{ name: String \}\ntype Choice = Idle | Hot \{ payload: Payload \}\nfn peek(c: Choice?) -> Bool \{\n  match c \{\n    Present \{ value: Hot \{ payload: _ \} \} => true\n    Present \{ value: Idle \} => false\n    Absent => false\n  \}\n\}\nfn idle_remote() -> Bool \{ ping_idle() \}\n"
 data enumopt_unmarked_source: String = "module fx.enumopt.unmarked\ntype Choice = Idle | Away\nfn ping() -> Choice \{ Idle \}\nfn ping_idle() -> Bool \{\n  match ping() \{\n    Idle => true\n    Away => false\n  \}\n\}\n"
-
-fn enumopt_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([
-    inline_fixture_module_at("fx/enumopt/marked.dag", enumopt_marked_source),
-    inline_fixture_module_at("fx/enumopt/unmarked.dag", enumopt_unmarked_source)
+fn enumopt_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumopt/marked.dag", enumopt_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/enumopt/unmarked.dag", enumopt_unmarked_source)
   ], "fx/enumopt/marked.dag")
 }
-
-test data w_nested_optional_marked_match_emits_shared_branch: CompileFixtureRow =
-  row_with_emitted_text(enumopt_manifest(), "src/fx_enumopt_marked.rs", ["pub fn peek(c: Option<Rc<Choice>>", "c.clone().as_deref().cloned()", "Some(Choice::Hot { payload: _, .. })", "pub fn idle_remote() -> bool", "crate::fx_enumopt_unmarked::ping_idle()"], ["match c {", "Some(Choice::Hot{"])
-
-test data w_nested_optional_closure_emission_completed: CompileFixtureRow =
-  row_completed_emission(enumopt_manifest())
-
+test data w_nested_optional_marked_match_emits_shared_branch: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(enumopt_manifest(), "src/fx_enumopt_marked.rs", ["pub fn peek(c: Option<Rc<Choice>>", "c.clone().as_deref().cloned()", "Some(Choice::Hot { payload: _, .. })", "pub fn idle_remote() -> bool", "crate::fx_enumopt_unmarked::ping_idle()"], ["match c {", "Some(Choice::Hot{"])
+test data w_nested_optional_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(enumopt_manifest())
 data anonrec_marked_source: String = "module fx.anonrec.marked\n\ntype Tag \{ name: String \}\ntype Widget \{ name: String, tag: Tag \}\nfn make() -> Widget \{ \{ name: \"a\", tag: Tag \{ name: \"t\" \} \} \}\nfn read_it(w: Widget) -> String \{ w.tag.name \}\n"
 data anonrec_unmarked_source: String = "module fx.anonrec.unmarked\ntype Widget \{ name: String, size: String \}\nfn plain() -> Widget \{ Widget \{ name: \"b\", size: \"s\" \} \}\n"
-
-fn anonrec_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([
-    inline_fixture_module_at("fx/anonrec/marked.dag", anonrec_marked_source),
-    inline_fixture_module_at("fx/anonrec/unmarked.dag", anonrec_unmarked_source)
+fn anonrec_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/anonrec/marked.dag", anonrec_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/anonrec/unmarked.dag", anonrec_unmarked_source)
   ], "fx/anonrec/marked.dag")
 }
-
-test data w_anonrec_unique_marked_candidate_wraps_by_identity: CompileFixtureRow =
-  row_with_emitted_text(anonrec_manifest(), "src/fx_anonrec_marked.rs", ["pub tag: Rc<Tag>", "pub fn make() -> Rc<Widget>", "Rc::new(Widget {", "Rc::new(Tag {", "pub fn read_it(w: Rc<Widget>)"], ["pub fn make() -> Widget {", "= Widget {"])
-
-test data w_anonrec_closure_emission_completed: CompileFixtureRow =
-  row_completed_emission(anonrec_manifest())
-
-test data w_enum_twin_unmarked_only_emits_bare: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(enumtwin_unmarked_source)), "src/fx_enumtwin_unmarked.rs", ["pub enum Choice", "pub fn spin() -> Choice"], ["Rc<Choice>", "Rc::new(Choice"])
-
+test data w_anonrec_unique_marked_candidate_wraps_by_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(anonrec_manifest(), "src/fx_anonrec_marked.rs", ["pub tag: Rc<Tag>", "pub fn make() -> Rc<Widget>", "Rc::new(Widget {", "Rc::new(Tag {", "pub fn read_it(w: Rc<Widget>)"], ["pub fn make() -> Widget {", "= Widget {"])
+test data w_anonrec_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(anonrec_manifest())
+test data w_enum_twin_unmarked_only_emits_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(enumtwin_unmarked_source)), "src/fx_enumtwin_unmarked.rs", ["pub enum Choice", "pub fn spin() -> Choice"], ["Rc<Choice>", "Rc::new(Choice"])
 data unrec_bare_source: String = "module fx.unrec.bare\n\ntype Placement = Free | Fixed\n\ntype PlacementAlias = Placement\n\nfn is_fixed(p: Placement) -> Bool \{\n  match p \{\n    Free => false\n    Fixed => true\n  \}\n\}\n\nfn is_fixed_alias(a: PlacementAlias) -> Bool \{\n  match a \{\n    Free => false\n    Fixed => true\n  \}\n\}\n\nfn ping_fixed() -> Bool \{ is_fixed(Fixed) \}\n"
 data unrec_marked_source: String = "module fx.unrec.marked\nimport fx.unrec.bare \{ ping_fixed \}\n\ntype Site \{ label: String \}\n\ntype Placement = Free \{ site: Site \} | Fixed\n\ntype PlacementAlias = Placement\n\nfn match_direct(p: Placement) -> Bool \{\n  match p \{\n    Free \{ site: _ \} => true\n    Fixed => false\n  \}\n\}\n\nfn match_alias(a: PlacementAlias) -> Bool \{\n  match a \{\n    Free \{ site: _ \} => true\n    Fixed => false\n  \}\n\}\n\nfn local_beside() -> Bool \{ ping_fixed() \}\n"
-
-fn unrec_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([
-    inline_fixture_module_at("fx/unrec/marked.dag", unrec_marked_source),
-    inline_fixture_module_at("fx/unrec/bare.dag", unrec_bare_source)
+fn unrec_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/unrec/marked.dag", unrec_marked_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("fx/unrec/bare.dag", unrec_bare_source)
   ], "fx/unrec/marked.dag")
 }
-
-test data w_alias_of_marked_coproduct_emits_shared_by_declaration: CompileFixtureRow =
-  row_with_emitted_text(unrec_manifest(), "src/fx_unrec_marked.rs", ["pub type PlacementAlias = Rc<Placement>", "pub fn match_alias(a: PlacementAlias)", "match (*a.clone()).clone()", "Placement::Free { site: _, .. }"], ["match a.clone() {", "compile_error!"])
-
-test data w_alias_of_bare_coproduct_stays_bare: CompileFixtureRow =
-  row_with_emitted_text(unrec_manifest(), "src/fx_unrec_bare.rs", ["pub fn is_fixed_alias(a: PlacementAlias)", "match a.clone()"], ["Rc<Placement>", "compile_error!"])
-
-test data w_unrec_closure_emission_completed: CompileFixtureRow =
-  row_completed_emission(unrec_manifest())
+test data w_alias_of_marked_coproduct_emits_shared_by_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unrec_manifest(), "src/fx_unrec_marked.rs", ["pub type PlacementAlias = Rc<Placement>", "pub fn match_alias(a: PlacementAlias)", "match (*a.clone()).clone()", "Placement::Free { site: _, .. }"], ["match a.clone() {", "compile_error!"])
+test data w_alias_of_bare_coproduct_stays_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unrec_manifest(), "src/fx_unrec_bare.rs", ["pub fn is_fixed_alias(a: PlacementAlias)", "match a.clone()"], ["Rc<Placement>", "compile_error!"])
+test data w_unrec_closure_emission_completed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(unrec_manifest())

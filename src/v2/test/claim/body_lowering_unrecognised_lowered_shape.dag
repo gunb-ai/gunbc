@@ -1,61 +1,15 @@
 module v2.test.claim.body_lowering_unrecognised_lowered_shape
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_classes_at_least,
-  severity_either,
-  single_module_fixture
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+fn ulsh_leaf() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ulsh_leaf } }, children: [])
 }
-import v2.compiler.body_lowering_fold {
-  OperandRefAbsent,
-  OperandRefLowered,
-  OperandRefRefused,
-  body_lower_fold,
-  body_lower_operand_ref_read,
-  body_term_of
-}
-import v2.test.claim.parse.expression_bodied_fn_decl_parse { g_tokenize_parse }
-import v2.extdeps.languages.dag {
-  dag_int_literal_node_from_lexeme
-}
-import v2.std.compilers.body_lowering { BodyTerm, Lowered, RawLeaf, RawParse }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, node_locus }
-import std.types { Bool }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node {
-  Atom,
-  Authored,
-  ComputationNode,
-  Conj,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  node_synthetic,
-  NotADeclaration
-}
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.types { Int }
-import std.occurrence_identity { OccurrenceSynthetic }
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn ulsh_leaf() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^ulsh_leaf } }, children: [])
-}
-
-fn ulsh_unknown_shape() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^ulsh_probe_edge }, target: ulsh_leaf(), declaration: NotADeclaration }]
+fn ulsh_unknown_shape() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^ulsh_probe_edge }, target: ulsh_leaf(), declaration: v2.std.node.NotADeclaration }]
   )
 }
-
 fn ulsh_unknown_over_transform() -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
@@ -71,14 +25,12 @@ fn ulsh_unknown_over_transform() -> v2.std.node.Node {
     ]
   )
 }
-
 fn ulsh_unsealed_transform() -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [v2.std.node.Edge { label: v2.std.node.Positional, target: ulsh_leaf(), declaration: v2.std.node.NotADeclaration }]
   )
 }
-
 fn ulsh_raw_sequence() -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
@@ -88,32 +40,27 @@ fn ulsh_raw_sequence() -> v2.std.node.Node {
     ]
   )
 }
-
 fn ulsh_int_literal_token() -> std.optional.Optional<v2.std.node.Node> {
   match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: "7", occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
     v2.std.diagnostic.Accepted { value: lit, diagnostics: _ } => std.optional.optional_present(value: lit)
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
-
 fn ulsh_refused_unrecognised(o: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match o {
     v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
-
 fn ulsh_term_refused(n: v2.std.node.Node) -> Bool {
   match v2.compiler.body_lowering_fold.body_term_of(node: n) {
     v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
-
 test fn an_unrecognised_lowered_shape_refuses_at_the_fold() -> Bool {
   ulsh_refused_unrecognised(o: v2.compiler.body_lowering_fold.body_lower_fold(node: ulsh_unknown_shape()))
 }
-
 test fn the_refusal_is_located_at_the_unrecognised_node() -> Bool {
   let outer = ulsh_unknown_over_transform()
   match v2.compiler.body_lowering_fold.body_lower_fold(node: outer) {
@@ -121,7 +68,6 @@ test fn the_refusal_is_located_at_the_unrecognised_node() -> Bool {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
-
 test fn an_unrecognised_lowered_shape_refuses_at_the_operand_reader() -> Bool {
   match v2.compiler.body_lowering_fold.body_lower_operand_ref_read(node: ulsh_unknown_shape()) {
     v2.compiler.body_lowering_fold.OperandRefRefused { diagnostics: d } => d.head.reason == ^body_lowering_reason_unrecognised_lowered_shape
@@ -129,25 +75,21 @@ test fn an_unrecognised_lowered_shape_refuses_at_the_operand_reader() -> Bool {
     v2.compiler.body_lowering_fold.OperandRefAbsent => false
   }
 }
-
 test fn an_unsealed_producer_output_refuses_at_the_fold() -> Bool {
   ulsh_refused_unrecognised(o: v2.compiler.body_lowering_fold.body_lower_fold(node: ulsh_unsealed_transform()))
 }
-
 test fn a_raw_parse_sequence_is_raw_parse() -> Bool {
   match v2.compiler.body_lowering_fold.body_term_of(node: ulsh_raw_sequence()) {
     v2.std.diagnostic.Accepted { value: v2.std.compilers.body_lowering.RawParse { node: _ }, diagnostics: _ } => true
     _ => false
   }
 }
-
 test fn a_childless_atom_is_a_raw_leaf() -> Bool {
   match v2.compiler.body_lowering_fold.body_term_of(node: ulsh_leaf()) {
     v2.std.diagnostic.Accepted { value: v2.std.compilers.body_lowering.RawLeaf { node: _ }, diagnostics: _ } => true
     _ => false
   }
 }
-
 test fn a_parse_minted_literal_token_is_a_raw_leaf() -> Bool {
   match ulsh_int_literal_token() {
     std.optional.Absent => false
@@ -158,7 +100,6 @@ test fn a_parse_minted_literal_token_is_a_raw_leaf() -> Bool {
       }
   }
 }
-
 test fn a_literal_token_carrying_a_foreign_edge_refuses() -> Bool {
   match ulsh_int_literal_token() {
     std.optional.Absent => false
@@ -166,9 +107,7 @@ test fn a_literal_token_carrying_a_foreign_edge_refuses() -> Bool {
       ulsh_term_refused(n: v2.std.node.node_synthetic(kind: lit.kind, children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^ulsh_probe_edge }, target: ulsh_leaf(), declaration: v2.std.node.NotADeclaration }]))
   }
 }
-
 data ulsh_route_source: String = "module ulsh_route\n\ndata ulsh_value: Int = ulsh_name\n"
-
 fn ulsh_route_postfix() -> std.optional.Optional<v2.std.node.Node> {
   match v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tokenize_parse(text: ulsh_route_source, file: ^ulsh_route_file) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
@@ -176,7 +115,6 @@ fn ulsh_route_postfix() -> std.optional.Optional<v2.std.node.Node> {
       ulsh_first_emitted(root: tree, production: ^dag_surface_postfix_expr)
   }
 }
-
 fn ulsh_first_emitted(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   let own = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
     std.optional.Present { value: e } => e == production
@@ -193,7 +131,6 @@ fn ulsh_first_emitted(root: v2.std.node.Node, production: v2.std.node.Symbol) ->
     })
   }
 }
-
 test fn a_passed_through_atom_leaves_the_fold_sealed() -> Bool {
   match ulsh_route_postfix() {
         std.optional.Absent => false
@@ -212,15 +149,11 @@ test fn a_passed_through_atom_leaves_the_fold_sealed() -> Bool {
           }
   }
 }
-
 data ulsh_forged_mint_call_source: String = "module ulsh_forge_call\nimport v2.std.compilers.lowered_shape { LoweredOperand }\nimport v2.std.node { BodyTermLoweredSeal, body_term_lowered_seal }\nfn ulsh_forge() -> BodyTermLoweredSeal = body_term_lowered_seal(shape: LoweredOperand)\n"
-
 data ulsh_forged_record_source: String = "module ulsh_forge_record\nimport v2.std.compilers.lowered_shape { LoweredOperand }\nimport v2.std.node { BodyTermLoweredSeal }\nfn ulsh_forge() -> BodyTermLoweredSeal = BodyTermLoweredSeal { shape: LoweredOperand }\n"
-
-test fn a_forged_seal_mint_call_refuses() -> CompileFixtureRow {
-  row_classes_at_least(fixture: single_module_fixture(inline_fixture_module(ulsh_forged_mint_call_source)), classes: ["ConstructorCallAdmissionRefused"], severity: severity_either(), k: 1)
+test fn a_forged_seal_mint_call_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ulsh_forged_mint_call_source)), classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either(), k: 1)
 }
-
-test fn a_forged_seal_record_refuses() -> CompileFixtureRow {
-  row_classes_at_least(fixture: single_module_fixture(inline_fixture_module(ulsh_forged_record_source)), classes: ["SoleConstructorViolation"], severity: severity_either(), k: 1)
+test fn a_forged_seal_record_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ulsh_forged_record_source)), classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either(), k: 1)
 }

@@ -1,22 +1,4 @@
 module test.claim.runner.revision_request_worker_witness
-import extdeps.shell
-import std.types { Bool, NonEmptyStr }
-import std.error_primitives { Result, Ok, Err }
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
-import product.fabric.identity { FabricIdentity, DemandKey }
-import gunbc.host_state_root { isolated_host_state_tree }
-import gunbc.runner.runner_revision_request_context { revision_request_context }
-import gunbc.runner.runner_revision_request_worker { revision_request_claim, revision_request_claim_is_current, revision_request_claim_wire }
-import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable, file_compare_and_set, OwnerOnlyCreateOnly }
-import std.durable_compare_and_set { ExpectSlotGeneration, CasCommitted }
-import gunbc.durable_handoff_host { host_request_submit, HostRequestAccepted }
-import test.claim.durable_handoff_request_witness { request_api_key_fixture_prepare_in }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_located_blocking_eq,
-  single_module_fixture
-}
 test fn one_durable_acceptance_allows_only_one_worker_claim() -> Bool {
   let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-worker-claim.XXXXXX").path
   if dir == "" { return false }
@@ -52,7 +34,7 @@ test fn one_durable_acceptance_allows_only_one_worker_claim() -> Bool {
     && (match same { std.error_primitives.Err { value: _ } => true std.error_primitives.Ok { value: _ } => false })
     && (match other { std.error_primitives.Err { value: _ } => true std.error_primitives.Ok { value: _ } => false })
 }
-test fn a_foreign_literal_cannot_mint_a_worker_claim() -> CompileFixtureRow {
+test fn a_foreign_literal_cannot_mint_a_worker_claim() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_revision_request_claim\nimport gunbc.runner.runner_revision_request_worker { RevisionRequestClaim }\nfn f(a: RevisionRequestClaim) -> RevisionRequestClaim { RevisionRequestClaim { request: a.request, worker: a.worker, key: a.key, generation: a.generation } }\n"
-  row_located_blocking_eq(fixture: single_module_fixture(inline_fixture_module(source)), diagnostic_class: "SoleConstructorViolation", subject_name: "RevisionRequestClaim", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), diagnostic_class: "SoleConstructorViolation", subject_name: "RevisionRequestClaim", k: 1)
 }

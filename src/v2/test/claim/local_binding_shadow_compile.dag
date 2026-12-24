@@ -1,57 +1,34 @@
 module v2.test.claim.local_binding_shadow_compile
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module_at,
-  manifest_fixture,
-  row_count,
-  rows_all,
-  selector_classes,
-  selector_all_blocking,
-  severity_either,
-  cmp_eq,
-  cmp_at_least,
-  measure_occurrences,
-  measure_rows
-}
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
-
 data shadow_peer_source: String = "module shadowx.peer\nfn shadow_sentinel(n: Int) -> Int { 900 }\n"
-
 data entry_local_positional: String = "module shadowx.entry\nimport shadowx.peer { shadow_sentinel }\nfn local_sentinel(n: Int) -> Int { n + 1 }\nfn f() -> Int { let shadow_sentinel = local_sentinel\n  shadow_sentinel(1) }\n"
-
 data entry_local_labeled: String = "module shadowx.entry\nimport shadowx.peer { shadow_sentinel }\nfn local_sentinel(n: Int) -> Int { n + 1 }\nfn f() -> Int { let shadow_sentinel = local_sentinel\n  shadow_sentinel(n: 1) }\n"
-
 data entry_declaration_labeled: String = "module shadowx.entry\nimport shadowx.peer { shadow_sentinel }\nfn f() -> Int { shadow_sentinel(n: 1) }\n"
-
-test fn the_shape_tier_reads_the_shadowing_local_as_a_function_value() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_count(
-      fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "shadowx/peer.dag", content: shadow_peer_source), inline_fixture_module_at(path: "shadowx/entry.dag", content: entry_local_labeled)], entry: "shadowx/entry.dag"),
-      selector: selector_classes(classes: ["CallNamedArgOnFunctionValue"], severity: severity_either()),
-      cmp: cmp_at_least(),
+test fn the_shape_tier_reads_the_shadowing_local_as_a_function_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "shadowx/peer.dag", content: shadow_peer_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "shadowx/entry.dag", content: entry_local_labeled)], entry: "shadowx/entry.dag"),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["CallNamedArgOnFunctionValue"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       k: 1,
-      measure: measure_rows()
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   ),
-    row_count(
-      fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "shadowx/peer.dag", content: shadow_peer_source), inline_fixture_module_at(path: "shadowx/entry.dag", content: entry_declaration_labeled)], entry: "shadowx/entry.dag"),
-      selector: selector_all_blocking(),
-      cmp: cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "shadowx/peer.dag", content: shadow_peer_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "shadowx/entry.dag", content: entry_declaration_labeled)], entry: "shadowx/entry.dag"),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-      measure: measure_occurrences()
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
   ])
 }
-
-test fn the_positional_form_of_the_shadowed_call_compiles_clean() -> CompileFixtureRow {
-  row_count(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "shadowx/peer.dag", content: shadow_peer_source), inline_fixture_module_at(path: "shadowx/entry.dag", content: entry_local_positional)], entry: "shadowx/entry.dag"),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test fn the_positional_form_of_the_shadowed_call_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "shadowx/peer.dag", content: shadow_peer_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "shadowx/entry.dag", content: entry_local_positional)], entry: "shadowx/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }

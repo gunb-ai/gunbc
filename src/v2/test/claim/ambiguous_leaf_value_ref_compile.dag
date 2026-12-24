@@ -1,67 +1,43 @@
 module v2.test.claim.ambiguous_leaf_value_ref_compile
 
-import std.types { String, Bool, Int, List }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module_at,
-  manifest_fixture,
-  row_count,
-  selector_classes,
-  selector_all_blocking,
-  severity_blocking,
-  severity_either,
-  cmp_eq,
-  cmp_at_least,
-  measure_occurrences,
-  measure_rows
-}
-
 data peer_a_source: String = "module ambx.peer_a\ndata shared_leaf: Int = 1\nfn peer_a_probe() -> Int { shared_leaf }\n"
-
 data peer_b_source: String = "module ambx.peer_b\ndata shared_leaf: Int = 2\nfn peer_b_probe() -> Int { shared_leaf }\n"
-
 data entry_bare: String = "module ambx.entry\nimport ambx.peer_a { peer_a_probe }\nimport ambx.peer_b { peer_b_probe }\ndata picked: Int = shared_leaf\nfn use_picked() -> Int { picked + peer_a_probe() + peer_b_probe() }\n"
-
 data entry_owner_named: String = "module ambx.entry\nimport ambx.peer_a { peer_a_probe }\nimport ambx.peer_b { peer_b_probe }\ndata picked: Int = ambx.peer_a.shared_leaf\nfn use_picked() -> Int { picked + peer_a_probe() + peer_b_probe() }\n"
-
 data entry_imported: String = "module ambx.entry\nimport ambx.peer_a { peer_a_probe, shared_leaf }\nimport ambx.peer_b { peer_b_probe }\ndata picked: Int = shared_leaf\nfn use_picked() -> Int { picked + peer_a_probe() + peer_b_probe() }\n"
-
-test fn the_bare_ambiguous_leaf_is_refused_at_compile_time() -> CompileFixtureRow {
-  row_count(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "ambx/peer_a.dag", content: peer_a_source), inline_fixture_module_at(path: "ambx/peer_b.dag", content: peer_b_source), inline_fixture_module_at(path: "ambx/entry.dag", content: entry_bare)], entry: "ambx/entry.dag"),
-    selector: selector_classes(classes: ["AmbiguousReference"], severity: severity_either()),
-    cmp: cmp_at_least(),
+test fn the_bare_ambiguous_leaf_is_refused_at_compile_time() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/peer_a.dag", content: peer_a_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/peer_b.dag", content: peer_b_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/entry.dag", content: entry_bare)], entry: "ambx/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AmbiguousReference"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   )
 }
-
-test fn the_owner_named_form_of_a_shared_leaf_compiles() -> CompileFixtureRow {
-  row_count(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "ambx/peer_a.dag", content: peer_a_source), inline_fixture_module_at(path: "ambx/peer_b.dag", content: peer_b_source), inline_fixture_module_at(path: "ambx/entry.dag", content: entry_owner_named)], entry: "ambx/entry.dag"),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test fn the_owner_named_form_of_a_shared_leaf_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/peer_a.dag", content: peer_a_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/peer_b.dag", content: peer_b_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/entry.dag", content: entry_owner_named)], entry: "ambx/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
-
-test fn the_bare_ambiguous_leaf_is_not_a_clean_compile() -> CompileFixtureRow {
-  row_count(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "ambx/peer_a.dag", content: peer_a_source), inline_fixture_module_at(path: "ambx/peer_b.dag", content: peer_b_source), inline_fixture_module_at(path: "ambx/entry.dag", content: entry_bare)], entry: "ambx/entry.dag"),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(),
+test fn the_bare_ambiguous_leaf_is_not_a_clean_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/peer_a.dag", content: peer_a_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/peer_b.dag", content: peer_b_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/entry.dag", content: entry_bare)], entry: "ambx/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
-
-test fn the_imported_bare_reference_in_a_two_owner_closure_compiles() -> CompileFixtureRow {
-  row_count(
-    fixture: manifest_fixture(modules: [inline_fixture_module_at(path: "ambx/peer_a.dag", content: peer_a_source), inline_fixture_module_at(path: "ambx/peer_b.dag", content: peer_b_source), inline_fixture_module_at(path: "ambx/entry.dag", content: entry_imported)], entry: "ambx/entry.dag"),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test fn the_imported_bare_reference_in_a_two_owner_closure_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/peer_a.dag", content: peer_a_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/peer_b.dag", content: peer_b_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ambx/entry.dag", content: entry_imported)], entry: "ambx/entry.dag"),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
