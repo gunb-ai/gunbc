@@ -1,0 +1,24 @@
+module test.claim.fleet.gpu_thermal
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn absolute_and_relative_limits_are_per_device() -> Bool {
+  let text = "log\nGPU A\n GPU Max Operating Temp : 87 C\nGPU B\n GPU Current Temp : 71 C\n GPU T.Limit Temp : 21 C\n GPU Max Operating T.Limit Temp : 0 C\n"
+  gunbc.instruments.fleet_gpu_thermal.maximum(text: text, pci: "A") == 87 &&
+  gunbc.instruments.fleet_gpu_thermal.maximum(text: text, pci: "B") == 92 &&
+  gunbc.instruments.fleet_gpu_thermal.maximum(text: text, pci: "C") == -1
+}
+
+test fn thermal_boundaries_and_missing_sensors() -> Bool {
+  gunbc.fleet.gpu_thermal.temperature_heat(temp_mc: 85000, limit_mc: 87000) == gunbc.fleet.gpu_thermal.NearLimit &&
+  gunbc.fleet.gpu_thermal.temperature_heat(temp_mc: 87000, limit_mc: 87000) == gunbc.fleet.gpu_thermal.LimitReached &&
+  gunbc.fleet.gpu_thermal.temperature_heat(temp_mc: -1, limit_mc: 87000) == gunbc.fleet.gpu_thermal.HeatUnknown &&
+  gunbc.fleet.gpu_thermal.heat(temp_mc: 70000, limit_mc: 87000, sw: "Active", hw: "N/A") == gunbc.fleet.gpu_thermal.ThermalSlowdown
+}
+
+test fn limits_and_power_events_are_independent() -> Bool {
+  !gunbc.instruments.fleet_gpu_thermal.attention(report: "power-limited=Active") &&
+  gunbc.instruments.fleet_gpu_thermal.attention(report: gunbc.fleet.gpu_thermal.power_text(expected_w: 100, observed_mw: 110000)) &&
+  gunbc.instruments.fleet_gpu_thermal.attention(report: gunbc.fleet.gpu_thermal.clock_text(ceiling: 450, mhz: 465)) &&
+  !gunbc.instruments.fleet_gpu_thermal.attention(report: gunbc.fleet.gpu_thermal.clock_text(ceiling: 450, mhz: 450))
+}

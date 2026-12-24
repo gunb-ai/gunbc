@@ -89,3 +89,5 @@ After the long run, three isolated short chat requests at the 405 MHz ceiling re
 Run `score_longctx` and `compare_replay` for the Muse and Qwen4 receipts respectively. Aggregate decode counts tokens after the first token per request and divides by the union of first-token-to-completion intervals. This counts overlap once and excludes idle gaps and time when only prefill was running.
 
 The [Qwen4 Compact replay](../../fixtures/gpu_bench/qwen4_t10/replay-slotpatch-s2-20261210T075506Z.jsonl) comes from Dan's qwen4/results/replay-slotpatch-s2-20261210T075506Z/turns.jsonl. Its 31 serve rows give 10,596 tokens over approximately 356.06 active decode seconds, or 29.76 tokens/s. The timestamps are rounded. The Strata replay had two sessions at 92,224–140,076 prompt tokens, with different GPU clocks. The Muse run had one llama.cpp session at 201,614–203,689 prompt tokens, capped at 405 MHz. The observed ratio does not isolate model architecture.
+
+See [fleet GPU heat, power and clock checks](fleet-gpu-thermal.md) for the read-only sweep.

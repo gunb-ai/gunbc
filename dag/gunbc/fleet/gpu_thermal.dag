@@ -1,0 +1,70 @@
+module gunbc.fleet.gpu_thermal
+
+data dan_t10: String = "GPU-c0409f0b-1f5f-7492-c389-004674f1d67e"
+data dan_t10_serving_mhz: Int = 450
+data dan_t10_prefill_mhz: Int = 405
+data dan_t10_boot_watts: Int = 100
+
+fn dan_clock_range(maximum: Int) -> String {
+  concat("--lock-gpu-clocks=300,", to_string(maximum))
+}
+
+type Heat = ThermalSlowdown | LimitReached | NearLimit | BelowWarning | HeatUnknown
+
+fn heat(temp_mc: Int, limit_mc: Int, sw: String, hw: String) -> Heat {
+  if sw == "Active" || hw == "Active" { ThermalSlowdown }
+  else if (sw != "Not Active" || hw != "Not Active") && temp_mc < limit_mc - 2000 { HeatUnknown }
+  else { temperature_heat(temp_mc: temp_mc, limit_mc: limit_mc) }
+}
+
+fn temperature_heat(temp_mc: Int, limit_mc: Int) -> Heat {
+  if temp_mc < 0 || limit_mc <= 0 { HeatUnknown }
+  else if temp_mc >= limit_mc { LimitReached }
+  else if limit_mc - temp_mc <= 2000 { NearLimit }
+  else { BelowWarning }
+}
+
+fn heat_text(h: Heat) -> String {
+  match h {
+    ThermalSlowdown => "THERMAL_THROTTLE"
+    LimitReached => "LIMIT_REACHED"
+    NearLimit => "NEAR_LIMIT"
+    BelowWarning => "below-warning"
+    HeatUnknown => "heat-unread"
+  }
+}
+
+fn power_text(expected_w: Int, observed_mw: Int) -> String {
+  if observed_mw <= 0 { "cap-unread" }
+  else if expected_w <= 0 { "cap-policy-unknown" }
+  else if observed_mw == 1000 * expected_w { "cap-matches" }
+  else { concat("CAP_DRIFT expected-W=", to_string(expected_w)) }
+}
+
+fn matches(o: gunbc.fleet.gpu_device_observation.GpuDeviceObservation, host: product.host_identity.HostIdentity, uuid: String, pci: String) -> Bool {
+  match o {
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: _, gpu_uuid: u, pci_address: p, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
+      product.host_identity.host_identity_eq(a: host, b: h) && match u {
+        std.optional.Present { value: id } => uuid == (id as String)
+        std.optional.Absent => pci == (p as String) || pci == concat("0000", p as String)
+      }
+    _ => false
+  }
+}
+
+fn expected_watts(host: product.host_identity.HostIdentity, uuid: String, pci: String) -> Int {
+  if uuid == dan_t10 && product.host_identity.host_identity_eq(a: host, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) { dan_t10_boot_watts }
+  else {
+    let found = filter(gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents, i =>
+      product.host_identity.host_identity_eq(a: i.host, b: host) && any(gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: i.board), o => matches(o: o, host: host, uuid: uuid, pci: pci)))
+    if count(found) != 1 { 0 }
+    else { fold(found, init: 0, f: (acc, i) => acc + std.measure.watt_count(w: gunbc.serving.gpu_power_state_policy.gpu_power_cap_selected(s: i.selection))) }
+  }
+}
+
+fn clock_text(ceiling: Int, mhz: Int) -> String {
+  if mhz < 0 { "clock-unread" }
+  else if ceiling < 0 { "clock-policy-unknown" }
+  else if ceiling == 0 { "policy-unlocked" }
+  else { concat(if mhz > ceiling { "ABOVE_CEILING MHz=" } else { "ceiling-MHz=" }, to_string(ceiling)) }
+}
