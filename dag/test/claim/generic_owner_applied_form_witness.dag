@@ -1,11 +1,5 @@
 module test.claim.generic_owner_applied_form_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_count, rows_all, selector_all_blocking, cmp_eq, measure_occurrences,
-}
-
 data annotated_free_monoid_source: String = "module test.cshape_annot\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty, FreeMonoid }\n\nfn annot_paths(xs: List<String>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => {\n      let digits: FreeMonoid<String> = Cons { head: h, tail: rest }\n      map(digits, p => p as NonEmptyStr)\n    }\n  }\n}"
 
 data bare_free_monoid_source: String = "module test.cbare\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty }\n\nfn retire_bare(xs: List<String>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => map(Cons { head: h, tail: [] }, p => p as NonEmptyStr)\n  }\n}"
@@ -24,52 +18,52 @@ data int_interval_bare_source: String = "module qc_probe_int_interval_bare\nimpo
 
 data grammar_shaped_source: String = "module qc_probe_grammar_shaped\nimport std.types { List }\nimport std.algebra { Cons, Empty, list_snoc_item }\nimport v2.std.witness { Holds, Violates, Witness }\nfn grow_witness(edges: List<String>) -> Witness<List<String>> {\n  fold(edges, init: Holds { value: Empty }, f: fn(acc, e) {\n    match acc {\n      Violates { diagnostic: d } => Violates { diagnostic: d }\n      Holds { value: syms } => Holds { value: list_snoc_item(xs: syms, item: e) }\n    }\n  })\n}"
 
-fn zero_blocking_row(source: String) -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(content: source)),
-    selector_all_blocking(),
-    cmp_eq(),
+fn zero_blocking_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-fn one_blocking_row(source: String) -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(content: source)),
-    selector_all_blocking(),
-    cmp_eq(),
+fn one_blocking_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-test data the_annotated_free_monoid_cons_cast_accepts: CompileFixtureRow =
+test data the_annotated_free_monoid_cons_cast_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   zero_blocking_row(source: annotated_free_monoid_source)
 
-test data the_bare_empty_tail_free_monoid_cons_is_a_prefill_baseline_of_one_blocking: CompileFixtureRow =
+test data the_bare_empty_tail_free_monoid_cons_is_a_prefill_baseline_of_one_blocking: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   one_blocking_row(source: bare_free_monoid_source)
 
-test data the_head_tail_element_disagreement_is_a_prefill_baseline_of_one_blocking: CompileFixtureRow =
+test data the_head_tail_element_disagreement_is_a_prefill_baseline_of_one_blocking: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   one_blocking_row(source: mismatch_free_monoid_source)
 
-test data the_filled_and_annotated_holds_values_both_accept: CompileFixtureRow =
-  rows_all(rows: [
+test data the_filled_and_annotated_holds_values_both_accept: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     zero_blocking_row(source: filled_holds_source),
     zero_blocking_row(source: annotated_holds_source),
   ])
 
-test data the_annotated_holds_value_accepts: CompileFixtureRow =
+test data the_annotated_holds_value_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   zero_blocking_row(source: annotated_holds_source)
 
-test data the_let_bound_cons_with_typed_free_monoid_tail_and_element_typed_consumer_accepts: CompileFixtureRow =
+test data the_let_bound_cons_with_typed_free_monoid_tail_and_element_typed_consumer_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   zero_blocking_row(source: int_interval_bare_source)
 
-test data the_written_and_annotated_free_monoid_typed_tail_both_accept: CompileFixtureRow =
-  rows_all(rows: [
+test data the_written_and_annotated_free_monoid_typed_tail_both_accept: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     zero_blocking_row(source: free_monoid_written_typed_tail_source),
     zero_blocking_row(source: free_monoid_annotated_typed_tail_source),
   ])
 
-test data the_holds_value_fold_declared_witness_inhabits_the_field: CompileFixtureRow =
+test data the_holds_value_fold_declared_witness_inhabits_the_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   zero_blocking_row(source: grammar_shaped_source)

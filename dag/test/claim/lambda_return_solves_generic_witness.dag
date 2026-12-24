@@ -1,12 +1,5 @@
 module test.claim.lambda_return_solves_generic_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_classes_at_least, row_classes_eq, row_count, rows_all,
-  selector_all_blocking, cmp_eq, cmp_at_least, measure_occurrences, severity_blocking,
-}
-
 data lambda_return_into_argument_source: String = "module test.claim.lrs_into_argument\nimport std.types { Bool, Int }\nfn lrs_idf<R>(f: fn() -> R) -> R { f() }\nfn lrs_take(b: Bool) -> Bool { b }\nfn probe() -> Bool { lrs_take(b: lrs_idf(f: fn() { 5 })) }\n"
 
 data lambda_return_into_declared_return_source: String = "module test.claim.lrs_into_declared_return\nimport std.types { Bool, Int }\nfn lrs_idf<R>(f: fn() -> R) -> R { f() }\nfn probe() -> Bool { lrs_idf(f: fn() { 5 }) }\n"
@@ -15,64 +8,64 @@ data lambda_return_after_its_argument_source: String = "module test.claim.lrs_af
 
 data lambda_return_at_its_own_type_source: String = "module test.claim.lrs_own_type\nimport std.types { Int }\nfn lrs_idf<R>(f: fn() -> R) -> R { f() }\nfn lrs_app<T, R>(x: T, f: fn(T) -> R) -> R { f(x) }\nfn probe() -> Int { lrs_idf(f: fn() { 5 }) }\nfn probe_after() -> Int { lrs_app(x: 1, f: fn(v) { v }) }\n"
 
-test data a_generic_fixed_by_a_lambda_return_refuses_a_wrong_argument_position: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: lambda_return_into_argument_source)),
+test data a_generic_fixed_by_a_lambda_return_refuses_a_wrong_argument_position: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_return_into_argument_source)),
     classes: ["TypeMismatch"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )
 
-test data a_generic_fixed_by_a_lambda_return_refuses_a_wrong_declared_return: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: lambda_return_into_declared_return_source)),
+test data a_generic_fixed_by_a_lambda_return_refuses_a_wrong_declared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_return_into_declared_return_source)),
     classes: ["TypeMismatch"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )
 
-test data a_lambda_after_the_argument_that_fixes_its_parameter_solves_the_result: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: lambda_return_after_its_argument_source)),
+test data a_lambda_after_the_argument_that_fixes_its_parameter_solves_the_result: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_return_after_its_argument_source)),
     classes: ["TypeMismatch"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )
 
-test data the_same_calls_at_the_type_the_lambda_returns_are_accepted: CompileFixtureRow =
-  row_count(
-    single_module_fixture(inline_fixture_module(content: lambda_return_at_its_own_type_source)),
-    selector_all_blocking(),
-    cmp_eq(),
+test data the_same_calls_at_the_type_the_lambda_returns_are_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_return_at_its_own_type_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
 data lambda_return_disagrees_with_a_fixed_parameter_source: String = "module test.claim.lrs_round_two_mismatch\nimport std.types { Bool, Int }\nfn lrs_ap<T, R>(f: fn(T) -> R, x: T, r: R) -> R { r }\nfn probe() -> Bool { lrs_ap(f: fn(v) { v }, x: 1, r: true) }\n"
 
 data lambda_before_the_fixing_argument_source: String = "module test.claim.lrs_two_round_boundary\nimport std.types { Bool, Int }\nfn lrs_apply2<T, R>(f: fn(T) -> R, x: T) -> R { f(x) }\nfn lrs_take(b: Bool) -> Bool { b }\nfn probe() -> Bool { lrs_take(b: lrs_apply2(f: fn(v) { v }, x: 1)) }\n"
 
-test data a_lambda_return_that_disagrees_with_a_fixed_parameter_refuses: CompileFixtureRow =
-  rows_all(rows: [
-    row_classes_eq(
-      fixture: single_module_fixture(inline_fixture_module(content: lambda_return_disagrees_with_a_fixed_parameter_source)),
+test data a_lambda_return_that_disagrees_with_a_fixed_parameter_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_return_disagrees_with_a_fixed_parameter_source)),
       classes: ["TypeMismatch"],
-      severity: severity_blocking(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
       k: 1,
     ),
-    row_count(
-      single_module_fixture(inline_fixture_module(content: lambda_return_disagrees_with_a_fixed_parameter_source)),
-      selector_all_blocking(),
-      cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_return_disagrees_with_a_fixed_parameter_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       1,
-      measure: measure_occurrences(),
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
     ),
   ])
 
-test data a_lambda_before_the_argument_that_fixes_its_parameter_solves_the_result_and_refuses_a_wrong_position: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: lambda_before_the_fixing_argument_source)),
+test data a_lambda_before_the_argument_that_fixes_its_parameter_solves_the_result_and_refuses_a_wrong_position: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_before_the_fixing_argument_source)),
     classes: ["TypeMismatch"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )

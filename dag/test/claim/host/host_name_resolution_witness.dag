@@ -125,11 +125,6 @@ import extdeps.network.ipv4 { render_ipv4_address }
 import product.host_identity { host_identity_eq }
 import gunbc.host.boot_medium { bmc_boot_image_export }
 import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_classes_at_least, row_classes_eq, row_count, rows_all, selector_located,
-  cmp_eq, cmp_at_least, measure_occurrences, severity_blocking,
-}
 import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref, declaration_ref_eq }
 import std.dissolution {
   DissolutionPending,
@@ -376,62 +371,62 @@ data forge_empty_resolver_hole_source: String = "module probe_forge_empty_resolv
 
 data forge_control_source: String = "module probe_forge_control\nimport extdeps.dns.resolver { ResolvableName, Resolver, ResolvableNameAdmitted, ResolvableNameRefused, resolvable_name_admit, resolver_admit }\nimport gunbc.host.host_name_resolution { Zone, ZoneAdmitted, ZoneRefused, zone_admit }\nimport std.algebra { non_empty_singleton }\nimport std.optional { Optional, Present, Absent }\nimport extdeps.network.ipv4 { ipv4_address }\nfn good_name() -> Optional<ResolvableName> {\n  match resolvable_name_admit(spelling: \"srv2.mynetworksettings.com\") {\n    ResolvableNameAdmitted { name: n } => Present { value: n }\n    ResolvableNameRefused { refusal: _ } => Absent\n  }\n}\nfn good_resolver() -> Resolver {\n  resolver_admit(servers: non_empty_singleton(item: ipv4_address(octet1: 198, octet2: 51, octet3: 100, octet4: 1)))\n}\nfn good_zone() -> Optional<Zone> {\n  match zone_admit(raw: \"mynetworksettings.com\") {\n    ZoneAdmitted { zone: z } => Present { value: z }\n    ZoneRefused { raw: _, cause: _ } => Absent\n  }\n}\n"
 
-test data a_host_row_forging_a_sealed_name_is_refused_at_compile_time: CompileFixtureRow =
-  rows_all(rows: [
-    row_classes_at_least(
-      fixture: single_module_fixture(inline_fixture_module(content: forge_resolvable_name_hole_source)),
+test data a_host_row_forging_a_sealed_name_is_refused_at_compile_time: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_resolvable_name_hole_source)),
       classes: ["SoleConstructorViolation"],
-      severity: severity_blocking(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
       k: 1,
     ),
-    row_classes_at_least(
-      fixture: single_module_fixture(inline_fixture_module(content: forge_single_label_row_hole_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_single_label_row_hole_source)),
       classes: ["SoleConstructorViolation"],
-      severity: severity_blocking(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
       k: 1,
     ),
-    row_classes_at_least(
-      fixture: single_module_fixture(inline_fixture_module(content: forge_zone_hole_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_zone_hole_source)),
       classes: ["SoleConstructorViolation"],
-      severity: severity_blocking(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
       k: 1,
     ),
-    row_classes_eq(
-      fixture: single_module_fixture(inline_fixture_module(content: forge_control_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_control_source)),
       classes: ["SoleConstructorViolation"],
-      severity: severity_blocking(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
       k: 0,
     ),
   ])
 
-test data a_resolver_with_no_servers_is_not_a_type_at_all: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(
-      single_module_fixture(inline_fixture_module(content: resolver_no_servers_source)),
-      selector_located(
+test data a_resolver_with_no_servers_is_not_a_type_at_all: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: resolver_no_servers_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_located(
         diagnostic_class: cardinality_refusal_class,
         subject_name: cardinality_refusal_subject,
-        severity: severity_blocking(),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
       ),
-      cmp_eq(),
+      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       1,
-      measure: measure_occurrences(),
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
     ),
-    row_count(
-      single_module_fixture(inline_fixture_module(content: resolver_one_server_source)),
-      selector_located(
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: resolver_one_server_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_located(
         diagnostic_class: cardinality_refusal_class,
         subject_name: cardinality_refusal_subject,
-        severity: severity_blocking(),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
       ),
-      cmp_eq(),
+      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       0,
-      measure: measure_occurrences(),
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
     ),
-    row_classes_at_least(
-      fixture: single_module_fixture(inline_fixture_module(content: forge_empty_resolver_hole_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_empty_resolver_hole_source)),
       classes: ["SoleConstructorViolation"],
-      severity: severity_blocking(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
       k: 1,
     ),
   ])

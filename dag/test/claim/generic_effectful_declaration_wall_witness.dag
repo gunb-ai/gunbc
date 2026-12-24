@@ -1,39 +1,32 @@
 module test.claim.generic_effectful_declaration_wall_witness
 
-import std.types { String, Int }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_classes_eq, row_classes_at_least, row_count, selector_all_blocking,
-  cmp_eq, measure_occurrences, severity_blocking,
-}
-
 data gew_generic_effectful_source: String = "module gew_wall_generic\n\ntype GewNet \{\n  id: Int\n}\n\nfn gew_generic_effectful<T>(x: T) -> T\n  uses net: GewNet\n\{\n  x\n\}\n"
 
 data gew_plain_effectful_source: String = "module gew_wall_effectful\n\ntype GewNet2 \{\n  id: Int\n}\n\nfn gew_plain_effectful(x: Int) -> Int\n  uses net: GewNet2\n\{\n  net.id\n\}\n"
 
 data gew_legacy_func_source: String = "module gew_wall_legacy\n\nfunc gew_legacy() -> Int \{\n  1\n\}\n"
 
-test data a_generic_effectful_declaration_is_refused_at_parse: CompileFixtureRow =
-  row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: gew_generic_effectful_source)),
+test data a_generic_effectful_declaration_is_refused_at_parse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gew_generic_effectful_source)),
     classes: ["ParseError"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )
 
-test data an_effectful_declaration_binds_the_resource_it_declares: CompileFixtureRow =
-  row_count(
-    single_module_fixture(inline_fixture_module(content: gew_plain_effectful_source)),
-    selector_all_blocking(),
-    cmp_eq(),
+test data an_effectful_declaration_binds_the_resource_it_declares: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gew_plain_effectful_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data the_removed_func_spelling_is_refused: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: gew_legacy_func_source)),
+test data the_removed_func_spelling_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gew_legacy_func_source)),
     classes: ["ParseError"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )

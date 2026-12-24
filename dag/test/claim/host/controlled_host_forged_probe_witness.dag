@@ -1,22 +1,16 @@
 module test.claim.host.controlled_host_forged_probe_witness
 
-import std.types { String, Int }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_count, selector_located, cmp_eq, measure_occurrences, severity_blocking,
-}
-
 data control_source: String = "module probe_controlled_host_harness_control\nimport std.types { Bool }\nimport gunbc.host.host_control_route { HostControlStanding, HostControlled }\nfn controlled(s: HostControlStanding) -> Bool { match s { HostControlled { controlled: _ } => true _ => false } }\n"
 
-test data a_source_that_only_names_the_module_forges_nothing: CompileFixtureRow =
-  row_count(
-    single_module_fixture(inline_fixture_module(content: control_source)),
-    selector_located(
+test data a_source_that_only_names_the_module_forges_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located(
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "ControlledHost",
-      severity: severity_blocking(),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     ),
-    cmp_eq(),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
