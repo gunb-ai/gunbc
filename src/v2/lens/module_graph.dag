@@ -1497,8 +1497,7 @@ fn closure_step_for_module_minted(
       unresolved: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
       unreadable: no_module_names,
       facts: no_declaration_facts,
-      observations: no_observed_reads,
-      located: no_located_roots
+      observations: no_observed_reads
     }
   } else {
     if !std.algebra.contains(xs: importer_names, item: module_name, eq: v2.std.text.string_eq) {
@@ -1510,8 +1509,7 @@ fn closure_step_for_module_minted(
               unresolved: no_module_names,
               unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
               facts: no_declaration_facts,
-              observations: no_observed_reads,
-              located: no_located_roots
+              observations: no_observed_reads
             }
           } else {
             ClosureStep {
@@ -1519,8 +1517,7 @@ fn closure_step_for_module_minted(
               unresolved: no_module_names,
               unreadable: no_module_names,
               facts: facts,
-              observations: no_observed_reads,
-              located: no_located_roots
+              observations: no_observed_reads
             }
           }
         v2.std.diagnostic.Rejected { diagnostics: _ } =>
@@ -1529,8 +1526,7 @@ fn closure_step_for_module_minted(
             unresolved: no_module_names,
             unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
             facts: no_declaration_facts,
-            observations: no_observed_reads,
-            located: no_located_roots
+            observations: no_observed_reads
           }
       }
     } else {
@@ -1541,8 +1537,7 @@ fn closure_step_for_module_minted(
           unresolved: no_module_names,
           unreadable: no_module_names,
           facts: facts,
-          observations: no_observed_reads,
-          located: no_located_roots
+          observations: no_observed_reads
         }
         v2.std.diagnostic.Rejected { diagnostics: _ } =>
           ClosureStep {
@@ -1550,8 +1545,7 @@ fn closure_step_for_module_minted(
             unresolved: no_module_names,
             unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
             facts: facts,
-            observations: no_observed_reads,
-            located: no_located_roots
+            observations: no_observed_reads
           }
       }
     }
@@ -1689,8 +1683,7 @@ fn declared_facts_closing_import_modules_minted(
       unresolved: no_paths,
       unreadable: no_paths,
       facts: no_declaration_facts,
-      observations: no_observed_reads,
-      located: no_located_roots
+      observations: no_observed_reads
     },
     neighbours: fn(name) {
       closure_step_for_module_minted(
@@ -1738,8 +1731,7 @@ fn declared_facts_and_observations_closing_import_modules(
       unresolved: no_paths,
       unreadable: no_paths,
       facts: no_declaration_facts,
-      observations: no_observed_reads,
-      located: no_located_roots
+      observations: no_observed_reads
     },
     neighbours: fn(name) {
       closure_step_for_module_observed(
@@ -1753,8 +1745,7 @@ fn declared_facts_and_observations_closing_import_modules(
     v2.std.diagnostic.outcome_accepted(
       value: ClosureFactsAndObservations {
         facts: walked.facts,
-        observations: walked.observations,
-        located: walked.located
+        observations: walked.observations
       }
     )
   } else {
@@ -1851,7 +1842,6 @@ type ImportClosureBfsState {
   unreadable: std.algebra.FreeMonoid<String>
   facts: std.types.List<ModuleDeclarationFact>
   observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
-  located: std.types.List<LocatedModuleRoot>
 }
 
 type ClosureStep {
@@ -1860,7 +1850,6 @@ type ClosureStep {
   unreadable: std.types.List<String>
   facts: std.types.List<ModuleDeclarationFact>
   observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
-  located: std.types.List<LocatedModuleRoot>
 }
 
 type ClosureResult {
@@ -1869,7 +1858,6 @@ type ClosureResult {
   unreadable: std.algebra.FreeMonoid<String>
   facts: std.types.List<ModuleDeclarationFact>
   observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
-  located: std.types.List<LocatedModuleRoot>
 }
 
 fn map_lookup_where_rejected_unreachable<K, V>(m: std.types.Map<K, V>, key: K) -> std.optional.Optional<V> {
@@ -1976,28 +1964,6 @@ fn build_import_adjacency(
   )
 }
 
-fn located_module_roots_from_trees(
-  trees: std.types.List<v2.compiler.program_assembly.LocatedNormalizedTree>
-) -> std.types.List<LocatedModuleRoot> {
-  std.algebra.fold_list(
-    xs: trees,
-    empty: no_located_roots,
-    cons: fn(acc, item) {
-      std.algebra.list_snoc_item(
-        xs: acc,
-        item: LocatedModuleRoot {
-          path: item.path,
-          root: item.tree.root,
-          tree: std.optional.Present { value: item.tree },
-          record_declarations: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: item.tree),
-          resource_declarations: v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: item.tree)
-        }
-      )
-    }
-  )
-}
-
-
 fn observations_located_trees(
   observations: std.types.List<v2.compiler.source_authority_read.ObservedSourceRead>
 ) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.program_assembly.LocatedNormalizedTree>> {
@@ -2016,8 +1982,7 @@ fn closure_step_unresolved(module_name: String) -> ClosureStep {
     unresolved: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
     unreadable: no_module_names,
     facts: no_declaration_facts,
-    observations: no_observed_reads,
-    located: no_located_roots
+    observations: no_observed_reads
   }
 }
 
@@ -2028,8 +1993,7 @@ fn closure_step_unreadable(module_name: String, facts: std.types.List<ModuleDecl
     unresolved: no_module_names,
     unreadable: std.algebra.list_snoc_item(xs: no_module_names, item: module_name),
     facts: facts,
-    observations: no_observed_reads,
-    located: no_located_roots
+    observations: no_observed_reads
   }
 }
 
@@ -2085,22 +2049,20 @@ fn closure_step_for_module_text(
                       unresolved: no_module_names,
                       unreadable: no_module_names,
                       facts: facts,
-                      observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation),
-                      located: located_module_roots_from_trees(trees: located_trees)
+                      observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
                     }
                   v2.std.diagnostic.Rejected { diagnostics: _ } =>
                     closure_step_unresolved(module_name: module_name)
                 }
               } else {
                 match observations_located_trees(observations: [observation]) {
-                  v2.std.diagnostic.Accepted { value: located_trees, diagnostics: _ } =>
+                  v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
                     ClosureStep {
                       reached: no_module_names,
                       unresolved: no_module_names,
                       unreadable: no_module_names,
                       facts: facts,
-                      observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation),
-                      located: located_module_roots_from_trees(trees: located_trees)
+                      observations: std.algebra.list_snoc_item(xs: no_observed_reads, item: observation)
                     }
                   v2.std.diagnostic.Rejected { diagnostics: _ } =>
                     closure_step_unresolved(module_name: module_name)
@@ -2110,36 +2072,6 @@ fn closure_step_for_module_text(
           }
       }
   }
-}
-
-
-fn located_path_already_present(xs: std.types.List<LocatedModuleRoot>, path: String) -> Bool {
-  std.algebra.fold_list(
-    xs: xs,
-    empty: false,
-    cons: fn(inner, located_item) {
-      if inner {
-        true
-      } else {
-        located_item.path == path
-      }
-    }
-  )
-}
-
-
-fn snoc_located_unseen(acc: std.types.List<LocatedModuleRoot>, more: std.types.List<LocatedModuleRoot>) -> std.types.List<LocatedModuleRoot> {
-  std.algebra.fold_list(
-    xs: more,
-    empty: acc,
-    cons: fn(inner, located_item) {
-      if located_path_already_present(xs: inner, path: located_item.path) {
-        inner
-      } else {
-        std.algebra.list_snoc_item(xs: inner, item: located_item)
-      }
-    }
-  )
 }
 
 
@@ -2153,8 +2085,7 @@ fn bfs_absorb_neighbor(state: ImportClosureBfsState, path: String) -> ImportClos
       unresolved: state.unresolved,
       unreadable: state.unreadable,
       facts: state.facts,
-      observations: state.observations,
-      located: state.located
+      observations: state.observations
     }
   }
 }
@@ -2185,8 +2116,7 @@ fn import_closure_bfs_walk(
           unresolved: state.unresolved,
           unreadable: state.unreadable,
           facts: state.facts,
-          observations: state.observations,
-          located: state.located
+          observations: state.observations
         },
         neighbors: step.reached
       )
@@ -2197,8 +2127,7 @@ fn import_closure_bfs_walk(
           unresolved: union_unseen(acc: absorbed.unresolved, more: step.unresolved),
           unreadable: union_unseen(acc: absorbed.unreadable, more: step.unreadable),
           facts: snoc_facts_unseen(acc: absorbed.facts, more: step.facts),
-          observations: snoc_observations_unseen(acc: absorbed.observations, more: step.observations),
-          located: snoc_located_unseen(acc: absorbed.located, more: step.located)
+          observations: snoc_observations_unseen(acc: absorbed.observations, more: step.observations)
         },
         neighbours: neighbours
       )
@@ -2207,8 +2136,7 @@ fn import_closure_bfs_walk(
       unresolved: state.unresolved,
       unreadable: state.unreadable,
       facts: state.facts,
-      observations: state.observations,
-      located: state.located
+      observations: state.observations
     }
   }
 }
@@ -2224,8 +2152,7 @@ fn dependency_closure_over_adjacency(
       unresolved: no_paths,
       unreadable: no_paths,
       facts: no_declaration_facts,
-      observations: no_observed_reads,
-      located: no_located_roots
+      observations: no_observed_reads
     },
     neighbours: fn(key) {
       ClosureStep {
@@ -2236,8 +2163,7 @@ fn dependency_closure_over_adjacency(
         unresolved: no_paths,
         unreadable: no_paths,
         facts: no_declaration_facts,
-        observations: no_observed_reads,
-        located: no_located_roots
+        observations: no_observed_reads
       }
     }
   )
