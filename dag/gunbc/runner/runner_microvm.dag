@@ -76,6 +76,11 @@ fn guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.Fire
       cause: "the guest machine configuration declares a memory size that is zero or negative, which is not a magnitude; a guest cannot be provisioned with it and no fit judgment against the cell is meaningful",
     }
     std.optional.Present { value: mib } =>
+      if mib == 0 {
+        GuestResourcesInvalid {
+          cause: "the guest machine configuration declares a memory size that is zero or negative, which is not a magnitude; a guest cannot be provisioned with it and no fit judgment against the cell is meaningful",
+        }
+      } else {
       if mc.mem_size_mib > guest_memory_mib_representable_max {
         GuestResourcesInvalid {
           cause: "the guest machine configuration declares a memory size whose conversion to bytes is not representable, so the fit comparison cannot be performed rather than being performed on a wrapped value",
@@ -86,6 +91,11 @@ fn guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.Fire
             cause: "the guest machine configuration declares a vCPU count that is zero or negative, which is not a cardinality; the guest could not be started with it",
           }
           std.optional.Present { value: vcpu } =>
+            if vcpu == 0 {
+              GuestResourcesInvalid {
+                cause: "the guest machine configuration declares a vCPU count that is zero or negative, which is not a cardinality; the guest could not be started with it",
+              }
+            } else {
             match extdeps.virtualization.firecracker.firecracker_vcpu_count_admission(range: extdeps.virtualization.firecracker.firecracker_vcpu_range_v1_16_1, count: std.measure.hardware_thread_count(count: vcpu)) {
               extdeps.virtualization.firecracker.VcpuCountUnsupported { requested: r, minimum: lo, maximum: hi } =>
                 GuestResourcesInvalid {
@@ -99,7 +109,9 @@ fn guest_resources_of_machine_config(mc: extdeps.virtualization.firecracker.Fire
                   vcpus: std.measure.hardware_thread_count(count: vcpu),
                 }
             }
+            }
         }
+      }
       }
   }
 }
