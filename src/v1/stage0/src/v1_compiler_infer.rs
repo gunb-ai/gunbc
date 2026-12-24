@@ -10104,6 +10104,16 @@ pub fn applied_type_argument_marker_conflict(
     scope: Rc<InferScope>,
 ) -> Option<bool> {
     {
+        crate::v1_compiler_infer_env::ks546_probe(
+            "declared".to_string(),
+            declared.clone(),
+            scope.type_env.clone(),
+        );
+        crate::v1_compiler_infer_env::ks546_probe(
+            "produced".to_string(),
+            produced.clone(),
+            scope.type_env.clone(),
+        );
         let env = scope.type_env.clone();
         match crate::v1_compiler_infer_env::settled_type(
             declared,

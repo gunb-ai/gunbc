@@ -4418,11 +4418,12 @@ pub fn settled_rhs(
 }
 
 pub fn transparent_alias_rhs(pre: Rc<Node>) -> Option<Rc<Node>> {
-    if (((((pre.connective.clone() != Connective::NoConnective)
+    if ((((((pre.connective.clone() != Connective::NoConnective)
         || ((pre.params.clone().len() as i64) > 0))
         || (pre.type_annotation.clone() != std::option::Option::None))
         || ((pre.children.clone().len() as i64) > 0))
         || (pre.return_cardinality.clone() != crate::v1_std_core::Cardinality::Required))
+        || type_declaration_has_implicit_self_leaf(pre.clone()))
     {
         std::option::Option::None
     } else {
@@ -4992,3 +4993,172 @@ pub struct TypeRefMeasureBound;
 pub struct TypeRefMeasureDisagreesWithProduction;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TypeRefMeasureUnbound;
+
+pub fn ks546_fmt_decl(d: &Option<Rc<crate::std_decl_ref::DeclarationRef>>) -> String {
+    match d {
+        Some(x) => format!(
+            "Some({}.{} field={:?})",
+            x.module_path.clone(),
+            x.decl_name.clone(),
+            (*x.field.clone()).clone()
+        ),
+        std::option::Option::None => "Absent".to_string(),
+    }
+}
+
+pub fn ks546_fmt_span(s: &Option<Rc<crate::std_types::SourceSpan>>) -> String {
+    match s {
+        Some(x) => format!("{}:{}-{}", x.file.clone(), x.start, x.end),
+        std::option::Option::None => "none".to_string(),
+    }
+}
+
+pub fn ks546_fmt_node_side(tag: String, n: &Rc<Node>, env: &Rc<TypeEnv>) -> String {
+    format!(
+        "{}: name={:?} connective={:?} authored={:?} decl={} ident_span={} children={}",
+        tag,
+        n.name.clone(),
+        n.connective.clone(),
+        crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone()),
+        ks546_fmt_decl(&n.declaration.clone()),
+        ks546_fmt_span(&n.ident_span.clone()),
+        n.children.clone().len()
+    )
+}
+
+pub fn ks546_probe(label: String, n: Rc<Node>, env: Rc<TypeEnv>) -> () {
+    if std::env::var("KS546_PROBE").is_err() {
+        return ();
+    }
+    eprintln!(
+        "KS546 {} node {}",
+        label.clone(),
+        ks546_fmt_node_side("node".to_string(), &n, &env)
+    );
+    let carried = carried_declaration_ref(n.clone(), env.source_indices.clone(), env.clone());
+    eprintln!(
+        "KS546 {} carried={}",
+        label.clone(),
+        ks546_fmt_decl(&carried)
+    );
+    let item_ref: Option<Rc<crate::std_decl_ref::DeclarationRef>> = match carried.clone() {
+        Some(d) => Some(d.clone()),
+        std::option::Option::None => n.declaration.clone(),
+    };
+    match item_ref.clone() {
+        std::option::Option::None => {
+            eprintln!("KS546 {} item_ref=Absent", label.clone());
+        }
+        Some(aref) => {
+            let mut owner: Option<Rc<TypeEnv>> = std::option::Option::None;
+            if env.module_path.clone() == aref.module_path.clone() {
+                owner = Some(env.clone());
+            } else {
+                for p in env.parents.clone().iter().cloned() {
+                    if p.module_path.clone() == aref.module_path.clone() {
+                        owner = Some(p.clone());
+                    }
+                }
+            }
+            let binding = match owner.clone() {
+                Some(o) => v1_rt::map_get(&o.str_bindings.clone(), aref.decl_name.clone()),
+                std::option::Option::None => std::option::Option::None,
+            };
+            eprintln!(
+                "KS546 {} owner={} binding={} binding.alias_rhs={}",
+                label.clone(),
+                if owner.is_some() { "some" } else { "none" },
+                if binding.is_some() { "present" } else { "absent" },
+                match binding.clone() {
+                    Some(b) => match b.alias_rhs.clone() {
+                        Some(r) => format!("Present {}", ks546_fmt_node_side("binding_rhs".to_string(), &r, &env)),
+                        std::option::Option::None => "Absent".to_string(),
+                    },
+                    std::option::Option::None => "no-binding".to_string(),
+                }
+            );
+            let qualified = v1_rt::concat(
+                v1_rt::concat(aref.module_path.clone(), ".".to_string()),
+                aref.decl_name.clone(),
+            );
+            match symbol_index_lookup(env.symbol_index.clone(), qualified.clone()) {
+                Some(item) => {
+                    eprintln!(
+                        "KS546 {} item {}",
+                        label.clone(),
+                        ks546_fmt_node_side("item".to_string(), &item, &env)
+                    );
+                    let body: Option<Rc<Node>> = match item.inferred.clone() {
+                        Some(rc) => match (*rc).clone() {
+                            crate::v1_std_core::InferredNode::Resolved { node } => Some(node.clone()),
+                            _ => std::option::Option::None,
+                        },
+                        std::option::Option::None => std::option::Option::None,
+                    };
+                    match body.clone() {
+                        Some(b) => {
+                            let same_span = match (item.ident_span.clone(), b.ident_span.clone()) {
+                                (Some(x), Some(y)) => x.clone() == y.clone(),
+                                _ => false,
+                            };
+                            eprintln!(
+                                "KS546 {} body {} same_ident_span_as_item={} self_leaf={}",
+                                label.clone(),
+                                ks546_fmt_node_side("body".to_string(), &b, &env),
+                                same_span,
+                                type_declaration_has_implicit_self_leaf(item.clone())
+                            );
+                        }
+                        std::option::Option::None => {
+                            eprintln!(
+                                "KS546 {} body=Absent self_leaf={}",
+                                label.clone(),
+                                type_declaration_has_implicit_self_leaf(item.clone())
+                            );
+                        }
+                    }
+                    match transparent_alias_rhs(item.clone()) {
+                        Some(r) => eprintln!(
+                            "KS546 {} transparent_alias_rhs=Present {}",
+                            label.clone(),
+                            ks546_fmt_node_side("rhs".to_string(), &r, &env)
+                        ),
+                        std::option::Option::None => {
+                            eprintln!("KS546 {} transparent_alias_rhs=Absent", label.clone())
+                        }
+                    }
+                    eprintln!(
+                        "KS546 {} is_marker={}",
+                        label.clone(),
+                        crate::v1_compiler_infer::equality_declaration_is_marker(
+                            item.clone(),
+                            env.source_indices.clone()
+                        )
+                    );
+                }
+                std::option::Option::None => {
+                    eprintln!("KS546 {} item=Absent", label.clone());
+                }
+            }
+            match alias_rhs_of_declaration(aref.clone(), env.clone()) {
+                Some(rhs) => eprintln!(
+                    "KS546 {} alias_rhs_of_declaration=Present {}",
+                    label.clone(),
+                    ks546_fmt_node_side("arg_rhs".to_string(), &rhs, &env)
+                ),
+                std::option::Option::None => {
+                    eprintln!("KS546 {} alias_rhs_of_declaration=Absent", label.clone())
+                }
+            }
+        }
+    }
+    match settled_type(n.clone(), env.source_indices.clone(), env.clone(), 16) {
+        Some(s) => eprintln!(
+            "KS546 {} settled head={} args={}",
+            label.clone(),
+            ks546_fmt_decl(&Some(s.head.clone())),
+            s.args.clone().len()
+        ),
+        std::option::Option::None => eprintln!("KS546 {} settled=Absent", label.clone()),
+    }
+}
