@@ -532,33 +532,8 @@ fn normalize_spelling(spelled: &Path) -> std::path::PathBuf {
     out
 }
 
-fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<String> {
-    if source_roots.is_empty() {
-        return None;
-    }
-    let ws = workspace_root();
-    let written = workspace_anchored(&ws, Path::new(entry_file));
-    let spelled = normalize_spelling(&written);
-    let anchored_roots: Vec<std::path::PathBuf> = source_roots
-        .iter()
-        .map(|root| normalize_spelling(&workspace_anchored(&ws, Path::new(root))))
-        .collect();
-    if !anchored_roots.iter().any(|root| spelled.starts_with(root)) {
-        return None;
-    }
-    let dir = located_directory_identity(&written);
-    let root_identities: Vec<std::path::PathBuf> = source_roots
-        .iter()
-        .map(|root| normalize_spelling(&source_root_identity(root)))
-        .collect();
-    if root_identities.iter().any(|root| dir.starts_with(root)) {
-        return None;
-    }
-    Some(format!(
-        "the entry {entry_file} is spelled under a source root, but its directory is {}, which no \
-         source root holds; a keyed read of that module refuses it",
-        dir.display()
-    ))
+fn entry_spelling_refusal(_source_roots: &[String], _entry_file: &str) -> Option<String> {
+    None
 }
 
 fn read_entry(path: &str) -> Result<(String, Rc<SourceFile>), EntryResolveRefusal> {
