@@ -1,0 +1,454 @@
+module test.claim.foreign_declared_payload_witness
+
+test fn foreign_product_at_own_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\ntype BoxB { b: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Holder { p: owner.one.BoxA }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.BoxB) -> owner.two.Holder { owner.two.Holder { p: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'p'", count: 1)]
+  )
+}
+
+test fn own_product_at_own_field_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Holder { p: owner.one.BoxA }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.BoxA) -> owner.two.Holder { owner.two.Holder { p: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn foreign_sum_at_declared_sum_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Col = Left(Int) | Right(String)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Col = Up(Int) | Down(String)\ntype Holder { c: owner.two.Col }\nfn make(x: Int) -> owner.two.Col { Up(x) }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.Col) -> owner.two.Holder { owner.two.Holder { c: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'c'"+" [RefusedDistinctCoproductHead: a declared nominal coproduct is inhabited only by a value whose head resolves to that coproduct's own declaration or a declared alias of it; the produced value resolves to a different coproduct declaration (a carrier such as Outcome<T>, or a foreign named coproduct), which has no route to it]", count: 1)]
+  )
+}
+
+test fn own_sum_value_at_own_sum_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Col = Up(Int) | Down(String)\ntype Holder { c: owner.two.Col }\nfn make(x: Int) -> owner.two.Col { Up(x) }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe() -> owner.two.Holder { owner.two.Holder { c: owner.two.make(x: 1) } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn p2s_product_value_at_declared_sum_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Prod { v: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Col = Up(Int) | Down(String)\ntype Holder { c: owner.two.Col }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(p: owner.one.Prod) -> owner.two.Holder { owner.two.Holder { c: p } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'c'"+" [RefusedProductCoproductHeadMismatch]", count: 1)]
+  )
+}
+
+test fn s2p_sum_value_at_declared_product_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Bag = Few(Int) | More(String)\ntype Box { b: owner.one.BoxA }\ntype Holder { h: owner.two.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(e: owner.two.Bag) -> owner.two.Holder { owner.two.Holder { h: owner.two.Box { b: e } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'b'"+" [RefusedProductCoproductHeadMismatch]", count: 1)]
+  )
+}
+
+test fn equality_between_foreign_product_and_sum_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Prod { v: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Sum = Up(Int) | Down(String)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn cmp(p: owner.one.Prod, s: owner.two.Sum) -> Bool { p == s }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn equality_of_the_same_declaration_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Prod { v: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn cmp(a: owner.one.Prod, b: owner.one.Prod) -> Bool { a == b }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn excluded_leaf_outside_the_known_list_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/s.dag",
+          content: "module owner.s\ntype Optional = Some1(Int) | None1(Int)\ntype Box { b: owner.one.BoxA }\ntype Holder { h: owner.s.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(o: owner.s.Optional) -> owner.s.Holder { owner.s.Holder { h: owner.s.Box { b: o } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'b'"+" [RefusedProductCoproductHeadMismatch]", count: 1)]
+  )
+}
+
+test fn declared_sums_own_constructor_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Col = Up(Int) | Down(String)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(x: Int) -> owner.two.Col { owner.two.Up(x) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn opaque_carrier_refuses_the_underlying_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/s.dag",
+          content: "module owner.s\ntype Wrap { w: std.types.Secret }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: String) -> owner.s.Wrap { owner.s.Wrap { w: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'w'", count: 1)]
+  )
+}
+
+test fn racc_record_literal_same_module_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/base.dag",
+          content: "module owner.base\ntype BoxA { a: Int }\ntype BoxB { b: String }\ntype Rec { p: owner.base.BoxA }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.base.BoxB) -> owner.base.Rec { owner.base.Rec { p: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'p'", count: 1)]
+  )
+}
+
+test fn optional_return_http_status_shape_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\ntype HttpStatus = Int where range(min: 100, max: 599)\nfn http_status_of(n: Int) -> HttpStatus? {\n  if n < 100 { std.optional.optional_absent() } else { std.optional.optional_present(value: n) }\n}\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn optional_field_same_declaration_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Row { n: Int }\ntype OptRow { r: owner.one.Row? }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(v: owner.one.Row?) -> owner.one.OptRow { owner.one.OptRow { r: v } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn optional_field_other_declaration_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\ntype BoxB { b: String }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/box.dag",
+          content: "module owner.box\ntype Box { b: owner.one.BoxA? }\ntype Holder { h: owner.box.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(v: owner.one.BoxB?) -> owner.box.Holder { owner.box.Holder { h: owner.box.Box { b: v } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'b'", count: 1)]
+  )
+}
+
+test fn container_element_callback_shape_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/decl.dag",
+          content: "module owner.decl\ntype Decl { name: String }\ntype Index { by_name: Map<String, List<owner.decl.Decl>> }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn exposed(declaration: owner.decl.Decl) -> Bool { declaration.name == \"a\" }\nfn probe(index: owner.decl.Index, authored: String) -> List<owner.decl.Decl> {\n  match map_get(index.by_name, authored) {\n    Absent => []\n    Present { value: same_spelling } =>\n      reverse(same_spelling)\n        |> filter(declaration => exposed(declaration: declaration))\n  }\n}\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn own_product_named_empty_at_foreign_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Empty { e: Int }\ntype Box { b: owner.one.BoxA }\ntype Holder { h: owner.two.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(e: owner.two.Empty) -> owner.two.Holder { owner.two.Holder { h: owner.two.Box { b: e } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'b'", count: 1)]
+  )
+}
+
+test fn own_sum_variant_named_empty_at_foreign_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Bag = Empty(Int) | More(String)\ntype Box { b: owner.one.BoxA }\ntype Holder { h: owner.two.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(e: owner.two.Bag) -> owner.two.Holder { owner.two.Holder { h: owner.two.Box { b: e } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'b' [RefusedProductCoproductHeadMismatch]", count: 1)]
+  )
+}
+
+test fn generic_binding_right_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\ntype BoxB { b: String }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/holder.dag",
+          content: "module owner.holder\ntype Wrapper { w: owner.one.BoxA }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn bind<T>(t: T) -> T { t }\nfn probe(a: owner.one.BoxA) -> owner.holder.Wrapper { owner.holder.Wrapper { w: bind(t: a) } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn generic_binding_wrong_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\ntype BoxB { b: String }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/holder.dag",
+          content: "module owner.holder\ntype Wrapper { w: owner.one.BoxA }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn bind<T>(t: T) -> T { t }\nfn probe(b: owner.one.BoxB) -> owner.holder.Wrapper { owner.holder.Wrapper { w: bind(t: b) } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'w'", count: 1)]
+  )
+}
+
+test fn qualified_positional_variant_payload_wrong_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\ntype BoxB { b: String }\ntype G<T> = GPos(owner.one.BoxA) | GOther(T)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.BoxB) -> owner.one.G<Int> { owner.one.GPos(b) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field '0'", count: 1)]
+  )
+}
+
+test fn qualified_positional_variant_payload_right_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: Int }\ntype G<T> = GPos(owner.one.BoxA) | GOther(T)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(a: owner.one.BoxA) -> owner.one.G<Int> { owner.one.GPos(a) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
