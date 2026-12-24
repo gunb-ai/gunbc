@@ -3661,7 +3661,14 @@ pub fn compile_frontend_with_options(
                         ),
                         ambiguous_leaf_diags.clone(),
                     ),
-                    provider_demands: pass.provider_demands.clone(),
+                    provider_demands: crate::std_generated_provider::group_provider_demands(
+                        v1_rt::concat(
+                            pass.provider_demands.clone(),
+                            crate::v1_compiler_emit_rust::native_ingress_program_provider_demands(
+                                typed.modules.clone(),
+                            ),
+                        ),
+                    ),
                     source_indices: source_indices.clone(),
                     complexity: complexity.clone(),
                     ownership: ownership.clone(),
