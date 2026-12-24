@@ -2572,6 +2572,13 @@ fn formal_is_type_parameter_reference(formal: v1.std.core.Node, type_env: v1.com
     || v1.compiler.infer_resolve.arg_is_env_bound_type_parameter(arg: formal, env: type_env)
 }
 
+fn formal_is_unresolved_type_shell(formal: v1.std.core.Node) -> Bool {
+  match formal.inferred {
+    Present { value: inf } => v1.std.core.is_compiler_error(inferred: inf)
+    none => false
+  }
+}
+
 fn container_head_kernel_carrier(n: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
   match v1.compiler.infer_env.type_reference_declaration_reading(n: n, source_indices: source_indices, env: type_env) {
     v1.compiler.infer_env.TypeReferenceNamesDeclaration { declaration: d } =>
@@ -2649,6 +2656,9 @@ fn kernel_value_declared_type_mismatch_bounded(
   depth: Int
 ) -> Bool {
   if depth >= 16 { true }
+  else if is_where_refinement_type(ty: formal) {
+    kernel_value_declared_type_mismatch_bounded(formal: peel_where_refinement_base(ty: formal, type_env: type_env), actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
+  }
   else {
     let formal_carries_optional = formal.return_cardinality == v1.std.core.CardOptional
       || v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: formal)) == "Optional"
@@ -2667,7 +2677,7 @@ fn kernel_value_declared_type_mismatch_bounded(
             kernel_kernel_formal_is_mismatch(formal_name: kernel_formal, actual_name: actual_name, formal_base: peel_where_refinement_base(ty: formal, type_env: type_env), actual_base: actual_base, source_indices: source_indices)
           v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: _ } => false
           v1.compiler.infer_env.TypeReferenceUnidentified { authored: _, resolved: _ } =>
-            if formal_is_type_parameter_reference(formal: formal, type_env: type_env) { false } else { true }
+            if formal_is_type_parameter_reference(formal: formal, type_env: type_env) || formal_is_unresolved_type_shell(formal: formal) { false } else { true }
         }
       }
     }
