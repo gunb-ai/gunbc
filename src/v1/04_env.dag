@@ -965,15 +965,18 @@ fn alias_body_stamped_in_owner(rhs: v1.std.core.Node, item_ref: std.decl_ref.Dec
   let name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: rhs)
   if rhs.connective != v1.std.core.NoConnective || name == "" {
     Present { value: rhs }
-  } else if std.types.is_kernel_type(name: name) {
-    Present { value: rhs }
   } else {
     match rhs.declaration {
       Present { value: _ } => Present { value: rhs }
       Absent =>
         match owner_own_declaration_of_name(name: name, module_path: item_ref.module_path as String, env: env) {
           Present { value: d } => alias_rhs_stamped(rhs: rhs, d: d)
-          Absent => alias_rhs_with_index_identity(rhs: rhs, owner_module: item_ref.module_path as String, env: env)
+          Absent =>
+            if std.types.is_kernel_type(name: name) {
+              Present { value: rhs }
+            } else {
+              alias_rhs_with_index_identity(rhs: rhs, owner_module: item_ref.module_path as String, env: env)
+            }
         }
     }
   }
