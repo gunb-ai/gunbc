@@ -1,0 +1,138 @@
+module test.claim.settled_head_comparison_witness
+
+data accepted_classes: std.types.List<String> = ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"]
+
+fn accepted(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: accepted_classes, severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+fn refused_by(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, rendered_path: String, intended: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let named = gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: fixture, rendered_path: rendered_path)
+  let intended_one = gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: intended, severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+  let no_crash = gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: concat(concat(named.checks, intended_one.checks), no_crash.checks))
+}
+
+data same_head_written_out_source: String = "module shc_same_head\n\ntype Boxed<T> { v: T }\nfn take(x: Boxed<Int>) -> Int { x.v }\nfn p(v: Boxed<Int>) -> Int { take(x: v) }\n"
+
+test data w_same_head_written_out_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(same_head_written_out_source)))
+
+data alias_vs_written_out_source: String = "module shc_alias_written\n\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(v: IntBox) -> Boxed<Int> { v }\n"
+
+test data w_alias_against_written_out_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_vs_written_out_source)))
+
+data alias_wrong_argument_source: String = "module shc_alias_wrong\n\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(v: IntBox) -> Boxed<Bool> { v }\n"
+
+test data w_alias_against_wrong_argument_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_wrong_argument_source)), "src/shc_alias_wrong.rs", ["TypeMismatch", "DeclaredTypeNotInhabited"])
+
+data bare_generic_source: String = "module shc_bare_generic\n\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\nfn p(v: Boxed) -> IntBox { v }\n"
+
+test data w_bare_generic_against_applied_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bare_generic_source)), "src/shc_bare_generic.rs", ["ArityMismatch"])
+
+data record_reference_body_source: String = "module shc_record_arity_zero\n\ntype Rec { n: Int }\ntype RecAlias = Rec\nfn p(v: RecAlias) -> Rec { v }\n"
+
+test data w_record_reference_and_body_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(record_reference_body_source)))
+
+data recursive_record_source: String = "module shc_recursive_record\n\ntype RecNode { next: RecNode? }\ntype RecNodeAlias = RecNode\nfn p(v: RecNodeAlias) -> RecNode { v }\n"
+
+test data w_recursive_record_body_does_not_diverge_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(recursive_record_source)))
+
+data list_alias_same_source: String = "module shc_list_alias_ok\n\ntype IntList = List<Int>\nfn p(v: IntList) -> List<Int> { v }\n"
+
+test data w_list_of_alias_elements_same_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(list_alias_same_source)))
+
+data kernel_alias_source: String = "module shc_kernel_alias\n\ntype SmallInt = Int\nfn p(v: SmallInt) -> Int { v }\n"
+
+test data w_alias_to_a_kernel_type_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_alias_source)))
+
+data kernel_alias_wrong_source: String = "module shc_kernel_alias_wrong\n\ntype SmallInt = Int\nfn p(v: SmallInt) -> String { v }\n"
+
+test data w_alias_to_a_kernel_type_with_the_wrong_element_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_alias_wrong_source)), "src/shc_kernel_alias_wrong.rs", ["TypeMismatch", "DeclaredTypeNotInhabited"])
+
+data kernel_alias_in_list_source: String = "module shc_kernel_alias_list\n\ntype SmallInt = Int\nfn p(v: List<SmallInt>) -> List<Int> { v }\n"
+
+test data w_alias_to_a_kernel_type_under_a_list_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_alias_in_list_source)))
+
+data declared_record_against_kernel_source: String = "module shc_record_vs_kernel\n\ntype TextRecord { t: String }\nfn p(v: TextRecord) -> String { v }\n"
+
+test data w_declared_record_against_a_kernel_type_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(declared_record_against_kernel_source)), "src/shc_record_vs_kernel.rs", ["TypeMismatch", "DeclaredTypeNotInhabited"])
+
+data declared_record_same_source: String = "module shc_record_vs_kernel_ok\n\ntype TextRecord { t: String }\nfn p(v: TextRecord) -> TextRecord { v }\n"
+
+test data w_declared_record_against_itself_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(declared_record_same_source)))
+
+data opaque_alias_same_source: String = "module shc_opaque_ok\n\ntype OpaqueX nominal_opaque = Int\nfn p(v: OpaqueX) -> OpaqueX { v }\n"
+
+test data w_opaque_alias_against_itself_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(opaque_alias_same_source)))
+
+data alias_against_data_of_applied_form_source: String = "module shc_alias_vs_data\n\ntype Pair<A, B> { x: A, y: B }\ntype PairIB = Pair<Int, Bool>\ndata pv: Pair<Int, Bool> = { x: 1, y: true }\nfn take(q: PairIB) -> Int { q.x }\nfn p() -> Int { take(q: pv) }\n"
+
+test data w_alias_against_a_value_whose_type_arrives_expanded_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_against_data_of_applied_form_source)))
+
+data alias_against_data_of_applied_form_wrong_source: String = "module shc_alias_vs_data_wrong\n\ntype Pair<A, B> { x: A, y: B }\ntype PairBI = Pair<Bool, Int>\ndata pv: Pair<Int, Bool> = { x: 1, y: true }\nfn take(q: PairBI) -> Int { q.x }\nfn p() -> Int { take(q: pv) }\n"
+
+test data w_alias_against_a_value_whose_type_arrives_expanded_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_against_data_of_applied_form_wrong_source)), "src/shc_alias_vs_data_wrong.rs", ["TypeMismatch", "DeclaredTypeNotInhabited"])
+
+data order_decl_a_source: String = "module aaa_decl\n\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\n"
+
+data order_decl_z_source: String = "module zzz_decl\n\ntype Boxed<T> { v: T }\ntype IntBox = Boxed<Int>\n"
+
+data order_use_z_ok_source: String = "module zzz_use\n\nfn p(v: aaa_decl.IntBox) -> aaa_decl.Boxed<Int> { v }\n"
+
+data order_use_a_ok_source: String = "module aaa_use\n\nfn p(v: zzz_decl.IntBox) -> zzz_decl.Boxed<Int> { v }\n"
+
+data order_use_z_bad_source: String = "module zzz_use_bad\n\nfn p(v: aaa_decl.IntBox) -> aaa_decl.Boxed<Bool> { v }\n"
+
+data order_use_a_bad_source: String = "module aaa_use_bad\n\nfn p(v: zzz_decl.IntBox) -> zzz_decl.Boxed<Bool> { v }\n"
+
+fn order_pair(decl_path: String, decl_source: String, use_path: String, use_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: decl_path, content: decl_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: use_path, content: use_source)
+    ],
+    entry: use_path
+  )
+}
+
+test data w_alias_across_two_modules_declaring_first_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(order_pair(decl_path: "aaa_decl.dag", decl_source: order_decl_a_source, use_path: "zzz_use.dag", use_source: order_use_z_ok_source))
+
+test data w_alias_across_two_modules_declaring_last_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted(order_pair(decl_path: "zzz_decl.dag", decl_source: order_decl_z_source, use_path: "aaa_use.dag", use_source: order_use_a_ok_source))
+
+test data w_alias_across_two_modules_declaring_first_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(order_pair(decl_path: "aaa_decl.dag", decl_source: order_decl_a_source, use_path: "zzz_use_bad.dag", use_source: order_use_z_bad_source), "src/zzz_use_bad.rs", ["TypeMismatch", "DeclaredTypeNotInhabited"])
+
+test data w_alias_across_two_modules_declaring_last_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_by(order_pair(decl_path: "zzz_decl.dag", decl_source: order_decl_z_source, use_path: "aaa_use_bad.dag", use_source: order_use_a_bad_source), "src/aaa_use_bad.rs", ["TypeMismatch", "DeclaredTypeNotInhabited"])
