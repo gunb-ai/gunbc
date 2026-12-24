@@ -12435,12 +12435,13 @@ fn enter_loaded_program(
     v1_interpreter::InterpContext,
 ) {
     let started = std::time::Instant::now();
-    let ctx = make_eval_context_with_fixture_store(
+    let mut ctx = make_eval_context_with_fixture_store(
         loaded.graph.as_ref(),
         loaded.source_indices.clone(),
         execution_mode,
         fixture_store,
     );
+    ctx.service_coverage = loaded.service_coverage;
     match loaded.route {
         LoadRoute::Stored { lookup, .. } => report_reuse_pre_entry_phases(
             lookup,
@@ -12553,6 +12554,7 @@ pub(crate) enum LoadRoute {
 }
 
 pub(crate) struct LoadedProgram {
+    service_coverage: v1_interpreter::ServiceCoverageByFile,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub subject: crate::v1_rt::Hash,
@@ -12623,6 +12625,7 @@ pub(crate) fn load_program(
                     graph: record.graph,
                     source_indices: record.source_indices,
                     subject: record.subject,
+                    service_coverage: record.service_coverage,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
                         key,
@@ -12667,6 +12670,7 @@ pub(crate) fn load_program(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
+        service_coverage: resolved.service_coverage,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
@@ -12685,6 +12689,7 @@ pub(crate) fn load_program(
         graph: record.graph,
         source_indices: record.source_indices,
         subject: record.subject,
+        service_coverage: record.service_coverage,
         route: LoadRoute::Resolved { resolve },
     })
 }
@@ -12811,6 +12816,7 @@ fn load_entry_from_binary_slice(
                     graph: record.graph,
                     source_indices: record.source_indices,
                     subject: record.subject,
+                    service_coverage: record.service_coverage,
                     route: LoadRoute::Stored {
                         lookup: resolve_started.elapsed(),
                         key,
@@ -12957,6 +12963,7 @@ fn resolve_and_commit_binary_slice(
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
         subject: subject_digest_for_closure(&resolved.sources),
+        service_coverage: resolved.service_coverage,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
@@ -12972,6 +12979,7 @@ fn resolve_and_commit_binary_slice(
         graph: record.graph,
         source_indices: record.source_indices,
         subject: record.subject,
+        service_coverage: record.service_coverage,
         route: LoadRoute::Resolved { resolve },
     })
 }
@@ -19989,9 +19997,11 @@ pub fn resolve_coproduct_wire_policy(
     modules: &[Rc<TypedModule>],
     source_indices: &HashMap<String, Rc<NewlineIndex>>,
 ) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
-    use crate::v1_compiler_emit_rust::resolve_local_coproduct_wire_policy;
-    use crate::v1_std_core::module_imports;
+    use crate::v1_compiler_emit_rust as emit;
     let si = Rc::new(source_indices.clone());
+    let typed = Rc::new(modules.iter().cloned().collect::<im::Vector<_>>());
+    let index = std::cell::OnceCell::new();
+    let data = std::cell::OnceCell::new();
     let mut selected = None;
     let mut owner = None;
     for tm in modules {
@@ -20001,22 +20011,32 @@ pub fn resolve_coproduct_wire_policy(
                 && crate::v1_std_core::authored_name_at(si.clone(), (*item).clone())
                     == coproduct_name
         });
-        let all_unit =
-            declaration.is_some_and(|item| item.children.iter().all(|arm| arm.children.is_empty()));
-        let policy = match resolve_local_coproduct_wire_policy(
-            coproduct_name.to_string(),
-            all_unit,
-            tm.items.clone(),
-            module_imports(tm.module.clone()),
-            si.clone(),
-        ) {
-            Some(policy) if policy.error_message.is_some() => return Some(policy),
-            Some(policy) => policy,
-            None if declaration.is_some() => {
-                crate::v1_compiler_emit_rust::rust_tagged_object_policy()
-            }
-            None => continue,
+        let Some(item) = declaration else {
+            continue;
         };
+        let wire = emit::coproduct_wire_context(
+            tm.clone(),
+            typed.clone(),
+            data.get_or_init(|| emit::build_data_item_index(typed.clone()))
+                .clone(),
+            index
+                .get_or_init(|| {
+                    emit::build_module_index(typed.clone(), Rc::new(im::HashMap::new()))
+                })
+                .clone(),
+            si.clone(),
+        );
+        let policy = emit::resolve_local_coproduct_wire_policy(
+            coproduct_name.to_owned(),
+            item.children.iter().all(|arm| arm.children.is_empty()),
+            wire.items.clone(),
+            wire.imports.clone(),
+            si.clone(),
+        )
+        .unwrap_or_else(emit::rust_tagged_object_policy);
+        if policy.error_message.is_some() {
+            return Some(policy);
+        }
         if let (Some(previous), Some(first)) = (&selected, owner) {
             if previous != &policy {
                 return Some(crate::v1_compiler_emit_rust::rust_serde_error_policy(
@@ -20171,18 +20191,21 @@ fn serialize_variant_to_wire_json(
         data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
         policy_serde_tag_field, rust_tagged_object_policy,
     };
-    let policy = resolve_coproduct_wire_policy(
-        type_name,
-        &ctx.modules.iter().cloned().collect::<std::vec::Vec<_>>(),
-        ctx.source_indices.as_ref(),
-    )
-    .unwrap_or_else(|| rust_tagged_object_policy());
-
-    if policy.error_message.is_some() {
-        return Err(policy
-            .error_message
-            .clone()
-            .unwrap_or_else(|| format!("wire policy error for coproduct {type_name}")));
+    let policy = ctx
+        .wire_policies
+        .borrow_mut()
+        .entry(type_name.to_owned())
+        .or_insert_with(|| {
+            resolve_coproduct_wire_policy(
+                type_name,
+                &ctx.modules.iter().cloned().collect::<std::vec::Vec<_>>(),
+                ctx.source_indices.as_ref(),
+            )
+            .unwrap_or_else(rust_tagged_object_policy)
+        })
+        .clone();
+    if let Some(error) = &policy.error_message {
+        return Err(error.clone());
     }
 
     if policy_is_untagged(policy.clone()) {

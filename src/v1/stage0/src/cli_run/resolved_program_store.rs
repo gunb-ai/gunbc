@@ -80,6 +80,7 @@ use crate::shared_codec::{
     self, decode_root, encode_root, DecodeError, Decoder, Encoder, SharedCodec,
 };
 use crate::v1_compiler_compile::ResolvedGraph;
+use crate::v1_interpreter::{ServiceCoverage, ServiceCoverageByFile};
 use crate::v1_std_core::NewlineIndex;
 use im::HashMap;
 use sha2::{Digest, Sha256};
@@ -106,9 +107,29 @@ const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 /// would force a second read pass on every reuse and silently re-derive indices from bytes that the
 /// key already committed to.
 pub struct ResolvedProgramRecord {
+    pub(crate) service_coverage: ServiceCoverageByFile,
     pub graph: Rc<ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     pub subject: crate::v1_rt::Hash,
+}
+
+impl SharedCodec for ServiceCoverage {
+    fn encode(&self, enc: &mut Encoder) {
+        match self {
+            Self::Whole => true.encode(enc),
+            Self::Requested(names) => {
+                false.encode(enc);
+                names.encode(enc);
+            }
+        }
+    }
+    fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        Ok(if bool::decode(dec)? {
+            Self::Whole
+        } else {
+            Self::Requested(SharedCodec::decode(dec)?)
+        })
+    }
 }
 
 impl SharedCodec for ResolvedProgramRecord {
@@ -116,12 +137,14 @@ impl SharedCodec for ResolvedProgramRecord {
         self.graph.encode(enc);
         self.source_indices.encode(enc);
         self.subject.encode(enc);
+        self.service_coverage.encode(enc);
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         Ok(ResolvedProgramRecord {
             graph: SharedCodec::decode(dec)?,
             source_indices: SharedCodec::decode(dec)?,
             subject: SharedCodec::decode(dec)?,
+            service_coverage: SharedCodec::decode(dec)?,
         })
     }
 }
@@ -1876,11 +1899,22 @@ mod binary_slice_tests {
         })
     }
 
+    #[test]
+    fn a_record_without_service_coverage_cannot_mean_whole() {
+        let record = empty_record();
+        let mut previous = encode_root(&record);
+        let empty = encode_root(&record.service_coverage);
+        assert!(previous.ends_with(&empty));
+        previous.truncate(previous.len() - empty.len());
+        assert!(decode_root::<ResolvedProgramRecord>(&previous).is_err());
+    }
+
     fn empty_record() -> ResolvedProgramRecord {
         ResolvedProgramRecord {
             graph: empty_graph(),
             source_indices: Rc::new(HashMap::new()),
             subject: "subject".to_string(),
+            service_coverage: ServiceCoverageByFile::new(),
         }
     }
 

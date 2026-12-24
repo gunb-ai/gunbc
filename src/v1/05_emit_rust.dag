@@ -2233,22 +2233,34 @@ fn insert_data_variant_spelling(index: Map<String, v1.compiler.infer_emit_info.D
   }
 }
 
+type CoproductWireContext {
+  items: List<v1.std.core.Node>
+  imports: List<v1.std.core.Node>
+  contract: v1.std.core.Node?
+  scoped_data: Map<String, List<v1.std.core.Node>>
+}
+
+fn coproduct_wire_context(tm: v1.compiler.infer_items.TypedModule, modules: List<v1.compiler.infer_items.TypedModule>, data_items: Map<String, v1.std.core.Node>, module_index: ModuleIndex, si: Map<String, v1.std.core.NewlineIndex>) -> CoproductWireContext {
+  let module_name = v1.std.core.authored_name_at(source_indices: si, node: tm.module)
+  let contracts_imports = contracts_imports_for_module(module_name: module_name, typed_modules: modules, source_indices: si, module_index: module_index)
+  let wire_items = concat(tm.items, contracts_items_for_module(module_name: module_name, typed_modules: modules, source_indices: si, module_index: module_index))
+  let wire_imports = concat(v1.std.core.module_imports(n: tm.module), contracts_imports)
+  let scoped_data = augment_scoped_data_item_index_with_imports(
+    scoped: build_scoped_data_item_index(typed_module: tm, data_items: data_items),
+    imports: contracts_imports,
+    source_indices: si,
+    data_items: data_items
+  )
+  let wire_contract_item = wire_items
+    |> filter(i => i.module_item_kind == v1.std.core.ModuleItemDataValue && v1.std.core.authored_name_at(source_indices: si, node: i) == "wire_contract")
+    |> first
+  CoproductWireContext { items: wire_items, imports: wire_imports, contract: wire_contract_item, scoped_data: scoped_data }
+}
+
 fn build_data_variant_wire_spellings(modules: List<v1.compiler.infer_items.TypedModule>, data_items: Map<String, v1.std.core.Node>, module_index: ModuleIndex) -> Map<String, v1.compiler.infer_emit_info.DataVariantWireSpelling> {
   modules |> fold(init: empty_map(), f: (acc, tm) =>
     let si = tm.type_env.source_indices
-    let module_name = v1.std.core.authored_name_at(source_indices: si, node: tm.module)
-    let contracts_imports = contracts_imports_for_module(module_name: module_name, typed_modules: modules, source_indices: si, module_index: module_index)
-    let wire_items = concat(tm.items, contracts_items_for_module(module_name: module_name, typed_modules: modules, source_indices: si, module_index: module_index))
-    let wire_imports = concat(v1.std.core.module_imports(n: tm.module), contracts_imports)
-    let scoped_data = augment_scoped_data_item_index_with_imports(
-      scoped: build_scoped_data_item_index(typed_module: tm, data_items: data_items),
-      imports: contracts_imports,
-      source_indices: si,
-      data_items: data_items
-    )
-    let wire_contract_item = wire_items
-      |> filter(i => i.module_item_kind == v1.std.core.ModuleItemDataValue && v1.std.core.authored_name_at(source_indices: si, node: i) == "wire_contract")
-      |> first
+    let wire = coproduct_wire_context(tm: tm, modules: modules, data_items: data_items, module_index: module_index, si: si)
     tm.items
       |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
       |> fold(init: acc, f: (item_acc, item) =>
@@ -2256,10 +2268,10 @@ fn build_data_variant_wire_spellings(modules: List<v1.compiler.infer_items.Typed
         let policy = resolve_emission_coproduct_wire_policy(
           coproduct_name: coproduct_name,
           item: item,
-          wire_items: wire_items,
-          wire_imports: wire_imports,
-          wire_contract_item: wire_contract_item,
-          scoped_data_items: scoped_data,
+          wire_items: wire.items,
+          wire_imports: wire.imports,
+          wire_contract_item: wire.contract,
+          scoped_data_items: wire.scoped_data,
           source_indices: si
         )
         item.children |> fold(init: item_acc, f: (variant_acc, variant) =>
@@ -4562,14 +4574,8 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
   let m = typed_module.module
   let scope = v1.compiler.emit.module_emit_scope(typed_module: typed_module)
   let emit_info = v1.compiler.infer_emit_info.emit_info_with_fn_type_context(emit_info: emit_info, generic_param_names: emit_info.fn_generic_param_names, env: scope.type_env)
-  let module_contract_imports = contracts_imports_for_module(module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index)
+  let wire = coproduct_wire_context(tm: typed_module, modules: typed_modules, data_items: data_items, module_index: module_index, si: scope.type_env.source_indices)
   let phantom_zst_marker_list = collect_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
-  let scoped_data_items = augment_scoped_data_item_index_with_imports(
-    scoped: build_scoped_data_item_index(typed_module: typed_module, data_items: data_items),
-    imports: module_contract_imports,
-    source_indices: scope.type_env.source_indices,
-    data_items: data_items
-  )
   let prelude_imported_names = v1.std.core.module_imports(n: m)
     |> flat_map(imp => v1.std.core.import_specific_names_at(n: imp, source_indices: scope.type_env.source_indices))
   let local_type_names = concat(
@@ -4582,7 +4588,6 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       |> map(item => v1.compiler.infer_env.authored_name(env: scope.type_env, node: item)),
     phantom_zst_marker_owed_names(markers: phantom_zst_marker_list)
   )
-  let module_import_items = v1.std.core.module_imports(n: m)
   let this_module_name = v1.compiler.infer_env.authored_name(env: scope.type_env, node: m)
   let item_type_surface_rows = typed_module.items |> map(item =>
     let surface = collect_item_type_surface(item: item, source_indices: scope.type_env.source_indices)
@@ -4595,15 +4600,8 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
       concat(row.occurrences, from_decl_children))
     |> filter(occurrence => occurrence.applied_argument)
     |> map(occurrence => occurrence.name))
-  let wire_context_items = concat(typed_module.items, contracts_items_for_module(module_name: this_module_name, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index))
-  let wire_context_imports = concat(module_import_items, module_contract_imports)
-  let wire_contract_item = wire_context_items
-    |> filter(i =>
-      i.module_item_kind == v1.std.core.ModuleItemDataValue
-      && v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: i) == "wire_contract")
-    |> first
   let item_fragments = typed_module.items
-    |> map(item => emit_typed_item(item: item, module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
+    |> map(item => emit_typed_item(item: item, module_name: v1.compiler.infer_env.authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire.contract, data_items: wire.scoped_data, module_items: wire.items, imports: wire.imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
   let items_str = item_fragments |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
   let rendered_imports = emit_imports(imports: v1.std.core.module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
@@ -4664,7 +4662,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
   let local_coproduct_names = typed_module.items
     |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
     |> map(item => v1.compiler.infer_env.authored_name(env: scope.type_env, node: item))
-  let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(module_items: wire_context_items, imports: wire_context_imports, local_coproduct_names: local_coproduct_names, source_indices: scope.type_env.source_indices)
+  let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(module_items: wire.items, imports: wire.imports, local_coproduct_names: local_coproduct_names, source_indices: scope.type_env.source_indices)
   let coproduct_wire_contract_validation_section = if coproduct_wire_contract_validations == "" { "" } else { concat(coproduct_wire_contract_validations, "\n\n") }
   let local_uses_str = if local_enum_uses |> count == 0 { "" }
     else { concat("\n", local_enum_uses |> join(separator: "\n")) }

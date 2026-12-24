@@ -2351,6 +2351,15 @@ pub enum InterpError {
 }
 
 impl InterpError {
+    fn escapes_witness_frame(&self) -> bool {
+        matches!(
+            self,
+            Self::HostEffectRefused { .. }
+                | Self::NoSuchFunction { .. }
+                | Self::MissingInterpreterOperation { .. }
+        )
+    }
+
     /// The one constructor for `HostIoFailed`, so every effect site maps the host error the same
     /// way.
     pub fn host_io(operation: &'static str, path: &std::path::Path, e: &std::io::Error) -> Self {
@@ -5068,6 +5077,155 @@ mod cross_claim_memo_tests {
             path: path.to_string(),
             content,
         })]))
+    }
+
+    #[test]
+    fn a_missing_provider_in_the_endpoint_is_not_a_bad_url() {
+        let source = credential_rest_fixture("probe", "/v1", "").replace(
+            "endpoint: \"probe\"",
+            r#"endpoint: filesystem_read(path: "fixture").content"#,
+        );
+        let result = compile_fixture("fixture/rest_credential.dag", source);
+        let ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Wet,
+        );
+        let answer = super::run_in_context_with_args(&ctx, "witness", &[]);
+        assert!(
+            matches!(answer,Err(InterpError::MissingInterpreterOperation{ref owner,..}) if owner=="extdeps.filesystem.filesystem_io"),
+            "{answer:?}"
+        );
+    }
+
+    #[test]
+    fn an_unloaded_auth_service_escapes_the_witness_frame() {
+        use crate::cli_run::{
+            default_source_roots, load_entry_for_functions, EntrySession, ProgramEntry,
+        };
+        let stub = RestStub::bind();
+        let endpoint = stub.endpoint();
+        let source = Rc::new(crate::v1_compiler_compile::SourceFile {
+            path: "fixture/frame_auth.dag".into(),
+            content: format!(
+                r#"module fixture.frame_auth
+type RestResult<Body> = RestAnswered {{ answer: Body }} | RestRefused {{ refusal: String }}
+service Probe {{
+  config {{
+    endpoint: "{endpoint}"
+    auth_source: "GUNBC_STUB_AUTH_REQUIRED"
+  }}
+  operation Read {{
+    input {{}}
+    output {{ data: String from "data" }}
+    readonly
+    transport rest {{ method: GET, path: "/scope" }}
+    response {{ 200 => Json }}
+  }}
+}}
+fn probe() -> Bool {{
+  match Probe.Read() {{
+    RestAnswered {{ answer }} => true
+    RestRefused {{ refusal }} => false
+  }}
+}}
+fn frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Int> {{
+  v2.std.witness_evaluation.WitnessEvaluationFrame {{
+    envelope: std.effect_grant.Envelope {{
+      frame: std.materialization_ladder.Frame {{ name: "auth", kind: std.materialization_ladder.SharedStateFrame }}
+      grants: []
+    }}
+    rest_fixtures: []
+    realization: none
+  }}
+}}
+fn witness() -> Bool {{
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: frame(), subject: fn(_scope) {{ probe() }}) {{
+    v2.std.witness_evaluation.WitnessReturned {{ value }} => value
+    _ => false
+  }}
+}}
+"#
+            ),
+        });
+        let roots = default_source_roots();
+        let (_, mut ctx, _) = load_entry_for_functions(
+            &EntrySession::per_entry(&roots),
+            ProgramEntry::Read {
+                module: "fixture.frame_auth",
+                source: &source,
+            },
+            &["witness"],
+            ExecutionMode::Hermetic,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(Rc::get_mut(&mut ctx.indexes)
+            .unwrap()
+            .service_ops
+            .remove("shell.Env.Get")
+            .is_some());
+        let answer = super::evaluate_entry(&ctx, "fixture.frame_auth.witness", &[]);
+        assert!(
+            matches!(answer,Err(InterpError::MissingInterpreterOperation{ref owner,..}) if owner=="extdeps.shell"),
+            "{answer:?}"
+        );
+        assert_eq!(stub.accepted(), 0);
+    }
+
+    #[test]
+    fn recording_without_a_clock_does_not_send_the_request() {
+        let stub = RestStub::bind();
+        let endpoint = stub.endpoint();
+        let result = compile_fixture(
+            "fixture/record_clock.dag",
+            format!(
+                r#"module fixture.record_clock
+type RestResult<Body> = RestAnswered {{ answer: Body }} | RestRefused {{ refusal: String }}
+service Probe {{
+  config {{ endpoint: "{endpoint}" }}
+  operation Read {{
+    input {{}}
+    output {{ data: String from "data" }}
+    readonly
+    transport rest {{ method: GET, path: "/scope" }}
+    response {{ 200 => Json }}
+  }}
+}}
+fn witness() -> Bool {{
+  match Probe.Read() {{
+    RestAnswered {{ answer }} => true
+    RestRefused {{ refusal }} => false
+  }}
+}}
+"#
+            ),
+        );
+        let store = crate::recorded_fixture::RecordedFixtureStore::open(
+            std::env::temp_dir().join(format!("gunbc-missing-clock-{}", std::process::id())),
+        );
+        let mut ctx = InterpContext::new(
+            result.graph.as_ref().unwrap(),
+            result.source_indices.clone(),
+            ExecutionMode::Record,
+        );
+        let server = stub.answer_once();
+        let missing_store = super::evaluate_entry(&ctx, "witness", &[]);
+        assert!(
+            matches!(missing_store, Err(InterpError::TypeError {ref msg}) if msg.contains("--fixture-store")),
+            "{missing_store:?}"
+        );
+        ctx.fixture_store = Some(Rc::new(store));
+        let result = super::evaluate_entry(&ctx, "witness", &[]);
+        assert!(
+            matches!(result,Err(InterpError::MissingInterpreterOperation{ref owner,..}) if owner=="extdeps.clock"),
+            "{result:?}"
+        );
+        assert!(
+            server.join().unwrap().is_none(),
+            "recording sent the request before checking the clock"
+        );
     }
 
     fn credential_rest_fixture(endpoint: &str, path: &str, query: &str) -> String {
@@ -7917,8 +8075,20 @@ impl PreparedScopeIndexes {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ServiceCoverage {
+    Whole,
+    Requested(std::collections::BTreeSet<String>),
+}
+
+pub(crate) type ServiceCoverageByFile = std::collections::BTreeMap<String, ServiceCoverage>;
+
 pub struct InterpContext {
     pub(crate) entry_functions: HashMap<String, String>,
+    pub(crate) service_coverage: ServiceCoverageByFile,
+    pub(crate) wire_policies: std::cell::RefCell<
+        std::collections::HashMap<String, Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>>,
+    >,
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
     /// below are cloned per frame because cloning a handle is free; these three are behind one
     /// handle because BUILDING them is not.
@@ -8491,6 +8661,8 @@ impl InterpContext {
     ) -> Self {
         InterpContext {
             entry_functions: HashMap::new(),
+            service_coverage: ServiceCoverageByFile::new(),
+            wire_policies: Default::default(),
             modules: indexes.modules.clone(),
             item_registry: indexes.item_registry.clone(),
             source_indices: indexes.source_indices.clone(),
@@ -11769,17 +11941,11 @@ fn operation_unloaded_or_undetermined(
             }
         }
     }
-    !ctx.indexes.modules.iter().any(|module| {
-        crate::v1_compiler_infer::operation_reference_literals(
-            module.module.clone(), module.module.clone(), si.clone(), Rc::new(im::Vector::new())
-        ).iter().any(|literal| {
-            crate::v1_compiler_infer::acquisition_operation_read(literal.clone(),module.module.children.clone(), Rc::new(Default::default()),si.clone())
-                .iter().any(|read| matches!(read.as_ref(),
-                    crate::v1_compiler_infer::AcquisitionRead::ReadServiceAt { file, service: requested, .. }
-                    if file == path && requested.as_deref().is_none_or(|name| name == service)
-                ))
-        })
-    })
+    match ctx.service_coverage.get(path) {
+        Some(ServiceCoverage::Whole) => false,
+        Some(ServiceCoverage::Requested(names)) => !names.contains(service),
+        None => true,
+    }
 }
 
 fn op_declared_readonly(op_node: &Rc<Node>, ctx: &InterpContext) -> bool {
@@ -12097,6 +12263,7 @@ fn dispatch_modeled_operation(
                         Err(FileProjectionFault::Malformed(reason)) => Err(reason),
                         Err(FileProjectionFault::Unloaded(error)) => return Err(error),
                     },
+                    Err(e) if e.escapes_witness_frame() => return Err(e),
                     Err(e) => Err(format!(
                         "a file operation's transport path did not resolve: {e}"
                     )),
@@ -12207,10 +12374,9 @@ fn file_result_of_observation(
                 &[(Some("bytes".to_string()), bytes)],
             ) {
                 Ok(Value::Int(n)) => n,
-                Err(
-                    error @ (InterpError::NoSuchFunction { .. }
-                    | InterpError::MissingInterpreterOperation { .. }),
-                ) => return Err(FileProjectionFault::Unloaded(error)),
+                Err(error) if error.escapes_witness_frame() => {
+                    return Err(FileProjectionFault::Unloaded(error))
+                }
                 _ => return Err("the file observation's byte_count is not a byte size".into()),
             };
             Ok(FileResult {
@@ -12233,10 +12399,9 @@ fn file_result_of_observation(
                 &[(Some("kind".to_string()), kind)],
             ) {
                 Ok(Value::Str(ref s)) => s.to_string(),
-                Err(
-                    error @ (InterpError::NoSuchFunction { .. }
-                    | InterpError::MissingInterpreterOperation { .. }),
-                ) => return Err(FileProjectionFault::Unloaded(error)),
+                Err(error) if error.escapes_witness_frame() => {
+                    return Err(FileProjectionFault::Unloaded(error))
+                }
                 _ => return Err("the file observation's kind has no name".into()),
             };
             Ok(FileResult {
@@ -12378,11 +12543,7 @@ fn try_witness_evaluation_dispatch(
             // either leaves the frame as the error, never as a `WitnessRefused` verdict value.
             let admitted = match admit_modeled_realization(&frame, env, ctx) {
                 Ok(slot) => slot,
-                Err(
-                    error @ (InterpError::HostEffectRefused { .. }
-                    | InterpError::MissingInterpreterOperation { .. }
-                    | InterpError::NoSuchFunction { .. }),
-                ) => return Some(Err(error)),
+                Err(error) if error.escapes_witness_frame() => return Some(Err(error)),
                 Err(error) => {
                     return Some(Ok(variant_value(
                         ctx,
@@ -12410,13 +12571,11 @@ fn try_witness_evaluation_dispatch(
             };
             // A route gap or an unloaded declaration raised inside the subject is no observation
             // either, so it leaves the frame as the error and never as a `WitnessRefused` value.
-            if let Err(
-                error @ (InterpError::HostEffectRefused { .. }
-                | InterpError::MissingInterpreterOperation { .. }
-                | InterpError::NoSuchFunction { .. }),
-            ) = evaluated
+            if evaluated
+                .as_ref()
+                .is_err_and(|error| error.escapes_witness_frame())
             {
-                return Some(Err(error));
+                return Some(evaluated);
             }
             let (route, state, interrupted, clock) = match slot {
                 Some(slot) => (
@@ -18632,6 +18791,19 @@ fn eval_service_call(
         });
     }
 
+    let recording = if execution_mode_is_record(ctx.execution_mode) {
+        let store = ctx
+            .fixture_store
+            .as_ref()
+            .ok_or_else(|| InterpError::TypeError {
+                msg: "--record requires --fixture-store".to_string(),
+            })?;
+        ctx.indexes
+            .require_interpreter_operation("Clock.UnixSecs")?;
+        Some(store)
+    } else {
+        None
+    };
     let result = dispatch_service_wet(
         service_node,
         op_node,
@@ -18642,13 +18814,7 @@ fn eval_service_call(
         expected,
     )?;
 
-    if execution_mode_is_record(ctx.execution_mode) {
-        let store = ctx
-            .fixture_store
-            .as_ref()
-            .ok_or_else(|| InterpError::TypeError {
-                msg: "--record requires --fixture-store".to_string(),
-            })?;
+    if let Some(store) = recording {
         let now_secs = fixture_now_secs(ctx)?;
         store
             .record(&key, &inputs_hash, &inputs_json, &result, ctx, now_secs)
@@ -22928,25 +23094,32 @@ fn rest_variant(ctx: &InterpContext, type_name: &str, variant_name: &str) -> Val
 }
 
 fn rest_auth_identity_value(
+    service: &str,
     auth: &AuthResolution,
     basic_header: Option<&str>,
     ctx: &InterpContext,
-) -> Value {
-    let secret_identity = match basic_header {
-        Some(header) => Some(("BasicCredentials".to_string(), header.to_string())),
-        None => match auth {
-            AuthResolution::Resolved { header, token } => Some((
-                if header == "Authorization" {
-                    "BearerToken".to_string()
-                } else {
-                    format!("HeaderToken:{}", header)
-                },
-                token.clone(),
-            )),
-            AuthResolution::NoAuthDeclared | AuthResolution::DeclaredButUnwired { .. } => None,
-        },
+) -> InterpResult<Value> {
+    let token = match auth {
+        AuthResolution::Resolved { header, token } => Some((
+            if header == "Authorization" {
+                "BearerToken".to_string()
+            } else {
+                format!("HeaderToken:{}", header)
+            },
+            token.clone(),
+        )),
+        AuthResolution::NoAuthDeclared => None,
+        AuthResolution::DeclaredButUnwired { reason } => {
+            return Err(InterpError::AuthDeclaredButUnwired {
+                service: service.to_owned(),
+                reason: reason.clone(),
+            })
+        }
     };
-    match secret_identity {
+    let secret_identity = basic_header
+        .map(|header| ("BasicCredentials".to_string(), header.to_string()))
+        .or(token);
+    Ok(match secret_identity {
         None => rest_variant(ctx, "RestAuthSensitiveIdentity", "RestUnauthenticated"),
         Some((scheme, secret)) => {
             // Only the hash crosses into the authored fixture carrier. The secret is
@@ -22971,7 +23144,7 @@ fn rest_auth_identity_value(
                 ])),
             }
         }
-    }
+    })
 }
 
 /// The runtime `Value` shape of `std.content_hash.Fnv1a64Structural` — the single mint for
@@ -23037,7 +23210,7 @@ fn rest_bound_invocation_value(
             ),
             (
                 ctx.sym("auth_identity"),
-                rest_auth_identity_value(auth, basic_header, ctx),
+                rest_auth_identity_value(&service, auth, basic_header, ctx)?,
             ),
         ])),
     })
@@ -23370,22 +23543,11 @@ fn dispatch_rest(
     // the same `RelativeUrlWithoutBase` as a garbage one, so `unwrap_or_default()` was a
     // second unlocated route for one defect. An ABSENT key is its own refusal: "declared
     // nothing" and "declared something unreadable" are different mistakes with different fixes.
-    let base_url =
-        match find_service_config_string(service_node, "svc_endpoint", &si, param_env, ctx) {
-            Some(Ok(url)) => url,
-            Some(Err(spelled)) => {
-                return Err(InterpError::ServiceConfigUnresolved {
-                    key: "endpoint".to_string(),
-                    spelled,
-                })
-            }
-            None => {
-                return Err(InterpError::ServiceConfigMissing {
-                    key: "endpoint".to_string(),
-                    service: service_node.name.clone(),
-                })
-            }
-        };
+    let base_url = find_service_config_string(service_node, "svc_endpoint", &si, param_env, ctx)?
+        .ok_or_else(|| InterpError::ServiceConfigMissing {
+        key: "endpoint".to_string(),
+        service: service_node.name.clone(),
+    })?;
 
     let path = match find_property(transport.properties.clone(), "path".to_string(), si.clone()) {
         Some(path_node) => {
@@ -23396,11 +23558,7 @@ fn dispatch_rest(
         None => String::new(),
     };
 
-    let url = if path.is_empty() {
-        base_url
-    } else {
-        format!("{}{}", base_url, path)
-    };
+    let url = format!("{}{}", base_url, path);
 
     let method = match find_property(
         transport.properties.clone(),
@@ -23421,20 +23579,10 @@ fn dispatch_rest(
         None => "GET".to_string(),
     };
 
-    let auth = resolve_auth(service_node, transport, param_env, &si, ctx);
+    let auth = resolve_auth(service_node, transport, param_env, &si, ctx)?;
     if let AuthResolution::DeclaredButUnwired { ref reason } = auth {
         return Err(InterpError::AuthDeclaredButUnwired {
-            service: match find_service_config_string(
-                service_node,
-                "svc_endpoint",
-                &si,
-                param_env,
-                ctx,
-            ) {
-                Some(Ok(url)) => url,
-                Some(Err(spelled)) => format!("<unresolved: {}>", spelled),
-                None => "<unknown>".to_string(),
-            },
+            service: base_url,
             reason: reason.clone(),
         });
     }
@@ -23769,7 +23917,7 @@ pub fn resolve_auth(
     param_env: &Rc<Env>,
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     ctx: &InterpContext,
-) -> AuthResolution {
+) -> InterpResult<AuthResolution> {
     let mut header_name = "Authorization".to_string();
     let mut env_var_name: Option<String> = None;
     // `auth_input: <field>` (gunbc.design_argument::single_authority): the token is an operation INPUT the caller supplies,
@@ -23830,7 +23978,7 @@ pub fn resolve_auth(
     }
 
     if !auth_declared {
-        return AuthResolution::NoAuthDeclared;
+        return Ok(AuthResolution::NoAuthDeclared);
     }
 
     // ONE AUTH AUTHORITY. A declared `auth_input` is the ONLY source of the token: the parse refuses a
@@ -23844,31 +23992,24 @@ pub fn resolve_auth(
     if let Some(ref field) = input_field_name {
         if let Some(Value::Str(tok)) = param_env.lookup(ctx.sym(field)) {
             if !tok.is_empty() {
-                return AuthResolution::Resolved {
+                return Ok(AuthResolution::Resolved {
                     header: header_name,
                     token: tok.to_string(),
-                };
+                });
             }
         }
-        return AuthResolution::DeclaredButUnwired {
+        return Ok(AuthResolution::DeclaredButUnwired {
             reason: format!(
                 "auth_input `{field}` is unresolved, empty or not a String; there is no ambient fallback"
             ),
-        };
+        });
     }
 
     let token = match env_var_name {
-        Some(var) => match resolve_env_var_token(ctx, &var) {
-            Err(e) => {
-                return AuthResolution::DeclaredButUnwired {
-                    reason: e.to_string(),
-                }
-            }
-            Ok(token) => token,
-        },
+        Some(var) => resolve_env_var_token(ctx, &var)?,
         None => None,
     };
-    match token {
+    Ok(match token {
         Some(tok) if !tok.is_empty() => AuthResolution::Resolved {
             header: header_name,
             token: tok,
@@ -23877,7 +24018,7 @@ pub fn resolve_auth(
             reason: "auth declared but no token resolved (auth_source env var absent or empty)"
                 .to_string(),
         },
-    }
+    })
 }
 
 fn extract_string_value(node: &Rc<Node>) -> Option<String> {
@@ -23906,7 +24047,7 @@ fn find_service_config_string(
     si: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     param_env: &Rc<Env>,
     ctx: &InterpContext,
-) -> Option<Result<String, String>> {
+) -> InterpResult<Option<String>> {
     for prop in service_node.properties.iter() {
         let name = field_init_node_name_at(prop.clone(), si.clone());
         if name == key {
@@ -23915,14 +24056,17 @@ fn find_service_config_string(
             // Narrowed to Str as the deleted branch narrowed to LitStr: Display renders every
             // Value, so `format!` would turn Null into "null" and Int into digits, and the
             // non-empty check would pass both as a base URL — the original defect one layer down.
-            return Some(match eval_expr(&val_node, param_env, ctx) {
-                Ok(Value::Str(ref s)) if !s.is_empty() => Ok(s.to_string()),
-                Ok(_) => Err(spelled),
-                Err(_) => Err(spelled),
-            });
+            return match eval_expr(&val_node, param_env, ctx) {
+                Ok(Value::Str(ref s)) if !s.is_empty() => Ok(Some(s.to_string())),
+                Err(e) if e.escapes_witness_frame() => Err(e),
+                _ => Err(InterpError::ServiceConfigUnresolved {
+                    key: key.trim_start_matches("svc_").to_owned(),
+                    spelled,
+                }),
+            };
         }
     }
-    None
+    Ok(None)
 }
 fn substitute_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> String {
     let mut result = String::new();

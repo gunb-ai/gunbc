@@ -5478,6 +5478,71 @@ pub fn insert_data_variant_spelling(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CoproductWireContext {
+    pub items: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub imports: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub contract: Option<Rc<crate::v1_std_core::Node>>,
+    pub scoped_data: Rc<HashMap<String, Rc<Vec<Rc<crate::v1_std_core::Node>>>>>,
+}
+
+pub fn coproduct_wire_context(
+    tm: Rc<TypedModule>,
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    data_items: Rc<HashMap<String, Rc<Node>>>,
+    module_index: Rc<ModuleIndex>,
+    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<CoproductWireContext> {
+    {
+        let module_name = crate::v1_std_core::authored_name_at(si.clone(), tm.module.clone());
+        let contracts_imports = contracts_imports_for_module(
+            module_name.clone(),
+            modules.clone(),
+            si.clone(),
+            module_index.clone(),
+        );
+        let wire_items = v1_rt::concat(
+            tm.items.clone(),
+            contracts_items_for_module(
+                module_name.clone(),
+                modules.clone(),
+                si.clone(),
+                module_index.clone(),
+            ),
+        );
+        let wire_imports = v1_rt::concat(
+            crate::v1_std_core::module_imports(tm.module.clone()),
+            contracts_imports.clone(),
+        );
+        let scoped_data = augment_scoped_data_item_index_with_imports(
+            build_scoped_data_item_index(tm.clone(), data_items.clone()),
+            contracts_imports.clone(),
+            si.clone(),
+            data_items.clone(),
+        );
+        let wire_contract_item = Rc::new({
+            let mut __result = Vec::new();
+            for i in wire_items.iter().cloned() {
+                if ((i.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
+                    && (crate::v1_std_core::authored_name_at(si.clone(), i.clone())
+                        == "wire_contract".to_string()))
+                {
+                    __result.push(i);
+                }
+            }
+            __result
+        })
+        .first()
+        .cloned();
+        Rc::new(CoproductWireContext {
+            items: wire_items.clone(),
+            imports: wire_imports.clone(),
+            contract: wire_contract_item.clone(),
+            scoped_data: scoped_data.clone(),
+        })
+    }
+}
+
 pub fn build_data_variant_wire_spellings(
     modules: Rc<Vec<Rc<TypedModule>>>,
     data_items: Rc<HashMap<String, Rc<Node>>>,
@@ -5487,46 +5552,13 @@ pub fn build_data_variant_wire_spellings(
         v1_rt::rc_empty_map::<String, Rc<DataVariantWireSpelling>>(),
         |acc: Rc<HashMap<String, Rc<DataVariantWireSpelling>>>, tm: Rc<TypedModule>| {
             let si = tm.type_env.source_indices.clone();
-            let module_name = crate::v1_std_core::authored_name_at(si.clone(), tm.module.clone());
-            let contracts_imports = contracts_imports_for_module(
-                module_name.clone(),
+            let wire = coproduct_wire_context(
+                tm.clone(),
                 modules.clone(),
-                si.clone(),
-                module_index.clone(),
-            );
-            let wire_items = v1_rt::concat(
-                tm.items.clone(),
-                contracts_items_for_module(
-                    module_name.clone(),
-                    modules.clone(),
-                    si.clone(),
-                    module_index.clone(),
-                ),
-            );
-            let wire_imports = v1_rt::concat(
-                crate::v1_std_core::module_imports(tm.module.clone()),
-                contracts_imports.clone(),
-            );
-            let scoped_data = augment_scoped_data_item_index_with_imports(
-                build_scoped_data_item_index(tm.clone(), data_items.clone()),
-                contracts_imports.clone(),
-                si.clone(),
                 data_items.clone(),
+                module_index.clone(),
+                si.clone(),
             );
-            let wire_contract_item = Rc::new({
-                let mut __result = Vec::new();
-                for i in wire_items.iter().cloned() {
-                    if ((i.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
-                        && (crate::v1_std_core::authored_name_at(si.clone(), i.clone())
-                            == "wire_contract".to_string()))
-                    {
-                        __result.push(i);
-                    }
-                }
-                __result
-            })
-            .first()
-            .cloned();
             Rc::new({
                 let mut __result = Vec::new();
                 for item in tm.items.clone().iter().cloned() {
@@ -5549,10 +5581,10 @@ pub fn build_data_variant_wire_spellings(
                     let policy = resolve_emission_coproduct_wire_policy(
                         coproduct_name.clone(),
                         item.clone(),
-                        wire_items.clone(),
-                        wire_imports.clone(),
-                        wire_contract_item.clone(),
-                        scoped_data.clone(),
+                        wire.items.clone(),
+                        wire.imports.clone(),
+                        wire.contract.clone(),
+                        wire.scoped_data.clone(),
                         si.clone(),
                     );
                     item.children.clone().iter().cloned().fold(
@@ -12138,22 +12170,17 @@ pub fn emit_module_full(
             emit_info.fn_generic_param_names.clone(),
             scope.type_env.clone(),
         );
-        let module_contract_imports = contracts_imports_for_module(
-            crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone()),
+        let wire = coproduct_wire_context(
+            typed_module.clone(),
             typed_modules.clone(),
-            scope.type_env.source_indices.clone(),
+            data_items,
             module_index.clone(),
+            scope.type_env.source_indices.clone(),
         );
         let phantom_zst_marker_list = collect_phantom_zst_markers(
             typed_module.items.clone(),
             scope.type_env.clone(),
             emit_info.clone(),
-        );
-        let scoped_data_items = augment_scoped_data_item_index_with_imports(
-            build_scoped_data_item_index(typed_module.clone(), data_items.clone()),
-            module_contract_imports.clone(),
-            scope.type_env.source_indices.clone(),
-            data_items.clone(),
         );
         let prelude_imported_names = Rc::new({
             let mut __result = Vec::new();
@@ -12205,7 +12232,6 @@ pub fn emit_module_full(
             }),
             phantom_zst_marker_owed_names(phantom_zst_marker_list.clone()),
         );
-        let module_import_items = crate::v1_std_core::module_imports(m.clone());
         let this_module_name =
             crate::v1_compiler_infer_env::authored_name(scope.type_env.clone(), m.clone());
         let item_type_surface_rows = Rc::new({
@@ -12286,33 +12312,6 @@ pub fn emit_module_full(
                 }
                 __result
             }));
-        let wire_context_items = v1_rt::concat(
-            typed_module.items.clone(),
-            contracts_items_for_module(
-                this_module_name.clone(),
-                typed_modules.clone(),
-                scope.type_env.source_indices.clone(),
-                module_index.clone(),
-            ),
-        );
-        let wire_context_imports =
-            v1_rt::concat(module_import_items.clone(), module_contract_imports.clone());
-        let wire_contract_item = Rc::new({
-            let mut __result = Vec::new();
-            for i in wire_context_items.iter().cloned() {
-                if ((i.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
-                    && (crate::v1_std_core::authored_name_at(
-                        scope.type_env.source_indices.clone(),
-                        i.clone(),
-                    ) == "wire_contract".to_string()))
-                {
-                    __result.push(i);
-                }
-            }
-            __result
-        })
-        .first()
-        .cloned();
         let item_fragments = Rc::new({
             let mut __result = Vec::new();
             for item in typed_module.items.clone().iter().cloned() {
@@ -12323,10 +12322,10 @@ pub fn emit_module_full(
                     scope.clone(),
                     shared_types.clone(),
                     emit_info.clone(),
-                    wire_contract_item.clone(),
-                    scoped_data_items.clone(),
-                    wire_context_items.clone(),
-                    wire_context_imports.clone(),
+                    wire.contract.clone(),
+                    wire.scoped_data.clone(),
+                    wire.items.clone(),
+                    wire.imports.clone(),
                     export_sets.clone(),
                     typed_modules.clone(),
                     module_index.clone(),
@@ -12577,8 +12576,8 @@ pub fn emit_module_full(
             __result
         });
         let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(
-            wire_context_items.clone(),
-            wire_context_imports.clone(),
+            wire.items.clone(),
+            wire.imports.clone(),
             local_coproduct_names,
             scope.type_env.source_indices.clone(),
         );

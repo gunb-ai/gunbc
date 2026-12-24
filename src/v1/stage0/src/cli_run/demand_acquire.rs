@@ -24,6 +24,7 @@ use crate::v1_compiler_compile::{
     self, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
 };
 use crate::v1_compiler_infer;
+use crate::v1_interpreter::{ServiceCoverage, ServiceCoverageByFile};
 use crate::v1_std_core::{
     is_error_diagnostic, is_interpreter_blocking_diagnostic, ErrorNode, NewlineIndex,
 };
@@ -334,6 +335,7 @@ fn pre_typecheck_errors<'a>(
 }
 
 pub(super) struct ResolvedEntry {
+    pub service_coverage: ServiceCoverageByFile,
     pub sources: Vec<Rc<SourceFile>>,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -398,6 +400,7 @@ fn resolved_entry(
     // No blocking diagnostic (clean, or advisory-only): run may evaluate -- it re-gates on
     // `graph.diagnostics` downstream, which now carries the full typed set the interpreter enforces.
     Ok(ResolvedEntry {
+        service_coverage: ServiceCoverageByFile::new(),
         sources,
         graph,
         source_indices,
@@ -485,6 +488,7 @@ type LayoutRead<'a> =
 
 /// The parsed imports of the source snapshots that supplied this index.
 struct AcquiredLayoutClosure {
+    service_coverage: ServiceCoverageByFile,
     interpreter_edges: BTreeSet<(String, String)>,
     syntax: ParsedSources,
     sources: ModuleSourceIndex,
@@ -509,6 +513,7 @@ struct AcquiredLayoutClosure {
 struct DeclarationSelection {
     whole: bool,
     service_catalog: bool,
+    queried_services: BTreeSet<String>,
     names: BTreeSet<String>,
     bindings: std::collections::HashMap<String, Vec<usize>>,
     declared: BTreeSet<String>,
@@ -524,6 +529,7 @@ impl DeclarationSelection {
             self.whole = true;
             return true;
         }
+        self.queried_services.extend(incoming.queried_services);
         let catalog_changed = incoming.service_catalog && !self.service_catalog;
         self.service_catalog |= incoming.service_catalog;
         let before = self.names.len();
@@ -705,9 +711,16 @@ fn close_over_layout(
             }
         }
     }
+    let mut service_coverage = ServiceCoverageByFile::new();
     for (module, selection) in pending {
+        let path = &index[&module].path;
+        let coverage = if selection.whole || selection.service_catalog {
+            ServiceCoverage::Whole
+        } else {
+            ServiceCoverage::Requested(selection.queried_services)
+        };
+        service_coverage.insert(path.clone(), coverage);
         if !selection.whole {
-            let path = &index[&module].path;
             let parsed = &syntax[path];
             let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
             let items = selection
@@ -724,6 +737,7 @@ fn close_over_layout(
         }
     }
     Ok(AcquiredLayoutClosure {
+        service_coverage,
         interpreter_edges,
         syntax,
         sources: index,
@@ -734,6 +748,7 @@ fn close_over_layout(
 }
 
 pub(crate) struct DemandAcquisition {
+    service_coverage: RefCell<ServiceCoverageByFile>,
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
@@ -777,6 +792,7 @@ impl DemandAcquisition {
             reads: RefCell::default(),
             frontend: RefCell::default(),
             layout_reference_edges: RefCell::default(),
+            service_coverage: RefCell::default(),
             layout_admitted: RefCell::default(),
             layout_admitted_order: RefCell::default(),
         })
@@ -886,6 +902,7 @@ impl DemandAcquisition {
             || close_over_layout(seeds, read, &mut self.frontend.borrow_mut(), requested),
         )?;
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
+        *self.service_coverage.borrow_mut() = closure.service_coverage;
         *self.layout_reference_edges.borrow_mut() = closure.reference_demands.clone();
         *self.layout_admitted.borrow_mut() = closure
             .admitted
@@ -1247,7 +1264,9 @@ impl DemandAcquisition {
                 v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
             )
             .map_err(EntryResolveRefusal::from)?;
-        resolved_entry(sources, resolved)
+        let mut entry = resolved_entry(sources, resolved)?;
+        entry.service_coverage = self.service_coverage.take();
+        Ok(entry)
     }
 
     pub(super) fn resolve_path(
@@ -1429,6 +1448,7 @@ struct ModuleRequest {
     interpreter: bool,
     whole: bool,
     service_catalog: bool,
+    queried_services: BTreeSet<String>,
     members: BTreeSet<String>,
 }
 
@@ -1576,6 +1596,7 @@ fn demanded_module_names(
                     let owner = service_owner(file, *position)?;
                     let target = names.entry(owner).or_default();
                     if let Some(name) = service {
+                        target.queried_services.insert(name.clone());
                         target.members.insert(name.clone());
                     } else {
                         target.service_catalog = true;
@@ -3369,6 +3390,359 @@ mod tests {
                 main_value(&resolved.graph, resolved.source_indices),
                 "Bool(true)"
             );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_named_service_request_does_not_cover_a_computed_sibling() {
+        use crate::cli_run::{
+            enter_loaded_program, load_program, EntrySession, LoadRoute, ProgramEntry,
+        };
+        use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpError, Value};
+        let (dir, root, entry) = qualified_fixture(
+            "consumer",
+            r#"
+data copy_service: String = "shell.Copy"
+fn main() -> Bool { test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [std.operation_argv.OperationRef { path: concat("dag/extdeps/", "shell.dag"), service: "shell.Move", operation: "File" }]) }
+fn copy() -> Bool { test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: copy_service, operation: "File" }]) }
+fn moved() -> Bool { test.fixture.demanded_scope.frame_operation_reference.a_literal_reference_is_admitted() }
+"#,
+        );
+        let mut roots = governed_roots();
+        roots.push(root);
+        let copy = &["main", "copy"][..];
+        let moved = &["main", "moved"][..];
+        for (with_shell, order) in [(false, [copy, moved]), (true, [moved, copy])] {
+            if with_shell {
+                let original = fs::read_to_string(&entry).unwrap();
+                fs::write(&entry,format!("{original}\nfn provider() -> Bool {{ count(extdeps.shell.posix_command_v_check_argv(command: \"a\" as std.types.NonEmptyStr)) > 0 }}\n")).unwrap();
+            }
+            let acquisition =
+                DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+            let session = EntrySession::shared(&acquisition);
+            let store = fixture_dir();
+            for warm in [false, true] {
+                for names in [&["main"][..], order[0], order[1], &[][..]] {
+                    let loaded = load_program(
+                        &session,
+                        ProgramEntry::Path(&entry),
+                        &names
+                            .iter()
+                            .map(|name| name.to_string())
+                            .collect::<Vec<_>>(),
+                        Some(&store),
+                        &super::workspace_root(),
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        matches!(loaded.route, LoadRoute::Stored { .. }),
+                        warm,
+                        "{names:?}"
+                    );
+                    let (_, ctx) =
+                        enter_loaded_program(loaded, &roots, ExecutionMode::Hermetic, None);
+                    let result = evaluate_entry(&ctx, "qp.consumer.main", &[]);
+                    if names.is_empty() {
+                        assert_eq!(
+                            matches!(
+                                ctx.service_coverage.get("dag/extdeps/shell.dag"),
+                                Some(super::ServiceCoverage::Whole)
+                            ),
+                            with_shell
+                        );
+                    } else if names.contains(&"copy") {
+                        assert!(
+                            matches!(ctx.service_coverage.get("dag/extdeps/shell.dag"),Some(super::ServiceCoverage::Requested(requested)) if requested.contains("shell.Copy") && !requested.contains("shell.Move"))
+                        );
+                    }
+                    if names.contains(&"moved") || (names.is_empty() && with_shell) {
+                        assert!(
+                            matches!(result, Ok(Value::Bool(true))),
+                            "{names:?}: {result:?}"
+                        );
+                    } else {
+                        assert!(
+                            matches!(result,Err(InterpError::NoSuchFunction{ref name}) if name.contains("shell.Move.File")),
+                            "{names:?}: {result:?}"
+                        );
+                    }
+                }
+            }
+            fs::remove_dir_all(store).unwrap();
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn foreign_and_ancestor_operation_records_are_ordinary_data() {
+        let mut failures = vec![];
+        for (provider, import) in [("qp.foreign", "import qp.foreign"), ("qp", "")] {
+            let (dir, root, entry) = qualified_fixture(
+                "consumer",
+                &format!(
+                    r#"{import}
+fn main() -> Bool {{
+  let r = OperationRef {{ path: "notes.txt", service: "text", operation: "Read" }}
+  r.path == "notes.txt"
+}}
+"#
+                ),
+            );
+            fs::write(dir.join(format!("{}.dag",provider.replace('.',"/"))),format!("module {provider}\ntype OperationRef {{ path: String, service: String, operation: String }}\n")).unwrap();
+            let session =
+                DemandAcquisition::for_entry(&[root], CustomRootDuplicate::Refuse).unwrap();
+            for names in [&[][..], &["main"][..]] {
+                match session.resolve_path(&entry, names) {
+                    Ok(r) => assert_eq!(main_value(&r.graph, r.source_indices), "Bool(true)"),
+                    Err(e) => failures.push(format!("{provider} {names:?}: {}", e.message())),
+                }
+            }
+            fs::remove_dir_all(dir).unwrap();
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
+    fn a_bare_operation_record_without_an_owner_refuses_at_its_use() {
+        let (dir,root,entry)=qualified_fixture("consumer","fn main() -> Bool {\n  let r = OperationRef { path: \"notes.txt\", service: \"text\", operation: \"Read\" }\n  r.path == \"notes.txt\"\n}\n");
+        let session = DemandAcquisition::for_entry(&[root], CustomRootDuplicate::Refuse).unwrap();
+        for names in [&[][..], &["main"][..]] {
+            let e = session
+                .resolve_path(&entry, names)
+                .err()
+                .expect("unbound OperationRef");
+            assert!(
+                e.message().contains("OperationRef")
+                    && e.message().contains("consumer.dag:")
+                    && !e.message().contains("outside the source layout"),
+                "{names:?}: {}",
+                e.message()
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "live-corpus: checks the interpreter JSON baseline on the extdeps corpus"]
+    fn live_wire_contracts_keep_the_interpreter_json_from_cd95c822098() {
+        use crate::{
+            v1_compiler_infer as infer,
+            v1_interpreter::{str_value, ExecutionMode, Value},
+            v1_std_core as core,
+        };
+        use std::collections::{BTreeMap, BTreeSet};
+        let roots = governed_roots();
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let mut files = vec![];
+        crate::cli_run::collect_dag_files_result(Path::new("dag/extdeps"), &mut files).unwrap();
+        let mut paths = BTreeMap::new();
+        let mut sidecars = BTreeSet::new();
+        let mut covered = BTreeSet::new();
+        let mut compared = BTreeSet::new();
+        for file in files {
+            let content = file.read().unwrap();
+            let Some(owner) = super::extract_module_path(&content) else {
+                continue;
+            };
+            if owner.ends_with("_contracts") && content.contains("wire_contract") {
+                sidecars.insert(owner.clone());
+            }
+            paths.insert(owner, file.path().to_str().unwrap().to_string());
+        }
+        let mut frontend = super::BatchFrontend::default();
+        let mut errors = vec![];
+        for sidecar in &sidecars {
+            let (_, source) = super::read_entry(&paths[sidecar]).unwrap();
+            let parsed = frontend.parse(&source);
+            let si = Rc::new(im::hashmap! {parsed.lines.file.clone()=>parsed.lines.clone()});
+            let mut targets = BTreeMap::<String, BTreeSet<String>>::new();
+            let mut rows = vec![];
+            for item in parsed.tree().unwrap().children.iter() {
+                if item.module_item_kind != core::ParsedModuleItemKind::ModuleItemDataValue {
+                    continue;
+                }
+                if item.name == "wire_contract" {
+                    let owner = sidecar.strip_suffix("_contracts").unwrap().to_string();
+                    let (_, decls) = super::read_entry(&paths[&owner]).unwrap();
+                    let owner_parsed = frontend.parse(&decls);
+                    let lines = Rc::new(
+                        im::hashmap! {owner_parsed.lines.file.clone()=>owner_parsed.lines.clone()},
+                    );
+                    for ty in owner_parsed.tree().unwrap().children.iter() {
+                        if ty.connective == core::Connective::Disj
+                            && ty.children.iter().all(|arm| arm.children.is_empty())
+                        {
+                            targets
+                                .entry(owner.clone())
+                                .or_default()
+                                .insert(core::authored_name_at(lines.clone(), ty.clone()));
+                        }
+                    }
+                }
+                if let Some(name) =
+                    infer::realization_wire_contract_row_target(item.clone(), si.clone())
+                {
+                    let key = infer::realization_record_field_value(
+                        item.body.clone().unwrap(),
+                        "coproduct".into(),
+                        si.clone(),
+                    )
+                    .unwrap();
+                    let owner = infer::realization_record_string_field(
+                        key,
+                        "module_path".into(),
+                        si.clone(),
+                    )
+                    .unwrap();
+                    rows.push(format!("{sidecar}.{}", item.name));
+                    targets.entry(owner).or_default().insert(name);
+                }
+            }
+            for (owner, names) in targets {
+                let mut selection = names.iter().cloned().collect::<Vec<_>>();
+                if sidecar != &format!("{owner}_contracts") {
+                    selection.extend(rows.iter().cloned());
+                }
+                let r = match session.resolve_path(&paths[&owner], &selection) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        errors.push(format!("{sidecar}: {}", e.message()));
+                        continue;
+                    }
+                };
+                let modules = r.graph.modules.clone();
+                let home = modules
+                    .iter()
+                    .find(|m| m.type_env.module_path == owner)
+                    .unwrap();
+                let si = r.source_indices;
+                let ctx = crate::cli_run::make_eval_context(
+                    &r.graph,
+                    si.clone(),
+                    ExecutionMode::Hermetic,
+                );
+                for m in modules
+                    .iter()
+                    .filter(|m| sidecars.contains(&m.type_env.module_path))
+                {
+                    if m.items.iter().any(|i| i.name.contains("wire_contract")) {
+                        covered.insert(m.type_env.module_path.clone());
+                    }
+                }
+                for name in names {
+                    let Some(item) = home
+                        .items
+                        .iter()
+                        .find(|i| i.name == name && i.connective == core::Connective::Disj)
+                    else {
+                        errors.push(format!("{owner}.{name} missing"));
+                        continue;
+                    };
+                    let first = item.children.front().unwrap();
+                    let arm = core::authored_name_at(si.clone(), first.clone());
+                    let text = || vec![(ctx.sym("text"), str_value("sample"))];
+                    let fields = match arm.as_str() {
+                        "UserMessage" => {
+                            vec![(ctx.sym("content"), Value::List(Rc::new(Default::default())))]
+                        }
+                        "OpenAiChatMessageSystem" => vec![(
+                            ctx.sym("content"),
+                            Value::Variant {
+                                type_name: ctx.sym("OpenAiChatMessageContent"),
+                                variant_name: ctx.sym("OpenAiChatMessageText"),
+                                fields: Rc::new(text()),
+                            },
+                        )],
+                        "ToolResultText" => vec![(ctx.sym("value"), str_value("sample"))],
+                        "AssistantTextBlock"
+                        | "MessagesTextBlock"
+                        | "AnthropicTextBlock"
+                        | "UserTextBlock"
+                        | "OpenAiChatMessageText"
+                        | "OpenAiChatMessageTextPart" => text(),
+                        _ if first.children.is_empty() => vec![],
+                        _ => panic!("missing wire probe for {owner}.{name}.{arm}"),
+                    };
+                    let value = Value::Variant {
+                        type_name: ctx.sym(&name),
+                        variant_name: ctx.sym(&arm),
+                        fields: Rc::new(fields),
+                    };
+                    let mut baseline = serde_json::json!({"_variant":arm});
+                    match arm.as_str() {
+                        "UserMessage" => baseline["content"] = serde_json::json!([]),
+                        "OpenAiChatMessageSystem" => {
+                            baseline["content"] = serde_json::json!({"_variant":"OpenAiChatMessageText","text":"sample"})
+                        }
+                        "ToolResultText" => baseline["value"] = "sample".into(),
+                        _ if !first.children.is_empty() => baseline["text"] = "sample".into(),
+                        _ => {}
+                    }
+                    let actual = crate::cli_run::value_to_wire_json(&value, &ctx);
+                    if actual.as_ref() != Ok(&baseline) {
+                        errors.push(format!(
+                            "{owner}.{name}: expected {baseline}, got {actual:?}"
+                        ));
+                    }
+                    compared.insert(format!("{owner}.{name}"));
+                }
+            }
+        }
+        assert_eq!(sidecars.len(), 17);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(covered, sidecars);
+        assert_eq!(compared.len(), 44);
+    }
+
+    #[test]
+    fn the_sidecar_policy_belongs_to_the_declaring_module() {
+        use crate::v1_interpreter::{evaluate_entry, ExecutionMode};
+        let (dir, root, entry) = qualified_fixture(
+            "a",
+            r#"type Event = Arrived { count: Int } | Gone
+fn main() -> Event { Arrived { count: 1 } }
+fn other() -> qp.z.Event { qp.z.Left }
+"#,
+        );
+        fs::write(
+            dir.join("qp/z.dag"),
+            "module qp.z\ntype Event = Sent { count: Int } | Left\n",
+        )
+        .unwrap();
+        fs::write(dir.join("qp/a_contracts.dag"),r#"module qp.a_contracts
+import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming }
+data event_wire: CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "qp.a", decl_name: "Event", field: std.decl_ref.WholeDeclaration }
+  encoding: InternallyTaggedObject { tag_field: "event", naming: SnakeCase }
+}
+"#).unwrap();
+        let mut roots = governed_roots();
+        roots.push(root);
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        for names in [&["main"][..], &["main", "other"][..]] {
+            let r = session
+                .resolve_path(&entry, names)
+                .unwrap_or_else(|e| panic!("{names:?}: {}", e.message()));
+            let ctx = crate::cli_run::make_eval_context(
+                &r.graph,
+                r.source_indices,
+                ExecutionMode::Hermetic,
+            );
+            let value = evaluate_entry(&ctx, "qp.a.main", &[]).unwrap();
+            let wire = crate::cli_run::value_to_wire_json(&value, &ctx);
+            if names.len() == 1 {
+                assert_eq!(
+                    wire.unwrap(),
+                    serde_json::json!({"event":"arrived","count":1})
+                );
+            } else {
+                let error = wire.unwrap_err();
+                assert!(
+                    error.contains("a.dag") && error.contains("z.dag"),
+                    "{error}"
+                );
+            }
         }
         fs::remove_dir_all(dir).unwrap();
     }

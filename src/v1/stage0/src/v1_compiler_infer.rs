@@ -30810,7 +30810,7 @@ pub fn acquisition_type_matches(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     {
-        let spelling = crate::v1_std_core::authored_name_at(source_indices.clone(), site.clone());
+        let spelling = crate::v1_std_core::authored_name_at(source_indices.clone(), site);
         if (spelling.clone()
             == v1_rt::concat(v1_rt::concat(home.clone(), ".".to_string()), leaf.clone()))
         {
@@ -30887,7 +30887,7 @@ pub fn acquisition_type_matches(
                                     __all
                                 }
                             } else {
-                                (((v1_rt::starts_with(
+                                ((v1_rt::starts_with(
                                     owner.clone(),
                                     v1_rt::concat(home.clone(), ".".to_string()),
                                 ) || {
@@ -30906,30 +30906,6 @@ pub fn acquisition_type_matches(
                                     __found
                                 }) || ((home.clone() == "std.types".to_string())
                                     && (leaf.clone() == "List".to_string())))
-                                    || (((home.clone() == "std.operation_argv".to_string())
-                                        && (leaf.clone() == "OperationRef".to_string()))
-                                        && {
-                                            let mut __all = true;
-                                            for field in Rc::new(vec![
-                                                "path".to_string(),
-                                                "service".to_string(),
-                                                "operation".to_string(),
-                                            ])
-                                            .iter()
-                                            .cloned()
-                                            {
-                                                if !(realization_record_field_value(
-                                                    site.clone(),
-                                                    field.clone(),
-                                                    source_indices.clone(),
-                                                ) != std::option::Option::None)
-                                                {
-                                                    __all = false;
-                                                    break;
-                                                }
-                                            }
-                                            __all
-                                        }))
                             }
                         }
                     }

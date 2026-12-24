@@ -2241,20 +2241,15 @@ fn with_frame_reference_run(
             // workspace-relative filename, so the declaring-path identity admission checks
             // (`dag/extdeps/shell.dag`) is the one the run route sees from any directory.
             let entry = corpus_root().join(FRAME_REFERENCE_FIXTURE);
-            let (graph, source_indices) =
-                match crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
-                    &frame_reference_roots(),
-                    &entry.to_string_lossy(),
-                    &[root.to_string()],
-                ) {
-                    Ok(pair) => pair,
-                    Err(cause) => panic!("the run route resolves {root}: {cause}"),
-                };
-            let ctx = crate::cli_run::make_eval_context(
-                graph.as_ref(),
-                source_indices.clone(),
+            let (_, ctx, _) = crate::cli_run::load_entry_for_functions(
+                &crate::cli_run::EntrySession::per_entry(&frame_reference_roots()),
+                crate::cli_run::ProgramEntry::Path(&entry.to_string_lossy()),
+                &[root],
                 crate::v1_interpreter::ExecutionMode::Hermetic,
-            );
+                None,
+                None,
+            )
+            .unwrap_or_else(|cause| panic!("the run route resolves {root}: {cause}"));
             check(crate::v1_interpreter::evaluate_entry(&ctx, root, &[]));
         })
         .unwrap()
