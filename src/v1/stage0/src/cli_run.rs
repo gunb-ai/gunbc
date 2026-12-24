@@ -15134,7 +15134,7 @@ fn run_claims(
         .map_err(|refusal| {
             let cause = match &refusal {
                 LoadEntryRefusal::Resolve(cause) => {
-                    format!("{}: {}", cause.kind(), cause.message())
+                    format!("{}: {}", cause.kind().as_str(), cause.message())
                 }
                 other => other.to_string(),
             };

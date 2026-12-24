@@ -26,7 +26,8 @@ use crate::instrument_registry_generated::{
     ClaimRouteOutcomeKind, ClaimRouteVerdict, TargetProducer, CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY,
     CLAIM_ROUTE_EVAL_STEP_STANDING_KEY, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS,
     CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS, CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED,
-    CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES, CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING,
+    CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES, CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS,
+    CLAIM_ROUTE_OUTCOME_KIND_ENTRY_MISSING, CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING,
     CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD, CLAIM_ROUTE_VERDICT_WORD_HELD,
     CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
@@ -4130,7 +4131,10 @@ fn claim_route_fold(
 /// while the budget lasts. A line is shown whole or not at all, except that a module none of whose
 /// lines fit shows the budget's remainder of its first line, marked as cut, so a refusal is never
 /// reduced to its count while any budget is left.
-fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) -> Vec<String> {
+fn claim_route_module_refusals(
+    refused: &[(&str, ClaimRouteOutcomeKind, &str)],
+    budget: usize,
+) -> Vec<String> {
     let mut remaining = budget;
     let mut out = Vec::new();
     for (module, kind, message) in refused {
@@ -6616,9 +6620,21 @@ mod claim_route_result_contract_tests {
     fn the_refusal_budget_is_shared_and_never_silent_about_what_it_withholds() {
         let wide = "x".repeat(100);
         let refused = [
-            ("test.claim.a", "ClosureDiagnostics", "one\ntwo"),
-            ("test.claim.b", "ClosureDiagnostics", wide.as_str()),
-            ("test.claim.c", "EntryMissing", "entry absent"),
+            (
+                "test.claim.a",
+                CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS,
+                "one\ntwo",
+            ),
+            (
+                "test.claim.b",
+                CLAIM_ROUTE_OUTCOME_KIND_CLOSURE_DIAGNOSTICS,
+                wide.as_str(),
+            ),
+            (
+                "test.claim.c",
+                CLAIM_ROUTE_OUTCOME_KIND_ENTRY_MISSING,
+                "entry absent",
+            ),
         ];
         let out = claim_route_module_refusals(&refused, 20);
         assert_eq!(
