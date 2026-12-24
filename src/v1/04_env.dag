@@ -951,8 +951,32 @@ fn alias_body_of_reference(item_ref: std.decl_ref.DeclarationRef, env: TypeEnv) 
       Absent => none
       Present { value: item } =>
         if type_declaration_has_implicit_self_leaf(decl: item) { none }
-        else { alias_body_from_item(item: item) }
+        else {
+          match alias_body_from_item(item: item) {
+            Absent => none
+            Present { value: rhs } => alias_body_stamped_in_owner(rhs: rhs, item_ref: item_ref, env: env)
+          }
+        }
     }
+  }
+}
+
+fn alias_body_stamped_in_owner(rhs: v1.std.core.Node, item_ref: std.decl_ref.DeclarationRef, env: TypeEnv) -> v1.std.core.Node? {
+  match rhs.declaration {
+    Present { value: _ } => Present { value: rhs }
+    Absent =>
+      match owner_own_declaration_of_name(name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: rhs), module_path: item_ref.module_path as String, env: env) {
+        Present { value: d } => alias_rhs_stamped(rhs: rhs, d: d)
+        Absent =>
+          if std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: rhs)) {
+            Present { value: rhs }
+          } else {
+            match alias_rhs_with_index_identity(rhs: rhs, owner_module: item_ref.module_path as String, env: env) {
+              Present { value: headed } => Present { value: headed }
+              Absent => none
+            }
+          }
+      }
   }
 }
 
@@ -2182,24 +2206,7 @@ fn alias_rhs_of_declaration_raw(item_ref: std.decl_ref.DeclarationRef, env: Type
         Absent => none
         Present { value: item } =>
           if alias_declaration_is_nominal_opaque(pre: item) || !alias_rhs_written_shape_ok(pre: item, rhs: rhs) { none }
-          else {
-            match rhs.declaration {
-              Present { value: _ } => Present { value: rhs }
-              Absent =>
-                match owner_own_declaration_of_name(name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: rhs), module_path: item_ref.module_path as String, env: env) {
-                  Present { value: d } => alias_rhs_stamped(rhs: rhs, d: d)
-                  Absent =>
-                    if std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: rhs)) {
-                      Present { value: rhs }
-                    } else {
-                      match alias_rhs_with_index_identity(rhs: rhs, owner_module: item_ref.module_path as String, env: env) {
-                        Present { value: headed } => Present { value: headed }
-                        Absent => none
-                      }
-                    }
-                }
-            }
-          }
+          else { Present { value: rhs } }
       }
   }
 }
