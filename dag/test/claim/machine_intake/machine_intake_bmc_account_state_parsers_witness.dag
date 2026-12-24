@@ -218,6 +218,8 @@ test fn a_negative_counter_reset_after_or_duration_is_malformed_never_absent() -
   let zero_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":0}"
   let served_reset = "{\"AccountLockoutThreshold\":3,\"AccountLockoutCounterResetAfter\":300}"
   let missing_reset = "{\"AccountLockoutThreshold\":3}"
+  let maximum_duration = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":4294967295}"
+  let beyond_maximum_duration = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":4294967296}"
   let reset_is_negative = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: negative_reset) {
     extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter is -1, which is negative")
     extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
@@ -279,6 +281,17 @@ test fn a_negative_counter_reset_after_or_duration_is_malformed_never_absent() -
     extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
     extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
   }
+  let duration_beyond_maximum_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: beyond_maximum_duration) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutDuration 4294967296 is outside the served unsigned range")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
+  let duration_maximum_is_read = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: maximum_duration) {
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: s } =>
+      match s.account_lockout_duration { std.optional.Present { value: d } => d == 4294967295 std.optional.Absent => false }
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: _ } => false
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
+  }
   reset_is_negative
     && duration_is_negative
     && beyond_maximum_is_malformed
@@ -290,6 +303,8 @@ test fn a_negative_counter_reset_after_or_duration_is_malformed_never_absent() -
     && zero_is_read
     && served_is_read
     && missing_stays_absent
+    && duration_beyond_maximum_is_malformed
+    && duration_maximum_is_read
 }
 
 test fn directly_constructed_counter_reset_after_above_the_limit_is_refused_at_the_sole_constructor() -> Bool {
@@ -308,11 +323,97 @@ test fn directly_constructed_counter_reset_after_above_the_limit_is_refused_at_t
   (match over {
     extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter 4294967296 is outside the served unsigned range")
     extdeps.bmc.redfish.LockoutParametersAccepted { served: _ } => false
+    extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: _ } => false
   })
     && (match maximum {
       extdeps.bmc.redfish.LockoutParametersAccepted { served: props } =>
         match props.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 4294967295 std.optional.Absent => false }
       extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: _ } => false
+      extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: _ } => false
+    })
+    && (match extdeps.bmc.redfish.redfish_account_service_lockout_served(
+      account_lockout_threshold: 3,
+      account_lockout_duration: std.optional.Present { value: 4294967296 },
+      account_lockout_counter_reset_after: std.optional.Absent {  },
+      account_lockout_counter_reset_enabled: std.optional.Absent {  },
+    ) {
+      extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutDuration 4294967296 is outside the served unsigned range")
+      extdeps.bmc.redfish.LockoutParametersAccepted { served: _ } => false
+      extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: _ } => false
+    })
+    && (match extdeps.bmc.redfish.redfish_account_service_lockout_served(
+      account_lockout_threshold: 3,
+      account_lockout_duration: std.optional.Present { value: 4294967295 },
+      account_lockout_counter_reset_after: std.optional.Absent {  },
+      account_lockout_counter_reset_enabled: std.optional.Absent {  },
+    ) {
+      extdeps.bmc.redfish.LockoutParametersAccepted { served: props } =>
+        match props.account_lockout_duration { std.optional.Present { value: d } => d == 4294967295 std.optional.Absent => false }
+      extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: _ } => false
+      extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: _ } => false
+    })
+}
+
+test fn a_parsed_lan_interval_at_the_limit_is_read_and_above_is_refused_never_stored() -> Bool {
+  let at_the_limit = gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(
+    text: "Bad Password Threshold  : 3\nInvalid password disable: yes\nAttempt Count Reset Int.: 655350\nUser Lockout Interval   : 655350",
+    channel: 1,
+  )
+  let reset_above = gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(
+    text: "Bad Password Threshold  : 3\nInvalid password disable: yes\nAttempt Count Reset Int.: 655351\nUser Lockout Interval   : 300",
+    channel: 1,
+  )
+  let interval_above = gunbc.machine_intake.bmc_account_state_parsers.ipmi_lan_threshold_from_print(
+    text: "Bad Password Threshold  : 3\nInvalid password disable: yes\nAttempt Count Reset Int.: 300\nUser Lockout Interval   : 655351",
+    channel: 1,
+  )
+  (match at_the_limit {
+    extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdRead { channel: _, served: s } =>
+      s.attempt_count_reset_secs == 655350 && s.user_lockout_interval_secs == 655350
+    _ => false
+  })
+    && (match reset_above {
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed { channel: _, detail: d } =>
+        std.algebra.string_contains(s: d as String, pattern: "Attempt Count Reset Int. 655351 is outside the served lockout interval range")
+      _ => false
+    })
+    && (match interval_above {
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed { channel: _, detail: d } =>
+        std.algebra.string_contains(s: d as String, pattern: "User Lockout Interval 655351 is outside the served lockout interval range")
+      _ => false
+    })
+}
+
+test fn a_directly_constructed_lan_interval_above_the_limit_is_refused_at_the_sole_constructor() -> Bool {
+  (match extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
+    invalid_password_disable: true,
+    bad_password_threshold: 3,
+    attempt_count_reset_secs: 655350,
+    user_lockout_interval_secs: 655350,
+  ) {
+    extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdAccepted { parameters: parameters } =>
+      parameters.attempt_count_reset_secs == 655350 && parameters.user_lockout_interval_secs == 655350
+    extdeps.bmc.ipmi_channel.IpmiLanLockoutIntervalOutOfRange { detail: _ } => false
+  })
+    && (match extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
+      invalid_password_disable: true,
+      bad_password_threshold: 3,
+      attempt_count_reset_secs: 655351,
+      user_lockout_interval_secs: 300,
+    ) {
+      extdeps.bmc.ipmi_channel.IpmiLanLockoutIntervalOutOfRange { detail: d } =>
+        std.algebra.string_contains(s: d as String, pattern: "Attempt Count Reset Int. 655351 is outside the served lockout interval range")
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdAccepted { parameters: _ } => false
+    })
+    && (match extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
+      invalid_password_disable: true,
+      bad_password_threshold: 3,
+      attempt_count_reset_secs: 300,
+      user_lockout_interval_secs: 655351,
+    ) {
+      extdeps.bmc.ipmi_channel.IpmiLanLockoutIntervalOutOfRange { detail: d } =>
+        std.algebra.string_contains(s: d as String, pattern: "User Lockout Interval 655351 is outside the served lockout interval range")
+      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdAccepted { parameters: _ } => false
     })
 }
 

@@ -199,10 +199,14 @@ fn ipmi_field_int_in_range(text: String, key: String, low: Int, high: Int) -> In
   }
 }
 
-fn ipmi_field_nat_in_range(text: String, key: String, high: Int) -> std.nat.Nat? {
-  match ipmi_field_int_in_range(text: text, key: key, low: 0, high: high) {
-    std.optional.Present { value: n } => std.checked_arithmetic.checked_int_to_nat(n: n)
+fn ipmi_field_nat(text: String, key: String) -> std.nat.Nat? {
+  match ipmi_field(text: text, key: key) {
     std.optional.Absent => std.optional.Absent {  }
+    std.optional.Present { value: raw } =>
+      match parse_int(s: raw) {
+        std.optional.Absent => std.optional.Absent {  }
+        std.optional.Present { value: n } => std.checked_arithmetic.checked_int_to_nat(n: n)
+      }
   }
 }
 
@@ -233,28 +237,30 @@ fn ipmi_lan_threshold_from_print(text: String, channel: extdeps.bmc.ipmi_channel
                 detail: "Invalid password disable is missing or not yes/no" as std.types.NonEmptyStr,
               }
             std.optional.Present { value: disable } =>
-              match ipmi_field_nat_in_range(text: text, key: "Attempt Count Reset Int.", high: 655350) {
+              match ipmi_field_nat(text: text, key: "Attempt Count Reset Int.") {
                 std.optional.Absent =>
                   extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed {
                     channel: channel,
                     detail: "Attempt Count Reset Int. is missing or not a 16-bit 10-second count" as std.types.NonEmptyStr,
                   }
                 std.optional.Present { value: reset_secs } =>
-                  match ipmi_field_nat_in_range(text: text, key: "User Lockout Interval", high: 655350) {
+                  match ipmi_field_nat(text: text, key: "User Lockout Interval") {
                     std.optional.Absent =>
                       extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed {
                         channel: channel,
                         detail: "User Lockout Interval is missing or not a 16-bit 10-second count" as std.types.NonEmptyStr,
                       }
                     std.optional.Present { value: lockout_secs } =>
-                      extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdRead {
-                        channel: channel,
-                        served: extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
-                          invalid_password_disable: disable,
-                          bad_password_threshold: threshold,
-                          attempt_count_reset_secs: reset_secs,
-                          user_lockout_interval_secs: lockout_secs,
-                        ),
+                      match extdeps.bmc.ipmi_channel.ipmi_lan_bad_password_threshold_served(
+                        invalid_password_disable: disable,
+                        bad_password_threshold: threshold,
+                        attempt_count_reset_secs: reset_secs,
+                        user_lockout_interval_secs: lockout_secs,
+                      ) {
+                        extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdAccepted { parameters: parameters } =>
+                          extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdRead { channel: channel, served: parameters }
+                        extdeps.bmc.ipmi_channel.IpmiLanLockoutIntervalOutOfRange { detail: range_detail } =>
+                          extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed { channel: channel, detail: range_detail }
                       }
                   }
               }
@@ -394,8 +400,34 @@ fn redfish_account_entry_from_body(body: String, managed_name: String) -> Redfis
   }
 }
 
-fn lockout_duration_read(root: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<Int> {
-  match extdeps.languages.json.parse.json_field_int(obj: root, key: "AccountLockoutDuration") {
+fn lockout_member_int(root: extdeps.languages.json.emit.JsonValue, key: String, null_is_absent: Bool) -> extdeps.languages.json.parse.JsonFieldRead<Int> {
+  match extdeps.languages.json.parse.json_member_presence(obj: root, key: key) {
+    extdeps.languages.json.parse.JsonMemberMissing => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.JsonMemberNull =>
+      if null_is_absent {
+        extdeps.languages.json.parse.FieldAbsent
+      } else {
+        extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is null where an integer or a missing member was expected"], separator: "") }
+      }
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.JsonMemberValue { value: v } =>
+      match v {
+        extdeps.languages.json.emit.JsonNumber { lexeme: lx } =>
+          match parse_int(s: lx) {
+            std.optional.Present { value: n } => extdeps.languages.json.parse.FieldRead { value: n }
+            std.optional.Absent => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " carries the number lexeme ", lx, ", which is not an integer"], separator: "") }
+          }
+        extdeps.languages.json.emit.JsonBool { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is a bool where a number was expected"], separator: "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is a string where a number was expected"], separator: "") }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is an array where a number was expected"], separator: "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is an object where a number was expected"], separator: "") }
+        extdeps.languages.json.emit.JsonNull => extdeps.languages.json.parse.FieldAbsent
+      }
+  }
+}
+
+fn lockout_duration_read(root: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<extdeps.bmc.redfish.RedfishAccountServicePropertyCount> {
+  match lockout_member_int(root: root, key: "AccountLockoutDuration", null_is_absent: true) {
     extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
     extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
     extdeps.languages.json.parse.FieldRead { value: n } =>
@@ -408,19 +440,13 @@ fn lockout_duration_read(root: extdeps.languages.json.emit.JsonValue) -> extdeps
 }
 
 fn lockout_reset_after_read(root: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<std.nat.Nat> {
-  match extdeps.languages.json.parse.json_member_presence(obj: root, key: "AccountLockoutCounterResetAfter") {
-    extdeps.languages.json.parse.JsonMemberMissing => extdeps.languages.json.parse.FieldAbsent
-    extdeps.languages.json.parse.JsonMemberNull => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter is null where an integer or a missing member was expected"], separator: "") }
-    extdeps.languages.json.parse.JsonMemberUnreadable { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
-    extdeps.languages.json.parse.JsonMemberValue { value: _ } =>
-      match extdeps.languages.json.parse.json_field_int(obj: root, key: "AccountLockoutCounterResetAfter") {
-        extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
-        extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
-        extdeps.languages.json.parse.FieldRead { value: n } =>
-          match std.checked_arithmetic.checked_int_to_nat(n: n) {
-            std.optional.Present { value: secs } => extdeps.languages.json.parse.FieldRead { value: secs }
-            std.optional.Absent => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter is ", std.integer.int_to_decimal_string(value: n), ", which is negative: AccountLockoutDuration and AccountLockoutCounterResetAfter are never served negative"], separator: "") }
-          }
+  match lockout_member_int(root: root, key: "AccountLockoutCounterResetAfter", null_is_absent: false) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: n } =>
+      match std.checked_arithmetic.checked_int_to_nat(n: n) {
+        std.optional.Present { value: secs } => extdeps.languages.json.parse.FieldRead { value: secs }
+        std.optional.Absent => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter is ", std.integer.int_to_decimal_string(value: n), ", which is negative: AccountLockoutDuration and AccountLockoutCounterResetAfter are never served negative"], separator: "") }
       }
   }
 }
@@ -456,6 +482,7 @@ fn redfish_account_service_lockout_from_body(body: String) -> extdeps.bmc.redfis
                 ) {
                   extdeps.bmc.redfish.LockoutParametersAccepted { served: served_props } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: served_props }
                   extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: range_detail } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: range_detail }
+                  extdeps.bmc.redfish.LockoutDurationOutOfRangeSeconds { detail: range_detail } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: range_detail }
                 }
               }
             }
