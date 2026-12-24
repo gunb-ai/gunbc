@@ -287,7 +287,7 @@ fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing
     let Some(out) = out.filter(|o| !o.is_empty()) else {
         return;
     };
-    if !matches!(kind, "file" | "probe" | "dir") {
+    if !matches!(kind, "file" | "probe" | "dir" | "contain") {
         return;
     }
     let line = format!("{kind} {path}");
