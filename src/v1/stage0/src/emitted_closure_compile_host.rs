@@ -4398,7 +4398,42 @@ mod tests {
         // that is not valid UTF-8 is UNSET for cargo and its ancestor walk reads configs ABOVE
         // the named ancestor. A var_os read would stop there and fold two different parent
         // configurations into one digest: a collision, not a miss.
+        //
+        // The stop value must reach the digester's environment WITHOUT mutating the whole test
+        // process (set_var in a multithreaded Unix program destroys an inherited value, and
+        // `__CARGO_TEST_ROOT` may be inherited legitimately). So the assertion runs in a CHILD
+        // of this test process - the same shape as
+        // `cli_run::peak_resident_inheritance_control_tests::peak_rss_vhwm_bytes_is_not_the_spawning_parents`
+        // - with the stop value passed by Command::env and the child re-spawned under
+        // --exact. The CHILD marker is read only by this test's two branches; the scratch path
+        // travels in SCRATCH_ENV, read only by the child branch; the child's reading line is
+        // read only by the parent's parser below, which fails if the child ran no assertion.
         use std::os::unix::ffi::OsStringExt;
+        const CHILD: &str = "GUNBC_NONUTF8_TEST_ROOT_CHILD";
+        const SCRATCH_ENV: &str = "GUNBC_NONUTF8_TEST_ROOT_SCRATCH";
+        if std::env::var_os(CHILD).is_some() {
+            let scratch = std::path::PathBuf::from(
+                std::env::var_os(SCRATCH_ENV).expect("parent passes the scratch path"),
+            );
+            let anc = scratch.join(std::ffi::OsString::from_vec(b"anc-\xff".to_vec()));
+            let build = anc.join("proj").join("build");
+            let upper = scratch.join(".cargo").join("config.toml");
+            let home = scratch.join("home");
+            let mut digests = Vec::new();
+            for content in ["[build]\njobs = 3\n", "[build]\njobs = 7\n"] {
+                std::fs::write(&upper, content).expect("upper config");
+                digests.push(
+                    probe_build_configuration_for_key_with_roots(&build, Some(&home)).expect(
+                        "a non-UTF-8 stop value is cargo-unset: the walk must mint, not refuse",
+                    ),
+                );
+            }
+            // One value per whole line: a fold digest embeds build flags joined with spaces,
+            // so token-splitting would truncate both readings to the same first word.
+            println!("NONUTF8_ROOT_CONTROL d1 {}", digests[0]);
+            println!("NONUTF8_ROOT_CONTROL d2 {}", digests[1]);
+            return;
+        }
         let scratch = build_probe_scratch("r15-testroot");
         let anc = scratch.join(std::ffi::OsString::from_vec(b"anc-\xff".to_vec()));
         let build = anc.join("proj").join("build");
@@ -4410,21 +4445,45 @@ mod tests {
         std::fs::write(home.join("config.toml"), "[build]\njobs = 1\n").expect("home config");
         let upper = scratch.join(".cargo");
         std::fs::create_dir_all(&upper).expect("upper .cargo");
+        std::fs::write(upper.join("config.toml"), "[build]\njobs = 3\n")
+            .expect("upper config seed");
         let stop = std::fs::canonicalize(&anc).expect("canonical ancestor keeps the 0xff byte");
-        std::env::set_var("__CARGO_TEST_ROOT", stop.as_os_str());
-        let digests: Vec<Result<String, String>> = ["[build]\njobs = 3\n", "[build]\njobs = 7\n"]
-            .iter()
-            .map(|content| {
-                std::fs::write(upper.join("config.toml"), content).expect("upper config");
-                probe_build_configuration_for_key_with_roots(&build, Some(&home))
-            })
-            .collect();
-        std::env::remove_var("__CARGO_TEST_ROOT");
-        let mut digests = digests.into_iter().map(|d| {
-            d.expect("a non-UTF-8 stop value is cargo-unset: the walk must mint, not refuse")
-        });
-        let first = digests.next().expect("first fold");
-        let second = digests.next().expect("second fold");
+        let out = std::process::Command::new(std::env::current_exe().expect("test exe"))
+            .args([
+                "--exact",
+                "cli_run::emitted_closure_compile_host::tests::a_non_utf8_test_root_value_does_not_stop_the_walk",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .env(SCRATCH_ENV, scratch.as_os_str())
+            .env("__CARGO_TEST_ROOT", stop.as_os_str())
+            .output()
+            .expect("child process");
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(
+            out.status.success(),
+            "the assertion child did not succeed: {}stderr={}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let reading = |tag: &str| -> String {
+            // The child's harness prints `test <name> ... ` without a newline, so the reading
+            // can start mid-line: locate the marker anywhere in the line and take its rest.
+            let prefix = format!("NONUTF8_ROOT_CONTROL {tag} ");
+            text.lines()
+                .find_map(|l| l.find(&prefix).map(|at| &l[at + prefix.len()..]))
+                .filter(|v| !v.trim().is_empty())
+                .map(str::trim)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    panic!("child printed no {tag} reading, so it ran no assertion: {text}")
+                })
+        };
+        // THE SETUP MUST BE ABLE TO FAIL: both digests must exist as readings, and they must
+        // differ - equal digests are exactly the var_os collision this control discriminates.
+        let first = reading("d1");
+        let second = reading("d2");
         assert_ne!(
             first, second,
             "two contents above the named ancestor are two effective inputs; var_os folds them to one key"
