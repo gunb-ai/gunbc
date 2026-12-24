@@ -40,36 +40,12 @@ fn w_served_host(cause: gunbc.compute.work_request.WorkInfrastructureRefusal) ->
 }
 
 test fn a_host_unit_without_result_refuses_typed_and_names_the_minted_word_and_cause() -> Bool {
-  let refused = gunbc.compute.work_request.UnitEndedWithoutResult { result: "timeout", process_end: "signal(TERM)", reason: "the ending itself states no further reason." }
+  let refused = gunbc.compute.work_request.UnitEndedWithoutResult { result: "timeout", process_end: "signal(TERM)", reason: std.optional.Absent }
   match w_served_host(cause: refused) {
     std.optional.Absent => false
     std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
       gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
         std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause } } => word == gunbc.compute.work_request.work_refusal_kind_word(r: refused) && cause == gunbc.compute.work_request.work_refusal_detail(r: refused)
-        _ => false
-      }
-      gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
-    }
-  }
-}
-
-test fn the_cut_short_reason_reaches_the_client_inside_the_cause() -> Bool {
-  let refused = gunbc.compute.work_request.UnitEndedWithoutResult {
-    result: "killed",
-    process_end: "signal(TERM)",
-    reason: gunbc.compute.restricted_compile_serve.restricted_claim_unknown_word_refusal(u: gunbc.compute.restricted_compile_serve.RestrictedClaimUnknownOutcomeLine {
-      label: "//test/claim/b_witness:h",
-      word: "FuturePass",
-      line: "//test/claim/b_witness:h UNOBSERVED outcome=FuturePass eval_steps=1 cpu_ms=1",
-    }),
-  }
-  match w_served_host(cause: refused) {
-    std.optional.Absent => false
-    std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
-      gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
-        std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause } } => word == gunbc.compute.work_request.work_refusal_kind_word(r: refused)
-          && std.algebra.string_contains(s: cause, pattern: "label //test/claim/b_witness:h answered with unknown outcome word: FuturePass")
-          && std.algebra.string_contains(s: cause, pattern: "in line: //test/claim/b_witness:h UNOBSERVED outcome=FuturePass eval_steps=1 cpu_ms=1")
         _ => false
       }
       gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false

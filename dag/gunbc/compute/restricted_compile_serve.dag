@@ -178,13 +178,13 @@ fn restricted_unit_ending_refusal(ending: RestrictedUnitEnding, op: gunbc.comput
       granted_seconds_per_command: time.per_command_seconds,
       elapsed_upper_seconds: time.elapsed_upper_seconds,
     }
-    RestrictedUnitAnsweredWhole => restricted_unit_ended_without_result(ending: ending, reason: "the ending itself states no further reason.")
-    RestrictedUnitCommandFailed { runner: _ } => restricted_unit_ended_without_result(ending: ending, reason: "the ending itself states no further reason.")
-    RestrictedUnitStoppedOtherwise => restricted_unit_ended_without_result(ending: ending, reason: "the ending itself states no further reason.")
+    RestrictedUnitAnsweredWhole => restricted_unit_ended_without_result(ending: ending, reason: std.optional.Absent)
+    RestrictedUnitCommandFailed { runner: _ } => restricted_unit_ended_without_result(ending: ending, reason: std.optional.Absent)
+    RestrictedUnitStoppedOtherwise => restricted_unit_ended_without_result(ending: ending, reason: std.optional.Absent)
   }
 }
 
-fn restricted_unit_ended_without_result(ending: RestrictedUnitEnding, reason: String) -> gunbc.compute.work_request.WorkInfrastructureRefusal {
+fn restricted_unit_ended_without_result(ending: RestrictedUnitEnding, reason: String?) -> gunbc.compute.work_request.WorkInfrastructureRefusal {
   gunbc.compute.work_request.UnitEndedWithoutResult { result: extdeps.systemd.service_exec.service_result_wire_label(result: ending.result), process_end: gunbc.compute.work_provider_local.seat_stop_record_end_wire(end: ending.end), reason: reason }
 }
 
@@ -1550,7 +1550,7 @@ fn restricted_compile_transfer(instance: gunbc.roadmap.roadmap_dashboard_instanc
                       RestrictedCompileBuilt { transfer: transfer, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: concat(consumption, join(map(results, r => r.consumption), "")) }
                     }
                     RestrictedClaimRunCutShortUnread { ending: e, reason } =>
-                      restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e, reason: reason), detail: reason, output: body)
+                      restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e, reason: std.optional.Present { value: reason }), detail: reason, output: body)
                     RestrictedClaimRunRunnerEnded { runner } =>
                       restricted_compile_run_infrastructure(run: run, transfer: transfer, unit: build_unit, cause: _ => restricted_compile_runner_ended(runner: runner), detail: extdeps.tools.findutils.xargs_exit_status_meaning(s: runner), output: body)
                     RestrictedClaimRunCutShort { finished, killed, not_run } => {

@@ -225,6 +225,35 @@ test fn a_body_without_any_verdict_shaped_line_hands_over_its_output() -> Bool {
   }
 }
 
+test fn the_cut_short_reason_reaches_the_client_inside_the_cause() -> Bool {
+  match gunbc.compute.restricted_compile_serve.restricted_unit_ending_of_markers(service_result: "timeout", exit_code: "killed", exit_status: "TERM") {
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingUnread { reason: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedUnitEndingRead { ending } =>
+      match gunbc.compute.restricted_compile_serve.restricted_claim_run_outcomes(members: w_members(), body: w_body(lines: [w_never_started_unknown_word]), ending: ending) {
+        gunbc.compute.restricted_compile_serve.RestrictedClaimRunCutShortUnread { ending: e, reason } =>
+          let refused = gunbc.compute.work_request.WorkRefusedByInfrastructure {
+            identity: "identity-b",
+            cause: gunbc.compute.restricted_compile_serve.restricted_unit_ended_without_result(ending: e, reason: std.optional.Present { value: reason }),
+          }
+          match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [gunbc.compute.remote_build.RemoteClaimModule { entry: "dag/test/claim/b_witness.dag" as std.types.FilePath, functions: ["h" as std.types.NonEmptyStr] }], text: gunbc.compute.restricted_compile_serve.restricted_compile_claims_document(modules: [gunbc.compute.restricted_compile_serve.RestrictedClaimModuleResult {
+            entry: "dag/test/claim/b_witness.dag",
+            result: gunbc.compute.work_provider_local.ProvideFresh { outcome: refused, document: gunbc.compute.work_request.work_outcome_wire_unresolved(o: refused, op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/b_witness.dag" as std.types.FilePath, functions: "h" as std.types.NonEmptyStr, hermetic: false, window: none }), host_record: gunbc.compute.work_provider_local.HostRecordWritten },
+            verdicts: [],
+            consumption: "",
+          }])) {
+            gunbc.compute.remote_build_client.RemoteTestAnswerRead { reads } => match reads |> first {
+              std.optional.Present { value: gunbc.compute.remote_build_client.RemoteTestModuleRefusal { entry: _, word, cause } } => word == gunbc.compute.work_request.work_refusal_kind_word(r: refused)
+                && std.algebra.string_contains(s: cause, pattern: "label //test/claim/b_witness:h answered with unknown outcome word: NeverStartedOutcome")
+                && std.algebra.string_contains(s: cause, pattern: w_never_started_unknown_word)
+              _ => false
+            }
+            gunbc.compute.remote_build_client.RemoteTestAnswerUnread { detail: _ } => false
+          }
+        _ => false
+      }
+  }
+}
+
 test fn a_cache_namespace_unobserved_line_is_located_as_unobserved() -> Bool {
   let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_cache_namespace_unobserved, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
   !w_is_no_result(o: o)
