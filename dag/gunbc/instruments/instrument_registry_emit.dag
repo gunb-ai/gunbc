@@ -8,8 +8,6 @@ type InstrumentRegistryGeneration
 data instrument_target_unrenderable_sentinel: String = "TargetProducer::__GUNBC_INSTRUMENT_TARGET_UNRENDERABLE"
 data instrument_arm_unrenderable_sentinel: String = "TargetProducer::__GUNBC_INSTRUMENT_ARM_UNRENDERABLE"
 data claim_route_universe_unrenderable_sentinel: String = "__GUNBC_CLAIM_ROUTE_UNIVERSE_UNRENDERABLE"
-data claim_route_word_lower_alphabet: String = "abcdefghijklmnopqrstuvwxyz"
-data claim_route_word_upper_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 fn instrument_registry_generated_rs(bindings: std.types.List<gunbc.target_binding.TargetBinding>) -> String {
   concat(
@@ -355,7 +353,7 @@ fn claim_route_vocabulary_generated_rs() -> String {
 }
 
 fn claim_route_outcome_kind_const_name(word: String) -> String {
-  concat("CLAIM_ROUTE_OUTCOME_KIND_", claim_route_outcome_kind_snake(word: word, pos: 0, length: string_length(s: word), acc: ""))
+  concat("CLAIM_ROUTE_OUTCOME_KIND_", std.unicode.scalar.ascii_uppercase(s: claim_route_outcome_kind_underscores(word: word, pos: 0, length: string_length(s: word), acc: "")))
 }
 
 fn claim_route_outcome_kind_const_rust(word: String) -> String {
@@ -364,28 +362,15 @@ fn claim_route_outcome_kind_const_rust(word: String) -> String {
   concat("#[rustfmt::skip]\npub const ", concat(name, concat(": ClaimRouteOutcomeKind = ClaimRouteOutcomeKind \{ word: ", concat(lit, " \};\n"))))
 }
 
-fn claim_route_outcome_kind_snake(word: String, pos: Int, length: Int, acc: String) -> String {
+fn claim_route_outcome_kind_underscores(word: String, pos: Int, length: Int, acc: String) -> String {
   if pos >= length { acc }
   else {
     let c = char_at(s: word, pos: pos)
-    let is_upper = c >= "A" && c <= "Z"
-    let piece = if is_upper {
-      if pos == 0 { claim_route_outcome_kind_upper_at(word: word, pos: pos) }
-      else { concat("_", claim_route_outcome_kind_upper_at(word: word, pos: pos)) }
-    } else { claim_route_outcome_kind_upper_at(word: word, pos: pos) }
-    claim_route_outcome_kind_snake(word: word, pos: pos + 1, length: length, acc: concat(acc, piece))
+    let piece = if c >= "A" && c <= "Z" {
+      if pos == 0 { c } else { concat("_", c) }
+    } else { c }
+    claim_route_outcome_kind_underscores(word: word, pos: pos + 1, length: length, acc: concat(acc, piece))
   }
-}
-
-fn claim_route_outcome_kind_upper_at(word: String, pos: Int) -> String {
-  claim_route_outcome_kind_upper_walk(c: substring(s: word, start: pos, end: pos + 1), at: 0)
-}
-
-fn claim_route_outcome_kind_upper_walk(c: String, at: Int) -> String {
-  if at >= string_length(s: claim_route_word_lower_alphabet) { c }
-  else if substring(s: claim_route_word_lower_alphabet, start: at, end: at + 1) == c {
-    substring(s: claim_route_word_upper_alphabet, start: at, end: at + 1)
-  } else { claim_route_outcome_kind_upper_walk(c: c, at: at + 1) }
 }
 
 fn package_segments_of(package: extdeps.bazel.label.PackageName) -> std.types.List<String> {

@@ -2737,10 +2737,10 @@ mod tests {
                 "a runner refusal must not carry a verdict about the subject"
             );
             // And it reads as the route's own kind, which the fold reports as UNOBSERVED.
-            assert_eq!(
-                claim_outcome_kind(&outcome),
-                crate::instrument_registry_generated::CLAIM_ROUTE_OUTCOME_KIND_FIXTURE_CHECK_REFUSED
-            );
+            // INDEPENDENT ORACLE: the WORD is written out, not taken from the same generated
+            // constant the implementation returns, so a regenerated constant cannot move both
+            // sides of this assertion together.
+            assert_eq!(claim_outcome_kind(&outcome).as_str(), "FixtureCheckRefused");
         }
     }
 
