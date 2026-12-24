@@ -2672,6 +2672,19 @@ fn nested_owner_site(defer_unbound: std.optional.Optional<v2.std.node.PendingOwn
   }
 }
 
+fn resolve_pattern_childless_atom(pat: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match pat.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: authored } } =>
+      if std.algebra.length(xs: pat.children) != 0 {
+        std.optional.optional_absent()
+      } else {
+        std.optional.optional_present(value: authored)
+      }
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
+  }
+}
+
 fn resolve_pattern_deferred_or_walk(ctx: ResolveContext, pat: v2.std.node.Node, site: std.optional.Optional<v2.std.node.PendingOwnerSite>, walk: ResolveNodeWalk) -> ResolveNodeWalk {
   match resolve_pattern_unbound_bare_atom_pending(ctx: ctx, pat: pat, site: site, walk: walk) {
     std.optional.Present { value: deferred } => deferred
@@ -2683,40 +2696,38 @@ fn resolve_pattern_unbound_bare_atom_pending(ctx: ResolveContext, pat: v2.std.no
   match site {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: pending_site } =>
-      match pat.kind {
-        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: authored } } =>
-          if std.algebra.length(xs: pat.children) != 0 {
-            std.optional.optional_absent()
-          } else {
-            match walk {
-              ResolveWalkRefused { first: first_diag, rest: _, observation: _, partial: _, partial_dependencies: _ } =>
-                if first_diag.head.reason == ^resolve_reason_unbound_symbol {
-                  std.optional.optional_present(
-                    value: ResolveWalkAccepted {
-                      value: v2.std.node.pending_owner_reference_node(site: pending_site, authored: authored, occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
-                      diagnostics: v2.std.diagnostic.None,
-                      bindings: [],
-                      dependencies: []
-                    }
-                  )
-                } else {
-                  std.optional.optional_absent()
-                }
-              _ => std.optional.optional_absent()
-            }
+      match resolve_pattern_childless_atom(pat: pat) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: authored } =>
+          match walk {
+            ResolveWalkRefused { first: first_diag, rest: _, observation: _, partial: _, partial_dependencies: _ } =>
+              if first_diag.head.reason == ^resolve_reason_unbound_symbol {
+                std.optional.optional_present(
+                  value: ResolveWalkAccepted {
+                    value: v2.std.node.pending_owner_reference_node(site: pending_site, authored: authored, occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+                    diagnostics: v2.std.diagnostic.None,
+                    bindings: [],
+                    dependencies: []
+                  }
+                )
+              } else {
+                std.optional.optional_absent()
+              }
+            _ => std.optional.optional_absent()
           }
-        v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
-        v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
       }
   }
 }
 
 fn resolve_match_arm_frame_binders(ctx: ResolveContext, pat: v2.std.node.Node) -> FrameBinders {
-  let walk = resolve_node_walk(ctx: ctx, n: pat)
-  if resolve_pattern_atom_defers_to_scrutinee(ctx: ctx, pat: pat, walk: walk) {
-    frame_binders_empty()
-  } else {
-    resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty())
+  match resolve_pattern_childless_atom(pat: pat) {
+    std.optional.Absent => resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty())
+    std.optional.Present { value: _ } =>
+      if resolve_pattern_atom_defers_to_scrutinee(ctx: ctx, pat: pat, walk: resolve_node_walk(ctx: ctx, n: pat)) {
+        frame_binders_empty()
+      } else {
+        resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty())
+      }
   }
 }
 
