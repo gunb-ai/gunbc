@@ -270,6 +270,34 @@ struct EmittedPreparation {
     /// usable-hit guard is never run on it. A restored preparation came from the native product cache; the
     /// guard runs on it and nothing else. The required `fresh` route never restores, so it never runs it.
     restored: bool,
+    /// THE TRUST BOUNDARY OF A RESTORED PRODUCT. True only when THIS run fetched the bytes from the
+    /// SHARED store: the restore spawned under a root private to this run, so no earlier job on the
+    /// host wrote them. The per-host tier persists across jobs (the workflow sets `GUNBC_NATIVE_CACHE_ROOT`
+    /// under the runner tool cache), and `lookup` checks an entry only against its own manifest beside it,
+    /// so a per-host hit proves nothing about whose code built the product — the required consumers refuse
+    /// it. Fresh preparations never consult it (`restored` is false).
+    served_from_shared_this_run: bool,
+}
+
+/// WHOSE STORE A PREPARATION MAY CONSULT FOR A RESTORED PRODUCT. The required consumers
+/// (`run_v2_native_cli`, `run_self_host`'s calibration) pass `RequiredSharedOnly`: the per-host tier is
+/// never read and the shared store is asked directly, the restore installing under this run's private
+/// probe root. The emit-only consumers (`run_v2_native_cli_emit`, `run_native_claim_program`) pass
+/// `PerHostProbe`: today's local-then-shared probe order, unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServedSource {
+    RequiredSharedOnly,
+    PerHostProbe,
+}
+
+/// THE ONE ANSWER to whether a preparation may consult the per-host tier: production and the controls
+/// read this, so "a planted per-host entry is not used by a required consumer" is decided in one place
+/// (gunbc.design_argument::witness_one_interface).
+fn consults_perhost_tier(served: ServedSource) -> bool {
+    match served {
+        ServedSource::RequiredSharedOnly => false,
+        ServedSource::PerHostProbe => true,
+    }
 }
 
 // THE USABLE-HIT DECISION — THE SINGLE AUTHORITY, HOSTED IN RUST.
@@ -355,6 +383,7 @@ const NATIVE_HIT_MISSING_PARSE_IDENTITY: &str =
     "parse_compiler_identity_absent_from_emitted_inputs";
 const NATIVE_HIT_MISSING_IDENTITY_UNBOUND: &str = "original_identity_not_bound_to_this_binary";
 const NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE: &str = "calibration_evidence_absent";
+const NATIVE_HIT_MISSING_NOT_SHARED_SERVED: &str = "product_not_served_from_shared_store_this_run";
 
 // THE LIVE CHECKS THAT ALWAYS REMAIN, per entry. A usable hit stands in for emit + build + the
 // discriminating red ONLY; it never stands in for the live gate / calibration a matching product runs
@@ -373,6 +402,11 @@ pub struct NativeHitProduct {
     pub binary_present: bool,
     pub parse_compiler_identity_present: bool,
     pub original_identity_bound_to_binary: bool,
+    /// A restored product's bytes were fetched from the SHARED STORE by THIS run, into a directory
+    /// no earlier job could write. The per-host tier persists across jobs on a reused runner host and
+    /// `lookup` checks an entry only against its own manifest, so the required consumers (CliProduct,
+    /// SelfHostCalibration) admit no restored product without this; the emit-only consumer does not owe it.
+    pub served_from_shared_this_run: bool,
 }
 
 /// The typed outcome of the usable-hit decision. `missing` carries WHICH evidence was absent, so a reader
@@ -390,9 +424,10 @@ pub enum NativeHitVerdict {
 }
 
 /// The one missing-evidence word for a consumer over a product, or `None` when the hit carries everything
-/// that consumer verifies. Ordered so the most basic absence names first (no binary, then no identity,
-/// then an identity not bound to this binary): a product with no executable has neither an identity nor a
-/// workspace to speak of, and naming a finer gap over it would describe a fact that cannot hold anyway.
+/// that consumer verifies. Ordered so the most basic absence names first (no binary, then bytes this run
+/// never fetched from the shared store, then no identity, then an identity not bound to this binary): a
+/// product with no executable has none of the rest whatever, and naming a finer gap over it would describe
+/// a fact that cannot hold anyway.
 fn native_hit_missing_evidence(
     consumer: NativeProductConsumer,
     product: &NativeHitProduct,
@@ -401,6 +436,8 @@ fn native_hit_missing_evidence(
         NativeProductConsumer::CliProduct => {
             if !product.binary_present {
                 Some(NATIVE_HIT_MISSING_BINARY)
+            } else if !product.served_from_shared_this_run {
+                Some(NATIVE_HIT_MISSING_NOT_SHARED_SERVED)
             } else if !product.parse_compiler_identity_present {
                 Some(NATIVE_HIT_MISSING_PARSE_IDENTITY)
             } else if !product.original_identity_bound_to_binary {
@@ -412,6 +449,8 @@ fn native_hit_missing_evidence(
         NativeProductConsumer::SelfHostCalibration => {
             if !product.binary_present {
                 Some(NATIVE_HIT_MISSING_BINARY)
+            } else if !product.served_from_shared_this_run {
+                Some(NATIVE_HIT_MISSING_NOT_SHARED_SERVED)
             } else if !product.original_identity_bound_to_binary {
                 // The self-host entry's calibration evidence is that it RAN the suite against the workspace
                 // it built; a restored candidate has no workspace and carries no binary-bound calibration
@@ -550,6 +589,10 @@ fn native_hit_product_from_preparation(
     consumer: NativeProductConsumer,
 ) -> NativeHitProduct {
     let binary_present = prepared.binary_path.is_file();
+    // A fresh preparation is this run's own product, so it owes no shared-store provenance; a restored
+    // one is that only when THIS run fetched it from the shared store into a directory no earlier job
+    // could write. The decision stays with the consuming operation; this reads the evidence.
+    let served_from_shared_this_run = !prepared.restored || prepared.served_from_shared_this_run;
     match consumer {
         // The CLI-product operation owes the parse-compiler identity. A fresh preparation holds this run's own
         // identity (derived from its emitted inputs, bound to the binary it built); a restored preparation
@@ -560,6 +603,7 @@ fn native_hit_product_from_preparation(
                 binary_present,
                 parse_compiler_identity_present: identity_present,
                 original_identity_bound_to_binary: identity_present,
+                served_from_shared_this_run,
             }
         }
         // The self-host operation's evidence is the workspace IT BUILT, against which it ran the calibration
@@ -569,6 +613,7 @@ fn native_hit_product_from_preparation(
             binary_present,
             parse_compiler_identity_present: true,
             original_identity_bound_to_binary: prepared.emitted_crate_dir.is_some(),
+            served_from_shared_this_run,
         },
         // The emit-only / program-run operation owes only a present, executable binary, which the restore
         // serves verified — so a restored candidate satisfies it.
@@ -576,6 +621,7 @@ fn native_hit_product_from_preparation(
             binary_present,
             parse_compiler_identity_present: true,
             original_identity_bound_to_binary: true,
+            served_from_shared_this_run: true,
         },
     }
 }
@@ -800,7 +846,12 @@ fn emitted_build_failed_refusal(
 /// compiler" is. The seed is used exactly once here, in-process, to emit; the receipt records
 /// the seed's identity honestly, and this job claims no native bootstrap.
 fn prepare_emitted_compiler(source_roots: &[String]) -> Result<EmittedPreparation, String> {
-    prepare_emitted_compiler_for_entry(source_roots, NATIVE_COMPILE_ENTRY).map_err(String::from)
+    prepare_emitted_compiler_for_entry(
+        source_roots,
+        NATIVE_COMPILE_ENTRY,
+        ServedSource::RequiredSharedOnly,
+    )
+    .map_err(String::from)
 }
 
 /// WHICH PREPARATION REFUSAL, carried by the producer that knows. The two causes a consumer must tell
@@ -846,6 +897,7 @@ impl PreparationRefusal {
 fn prepare_emitted_compiler_for_entry(
     source_roots: &[String],
     entry: &str,
+    served: ServedSource,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
     let workspace = super::process_workspace_root();
     // A root PRIVATE TO THIS RUN, created under the declared execution environment's base
@@ -985,14 +1037,36 @@ fn prepare_emitted_compiler_for_entry(
     // below -- the same route a miss takes -- instead of refusing the preparation.
     'product: {
         if let (Some(root), Some(key)) = (&store, lookup_key) {
-            let mut looked = super::native_product_cache::lookup(root, key);
+            // A REQUIRED consumer never reads the per-host tier: it persists across jobs on a reused
+            // runner host and `lookup` checks an entry only against its own manifest, so a hit there is
+            // provenance-free. The shared store is asked directly, and the restore installs under this
+            // run's private probe root, where no earlier job could have written.
+            let required = !consults_perhost_tier(served);
+            let private_store = probe_root
+                .path()
+                .join(super::native_product_cache::STORE_DIR);
+            let read_root: &std::path::Path = if required {
+                private_store.as_path()
+            } else {
+                root.as_path()
+            };
+            let mut looked = if required {
+                super::native_product_cache::Lookup::Miss
+            } else {
+                super::native_product_cache::lookup(read_root, key)
+            };
             let mut restore_miss: Option<&'static str> = None;
             if matches!(looked, super::native_product_cache::Lookup::Miss) {
                 match super::native_product_cache::restore_from_shared_store(
                     source_roots,
-                    root,
+                    read_root,
                     key,
                     &workspace,
+                    if required {
+                        Some(probe_root.path())
+                    } else {
+                        None
+                    },
                 ) {
                     super::native_product_cache::RestoreOutcome::Restored => eprintln!(
                         "v2-native-route: native product SHARED-RESTORED key={}",
@@ -1006,7 +1080,7 @@ fn prepare_emitted_compiler_for_entry(
                         restore_miss = Some(cause);
                     }
                 }
-                looked = super::native_product_cache::lookup(root, key);
+                looked = super::native_product_cache::lookup(read_root, key);
             }
             // ONE structured record per preparation: the final outcome and, for a miss, the restore cause.
             match &looked {
@@ -1220,6 +1294,7 @@ fn prepare_emitted_compiler_for_entry(
                         _probe_root: probe_root,
                         emitted_crate_dir: Some(emitted.root),
                         restored: true,
+                        served_from_shared_this_run: required,
                     };
                     eprintln!(
                         "v2-native-route: native product RESTORED entry={entry} key={} axes={:?}",
@@ -1541,6 +1616,7 @@ fn prepare_emitted_compiler_for_entry(
         _probe_root: probe_root,
         emitted_crate_dir: Some(crate_dir),
         restored: false,
+        served_from_shared_this_run: false,
     })
 }
 
@@ -4501,7 +4577,11 @@ pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, Str
     eprintln!(
         "v2-native-cli: v1 -> v2 — seed emits {V2_NATIVE_CLI_ENTRY}, assembles the crate, and builds it"
     );
-    let prepared = prepare_emitted_compiler_for_entry(source_roots, V2_NATIVE_CLI_ENTRY)?;
+    let prepared = prepare_emitted_compiler_for_entry(
+        source_roots,
+        V2_NATIVE_CLI_ENTRY,
+        ServedSource::RequiredSharedOnly,
+    )?;
     // THE CLI USABLE-HIT DECISION, BOUND TO THIS CONSUMING OPERATION (not the entry). This consumer is the
     // one that PUBLISHES the gated parse-compiler identity; a restored candidate carries none this run can
     // establish (see the finding at `native_hit_product_from_preparation`), so it must NOT publish a hit it
@@ -4559,7 +4639,11 @@ pub fn run_v2_native_cli_emit(
     source_roots: &[String],
     entries: &[String],
 ) -> Result<Vec<(String, Option<i32>, String, String)>, String> {
-    let prepared = prepare_emitted_compiler_for_entry(source_roots, V2_NATIVE_CLI_ENTRY)?;
+    let prepared = prepare_emitted_compiler_for_entry(
+        source_roots,
+        V2_NATIVE_CLI_ENTRY,
+        ServedSource::PerHostProbe,
+    )?;
     // THE EMIT-ONLY / PROGRAM-RUN OPERATION: it consumes the emitted results of running the program and
     // publishes NO parse identity, so a verified, executable restored candidate is USABLE here — the same
     // preparation the CLI-product operation refuses is admitted. Bound to the consuming operation, not the
@@ -4626,7 +4710,8 @@ pub fn run_native_claim_program(
     entry: &str,
     deadline: std::time::Duration,
 ) -> Result<NativeClaimProgramAttempt, PreparationRefusal> {
-    let prepared = prepare_emitted_compiler_for_entry(source_roots, entry)?;
+    let prepared =
+        prepare_emitted_compiler_for_entry(source_roots, entry, ServedSource::PerHostProbe)?;
     eprintln!(
         "native-claim: {entry} built (closure {}) -- running {} deadline_ms={}",
         prepared.closure_identity,
@@ -4918,7 +5003,8 @@ pub fn run_native_serve_program(
     requests_for_peer_port: &dyn Fn(i64) -> Result<Vec<String>, String>,
     deadline_requests_for_silent_port: &dyn Fn(i64) -> Result<Vec<String>, String>,
 ) -> Result<NativeServeProgramRun, String> {
-    let prepared = prepare_emitted_compiler_for_entry(source_roots, entry)?;
+    let prepared =
+        prepare_emitted_compiler_for_entry(source_roots, entry, ServedSource::PerHostProbe)?;
     eprintln!(
         "native-serve: {entry} built (closure {}) -- starting {}",
         prepared.closure_identity,
@@ -6757,8 +6843,9 @@ mod native_hit_evidence_tests {
         }
     }
 
-    /// A restored preparation exactly as the restore installs it: a real executable on disk, a real private
-    /// probe root, `restored: true`, an EMPTY parse identity and NO emitted workspace.
+    /// A restored preparation as the PER-HOST probe route (the emit-only consumers) installs it: a real
+    /// executable on disk, a real private probe root, `restored: true` with `served_from_shared_this_run:
+    /// false`, an EMPTY parse identity and NO emitted workspace.
     fn restored_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
         let bin = dir.join(name);
         write_file(&bin, bytes);
@@ -6772,6 +6859,30 @@ mod native_hit_evidence_tests {
             _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
             emitted_crate_dir: None,
             restored: true,
+            served_from_shared_this_run: false,
+        };
+        (bin, prep)
+    }
+
+    /// A restored preparation as the REQUIRED route installs it: this run fetched the bytes from the
+    /// SHARED store into its private probe root, and the preparation carries the workspace this run
+    /// wrote and the identity this run derived from the served emitted inputs.
+    fn served_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
+        let bin = dir.join(name);
+        write_file(&bin, bytes);
+        let crate_dir = dir.join("emitted_crate");
+        std::fs::create_dir_all(&crate_dir).expect("create emitted crate dir");
+        let prep = EmittedPreparation {
+            binary_path: bin.clone(),
+            binary_identity: "verified-binary-sha".to_string(),
+            closure_identity: "closure".to_string(),
+            parse_compiler_identity: "identity-derived-from-served-inputs".to_string(),
+            seed_identity: "seed".to_string(),
+            build: observed_build(),
+            _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
+            emitted_crate_dir: Some(crate_dir),
+            restored: true,
+            served_from_shared_this_run: true,
         };
         (bin, prep)
     }
@@ -6793,6 +6904,7 @@ mod native_hit_evidence_tests {
             _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
             emitted_crate_dir: Some(crate_dir),
             restored: false,
+            served_from_shared_this_run: false,
         };
         (bin, prep)
     }
@@ -6873,10 +6985,28 @@ mod native_hit_evidence_tests {
         let dir = temp_fixture("selfhost");
         let (_bin, prep) = restored_preparation(&dir, "bin_a", b"compiler-A");
         let r = self_host_refusal_on_preparation(&prep).expect(
-            "a restored self-host candidate has no workspace to calibrate against: it is cold",
+            "a per-host restored candidate is refused: its bytes came from a tier earlier jobs can write",
         );
-        assert!(r.contains(NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE), "{r}");
+        assert!(r.contains(NATIVE_HIT_MISSING_NOT_SHARED_SERVED), "{r}");
         assert!(r.contains(NATIVE_HIT_LIVE_CHECK_SELF_HOST), "{r}");
+    }
+
+    #[test]
+    fn a_shared_served_product_still_owes_its_identity_and_workspace() {
+        // The provenance boundary does not replace the evidence: served bytes whose identity this run
+        // did not derive are refused by the CLI product, and served bytes with no workspace are refused
+        // by the calibration operation.
+        let dir = temp_fixture("served_evidence");
+        let (_bin, mut prep) = served_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        prep.parse_compiler_identity = String::new();
+        let r = cli_product_hit_refusal(&prep).expect("served yet unverified identity is refused");
+        assert!(r.contains(NATIVE_HIT_MISSING_PARSE_IDENTITY), "{r}");
+        let dir2 = temp_fixture("served_no_ws");
+        let (_bin2, mut prep2) = restored_preparation(&dir2, "bin_b", b"compiler-B");
+        prep2.served_from_shared_this_run = true;
+        let r =
+            self_host_refusal_on_preparation(&prep2).expect("served yet workspace-less is refused");
+        assert!(r.contains(NATIVE_HIT_MISSING_CALIBRATION_EVIDENCE), "{r}");
     }
 
     #[test]
@@ -6884,6 +7014,55 @@ mod native_hit_evidence_tests {
         let dir = temp_fixture("selfhost_admit");
         let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
         assert_eq!(self_host_refusal_on_preparation(&prep), None);
+    }
+
+    // ---- TRUST BOUNDARY: a restored product is admitted to the required consumers only when the
+    // SHARED store supplied its bytes in THIS run. The per-host tier persists across jobs on a reused
+    // runner host and `lookup` checks an entry only against its own manifest beside it, so a per-host
+    // hit proves nothing about whose code built the product. ----
+
+    #[test]
+    fn a_restored_product_is_refused_by_both_required_consumers_unless_the_shared_store_served_it_this_run(
+    ) {
+        // The full-evidence per-host candidate — binary, derived identity and workspace all present, the
+        // evidence shape that stood before this boundary — is refused by both required consumers and
+        // admitted only by the emit-only operation.
+        let dir = temp_fixture("served_gate");
+        let (_bin, mut prep) = served_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        prep.served_from_shared_this_run = false;
+        let r = cli_product_hit_refusal(&prep).expect(
+            "a restored product the shared store did not serve in this run must not publish the identity",
+        );
+        assert!(r.contains(NATIVE_HIT_MISSING_NOT_SHARED_SERVED), "{r}");
+        let r = self_host_refusal_on_preparation(&prep)
+            .expect("the same product must be refused for calibration too");
+        assert!(r.contains(NATIVE_HIT_MISSING_NOT_SHARED_SERVED), "{r}");
+        assert_eq!(
+            native_program_hit_refusal(&prep),
+            None,
+            "the emit-only operation owes no provenance and stays usable"
+        );
+    }
+
+    #[test]
+    fn a_shared_served_product_is_admitted_by_both_required_consumers() {
+        // THE ADMISSION. A restored product this run fetched from the shared store — carrying the
+        // workspace this run wrote and the identity this run derived from the served emitted inputs —
+        // discharges both required entries' obligations; neither requests fresh production.
+        let dir = temp_fixture("served_admit");
+        let (_bin, prep) = served_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
+        assert_eq!(cli_product_hit_refusal(&prep), None);
+        assert_eq!(self_host_refusal_on_preparation(&prep), None);
+    }
+
+    #[test]
+    fn a_required_preparation_never_reads_the_perhost_tier_and_asks_the_shared_store_directly() {
+        // The planted per-host entry would verify against its own manifest (the lookup oracle in
+        // `native_product_cache`'s controls proves such a hit), so the refusal lives entirely in this
+        // one decision: a required preparation does not consult the tier, and asks the shared store
+        // directly into this run's private root.
+        assert!(!consults_perhost_tier(ServedSource::RequiredSharedOnly));
+        assert!(consults_perhost_tier(ServedSource::PerHostProbe));
     }
 
     // ---- P1-A: the restore installs the verified bytes EXECUTABLE and they SPAWN ------
@@ -6958,6 +7137,7 @@ mod native_hit_evidence_tests {
             binary_present: binary,
             parse_compiler_identity_present: identity_present,
             original_identity_bound_to_binary: bound,
+            served_from_shared_this_run: true,
         }
     }
 
