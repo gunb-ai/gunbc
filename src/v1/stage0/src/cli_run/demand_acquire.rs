@@ -512,7 +512,9 @@ fn normalize_spelling(spelled: &Path) -> std::path::PathBuf {
                 if parts.last().is_some_and(|last| {
                     !matches!(
                         last,
-                        std::path::Component::RootDir | std::path::Component::Prefix(_)
+                        std::path::Component::RootDir
+                            | std::path::Component::Prefix(_)
+                            | std::path::Component::ParentDir
                     )
                 }) {
                     parts.pop();
@@ -535,18 +537,21 @@ fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<S
         return None;
     }
     let ws = workspace_root();
-    let abs = normalize_spelling(&workspace_anchored(&ws, Path::new(entry_file)));
-    let spelled_under_a_root = source_roots
+    let written = workspace_anchored(&ws, Path::new(entry_file));
+    let spelled = normalize_spelling(&written);
+    let anchored_roots: Vec<std::path::PathBuf> = source_roots
         .iter()
-        .any(|root| abs.starts_with(workspace_anchored(&ws, Path::new(root))));
-    if !spelled_under_a_root {
+        .map(|root| normalize_spelling(&workspace_anchored(&ws, Path::new(root))))
+        .collect();
+    if !anchored_roots.iter().any(|root| spelled.starts_with(root)) {
         return None;
     }
-    let dir = located_directory_identity(&abs);
-    if source_roots
+    let dir = located_directory_identity(&written);
+    let root_identities: Vec<std::path::PathBuf> = source_roots
         .iter()
-        .any(|root| dir.starts_with(source_root_identity(root)))
-    {
+        .map(|root| normalize_spelling(&source_root_identity(root)))
+        .collect();
+    if root_identities.iter().any(|root| dir.starts_with(root)) {
         return None;
     }
     Some(format!(
@@ -4548,15 +4553,23 @@ mod tests {
                 .join(no_root.file_name().expect("a fixture directory name")),
             "unrooted.dag",
         );
+        let far = fixture_dir();
+        let far_b = far.join("B");
+        fs::create_dir_all(&far_b).expect("a directory inside the far fixture");
+        std::os::unix::fs::symlink(&far_b, root_a.join("away"))
+            .expect("A/away links into a directory no root holds");
+        let far_x = write(&far, "x");
+        let link_dot = spell(&root_a.join("away").join(".."), "x.dag");
         let roots = vec![
             root_a.to_string_lossy().into_owned(),
             root_b.to_string_lossy().into_owned(),
         ];
-        let fixtures: [(&Path, &str); 4] = [
+        let fixtures: [(&Path, &str); 5] = [
             (&root_a, "A"),
             (&root_b, "B"),
             (&no_root, "no_root_dir"),
             (&escaped, "escaped_dir"),
+            (&far, "far"),
         ];
         let spelled_under = |spelled: &str| -> Option<&'static str> {
             fixtures
@@ -4607,6 +4620,12 @@ mod tests {
                 Some("escaped_dir"),
                 Some("escaped_dir"),
             ),
+            (
+                "x spelled through A/away and a .. back out of it",
+                link_dot.as_str(),
+                Some("A"),
+                Some("far"),
+            ),
         ] {
             assert_eq!(
                 (spelled_under(spelled), real_directory_under(spelled)),
@@ -4634,8 +4653,13 @@ mod tests {
             .expect("a fixture directory name")
             .to_string_lossy()
             .into_owned();
+        assert_eq!(
+            fs::canonicalize(&link_dot).ok().as_deref(),
+            Some(Path::new(far_x.as_str())),
+            "the file opened through A/away/../x.dag is the one under the far fixture, outside every root"
+        );
         let mut mismatches: Vec<String> = Vec::new();
-        let cases: [(&str, &str, bool); 5] = [
+        let cases: [(&str, &str, bool); 6] = [
             ("an entry plainly under a root", plain.as_str(), true),
             (
                 "an entry inside the workspace under no root",
@@ -4657,6 +4681,12 @@ mod tests {
                  directory under no root",
                 dotted.as_str(),
                 true,
+            ),
+            (
+                "an entry spelled under a root, through a directory link, that a .. walks back out of \
+                 into a directory no root holds",
+                link_dot.as_str(),
+                false,
             ),
         ];
         for (route, settle) in [
@@ -4698,12 +4728,12 @@ mod tests {
         }
         assert!(
             mismatches.is_empty(),
-            "the entry route accepts the caller's own file and refuses only the escape; {} of 10 \
-             cases differ (five through each route):\n{}",
+            "the entry route accepts the caller's own file and refuses only the escapes; {} of 12 \
+             cases differ (six through each route):\n{}",
             mismatches.len(),
             mismatches.join("\n")
         );
-        for dir in [&root_a, &root_b, &no_root, &escaped] {
+        for dir in [&root_a, &root_b, &no_root, &escaped, &far] {
             let _ = fs::remove_dir_all(dir);
         }
     }
