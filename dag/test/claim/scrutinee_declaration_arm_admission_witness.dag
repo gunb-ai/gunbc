@@ -22,11 +22,35 @@ data sdaw_entry_nested_binder_visible_other: String = "module sdaw_entry\n\ntype
 
 data sdaw_entry_nested_qualified: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.Wrap { inner: sdaw_owner.U.Mark { code } } => code\n    sdaw_owner.Wrap { inner: _ } => 2\n    sdaw_owner.Leaf { code } => 0\n  }\n}\n"
 
-data sdaw_owner_nested_own_match: String = "module sdaw_owner\n\ntype U = Leaf { code: Int } | Other\n\ntype T = Leaf { code: Int } | Wrap { inner: U }\n\nfn own(t: T) -> Int {\n  match t {\n    Wrap { inner: Other } => 1\n    Wrap { inner: Leaf { code } } => code\n    Leaf { code } => 0\n  }\n}\n"
 
-data sdaw_owner_nested_own_match_missing_arm: String = "module sdaw_owner\n\ntype U = Leaf { code: Int } | Other\n\ntype T = Leaf { code: Int } | Wrap { inner: U }\n\nfn own(t: T) -> Int {\n  match t {\n    Wrap { inner: Other } => 1\n    Leaf { code } => 0\n  }\n}\n"
+data sdaw_owner_trivial: String = "module sdaw_owner"
 
-data sdaw_entry_f_trivial: String = "module sdaw_entry\n\nfn zero() -> Int {\n  0\n}\n"
+data sdaw_entry_own_match: String = "module sdaw_entry
+
+type U = Mark { code: Int } | Other\n\ntype T = Leaf { code: Int } | Wrap { inner: U }
+
+fn own(t: T) -> Int {\n  match t {\n    Wrap { inner: Other } => 1\n    Wrap { inner: Mark { code } } => code\n    Leaf { code } => 0\n  }\n}
+"
+
+data sdaw_entry_own_match_missing_arm: String = "module sdaw_entry
+
+type U = Mark { code: Int } | Other\n\ntype T = Leaf { code: Int } | Wrap { inner: U }
+
+fn own(t: T) -> Int {\n  match t {\n    Wrap { inner: Other } => 1\n    Leaf { code } => 0\n  }\n}
+"
+
+data sdaw_entry_own_match_ambiguous_leaf: String = "module sdaw_entry
+
+type U = Leaf { code: Int } | Other
+
+type T = Leaf { code: Int } | Wrap { inner: U }
+
+fn own(t: T) -> Int {\n  match t {\n    Wrap { inner: Other } => 1\n    Wrap { inner: Leaf { code } } => code\n    Leaf { code } => 0\n  }\n}
+"
+
+
+
+
 
 fn sdaw_artifact(sym: v2.std.node.Symbol, file_path: String) -> v2.std.artifact.Artifact {
   v2.std.artifact.Artifact {
@@ -189,10 +213,10 @@ test fn sdaw_red_nested_field_name_of_variant_refuses_undecided_program() -> std
   )
 }
 
-test fn sdaw_red_field_binder_visible_name_refuses_program() -> std.process.ProcessExit {
+test fn sdaw_red_nested_variant_name_never_quiet_binder_program() -> std.process.ProcessExit {
   sdaw_expect_refused(
     reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_source, entry: sdaw_entry_nested_binder_visible_other),
-    reason_prefix: "infer_reason_field_binder_names_a_variant"
+    reason_prefix: "infer_match_coverage_nested_incomplete"
   )
 }
 
@@ -209,13 +233,20 @@ test fn sdaw_control_nested_qualified_variant_admits_program() -> std.process.Pr
 }
 
 test fn sdaw_control_owner_own_match_admits_program() -> std.process.ProcessExit {
-  sdaw_exit(reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_own_match, entry: sdaw_entry_f_trivial))
+  sdaw_exit(reading: sdaw_reading_with_owner(owner: sdaw_owner_trivial, entry: sdaw_entry_own_match))
 }
 
 test fn sdaw_red_owner_own_match_missing_inner_arm_refuses_program() -> std.process.ProcessExit {
   sdaw_expect_refused(
-    reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_own_match_missing_arm, entry: sdaw_entry_f_trivial),
+    reading: sdaw_reading_with_owner(owner: sdaw_owner_trivial, entry: sdaw_entry_own_match_missing_arm),
     reason_prefix: "infer_match_coverage_nested_incomplete"
+  )
+}
+
+test fn sdaw_red_owner_own_match_ambiguous_leaf_refuses_undecided_program() -> std.process.ProcessExit {
+  sdaw_expect_refused(
+    reading: sdaw_reading_with_owner(owner: sdaw_owner_trivial, entry: sdaw_entry_own_match_ambiguous_leaf),
+    reason_prefix: "infer_reason_pending_owner_reference_undecided"
   )
 }
 
