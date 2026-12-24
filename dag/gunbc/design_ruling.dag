@@ -1727,8 +1727,16 @@ data compiler_consumers_depend_on_established_facts_2026_12_22: DesignRuling = D
   provenance: "Operator, directly to session fierce-wren-496 after a nullary constructor lost its payload type identity. Verbatim, \"my preference is always for a simpler typechecking process (less inference/name path driven lookup -> simple bidirectional typecheck)\" and \"the ideal case is that these behaviors emerge out of proper modeling\". Scope, \"please own the planning changes, focusing on better modeling for both v1/v2\". Direction for both compilers. When consumers rediscover a decision, identify the independently meaningful fact and make its consumers depend on it. Prefer behavior derived from the declared rules. Interpretation by the session. Keep declaration identity distinct from a use's instantiation and from target realization. The plan's examples and work boundaries are proposed realizations of that direction.",
 }
 
+data remote_compile_reuses_the_compiler_built_from_its_build_slice_2026_12_23: DesignRuling = DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_compile_reuses_the_compiler_built_from_its_build_slice_2026_12_23"),
+  decided: "2026-12-23",
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_build"),
+  provenance: "Operator, 2026-12-23, in the remote-build session. RULED, four rules kept from the 2026-12-09 approval, which was relayed then and never landed: (1) the compiler is built from compiler source only, the build slice (gunbc.seed_build_inputs seed_build_input_members); (2) the saved binary serves any later request with the same compiler source; (3) the binary is verified before use and named in each answer; (4) the binary never leaves the remote route. Also RULED: no second systemd unit per host; reuse lives in the request key and not in host units, so the move to microVMs (gunbc.design_ruling every_remote_request_is_realized_in_a_microvm_guest_2026_12_21) does not redo it; the change is written fresh on main, without porting the earlier two-unit proposal, and replaces the store-catalog proposal it was carried in. INTERPRETATION, NOT OPERATOR WORDS: the saved binary is the existing compute-work build request (std.materialization_provider ComputeWorkRequest with gunbc.compute.work_request work_default_build) keyed by the build-slice manifest and the admitted toolchain, stored under its byte part in the door's private store; one installed unit serves two connections on a miss, one that builds and emits the compiler and one that runs the operation with the compiler handed to it, and only the second on a hit.",
+}
+
 fn design_rulings() -> List<DesignRuling> {
   [
+    remote_compile_reuses_the_compiler_built_from_its_build_slice_2026_12_23,
     v1_runs_load_by_declaration_2026_12_23,
     compiler_consumers_depend_on_established_facts_2026_12_22,
     dag_workflow_duplicate_and_unused_work_is_a_compile_error_2026_12_20,
