@@ -745,7 +745,8 @@ fn slot_main_process_of(raw: String, boot: String?, stat: String?, abs: gunbc.ru
                           }
                         extdeps.linux.proc_pid_stat.StartTimeCommUnterminated => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat has no terminated comm field" as std.types.NonEmptyStr }
                         extdeps.linux.proc_pid_stat.StartTimeFieldAbsent { fields_after_comm: _ } => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat has no start time field" as std.types.NonEmptyStr }
-                        extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: _ } => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: "/proc/PID/stat start time is not an integer" as std.types.NonEmptyStr }
+                        extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: f } => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: concat("/proc/PID/stat start time is not an integer: ", f) as std.types.NonEmptyStr }
+                        extdeps.linux.proc_pid_stat.StartTimeNegative { value: n } => gunbc.runner.runner_local_state.MainProcessUngrounded { pid: pid, cause: concat("/proc/PID/stat start time is not a nonnegative integer: ", to_string(n)) as std.types.NonEmptyStr }
                       }
                   }
               }
@@ -776,6 +777,7 @@ fn slot_main_process_over(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget
                 extdeps.linux.proc_pid_stat.StartTimeCommUnterminated => none
                 extdeps.linux.proc_pid_stat.StartTimeFieldAbsent { fields_after_comm: _ } => none
                 extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: _ } => none
+                extdeps.linux.proc_pid_stat.StartTimeNegative { value: _ } => none
               }
             },
           ),
