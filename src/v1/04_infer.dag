@@ -5598,9 +5598,10 @@ fn callable_signature_mismatch(formal: v1.std.core.Node, actual: v1.std.core.Nod
       binders: generic_names,
       rigid: [],
       env: env,
-      source_indices: source_indices
+      source_indices: source_indices,
+      frame: unify_frame_of_use(binder: unify_node_binder_text(n: actual), use: actual)
     }
-    let subst = callable_signature_substitution(formal: f, actual: a, ctx: unify_ctx, acc: empty_map())
+    let subst = unify_close_substitution(subst: callable_signature_substitution(formal: f, actual: a, ctx: unify_ctx, acc: unify_frame_seed(generic_names: generic_names, frame: unify_ctx.frame)))
     callable_arrow_mismatch(formal: f, actual: a, subst: subst, env: env, source_indices: source_indices)
   }
 }
@@ -5757,14 +5758,16 @@ fn borrowed_callable_call_type(gnode: v1.std.core.Node, typed_args: List<v1.std.
   if tp_names |> count == 0 {
     base
   } else {
+    let call_frame = unify_frame_of_use(binder: unify_node_binder_text(n: base), use: gnode)
     let unify_ctx = UnifyContext {
       binders: tp_names,
       rigid: scope.enclosing_declared_type_param_names,
       env: scope.type_env,
-      source_indices: source_indices
+      source_indices: source_indices,
+      frame: call_frame
     }
     let value_params = gnode.params |> filter(p => !param_is_generic_decl(p: p, source_indices: source_indices))
-    let subst = fold(value_params |> enumerate, init: empty_map(), f: (acc, pair) =>
+    let subst = fold(value_params |> enumerate, init: unify_frame_seed(generic_names: tp_names, frame: call_frame), f: (acc, pair) =>
       let formal_raw = v1.std.core.param_node_type_expr(n: pair.second)
       let param_name = v1.std.core.authored_name_at(source_indices: source_indices, node: pair.second)
       let matched_arg = match typed_args |> filter(ta => arg_has_name(arg: ta, name: param_name, source_indices: source_indices)) |> first {
@@ -5776,7 +5779,7 @@ fn borrowed_callable_call_type(gnode: v1.std.core.Node, typed_args: List<v1.std.
         Absent => acc
       }
     )
-    substitute_generics(n: base, subst: subst, source_indices: source_indices)
+    substitute_generics(n: base, subst: unify_close_substitution(subst: subst), source_indices: source_indices)
   }
 }
 
@@ -7109,9 +7112,9 @@ fn extend_scope_match_bound(scope: InferScope, name: String, resolved: v1.std.co
   }
 }
 
-fn extend_scope_with_params(scope: InferScope, params: List<String>) -> InferScope {
+fn extend_scope_with_params(scope: InferScope, params: List<String>, use: v1.std.core.Node) -> InferScope {
   let new_locals = fold(params, init: scope.locals, f: (acc, p) =>
-    map_insert(acc, p, v1.compiler.infer_env.TypeBinding { name: p, resolved: type_variable_node(id: "lambda_param"), provenance: std.induction.SubValueUnknown, alias_rhs: none })
+    map_insert(acc, p, v1.compiler.infer_env.TypeBinding { name: p, resolved: type_variable_node(id: unify_use_variable_identity(use: use, parameter: "lambda_param")), provenance: std.induction.SubValueUnknown, alias_rhs: none })
   )
   let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
     map_insert(acc, p, true)
@@ -7481,18 +7484,18 @@ fn formal_code_point_view(formal: v1.std.core.ResolvedFormal, env: v1.compiler.i
   }
 }
 
-fn infer_generic_call_argument(a: v1.std.core.Node, argument_index: Int, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<v1.std.core.ResolvedFormal>, generic_names: List<String>, subst: Map<String, v1.std.core.Node>, scope: InferScope) -> ArgGenericStep {
+fn infer_generic_call_argument(a: v1.std.core.Node, argument_index: Int, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<v1.std.core.ResolvedFormal>, generic_names: List<String>, subst: Map<String, v1.std.core.Node>, frame: UnifyFrame, scope: InferScope) -> ArgGenericStep {
     let formal_selection = call_argument_selection_at(correspondence: arg_formal_correspondence, argument_index: argument_index)
     let formal_raw = match formal_selection {
       CallArgumentFormalSelected { formal_index: formal_index, formal: _ } => match formals |> skip(formal_index) |> first {
         Present { value: carried } => carried.substitution_basis
         Absent => v1.std.core.error_type
       }
-      CallArgumentFormalUnavailable => type_variable_node(id: "callable_param")
+      CallArgumentFormalUnavailable => type_variable_node(id: unify_variable_identity(frame: frame, parameter: "callable_param"))
     }
     let formal_declared_context = match formal_selection {
       CallArgumentFormalSelected { formal_index: _, formal: p } => v1.std.core.param_node_type_expr(n: p)
-      CallArgumentFormalUnavailable => type_variable_node(id: "callable_param")
+      CallArgumentFormalUnavailable => type_variable_node(id: unify_variable_identity(frame: frame, parameter: "callable_param"))
     }
     let has_formal = match formal_selection { CallArgumentFormalSelected { formal_index: _, formal: _ } => true  CallArgumentFormalUnavailable => false }
     let formal_param_type = substitute_generics(n: formal_declared_context, subst: subst, source_indices: scope.type_env.source_indices)
@@ -7501,7 +7504,7 @@ fn infer_generic_call_argument(a: v1.std.core.Node, argument_index: Int, arg_for
         Present { value: carried } => substitute_generics(n: carried.declaration_bound_conformance, subst: subst, source_indices: scope.type_env.source_indices)
         Absent => v1.std.core.error_type
       }
-      CallArgumentFormalUnavailable => type_variable_node(id: "callable_param")
+      CallArgumentFormalUnavailable => type_variable_node(id: unify_variable_identity(frame: frame, parameter: "callable_param"))
     }
     let formal_declaration_bound = match formal_selection {
       CallArgumentFormalSelected { formal_index: formal_index, formal: _ } => match formals |> skip(formal_index) |> first {
@@ -7531,7 +7534,8 @@ fn infer_generic_call_argument(a: v1.std.core.Node, argument_index: Int, arg_for
       binders: generic_names,
       rigid: scope.enclosing_declared_type_param_names,
       env: scope.type_env,
-      source_indices: scope.type_env.source_indices
+      source_indices: scope.type_env.source_indices,
+      frame: frame
     }
     let next_subst = if !has_formal {
       subst
@@ -7567,8 +7571,8 @@ type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<
 
 type SettledCallArgument { index: Int, result: ArgInferResult }
 
-fn infer_call_arguments_generic(call_args: List<v1.std.core.Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<v1.std.core.ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, scope: InferScope) -> ArgGenericFoldState {
-  let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: empty_map() }, f: (st, pair) =>
+fn infer_call_arguments_generic(call_args: List<v1.std.core.Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<v1.std.core.ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, frame: UnifyFrame, scope: InferScope) -> ArgGenericFoldState {
+  let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: unify_frame_seed(generic_names: generic_names, frame: frame) }, f: (st, pair) =>
     let presettled = match already_settled {
       Present { value: s } => if s.index == pair.first { Present { value: s.result } } else { none }
       Absent => none
@@ -7578,16 +7582,16 @@ fn infer_call_arguments_generic(call_args: List<v1.std.core.Node>, arg_formal_co
     } else if is_lambda_expr(e: v1.std.core.arg_value(n: pair.second)) {
       ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: none }]), subst: st.subst }
     } else {
-      let step = infer_generic_call_argument(a: pair.second, argument_index: pair.first, arg_formal_correspondence: arg_formal_correspondence, formals: formals, generic_names: generic_names, subst: st.subst, scope: scope)
-      ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: Present { value: step.result } }]), subst: step.subst }
+      let step = infer_generic_call_argument(a: pair.second, argument_index: pair.first, arg_formal_correspondence: arg_formal_correspondence, formals: formals, generic_names: generic_names, subst: st.subst, frame: frame, scope: scope)
+      ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: Present { value: step.result } }]), subst: unify_close_substitution(subst: step.subst) }
     }
   )
   fold(settled.slots, init: ArgGenericFoldState { results: [], subst: settled.subst, arg_formal_correspondence: Present { value: arg_formal_correspondence } }, f: (st, slot) =>
     match slot.settled {
       Present { value: r } => ArgGenericFoldState { results: concat(st.results, [r]), subst: st.subst, arg_formal_correspondence: st.arg_formal_correspondence }
       Absent =>
-        let step = infer_generic_call_argument(a: slot.arg, argument_index: slot.index, arg_formal_correspondence: arg_formal_correspondence, formals: formals, generic_names: generic_names, subst: st.subst, scope: scope)
-        ArgGenericFoldState { results: concat(st.results, [step.result]), subst: step.subst, arg_formal_correspondence: st.arg_formal_correspondence }
+        let step = infer_generic_call_argument(a: slot.arg, argument_index: slot.index, arg_formal_correspondence: arg_formal_correspondence, formals: formals, generic_names: generic_names, subst: st.subst, frame: frame, scope: scope)
+        ArgGenericFoldState { results: concat(st.results, [step.result]), subst: unify_close_substitution(subst: step.subst), arg_formal_correspondence: st.arg_formal_correspondence }
     }
   )
 }
@@ -8561,11 +8565,11 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
           Present { value: fi } => Present { value: SettledCallArgument { index: fold_init_method_arg_index(method_args: call_method_args, source_indices: scope.type_env.source_indices) + 1, result: fi } }
           Absent => none
         }
-        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, already_settled: settled_fold_init, scope: scope)
+        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, already_settled: settled_fold_init, frame: unify_frame_of_use(binder: unify_call_binder_text(outcome: call_target), use: texpr), scope: scope)
       }
       let arg_infer_results = payload_arm_tag_reference_waiver_results(target: Present { value: v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) }, results: arg_call.results, scope: scope)
 
-      let call_subst = arg_call.subst
+      let call_subst = unify_close_substitution(subst: arg_call.subst)
       let typed_args = arg_infer_results |> map(air => air.typed_arg)
       let local_call_view = if match sig {
         Present { value: _ } => true
@@ -9487,10 +9491,10 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
                 if v1.compiler.infer_types.node_is_element_collection(n: exp, source_indices: scope.type_env.source_indices) {
                   match exp.children |> first {
                     Present { value: elem } => v1.compiler.infer_types.child_type_node(ch: elem)
-                    Absent => type_variable_node(id: "empty_list_element")
+                    Absent => type_variable_node(id: unify_use_variable_identity(use: texpr, parameter: "empty_list_element"))
                   }
-                } else { type_variable_node(id: "empty_list_element") }
-              Absent => type_variable_node(id: "empty_list_element")
+                } else { type_variable_node(id: unify_use_variable_identity(use: texpr, parameter: "empty_list_element")) }
+              Absent => type_variable_node(id: unify_use_variable_identity(use: texpr, parameter: "empty_list_element"))
             }
           }
       }
@@ -9614,9 +9618,9 @@ let bo_texpr = match eq_admission.derived {
                 } else if v1.compiler.infer_env.is_unsolved_type_variable(n: cpt) {
                   extend_scope(scope: acc, name: pair.second, resolved: cpt, provenance: param_prov)
                 } else {
-                  extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: "callable_param"), provenance: param_prov)
+                  extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: unify_use_variable_identity(use: texpr, parameter: "callable_param")), provenance: param_prov)
                 }
-              Absent => extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: "callable_param"), provenance: param_prov)
+              Absent => extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: unify_use_variable_identity(use: texpr, parameter: "callable_param")), provenance: param_prov)
             }
           )
         } else if lam_params |> count == 1 {
@@ -9631,12 +9635,12 @@ let bo_texpr = match eq_admission.derived {
             if pair.first == (lam_params |> count) - 1 {
               extend_scope(scope: acc, name: pair.second, resolved: exp, provenance: param_prov)
             } else {
-              extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: "lambda_param"), provenance: param_prov)
+              extend_scope(scope: acc, name: pair.second, resolved: type_variable_node(id: unify_use_variable_identity(use: texpr, parameter: "lambda_param")), provenance: param_prov)
             }
           )
         }
       } else {
-        extend_scope_with_params(scope: scope, params: lam_params)
+        extend_scope_with_params(scope: scope, params: lam_params, use: texpr)
       }
       let body_expected = if expected != none {
         let exp = expected.value
@@ -10827,7 +10831,8 @@ type RecordFieldInferContext {
   declared_fields: Map<String, v1.std.core.Node>,
   tn_str: String,
   unbound_owner_param_variables: Map<String, v1.std.core.Node>,
-  uninstantiated_owner_param_names: List<String>
+  uninstantiated_owner_param_names: List<String>,
+  frame: UnifyFrame
 }
 
 fn first_record_fields(fields: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, v1.std.core.Node> {
@@ -11120,7 +11125,8 @@ fn infer_record_fields_lambdas_last(field_inits: List<v1.std.core.Node>, ctx: Re
     binders: owner_param_names,
     rigid: ctx.scope.enclosing_declared_type_param_names,
     env: ctx.scope.type_env,
-    source_indices: si
+    source_indices: si,
+    frame: ctx.frame
   }
   let settled = fold(field_inits, init: ScheduledRecordFieldFold { slots: [], owner_subst: caller_owner_subst }, f: (st, fi) =>
     if is_lambda_expr(e: v1.std.core.field_init_node_value(n: fi)) {
@@ -11142,7 +11148,7 @@ fn infer_record_fields_lambdas_last(field_inits: List<v1.std.core.Node>, ctx: Re
           Present { value: field } =>
             let owner_ft = record_field_formal(field: field)
             if type_node_mentions_any_name(n: owner_ft, names: map_keys(settled.owner_subst), source_indices: si, fuel: 16) {
-              Present { value: substitute_generics(n: owner_ft, subst: settled.owner_subst, source_indices: si) }
+              Present { value: substitute_generics(n: owner_ft, subst: unify_close_substitution(subst: settled.owner_subst), source_indices: si) }
             } else { none }
           Absent => none
         }
@@ -11330,8 +11336,15 @@ fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.Node
     Present { value: owner } => owner.params |> map(p => v1.std.core.authored_name_at(source_indices: si_presence, node: p))
     Absent => []
   }
+  let record_frame = UnifyFrame {
+    binder: match owner_for_params {
+      Present { value: owner } => unify_owner_binder_text(n: owner, fallback: tn_str)
+      Absent => tn_str
+    },
+    site: unify_site_of_identity(identity: occurrence_identity)
+  }
   let unbound_owner_param_variables = fold(uninstantiated_owner_param_names, init: empty_map(), f: (acc, g) =>
-    map_insert(acc, g, type_variable_node(id: g))
+    map_insert(acc, g, type_variable_node(id: unify_variable_identity(frame: record_frame, parameter: g)))
   )
   let record_field_ctx = RecordFieldInferContext {
     caller_instantiation: caller_instantiation,
@@ -11343,7 +11356,8 @@ fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.Node
     declared_fields: first_record_fields(fields: struct_fields, source_indices: si_presence),
     tn_str: tn_str,
     unbound_owner_param_variables: unbound_owner_param_variables,
-    uninstantiated_owner_param_names: uninstantiated_owner_param_names
+    uninstantiated_owner_param_names: uninstantiated_owner_param_names,
+    frame: record_frame
   }
   let fi_infer_results = if field_inits |> any(fi => is_lambda_expr(e: v1.std.core.field_init_node_value(n: fi))) {
     infer_record_fields_lambdas_last(field_inits: field_inits, ctx: record_field_ctx)
@@ -14781,11 +14795,103 @@ type UnifyState {
   blocking: UnifyOutcome?
 }
 
+data unify_frame_identity_law: String = "A USE is where a generic is instantiated: a call, a borrowed callable, a callable signature, a record literal, a lambda, an empty list literal. Its UnifyFrame carries the declaration being used (the binder, spelled by its resolved module path and name) and the OCCURRENCE of that use, taken from the graph's allocator. A span, an authored spelling at the use, structural node equality and a content hash are not identity inputs. One function, unify_variable_identity, builds a flexible variable's identity from the binder, the parameter and the occurrence: two calls of the same generic get different identities, a callee binder and an enclosing declaration's parameter of the same name get different identities, and a recheck of the same use keeps the same identity."
+
+type UnifySite
+  = UnifySiteAt { occurrence: std.occurrence_identity.OccurrenceId }
+  | UnifySiteUnknown
+
+type UnifyFrame {
+  binder: String
+  site: UnifySite
+}
+
+fn unify_site_of_identity(identity: std.occurrence_identity.NodeOccurrenceIdentity) -> UnifySite {
+  match identity {
+    std.occurrence_identity.OccurrenceMinted { id: id } => UnifySiteAt { occurrence: id }
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: _ } => UnifySiteAt { occurrence: id }
+    std.occurrence_identity.OccurrencePending { caused_by: caused_by } => UnifySiteAt { occurrence: caused_by }
+    std.occurrence_identity.OccurrenceSynthetic => UnifySiteUnknown
+  }
+}
+
+fn unify_site_of_use(use: v1.std.core.Node) -> UnifySite {
+  unify_site_of_identity(identity: use.occurrence_identity)
+}
+
+fn unify_frame_of_use(binder: String, use: v1.std.core.Node) -> UnifyFrame {
+  UnifyFrame { binder: binder, site: unify_site_of_use(use: use) }
+}
+
+fn unify_use_variable_identity(use: v1.std.core.Node, parameter: String) -> String {
+  unify_variable_identity(frame: unify_frame_of_use(binder: "", use: use), parameter: parameter)
+}
+
+
+fn unify_call_binder_text(outcome: v1.compiler.infer_sigs.CallTargetOutcome) -> String {
+  match outcome {
+    v1.compiler.infer_sigs.DeclaredCallableResolved { sig: _, declared: d } => concat(concat(d.owner_module_path, "."), d.decl_name)
+    v1.compiler.infer_sigs.DeclaredCallableIdentityResolved { declared: d } => concat(concat(d.owner_module_path, "."), d.decl_name)
+    v1.compiler.infer_sigs.BuiltinCallableResolved { primitive_name: n, declared: _ } => concat("builtin:", n)
+    _ => ""
+  }
+}
+
+fn unify_owner_binder_text(n: v1.std.core.Node, fallback: String) -> String {
+  let t = unify_node_binder_text(n: n)
+  if t == "" { fallback } else { t }
+}
+
+fn unify_node_binder_text(n: v1.std.core.Node) -> String {
+  match n.declaration {
+    Present { value: d } => concat(concat(d.module_path as String, "."), d.decl_name as String)
+    Absent => ""
+  }
+}
+
+fn unify_frame_is_open(frame: UnifyFrame) -> Bool {
+  (frame.binder == "") && match frame.site { UnifySiteUnknown => true  _ => false }
+}
+
+
+fn unify_variable_identity(frame: UnifyFrame, parameter: String) -> String {
+  if unify_frame_is_open(frame: frame) {
+    parameter
+  } else {
+    let binder_text = if frame.binder == "" { "?" } else { frame.binder }
+    let site_text = match frame.site {
+      UnifySiteAt { occurrence: occurrence } => to_string(occurrence.value)
+      UnifySiteUnknown => "-"
+    }
+    concat(concat(concat(binder_text, "#"), parameter), concat("@", site_text))
+  }
+}
+
+
+fn unify_frame_seed(generic_names: List<String>, frame: UnifyFrame) -> Map<String, v1.std.core.Node> {
+  fold(generic_names, init: empty_map(), f: (acc, g) =>
+    map_insert(acc, g, type_variable_node(id: unify_variable_identity(frame: frame, parameter: g))))
+}
+
+
+fn unify_subst_entry_is_frame_variable(entry: v1.std.core.Node, key: String, ctx: UnifyContext) -> Bool {
+  v1.compiler.infer_env.is_unsolved_type_variable(n: entry)
+    && (unify_variable_node_id(n: entry) == unify_variable_identity(frame: ctx.frame, parameter: key))
+}
+
+fn unify_variable_node_id(n: v1.std.core.Node) -> String {
+  match n.inferred {
+    Present { value: v1.std.core.TypeVariable { id: id } } => id
+    _ => ""
+  }
+}
+
 type UnifyContext {
   binders: List<String>
   rigid: List<String>
   env: v1.compiler.infer_env.TypeEnv
   source_indices: Map<String, v1.std.core.NewlineIndex>
+  frame: UnifyFrame
 }
 
 fn unify_state_of(subst: Map<String, v1.std.core.Node>) -> UnifyState {
@@ -14882,7 +14988,7 @@ fn unify_occurs(
   else {
     match unify_variable_key(n: n, established_formal: true, ctx: ctx) {
       UnifyVariable { key: found, variable: _, rigid: _ } =>
-        if found == key { true }
+        if (found == key) || (found == unify_variable_identity(frame: ctx.frame, parameter: key)) { true }
         else {
           match map_get(subst, found) {
             Present { value: bound } => unify_occurs(key: key, n: bound, subst: subst, ctx: ctx, fuel: fuel - 1)
@@ -14954,11 +15060,42 @@ fn unify_bind(
     unify_conflict(key: key, left: variable, right: bound, acc: acc)
   } else {
     match map_get(acc, key) {
+
       Present { value: existing } =>
-        unify_values(formal: existing, actual: bound, ctx: ctx, conversion: false, acc: acc, fuel: fuel - 1)
+        if unify_subst_entry_is_frame_variable(entry: existing, key: key, ctx: ctx) {
+          UnifyOk { subst: map_insert(map: acc, key: key, value: bound) }
+        } else {
+          unify_values(formal: existing, actual: bound, ctx: ctx, conversion: false, acc: acc, fuel: fuel - 1)
+        }
       Absent => UnifyOk { subst: map_insert(map: acc, key: key, value: bound) }
     }
   }
+}
+
+
+data unify_substitution_closed_law: String = "A frame's substitution is CLOSED before it is read: an entry naming a variable that the same frame has since bound is replaced by that variable's representative, so a published type never carries a variable this frame already solved. Chasing is bounded by fuel; a variable no entry of this frame bounds stays open, and an open variable may leave the call."
+data unify_frame_variable_bind_law: String = "The frame's own variable stands for one parameter of one use and nothing else. Binding that parameter gives THAT variable its representative under the parameter's name, so what substitute_generics reads by name is what the solver decided; an entry that is not the frame's own open variable is compared instead, never overwritten."
+
+fn unify_resolve_entry(value: v1.std.core.Node, subst: Map<String, v1.std.core.Node>, fuel: Int) -> v1.std.core.Node {
+  if fuel <= 0 { value }
+  else {
+    let id = unify_variable_node_id(n: value)
+    if id == "" { value }
+    else {
+      match map_get(subst, id) {
+        Present { value: next } => unify_resolve_entry(value: next, subst: subst, fuel: fuel - 1)
+        Absent => value
+      }
+    }
+  }
+}
+
+fn unify_close_substitution(subst: Map<String, v1.std.core.Node>) -> Map<String, v1.std.core.Node> {
+  fold(map_keys(subst), init: empty_map(), f: (acc, k) =>
+    match map_get(subst, k) {
+      Present { value: v } => map_insert(acc, k, unify_resolve_entry(value: v, subst: subst, fuel: 32))
+      Absent => acc
+    })
 }
 
 fn unify_arguments(
@@ -15179,16 +15316,16 @@ fn unify_lambda_solutions(
           Present { value: candidate } =>
             match unify_variable_key(n: candidate, established_formal: false, ctx: ctx) {
               UnifyVariable { key: found, variable: _, rigid: _ } =>
-                if found == name { st }
+                if found == name || found == unify_variable_identity(frame: ctx.frame, parameter: name) { st }
                 else {
                   unify_record_state(
-                    outcome: unify_bind(key: name, variable: type_variable_node(id: name), bound: candidate,
+                    outcome: unify_bind(key: name, variable: type_variable_node(id: unify_variable_identity(frame: ctx.frame, parameter: name)), bound: candidate,
                       ctx: ctx, acc: st.subst, fuel: 96),
                     state: st)
                 }
               UnifyNotVariable =>
                 unify_record_state(
-                  outcome: unify_bind(key: name, variable: type_variable_node(id: name), bound: candidate,
+                  outcome: unify_bind(key: name, variable: type_variable_node(id: unify_variable_identity(frame: ctx.frame, parameter: name)), bound: candidate,
                     ctx: ctx, acc: st.subst, fuel: 96),
                   state: st)
             }
