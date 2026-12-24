@@ -7830,7 +7830,7 @@ impl WitnessRuntimeCause {
     pub fn of_interp_error(err: &v1_interpreter::InterpError) -> Self {
         use v1_interpreter::InterpError as E;
         match err {
-            E::NoSuchFunction { .. } => WitnessRuntimeCause::NoSuchFunction,
+            E::NoSuchFunction { .. } | E::MissingInterpreterOperation { .. } => WitnessRuntimeCause::NoSuchFunction,
             E::NoSuchVariable { .. } => WitnessRuntimeCause::NoSuchVariable,
             E::NoSuchField { .. } => WitnessRuntimeCause::NoSuchField,
             E::TypeError { .. } => WitnessRuntimeCause::TypeError,

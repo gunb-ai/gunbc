@@ -2077,6 +2077,10 @@ pub enum InterpError {
     NoSuchFunction {
         name: String,
     },
+    MissingInterpreterOperation {
+        operation: String,
+        owner: String,
+    },
     NoSuchVariable {
         name: String,
     },
@@ -2401,6 +2405,10 @@ impl fmt::Display for InterpError {
             InterpError::CallContractMismatch { callee, detail } => {
                 write!(f, "call contract mismatch calling '{}': {}", callee, detail)
             }
+            InterpError::MissingInterpreterOperation { operation, owner } => write!(
+                f,
+                "{operation} is required, but its declaration in {owner} is not loaded. Add the source root containing {owner}."
+            ),
             InterpError::NoSuchVariable { name } => write!(f, "undefined variable: {}", name),
             InterpError::NoSuchField { type_name, field } => {
                 write!(f, "no field '{}' on type '{}'", field, type_name)
@@ -5182,6 +5190,106 @@ mod cross_claim_memo_tests {
     // Authorization header does. So the guard discriminates position, not the operation.
     #[test]
     fn the_token_in_its_header_is_sent_and_absent_from_the_request_line() {
+        use crate::cli_run::{
+            default_source_roots, load_entry_for_functions, EntrySession, ProgramEntry,
+        };
+        use crate::v1_compiler_compile::SourceFile;
+        const PRESENT: &str = "GUNBC_STUB_AUTH_PRESENT";
+        const MISSING: &str = "GUNBC_STUB_AUTH_MISSING";
+        const EMPTY: &str = "GUNBC_STUB_AUTH_EMPTY";
+        if std::env::var(PRESENT).as_deref() == Ok("FAKE-SECRET-MARKER") {
+            assert!(std::env::var_os(MISSING).is_none());
+            assert!(std::env::var(EMPTY).as_deref() == Ok(""));
+            let roots = default_source_roots();
+            for name in [MISSING, EMPTY, PRESENT] {
+                let stub = RestStub::bind();
+                let endpoint = stub.endpoint();
+                let source = Rc::new(SourceFile {
+                    path: "fixture/env_auth.dag".into(),
+                    content: format!(
+                        r#"module fixture.env_auth
+type RestResult<Body> = RestAnswered {{ answer: Body }} | RestRefused {{ refusal: String }}
+service Probe {{
+  config {{
+    endpoint: "{endpoint}"
+    auth: std.types.Bearer
+    auth_source: std.credentials.EnvVar {{ name: "{name}" }}
+  }}
+  operation Read {{
+    input {{}}
+    output {{ data: String from "data" }}
+    readonly
+    transport rest {{ method: GET, path: "/scope" }}
+    response {{ 200 => Json }}
+  }}
+}}
+fn witness() -> Bool {{
+  match Probe.Read() {{
+    RestAnswered {{ answer }} => true
+    RestRefused {{ refusal }} => false
+  }}
+}}
+"#
+                    ),
+                });
+                let (_, ctx, _) = load_entry_for_functions(
+                    &EntrySession::per_entry(&roots),
+                    ProgramEntry::Read {
+                        module: "fixture.env_auth",
+                        source: &source,
+                    },
+                    &["witness"],
+                    ExecutionMode::Wet,
+                    None,
+                    None,
+                )
+                .unwrap();
+                let invoke =
+                    || super::run_in_context_with_args(&ctx, "fixture.env_auth.witness", &[]);
+                if name == PRESENT {
+                    let server = RestStub {
+                        listener: stub.listener.try_clone().unwrap(),
+                    }
+                    .answer_once();
+                    let outcome = invoke();
+                    assert!(matches!(outcome, Ok(Value::Bool(true))), "{outcome:?}");
+                    let request = server.join().unwrap().expect("no loopback request");
+                    let headers = request
+                        .lines()
+                        .filter_map(|line| line.split_once(':'))
+                        .filter(|(key, _)| key.eq_ignore_ascii_case("Authorization"))
+                        .map(|(_, value)| value.trim())
+                        .collect::<Vec<_>>();
+                    assert!(headers == ["Bearer FAKE-SECRET-MARKER"]);
+                    assert_eq!(request.lines().next(), Some("GET /scope HTTP/1.1"));
+                } else {
+                    let error = invoke().unwrap_err();
+                    assert!(
+                        matches!(error, InterpError::AuthDeclaredButUnwired { ref reason, .. }
+                        if reason.contains("env var absent or empty")),
+                        "{error:?}"
+                    );
+                }
+                assert_eq!(stub.accepted(), 0);
+            }
+            return;
+        }
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--test-threads=1",
+            ])
+            .env(PRESENT, "FAKE-SECRET-MARKER")
+            .env_remove(MISSING)
+            .env(EMPTY, "")
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
         let stub = RestStub::bind();
         let endpoint = stub.endpoint();
         let server = stub.answer_once();
@@ -7594,8 +7702,9 @@ impl PreparedScopeIndexes {
         {
             Ok(())
         } else {
-            Err(InterpError::NoSuchFunction {
-                name: format!("{key} requires its declaration in {expected}"),
+            Err(InterpError::MissingInterpreterOperation {
+                operation: key.to_string(),
+                owner: expected.clone(),
             })
         }
     }
@@ -12098,9 +12207,10 @@ fn file_result_of_observation(
                 &[(Some("bytes".to_string()), bytes)],
             ) {
                 Ok(Value::Int(n)) => n,
-                Err(error @ InterpError::NoSuchFunction { .. }) => {
-                    return Err(FileProjectionFault::Unloaded(error))
-                }
+                Err(
+                    error @ (InterpError::NoSuchFunction { .. }
+                    | InterpError::MissingInterpreterOperation { .. }),
+                ) => return Err(FileProjectionFault::Unloaded(error)),
                 _ => return Err("the file observation's byte_count is not a byte size".into()),
             };
             Ok(FileResult {
@@ -12123,9 +12233,10 @@ fn file_result_of_observation(
                 &[(Some("kind".to_string()), kind)],
             ) {
                 Ok(Value::Str(ref s)) => s.to_string(),
-                Err(error @ InterpError::NoSuchFunction { .. }) => {
-                    return Err(FileProjectionFault::Unloaded(error))
-                }
+                Err(
+                    error @ (InterpError::NoSuchFunction { .. }
+                    | InterpError::MissingInterpreterOperation { .. }),
+                ) => return Err(FileProjectionFault::Unloaded(error)),
                 _ => return Err("the file observation's kind has no name".into()),
             };
             Ok(FileResult {
@@ -12269,6 +12380,7 @@ fn try_witness_evaluation_dispatch(
                 Ok(slot) => slot,
                 Err(
                     error @ (InterpError::HostEffectRefused { .. }
+                    | InterpError::MissingInterpreterOperation { .. }
                     | InterpError::NoSuchFunction { .. }),
                 ) => return Some(Err(error)),
                 Err(error) => {
@@ -12299,8 +12411,9 @@ fn try_witness_evaluation_dispatch(
             // A route gap or an unloaded declaration raised inside the subject is no observation
             // either, so it leaves the frame as the error and never as a `WitnessRefused` value.
             if let Err(
-                error
-                @ (InterpError::HostEffectRefused { .. } | InterpError::NoSuchFunction { .. }),
+                error @ (InterpError::HostEffectRefused { .. }
+                | InterpError::MissingInterpreterOperation { .. }
+                | InterpError::NoSuchFunction { .. }),
             ) = evaluated
             {
                 return Some(Err(error));
@@ -12438,21 +12551,28 @@ fn fresh_ctx() -> InterpContext {
 #[test]
 fn builtin_operations_name_the_missing_service_owner() {
     let ctx = fresh_ctx();
-    for (error, owner) in [
-        (fixture_now_secs(&ctx).unwrap_err(), "extdeps.clock"),
+    for (error, key, owner) in [
+        (
+            fixture_now_secs(&ctx).unwrap_err(),
+            "Clock.UnixSecs",
+            "extdeps.clock",
+        ),
         (
             resolve_env_var_token(&ctx, "probe").unwrap_err(),
+            "shell.Env.Get",
             "extdeps.shell",
         ),
         (
             eval_filesystem_read_builtin("probe".into(), &ctx).unwrap_err(),
+            "Filesystem.Read",
             "extdeps.filesystem.filesystem_io",
         ),
     ] {
         assert!(
-            matches!(error, InterpError::NoSuchFunction{ref name} if name.contains(owner)),
+            matches!(error, InterpError::MissingInterpreterOperation { .. }),
             "{error:?}"
         );
+        assert_eq!(error.to_string(), format!("{key} is required, but its declaration in {owner} is not loaded. Add the source root containing {owner}."));
     }
 }
 
@@ -18174,15 +18294,31 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> InterpResult<Op
         ctx,
         ExpectationDeclaration::Declared(ExpectedOutcome::ExpectSuccess),
     )?;
-    match response {
-        Value::Record { ref fields, .. } => Ok(ctx.field(fields, "value").and_then(|v| match v {
-            Value::Str(s) if !s.is_empty() => Some(s.to_string()),
-            _ => None,
-        })),
-        Value::Str(ref s) => Ok((!s.is_empty()).then(|| s.to_string())),
-        _ => Err(InterpError::TypeError {
-            msg: "shell.Env.Get returned an invalid response".into(),
-        }),
+    let invalid = || InterpError::TypeError {
+        msg: "shell.Env.Get must return a value field of type String?".into(),
+    };
+    let Value::Record { fields, .. } = &response else {
+        return Err(invalid());
+    };
+    let value = ctx.field(fields, "value").ok_or_else(invalid)?;
+    let Value::Variant {
+        variant_name,
+        fields,
+        ..
+    } = value
+    else {
+        return Err(invalid());
+    };
+    if !is_optional_variant(value, ctx)
+        || !((*variant_name == ctx.sym("Present") && fields.len() == 1)
+            || (*variant_name == ctx.sym("Absent") && fields.is_empty()))
+    {
+        return Err(invalid());
+    }
+    match optional_present_payload(value, ctx).map_err(|_| invalid())? {
+        Some(Value::Str(ref s)) => Ok((!s.is_empty()).then(|| s.to_string())),
+        None => Ok(None),
+        Some(_) => Err(invalid()),
     }
 }
 
