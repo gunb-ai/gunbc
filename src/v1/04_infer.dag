@@ -4395,7 +4395,10 @@ fn product_versus_coproduct_head_mismatch(declared: v1.std.core.Node, produced: 
         } else if settled_head_is_std_algebra_empty(n: produced, env: scope.type_env) {
           product_versus_coproduct_name_path(declared: declared, produced: produced, scope: scope)
         } else {
-          settled_crossing_rejects(expected: expected, actual: actual, declared: declared, produced: produced, scope: scope)
+          match settled_crossing_rejects(expected: expected, actual: actual) {
+            Present { value: answer } => answer
+            Absent => product_versus_coproduct_name_path(declared: declared, produced: produced, scope: scope)
+          }
         }
       Absent => product_versus_coproduct_name_path(declared: declared, produced: produced, scope: scope)
     }
@@ -4437,7 +4440,10 @@ fn coproduct_declared_head_rejects_foreign_coproduct(
           } else if settled_head_is_std_algebra_empty(n: produced, env: scope.type_env) {
             coproduct_head_names_disagree(declared: declared, produced: produced, scope: scope)
           } else {
-            settled_crossing_rejects(expected: expected, actual: actual, declared: declared, produced: produced, scope: scope)
+            match settled_crossing_rejects(expected: expected, actual: actual) {
+              Present { value: answer } => answer
+              Absent => coproduct_head_names_disagree(declared: declared, produced: produced, scope: scope)
+            }
           }
         Absent => coproduct_head_names_disagree(declared: declared, produced: produced, scope: scope)
       }
@@ -4501,14 +4507,16 @@ fn settled_readings_for_comparison(declared: v1.std.core.Node, produced: v1.std.
   }
 }
 
-fn settled_crossing_rejects(expected: SettledDeclarationReading, actual: SettledDeclarationReading,
-    declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool {
-  let crossing = (v1.compiler.infer_types.is_product_type(n: expected.declaration) && v1.compiler.infer_types.is_coproduct_type(n: actual.declaration))
-    || (v1.compiler.infer_types.is_coproduct_type(n: expected.declaration) && v1.compiler.infer_types.is_product_type(n: actual.declaration))
-  if !crossing {
-    false
+fn settled_crossing_rejects(expected: SettledDeclarationReading, actual: SettledDeclarationReading) -> Bool? {
+  let declared_shape = v1.compiler.infer_types.is_product_type(n: expected.declaration) || v1.compiler.infer_types.is_coproduct_type(n: expected.declaration)
+  let produced_shape = v1.compiler.infer_types.is_product_type(n: actual.declaration) || v1.compiler.infer_types.is_coproduct_type(n: actual.declaration)
+  if !declared_shape || !produced_shape {
+    none
+  } else if (v1.compiler.infer_types.is_product_type(n: expected.declaration) && v1.compiler.infer_types.is_coproduct_type(n: actual.declaration))
+    || (v1.compiler.infer_types.is_coproduct_type(n: expected.declaration) && v1.compiler.infer_types.is_product_type(n: actual.declaration)) {
+    Present { value: true }
   } else {
-    true
+    Present { value: false }
   }
 }
 
@@ -4521,9 +4529,6 @@ fn settled_head_is_std_algebra_empty(n: v1.std.core.Node, env: v1.compiler.infer
 }
 
 fn settled_product_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
-  // A primitive node carries its declaration in `declaration` while `type_name` holds the
-  // owner module: read it here so the caller's name fallback cannot agree two different
-  // declarations by their last segment.
   match settled_declaration_reading(n: n, env: env) {
     Present { value: reading } =>
       if v1.compiler.infer_types.is_product_type(n: reading.declaration) { Present { value: reading.head } } else { none }

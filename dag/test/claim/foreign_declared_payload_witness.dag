@@ -210,3 +210,253 @@ test fn opaque_carrier_refuses_the_underlying_value() -> gunbc.instruments.multi
     expected_class: "TypeMismatch" as std.types.NonEmptyStr
   )
 }
+
+.test fn racc_record_literal_same_module_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/base.dag",
+          content: "module owner.base\ntype BoxA { a: std.integer.Int }\ntype BoxB { b: std.integer.String }\ntype Rec { p: owner.base.BoxA }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.base.BoxB) -> owner.base.Rec { owner.base.Rec { p: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+.test fn optional_return_http_status_shape_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/status.dag",
+          content: "module owner.status\ntype HttpStatus { code: std.integer.Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn http_status_of(n: std.integer.Int) -> owner.status.HttpStatus? {\n  if n < 100 { std.optional.optional_absent() } else { std.optional.optional_present(value: owner.status.HttpStatus { code: n }) }\n}\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+.test fn optional_field_same_declaration_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Row { n: std.integer.Int }\ntype OptRow { r: owner.one.Row? }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(v: owner.one.Row?) -> owner.one.OptRow { owner.one.OptRow { r: v } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+.test fn optional_field_other_declaration_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\ntype BoxB { b: std.integer.String }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/box.dag",
+          content: "module owner.box\ntype Box { b: owner.one.BoxA }\ntype Holder { h: owner.box.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(v: owner.one.BoxB?) -> owner.box.Holder { owner.box.Holder { h: owner.box.Box { b: v } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+.test fn type_parameter_at_foreign_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/box.dag",
+          content: "module owner.box\ntype Box { b: owner.one.BoxA }\ntype Holder { h: owner.box.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe<T>(t: T) -> owner.box.Holder { owner.box.Holder { h: owner.box.Box { b: t } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+.test fn type_parameter_at_sum_variant_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\ntype S = SPos(owner.one.BoxA) | SOther(std.integer.Int)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe<T>(t: T) -> owner.one.S? { owner.one.SPos(t) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+.test fn container_element_callback_shape_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/decl.dag",
+          content: "module owner.decl\ntype Decl { name: std.types.String }\ntype Index { by_name: std.types.Map<std.types.String, std.types.List<owner.decl.Decl>> }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn exposed(decl: owner.decl.Decl) -> std.types.Bool { decl.name == \"a\" }\nfn probe(index: owner.decl.Index, authored: std.types.String) -> std.types.List<std.types.Bool> {\n  match map_get(index.by_name, authored) {\n    Absent => []\n    Present { value: same_spelling } =>\n      reverse(same_spelling)\n        |> filter(declaration => exposed(declaration: declaration))\n  }\n}\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+.test fn own_product_named_empty_at_foreign_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Empty { e: std.integer.Int }\ntype Box { b: owner.one.BoxA }\ntype Holder { h: owner.two.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(e: owner.two.Empty) -> owner.two.Holder { owner.two.Holder { h: owner.two.Box { b: e } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+.test fn own_sum_variant_named_empty_at_foreign_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Empty = EmptyNil(std.integer.Int) | EmptyMore(std.types.String)\ntype Box { b: owner.one.BoxA }\ntype Holder { h: owner.two.Box }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(e: owner.two.Empty) -> owner.two.Holder { owner.two.Holder { h: owner.two.Box { b: e } } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+.test fn generic_binding_right_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn id_fn<T>(x: T) -> T { x }\nfn probe(i: std.integer.Int) -> std.integer.Int { id_fn(x: i) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+.test fn generic_binding_wrong_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn id_fn<T>(x: T) -> T { x }\ntype P { p: std.integer.Int }\nfn probe(s: std.types.String) -> P { P { p: id_fn(x: s) } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+.test fn qualified_positional_variant_payload_wrong_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\ntype BoxB { b: std.integer.String }\ntype G<T> = GPos(owner.one.BoxA) | GOther(T)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.BoxB) -> owner.one.G<std.integer.Int>? { owner.one.GPos(b) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+.test fn qualified_positional_variant_payload_right_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\ntype G<T> = GPos(owner.one.BoxA) | GOther(T)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(a: owner.one.BoxA) -> owner.one.G<std.integer.Int>? { owner.one.GPos(a) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
