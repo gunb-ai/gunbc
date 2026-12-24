@@ -54,7 +54,7 @@ static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::
 
 /// The read-set facts an acquisition recorded, and for each directory and file what it held when the
 /// acquisition first read it, so a publication can refuse a fact that moved after it was read.
-#[derive(Default, Clone, Debug, PartialEq, Eq)]
+#[derive(Default, Clone, Debug)]
 pub(crate) struct AcquiredReads {
     pub facts: BTreeSet<(String, String)>,
     pub observed: std::collections::BTreeMap<(String, String), String>,
@@ -421,14 +421,11 @@ fn read_set_record_chain_from(
         return;
     }
     if kind == "contain" {
-        // The walk resolved the directory the candidate sits in. The candidate is accounted for at
-        // that place, as a probe: its existence is a fact the store must see, and its bytes are not,
-        // because the containment decision never read them.
-        let referent = match Path::new(path).file_name() {
-            Some(name) => super::module_index_path_key(&current.join(name)),
-            None => super::module_index_path_key(&current),
-        };
-        read_set_record_to(out, "probe", &referent, None, None);
+        // The containment decision reads the canonical PARENT directory and nothing else: that is the
+        // contain fact, and the links on the way are recorded as link facts. Neither the candidate's
+        // existence nor its bytes can change that answer, so no fact is recorded for the candidate --
+        // whoever reads the file records it with its bytes
+        // (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
         return;
     }
     // The chain ends here, and this is where the one acquisition of these bytes is noted. A file
@@ -5519,14 +5516,26 @@ mod tests {
              against a root, so it carries no containment line of its own; the frame holds {:?}",
             reads.facts
         );
+        let followed_link = ws
+            .join("dag")
+            .join("pkg")
+            .strip_prefix(repo_root())
+            .expect("the directory the walk followed is inside the workspace")
+            .to_string_lossy()
+            .into_owned();
+        assert!(
+            reads.facts.contains(&("file".to_string(), followed_link.clone())),
+            "the directory link the containment walk followed is itself a fact the frame holds; the \
+             frame holds {:?}",
+            reads.facts
+        );
         assert!(
             reads
-                .facts
-                .iter()
-                .any(|(kind, path)| path == &referent && kind != "contain"),
-            "the referent is still accounted for, by the link and content facts beside the spelling \
-             that was judged; the frame holds {:?}",
-            reads.facts
+                .observed("file", &followed_link)
+                .is_some_and(|held| held.starts_with("link:")),
+            "the followed directory link is accounted for by its link text, and no byte of the \
+             referent was read; the observations hold {:?}",
+            reads.observed
         );
         let rel = asked.as_str();
         let before = reads

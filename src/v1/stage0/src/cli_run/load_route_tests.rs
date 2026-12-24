@@ -234,7 +234,8 @@ fn an_entry_loaded_after_another_in_one_session_records_what_it_reads_alone() {
             .contains(&("file".to_string(), package.rel("shared.dag"))),
         "{read_alone:?}"
     );
-    assert_eq!(read_alone, read_second);
+    assert_eq!(read_alone.facts, read_second.facts);
+    assert_eq!(read_alone.observed, read_second.observed);
 }
 
 #[test]
