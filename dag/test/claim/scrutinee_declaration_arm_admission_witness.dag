@@ -18,6 +18,10 @@ data sdaw_entry_nested_binder_ok: String = "module sdaw_entry\n\nfn nest(t: sdaw
 
 data sdaw_entry_nested_qualified: String = "module sdaw_entry\n\nfn nest(t: sdaw_owner.T) -> Int {\n  match t {\n    sdaw_owner.Wrap { inner: sdaw_owner.U.Leaf { code } } => code\n    sdaw_owner.Leaf { code } => 0\n  }\n}\n"
 
+data sdaw_owner_nested_own_match: String = "module sdaw_owner\n\ntype U = Leaf { code: Int } | Other\n\ntype T = Leaf { code: Int } | Wrap { inner: U }\n\nfn own(t: T) -> Int {\n  match t {\n    Wrap { inner: Other } => 1\n    Wrap { inner: Leaf { code } } => code\n    Leaf { code } => 0\n  }\n}\n"
+
+data sdaw_entry_f_trivial: String = "module sdaw_entry\n\nfn zero() -> Int {\n  0\n}\n"
+
 fn sdaw_artifact(sym: v2.std.node.Symbol, file_path: String) -> v2.std.artifact.Artifact {
   v2.std.artifact.Artifact {
     kind: v2.std.artifact.SourceFile,
@@ -175,7 +179,7 @@ test fn sdaw_red_nested_bare_name_bare_outer_refuses_undecided_program() -> std.
 test fn sdaw_red_nested_field_binder_variant_refuses_widening_program() -> std.process.ProcessExit {
   sdaw_expect_refused(
     reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_source, entry: sdaw_entry_nested_binder_widening),
-    reason_prefix: "infer_match_catch_all_binder_widens_over_a_nullary_variant"
+    reason_prefix: "infer_reason_field_binder_names_a_variant"
   )
 }
 
@@ -185,6 +189,10 @@ test fn sdaw_control_nested_field_binder_not_a_variant_admits_program() -> std.p
 
 test fn sdaw_control_nested_qualified_variant_admits_program() -> std.process.ProcessExit {
   sdaw_exit(reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_source, entry: sdaw_entry_nested_qualified))
+}
+
+test fn sdaw_control_owner_own_match_admits_program() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading_with_owner(owner: sdaw_owner_nested_own_match, entry: sdaw_entry_f_trivial))
 }
 
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {
