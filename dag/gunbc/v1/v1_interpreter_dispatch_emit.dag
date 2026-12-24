@@ -459,11 +459,21 @@ fn render_literal_dispatch_fn(name: String, literal: extdeps.languages.rust.emit
 fn render_literal_dispatch_fns(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> String {
   std.algebra.fold_list(rows, empty: "", cons: fn(acc, row) {
     let block = match row.literal_primitive {
-      std.optional.Present { value: primitive } => match extdeps.languages.rust.emit.native_emitter_literal_for_arm(arm_identity: row.arm.identity, primitive: primitive) {
-        std.optional.Present { value: literal } => render_literal_dispatch_fn(
-          name: literal_dispatch_fn_name(primitive: primitive),
-          literal: literal)
-        std.optional.Absent => ""
+      std.optional.Present { value: primitive } => match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+        all_rows: extdeps.languages.rust.emit.native_emitter_literals,
+        primitive: primitive
+      ) {
+        extdeps.languages.rust.emit.RowSelected { literal: literal } =>
+          if literal.arm_identity == row.arm.identity {
+            render_literal_dispatch_fn(
+              name: literal_dispatch_fn_name(primitive: primitive),
+              literal: literal)
+          } else {
+            ""
+          }
+        extdeps.languages.rust.emit.RowAbsent { primitive: _ } => ""
+        extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => ""
+        extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => ""
       }
       std.optional.Absent => ""
     }
@@ -485,10 +495,16 @@ fn bridge_family_module_of(row: gunbc.v1.v1_interpreter_primitive_surface.Interp
 
 fn any_literal_backed_arm_without_its_own_literal(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
   rows |> any(row => match row.literal_primitive {
-    std.optional.Present { value: primitive } => match extdeps.languages.rust.emit.native_emitter_literal_for_arm(arm_identity: row.arm.identity, primitive: primitive) {
-      std.optional.Present { value: _ } => false
-      std.optional.Absent => true
-    }
+    std.optional.Present { value: primitive } =>
+      match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+        all_rows: extdeps.languages.rust.emit.native_emitter_literals,
+        primitive: primitive
+      ) {
+        extdeps.languages.rust.emit.RowSelected { literal: authored_row } => !(authored_row.arm_identity == row.arm.identity)
+        extdeps.languages.rust.emit.RowAbsent { primitive: _ } => true
+        extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => true
+        extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => true
+      }
     std.optional.Absent => false
   })
 }

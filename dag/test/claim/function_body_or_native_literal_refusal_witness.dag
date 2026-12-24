@@ -32,36 +32,25 @@ test fn the_refusal_is_located_at_the_declaration_that_carries_both() -> std.typ
 test fn the_refusal_message_names_the_declaration_the_literal_and_the_body_kind() -> std.types.Bool {
   match extdeps.languages.rust.emit.native_emitter_definition_decision(declaration: refusal_probe_declaration, kind: extdeps.languages.rust.emit.CarriesProgram) {
     extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: refused, primitive: refused_primitive, kind: refused_kind } =>
+      let message = extdeps.languages.rust.emit.native_emitter_definition_refusal_message(
+        declaration: refused,
+        primitive: refused_primitive,
+        kind: refused_kind
+      )
       std.algebra.string_contains(
-        s: extdeps.languages.rust.emit.native_emitter_definition_refusal_message(
-          declaration: refused,
-          primitive: refused_primitive,
-          kind: refused_kind
-        ),
-        pattern: "std.algebra"
+        s: message,
+        pattern: "literal-backed host seam 'std.algebra.trim'"
       )
         && std.algebra.string_contains(
-          s: extdeps.languages.rust.emit.native_emitter_definition_refusal_message(
-            declaration: refused,
-            primitive: refused_primitive,
-            kind: refused_kind
-          ),
-          pattern: "trim"
+          s: message,
+          pattern: "the emitter literal for primitive 'trim'"
         )
         && std.algebra.string_contains(
-          s: extdeps.languages.rust.emit.native_emitter_definition_refusal_message(
-            declaration: refused,
-            primitive: refused_primitive,
-            kind: refused_kind
-          ),
-          pattern: "carries_program"
+          s: message,
+          pattern: "classifies as 'carries_program'"
         )
         && std.algebra.string_contains(
-          s: extdeps.languages.rust.emit.native_emitter_definition_refusal_message(
-            declaration: refused,
-            primitive: refused_primitive,
-            kind: refused_kind
-          ),
+          s: message,
           pattern: "This is a refusal, not a realization."
         )
     extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
@@ -96,13 +85,16 @@ test fn a_one_emitter_literal_declaration_is_accepted_at_the_boundary() -> std.t
         std.host_seam_realization.host_seam_primitive_eq(
           left: literal.primitive,
           right: std.primitive_projection.primitive_identity_slug(name: "trim")))) == 1
-        && match extdeps.languages.rust.emit.native_emitter_literal_for_arm(
-          arm_identity: "free_call.trim" as std.types.NonEmptyStr,
+        && match extdeps.languages.rust.emit.native_emitter_literal_row_selection(
+          all_rows: extdeps.languages.rust.emit.native_emitter_literals,
           primitive: std.primitive_projection.primitive_identity_slug(name: "trim")) {
-          std.optional.Present { value: row } =>
-            definition == extdeps.languages.rust.emit.render_native_emitter_definition(
-              name: "trim", literal: row)
-          std.optional.Absent => false
+          extdeps.languages.rust.emit.RowSelected { literal: row } =>
+            row.arm_identity == ("free_call.trim" as std.types.NonEmptyStr)
+              && definition == extdeps.languages.rust.emit.render_native_emitter_definition(
+                name: "trim", literal: row)
+          extdeps.languages.rust.emit.RowAbsent { primitive: _ } => false
+          extdeps.languages.rust.emit.RowDuplicated { primitive: _, row_count: _ } => false
+          extdeps.languages.rust.emit.RowArmClaimedByTwoRows { arm_identity: _, claim_count: _ } => false
         }
     extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
     extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false

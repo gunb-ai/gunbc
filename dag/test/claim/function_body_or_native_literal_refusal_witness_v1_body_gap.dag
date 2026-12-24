@@ -36,6 +36,36 @@ data trim_bottom_seam_match_with_arms_source: String = fixture_lines(lines: [
   "}"
 ])
 
+data string_contains_reversed_label_self_call_source: String = fixture_lines(lines: [
+  "fn string_contains(s: String, pattern: String) -> Bool {",
+  "  string_contains(pattern: pattern, s: s)",
+  "}"
+])
+
+data string_contains_positional_self_call_source: String = fixture_lines(lines: [
+  "fn string_contains(s: String, pattern: String) -> Bool {",
+  "  string_contains(s, pattern)",
+  "}"
+])
+
+data string_contains_unknown_label_argument_source: String = fixture_lines(lines: [
+  "fn string_contains(s: String, pattern: String) -> Bool {",
+  "  string_contains(s: s, not_a_formal: s)",
+  "}"
+])
+
+data string_contains_same_module_call_source: String = fixture_lines(lines: [
+  "fn string_contains(s: String, pattern: String) -> Bool {",
+  "  fold_list(items: s, seed: pattern)",
+  "}"
+])
+
+data trim_bottom_seam_call_with_argument_source: String = fixture_lines(lines: [
+  "fn trim(s: String) -> String {",
+  "  match (pure_dag_seam_unreachable(s)) {}",
+  "}"
+])
+
 data string_contains_forwarded_self_call_source: String = fixture_lines(lines: [
   "fn string_contains(s: String, pattern: String) -> Bool {",
   "  string_contains(s: s, pattern: pattern)",
@@ -165,6 +195,26 @@ test fn every_classified_fixture_declares_the_function_it_is_classified_for() ->
       name: "trim",
       source: trim_bottom_seam_match_with_arms_source
     )
+    && fixture_declares_the_function(
+      name: "string_contains",
+      source: string_contains_reversed_label_self_call_source
+    )
+    && fixture_declares_the_function(
+      name: "string_contains",
+      source: string_contains_positional_self_call_source
+    )
+    && fixture_declares_the_function(
+      name: "string_contains",
+      source: string_contains_unknown_label_argument_source
+    )
+    && fixture_declares_the_function(
+      name: "string_contains",
+      source: string_contains_same_module_call_source
+    )
+    && fixture_declares_the_function(
+      name: "trim",
+      source: trim_bottom_seam_call_with_argument_source
+    )
 }
 
 test fn an_authored_body_that_calls_another_function_refuses_at_its_declaration() -> std.types.Bool {
@@ -276,7 +326,8 @@ fn node_with_children(node: v1.std.core.Node, children: List<v1.std.core.Node>) 
 
 fn resolved_call_data(owner: String, decl_name: String) -> v1.std.core.ExprData {
   v1.std.core.ExprCall {
-    call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl_name } } },
+    call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: v1.compiler.lookup.resolved_declaration_call_target(
+      declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl_name }) } },
     descent_evidence: []
   }
 }
@@ -601,6 +652,148 @@ test fn a_match_with_arms_over_the_bottom_seam_call_refuses() -> std.types.Bool 
     )
   )
   fixture_declares_the_function(name: "trim", source: trim_bottom_seam_match_with_arms_source)
+    && std.algebra.string_contains(
+      s: extdeps.languages.rust.emit.native_emitter_route_refusal(output: output),
+      pattern: "This is a refusal, not a realization.")
+    && extdeps.languages.rust.emit.native_emitter_route_literal_text(output: output) == ""
+}
+
+
+test fn a_resolved_self_call_with_reversed_labels_renders_the_literal() -> std.types.Bool {
+  let item = fixture_item(source: string_contains_reversed_label_self_call_source)
+  let body = body_with_resolved_call(
+    body: fixture_body(source: string_contains_reversed_label_self_call_source),
+    owner: resolved_call_owner_algebra,
+    decl_name: "string_contains",
+    first_argument_data: Present { value: parameter_binding_data() },
+    second_argument_data: Present { value: parameter_binding_data() }
+  )
+  let output = route_for_kind(
+    declaration: string_contains_probe_declaration,
+    kind: kind_for_body(
+      declaration: string_contains_probe_declaration,
+      params: item.params,
+      body: body,
+      source: string_contains_reversed_label_self_call_source
+    )
+  )
+  fixture_declares_the_function(name: "string_contains", source: string_contains_reversed_label_self_call_source)
+    && extdeps.languages.rust.emit.native_emitter_route_refusal(output: output) == ""
+    && match route_rendered_literal(output: output) {
+      Present { value: rendered } =>
+        match extdeps.languages.rust.emit.native_emitter_definition_decision(
+          declaration: string_contains_probe_declaration,
+          kind: extdeps.languages.rust.emit.BareSelfCall) {
+          extdeps.languages.rust.emit.DefinitionRendered { definition } => rendered == definition
+          extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+          extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+          extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+        }
+      Absent => false
+    }
+}
+
+test fn a_resolved_positional_self_call_renders_the_literal() -> std.types.Bool {
+  let item = fixture_item(source: string_contains_positional_self_call_source)
+  let body = body_with_resolved_call(
+    body: fixture_body(source: string_contains_positional_self_call_source),
+    owner: resolved_call_owner_algebra,
+    decl_name: "string_contains",
+    first_argument_data: Present { value: parameter_binding_data() },
+    second_argument_data: Present { value: parameter_binding_data() }
+  )
+  let output = route_for_kind(
+    declaration: string_contains_probe_declaration,
+    kind: kind_for_body(
+      declaration: string_contains_probe_declaration,
+      params: item.params,
+      body: body,
+      source: string_contains_positional_self_call_source
+    )
+  )
+  fixture_declares_the_function(name: "string_contains", source: string_contains_positional_self_call_source)
+    && extdeps.languages.rust.emit.native_emitter_route_refusal(output: output) == ""
+    && match route_rendered_literal(output: output) {
+      Present { value: rendered } =>
+        match extdeps.languages.rust.emit.native_emitter_definition_decision(
+          declaration: string_contains_probe_declaration,
+          kind: extdeps.languages.rust.emit.BareSelfCall) {
+          extdeps.languages.rust.emit.DefinitionRendered { definition } => rendered == definition
+          extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+          extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+          extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+        }
+      Absent => false
+    }
+}
+
+test fn an_argument_labelled_with_a_name_that_selects_no_formal_refuses() -> std.types.Bool {
+  let item = fixture_item(source: string_contains_unknown_label_argument_source)
+  let body = body_with_resolved_call(
+    body: fixture_body(source: string_contains_unknown_label_argument_source),
+    owner: resolved_call_owner_algebra,
+    decl_name: "string_contains",
+    first_argument_data: Present { value: parameter_binding_data() },
+    second_argument_data: Present { value: parameter_binding_data() }
+  )
+  let output = route_for_kind(
+    declaration: string_contains_probe_declaration,
+    kind: kind_for_body(
+      declaration: string_contains_probe_declaration,
+      params: item.params,
+      body: body,
+      source: string_contains_unknown_label_argument_source
+    )
+  )
+  fixture_declares_the_function(name: "string_contains", source: string_contains_unknown_label_argument_source)
+    && std.algebra.string_contains(
+      s: extdeps.languages.rust.emit.native_emitter_route_refusal(output: output),
+      pattern: "This is a refusal, not a realization.")
+    && extdeps.languages.rust.emit.native_emitter_route_literal_text(output: output) == ""
+}
+
+test fn a_call_to_another_declaration_of_the_same_module_refuses() -> std.types.Bool {
+  let item = fixture_item(source: string_contains_same_module_call_source)
+  let body = body_with_resolved_call(
+    body: fixture_body(source: string_contains_same_module_call_source),
+    owner: resolved_call_owner_algebra,
+    decl_name: "fold_list",
+    first_argument_data: Present { value: parameter_binding_data() },
+    second_argument_data: Present { value: parameter_binding_data() }
+  )
+  let output = route_for_kind(
+    declaration: string_contains_probe_declaration,
+    kind: kind_for_body(
+      declaration: string_contains_probe_declaration,
+      params: item.params,
+      body: body,
+      source: string_contains_same_module_call_source
+    )
+  )
+  fixture_declares_the_function(name: "string_contains", source: string_contains_same_module_call_source)
+    && std.algebra.string_contains(
+      s: extdeps.languages.rust.emit.native_emitter_route_refusal(output: output),
+      pattern: "This is a refusal, not a realization.")
+    && extdeps.languages.rust.emit.native_emitter_route_literal_text(output: output) == ""
+}
+
+test fn a_bottom_seam_call_with_an_argument_refuses() -> std.types.Bool {
+  let item = fixture_item(source: trim_bottom_seam_call_with_argument_source)
+  let body = match_with_resolved_scrutinee(
+    body: fixture_body(source: trim_bottom_seam_call_with_argument_source),
+    owner: resolved_bottom_seam_owner,
+    decl_name: "pure_dag_seam_unreachable"
+  )
+  let output = route_for_kind(
+    declaration: refusal_probe_declaration,
+    kind: kind_for_body(
+      declaration: refusal_probe_declaration,
+      params: item.params,
+      body: body,
+      source: trim_bottom_seam_call_with_argument_source
+    )
+  )
+  fixture_declares_the_function(name: "trim", source: trim_bottom_seam_call_with_argument_source)
     && std.algebra.string_contains(
       s: extdeps.languages.rust.emit.native_emitter_route_refusal(output: output),
       pattern: "This is a refusal, not a realization.")

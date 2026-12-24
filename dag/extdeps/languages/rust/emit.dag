@@ -472,28 +472,6 @@ fn native_emitter_definition_body_allowed(kind: NativeEmitterBodyKind) -> Bool {
   }
 }
 
-fn native_emitter_literal_rows_matching_arm_and_primitive(
-  all_rows: List<NativeEmitterLiteral>,
-  arm_identity: std.types.NonEmptyStr,
-  primitive: std.primitive_projection.PrimitiveIdentity
-) -> List<NativeEmitterLiteral> {
-  all_rows |> filter(literal => literal.arm_identity == arm_identity
-    && std.host_seam_realization.host_seam_primitive_eq(left: literal.primitive, right: primitive))
-}
-
-fn native_emitter_literal_for_arm(arm_identity: std.types.NonEmptyStr, primitive: std.primitive_projection.PrimitiveIdentity) -> NativeEmitterLiteral? {
-  let matching_rows = native_emitter_literal_rows_matching_arm_and_primitive(
-    all_rows: native_emitter_literals,
-    arm_identity: arm_identity,
-    primitive: primitive
-  )
-  if (matching_rows |> count) == 1 {
-    matching_rows |> first
-  } else {
-    none
-  }
-}
-
 fn native_emitter_literal_rows_for_primitive_in(
   all_rows: List<NativeEmitterLiteral>,
   primitive: std.primitive_projection.PrimitiveIdentity
@@ -507,6 +485,45 @@ fn native_emitter_literal_rows_claiming_arm_in(
   arm_identity: std.types.NonEmptyStr
 ) -> List<NativeEmitterLiteral> {
   all_rows |> filter(literal => literal.arm_identity == arm_identity)
+}
+
+type NativeEmitterLiteralRowSelection
+  = RowSelected { literal: NativeEmitterLiteral }
+  | RowAbsent { primitive: std.primitive_projection.PrimitiveIdentity }
+  | RowDuplicated { primitive: std.primitive_projection.PrimitiveIdentity, row_count: Int }
+  | RowArmClaimedByTwoRows { arm_identity: std.types.NonEmptyStr, claim_count: Int }
+
+fn native_emitter_literal_row_selection(
+  all_rows: List<NativeEmitterLiteral>,
+  primitive: std.primitive_projection.PrimitiveIdentity
+) -> NativeEmitterLiteralRowSelection {
+  let named_rows = native_emitter_literal_rows_for_primitive_in(all_rows: all_rows, primitive: primitive)
+  if (named_rows |> count) == 0 {
+    RowAbsent { primitive: primitive }
+  } else if (named_rows |> count) > 1 {
+    RowDuplicated { primitive: primitive, row_count: named_rows |> count }
+  } else {
+    match named_rows |> first {
+      std.optional.Absent => RowAbsent { primitive: primitive }
+      std.optional.Present { value: authored_row } =>
+        if (native_emitter_literal_rows_claiming_arm_in(
+          all_rows: all_rows,
+          arm_identity: authored_row.arm_identity
+        )
+          |> count) > 1 {
+          RowArmClaimedByTwoRows {
+            arm_identity: authored_row.arm_identity,
+            claim_count: native_emitter_literal_rows_claiming_arm_in(
+              all_rows: all_rows,
+              arm_identity: authored_row.arm_identity
+            )
+              |> count
+          }
+        } else {
+          RowSelected { literal: authored_row }
+        }
+    }
+  }
 }
 
 
@@ -593,38 +610,23 @@ fn native_emitter_literal_boundary_with_rows(
   primitive: std.primitive_projection.PrimitiveIdentity,
   literal_rows: List<NativeEmitterLiteral>
 ) -> NativeEmitterLiteralBoundary {
-  let named_rows = native_emitter_literal_rows_for_primitive_in(all_rows: literal_rows, primitive: primitive)
-  if (named_rows |> count) == 0 {
-    LiteralRowsForeign { declaration: declaration, primitive: primitive }
-  } else if (named_rows |> count) > 1 {
-    LiteralRowsDuplicated {
-      declaration: declaration,
-      primitive: primitive,
-      row_count: named_rows |> count
-    }
-  } else {
-    match named_rows |> first {
-      std.optional.Absent => LiteralRowsForeign { declaration: declaration, primitive: primitive }
-      std.optional.Present { value: authored_row } =>
-        if (native_emitter_literal_rows_claiming_arm_in(
-          all_rows: literal_rows,
-          arm_identity: authored_row.arm_identity
-        )
-          |> count) > 1 {
-          LiteralArmClaimedByTwoRows {
-            declaration: declaration,
-            primitive: primitive,
-            arm_identity: authored_row.arm_identity,
-            claim_count: native_emitter_literal_rows_claiming_arm_in(
-              all_rows: literal_rows,
-              arm_identity: authored_row.arm_identity
-            )
-              |> count
-          }
-        } else {
-          LiteralRowsSelected { literal: authored_row }
-        }
-    }
+  match native_emitter_literal_row_selection(all_rows: literal_rows, primitive: primitive) {
+    RowSelected { literal: authored_row } => LiteralRowsSelected { literal: authored_row }
+    RowAbsent { primitive: absent_primitive } =>
+      LiteralRowsForeign { declaration: declaration, primitive: absent_primitive }
+    RowDuplicated { primitive: duplicated_primitive, row_count: duplicated_row_count } =>
+      LiteralRowsDuplicated {
+        declaration: declaration,
+        primitive: duplicated_primitive,
+        row_count: duplicated_row_count
+      }
+    RowArmClaimedByTwoRows { arm_identity: claimed_arm, claim_count: claims } =>
+      LiteralArmClaimedByTwoRows {
+        declaration: declaration,
+        primitive: primitive,
+        arm_identity: claimed_arm,
+        claim_count: claims
+      }
   }
 }
 
