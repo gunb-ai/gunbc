@@ -55,21 +55,41 @@ fn use_site_names_generic_declaration(scrut_node: v1.std.core.Node, env: v1.comp
 }
 
 fn node_bears_a_shape(n: v1.std.core.Node) -> Bool {
-  n.connective == v1.std.core.Disj || n.connective == v1.std.core.Conj || (n.children |> count) > 0
+  n.connective == v1.std.core.Disj || n.connective == v1.std.core.Conj
 }
 
-fn declared_other_type(decl: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  if decl.connective != v1.std.core.NoConnective || (decl.children |> count) > 0 {
-    false
+fn alias_target_application(decl: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, fuel: Int) -> SettledArmApplication {
+  let decl_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: decl)
+  if fuel <= 0 {
+    SettledArmUndecided { type_name: decl_name }
   } else {
     let revealed = expand_scrut_from_decl(
       decl: decl,
       scrut_node: v1.compiler.infer_env.node_with_children(n: decl, children: []),
-      name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: decl),
+      name: decl_name,
       env: env
     )
-    node_bears_a_shape(n: revealed)
-      && v1.std.core.authored_name_at(source_indices: env.source_indices, node: revealed) != v1.std.core.authored_name_at(source_indices: env.source_indices, node: decl)
+    let kept = if decl.return_cardinality == v1.std.core.CardOptional { v1.std.core.with_optional_cardinality(n: revealed) } else { revealed }
+    if node_bears_a_shape(n: kept) {
+      SettledArmInstantiated { node: kept }
+    } else {
+      match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: decl, source_indices: env.source_indices, env: env) {
+        Present { value: own_ref } =>
+          match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: kept, source_indices: env.source_indices, env: env) {
+            Present { value: target_ref } =>
+              if std.decl_ref.declaration_ref_eq(a: own_ref, b: target_ref) {
+                SettledArmPlain
+              } else {
+                match v1.compiler.infer_env.declaration_node_of_ref(d: target_ref, env: env) {
+                  Present { value: target_decl } => alias_target_application(decl: target_decl, env: env, fuel: fuel - 1)
+                  Absent => SettledArmUndecided { type_name: decl_name }
+                }
+              }
+            Absent => SettledArmUndecided { type_name: decl_name }
+          }
+        Absent => SettledArmPlain
+      }
+    }
   }
 }
 
@@ -84,11 +104,7 @@ fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_
           Present { value: head_decl } =>
             let params = head_decl.params |> count
             if params == 0 {
-              if declared_other_type(decl: head_decl, env: env) {
-                SettledArmUndecided { type_name: type_name }
-              } else {
-                SettledArmPlain
-              }
+              alias_target_application(decl: head_decl, env: env, fuel: 4)
             } else if params != (settled.args |> count) {
               SettledArmUndecided { type_name: type_name }
             } else {
@@ -469,6 +485,9 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
             } else if field_binding_count == 0 {
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else {
+              if scrut_node.connective == v1.std.core.Conj {
+                node_lookup_resolved(node: scrut_node)
+              } else {
               match settled_arm_application(scrut_node: scrut_node, env: env) {
                 SettledArmInstantiated { node: instantiated } =>
                   if instantiated.connective == v1.std.core.Conj {
@@ -484,6 +503,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
                   }
                 SettledArmUndecided { type_name: _ } =>
                   arm_instantiation_undecided_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
+              }
               }
             }
           Absent =>
@@ -796,7 +816,12 @@ fn exhaustiveness_witnesses(rows: List<List<v1.std.core.MatchPattern>>, columns:
     Absent => if (rows |> count) > 0 { Witnesses { rows: [] } } else { Witnesses { rows: [PatternWitnessRow { cells: [] }] } }
     Present { value: head_type } =>
       let rest_columns = columns |> skip(1)
-      match constructor_roster_for(type_node: head_type, env: env) {
+      let roster = match constructor_roster_for(type_node: head_type, env: env) {
+        ConstructorsUndecided { type_name: _ } =>
+          if rows_take_the_column_apart(rows: rows) { ConstructorsUndecided { type_name: "" } } else { ConstructorsOpen }
+        other => other
+      }
+      match roster {
         ConstructorsUndecided { type_name: _ } => WitnessFieldsUnreadable { ctor: "", diagnostics: [] }
         ConstructorsOpen =>
           let defaulted = default_pattern_rows(rows: rows)
@@ -849,6 +874,17 @@ fn exhaustiveness_witnesses(rows: List<List<v1.std.core.MatchPattern>>, columns:
   }
 }
 
+fn rows_take_the_column_apart(rows: List<List<v1.std.core.MatchPattern>>) -> Bool {
+  rows |> any(r => match r |> first {
+    Present { value: p } =>
+      match p {
+        v1.std.core.VariantPattern { name: _, parent_enum: _, field_bindings: fbs, parent_identity: _ } => (fbs |> count) > 0
+        _ => false
+      }
+    Absent => false
+  })
+}
+
 fn first_arm_label(arms: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv) -> String {
   match arms |> first {
     Present { value: a } =>
@@ -877,6 +913,7 @@ fn check_match_exhaustiveness(
   match constructor_roster_for(type_node: scrutinee_type, env: env) {
     ConstructorsOpen => []
     ConstructorsUndecided { type_name: undecided_name } =>
+      if rows_take_the_column_apart(rows: arms |> map(a => [v1.std.core.arm_pattern(n: a)])) {
       [v1.std.core.make_error_node(
         diagnostic: v1.std.core.PatternArmInstantiationUndecided {
           arm: first_arm_label(arms: arms, env: env),
@@ -885,6 +922,9 @@ fn check_match_exhaustiveness(
         },
         module_name: module_name
       )]
+      } else {
+        []
+      }
     ConstructorsClosed { names: _ } =>
       let outcome = exhaustiveness_witnesses(
         rows: arms |> map(a => [v1.std.core.arm_pattern(n: a)]),
