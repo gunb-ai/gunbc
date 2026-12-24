@@ -363,3 +363,86 @@ test fn sdaw_control_bare_variant_unread_admits_program() -> std.process.Process
 test fn sdaw_control_fresh_binder_read_arm_admits_program() -> std.process.ProcessExit {
   sdaw_exit(reading: sdaw_reading(entry: sdaw_entry_fresh_binder_read))
 }
+
+data sdaw_owner_v_source: String = "module sdaw_owner\n\ntype U = Mark { code: Int } | Other\n\ntype V = Mark { code: Int } | Last\n\ntype V2 = Other | Last2\n\ntype T = Leaf { code: Int } | Wrap { inner: U }\n"
+
+data sdaw_entry_cross_owner_mark: String = "module sdaw_entry\n\nfn pick(u: sdaw_owner.U) -> Int {\n  match u {\n    sdaw_owner.V.Mark { code } => code\n    Other => 1\n  }\n}\n"
+
+data sdaw_entry_cross_owner_nested: String = "module sdaw_entry\n\nfn pick(t: sdaw_owner.T) -> Int {\n  match t {\n    Wrap { inner: sdaw_owner.V.Mark { code } } => code\n    Leaf { code } => 0\n  }\n}\n"
+
+data sdaw_entry_cross_owner_nullary: String = "module sdaw_entry\n\nfn pick(u: sdaw_owner.U) -> Int {\n  match u {\n    sdaw_owner.V2.Other => 0\n    Mark { code } => code\n  }\n}\n"
+
+data sdaw_entry_right_owner_arms: String = "module sdaw_entry\n\nfn pick(u: sdaw_owner.U) -> Int {\n  match u {\n    sdaw_owner.U.Mark { code } => code\n    sdaw_owner.U.Other => 1\n  }\n}\n"
+
+data sdaw_entry_short_nullary: String = "module sdaw_entry\n\nfn pick(v: sdaw_owner.V) -> Int {\n  match v {\n    sdaw_owner.Last => 0\n    Mark { code } => code\n  }\n}\n"
+
+fn sdaw_translate_reading(entry: String) -> SdawReading {
+  match sdaw_resolves(entry: entry) {
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      SdawReading { admitted: false, stage: "assemble", reasons: sdaw_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
+          SdawReading { admitted: false, stage: "infer", reasons: sdaw_reasons(r: r) }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          match v2.compiler.translate.translate(tree: inferred, target: v2.extdeps.languages.dag.dag_target_model()) {
+            v2.std.diagnostic.Rejected { diagnostics: r } =>
+              SdawReading { admitted: false, stage: "translate", reasons: sdaw_reasons(r: r) }
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+              SdawReading { admitted: true, stage: "translate", reasons: std.algebra.Empty }
+          }
+      }
+  }
+}
+
+fn sdaw_expect_refused_translate(reading: SdawReading, reason_prefix: String) -> std.process.ProcessExit {
+  if reading.admitted {
+    std.process.exit_failure(reason: "accepted: " + sdaw_reason_text(reasons: reading.reasons))
+  } else {
+    if reading.stage == "translate" && std.list.list_member(xs: reading.reasons, x: reason_prefix, eq: fn(a, b) { std.host_text.starts_with(text: a, prefix: b) }) {
+      std.process.ExitSuccess
+    } else {
+      std.process.exit_failure(reason: reading.stage + ": " + sdaw_reason_text(reasons: reading.reasons))
+    }
+  }
+}
+
+test fn sdaw_red_cross_owner_mark_refuses_program() -> std.process.ProcessExit {
+  sdaw_expect_refused(
+    reading: sdaw_reading_with_owner(owner: sdaw_owner_v_source, entry: sdaw_entry_cross_owner_mark),
+    reason_prefix: "infer_match_pattern_variant_not_declared"
+  )
+}
+
+test fn sdaw_red_cross_owner_nested_refuses_program() -> std.process.ProcessExit {
+  sdaw_expect_refused(
+    reading: sdaw_reading_with_owner(owner: sdaw_owner_v_source, entry: sdaw_entry_cross_owner_nested),
+    reason_prefix: "infer_match_pattern_variant_not_declared"
+  )
+}
+
+test fn sdaw_red_cross_owner_nullary_refuses_program() -> std.process.ProcessExit {
+  sdaw_expect_refused(
+    reading: sdaw_reading_with_owner(owner: sdaw_owner_v_source, entry: sdaw_entry_cross_owner_nullary),
+    reason_prefix: "infer_match_pattern_variant_not_declared"
+  )
+}
+
+test fn sdaw_control_right_owner_arms_admit_program() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading_with_owner(owner: sdaw_owner_v_source, entry: sdaw_entry_right_owner_arms))
+}
+
+test fn sdaw_control_short_nullary_path_admits_program() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading_with_owner(owner: sdaw_owner_v_source, entry: sdaw_entry_short_nullary))
+}
+
+test fn sdaw_control_qualified_arm_translates_program() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_translate_reading(entry: sdaw_entry_qualified))
+}
+
+test fn sdaw_red_bare_arm_translates_refuses_program() -> std.process.ProcessExit {
+  sdaw_expect_refused_translate(
+    reading: sdaw_translate_reading(entry: sdaw_entry_emit_bare),
+    reason_prefix: "translate_reason_pending_owner_reference_pattern"
+  )
+}
