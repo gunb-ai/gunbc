@@ -12,9 +12,9 @@ data revision_d_hex: String = "8286843fce4511d0157573ba33b48ba46e48958a"
 
 data revision_absent_hex: String = "1111111111111111111111111111111111111111"
 
-data git_author_name: String = "gunbc-fleet-fixture"
+data git_author_name: String = "fixture"
 
-data git_author_email: String = "fleet-fixture@invalid"
+data git_author_email: String = "fixture@invalid"
 
 data git_commit_date: String = "2020-01-01T00:00:00+0000"
 
@@ -103,6 +103,12 @@ fn admitted_equals(expected_main_hex: String, admitted: extdeps.git.object_store
 
 fn env_words(base: String) -> std.types.List<String> {
   [
+    "-u",
+    "GIT_DIR",
+    "-u",
+    "GIT_WORK_TREE",
+    "-u",
+    "GIT_INDEX_FILE",
     concat("GIT_AUTHOR_NAME=", git_author_name),
     concat("GIT_AUTHOR_EMAIL=", git_author_email),
     concat("GIT_COMMITTER_NAME=", git_author_name),
@@ -112,13 +118,7 @@ fn env_words(base: String) -> std.types.List<String> {
     "GIT_CONFIG_GLOBAL=/dev/null",
     "GIT_CONFIG_NOSYSTEM=1",
     concat("GIT_CEILING_DIRECTORIES=", base),
-    concat("HOME=", base),
-    "-u",
-    "GIT_DIR",
-    "-u",
-    "GIT_WORK_TREE",
-    "-u",
-    "GIT_INDEX_FILE"
+    concat("HOME=", base)
   ]
 }
 
@@ -140,12 +140,18 @@ fn env_git_stdout(base: String, repo: String, argv: std.types.List<String>) -> S
 
 fn with_temp_dir(scenario: fn(String) -> std.process.ProcessExit) -> std.process.ProcessExit {
   let dir = extdeps.shell.shell.Mktemp.Dir()
-  if !dir.success { std.process.exit_failure(reason: "the temporary fixture directory could not be created") } else {
+  if !dir.success || dir.path == "" {
+    std.process.exit_failure(reason: "the temporary fixture directory could not be created")
+  } else {
     let observed = scenario(dir.path)
     let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
-    match observed {
-      std.process.ExitSuccess => holds(ok: cleaned.success, failing: "the temporary fixture directory could not be removed")
-      std.process.ExitFailure { code: _, reason: _ } => observed
+    if cleaned.success {
+      observed
+    } else {
+      match observed {
+        std.process.ExitSuccess => std.process.exit_failure(reason: join(["the temporary fixture directory could not be removed at ", dir.path], ""))
+        std.process.ExitFailure { code: _, reason: r } => std.process.exit_failure(reason: join([r, "; and the temporary fixture directory could not be removed at ", dir.path], ""))
+      }
     }
   }
 }
@@ -191,23 +197,37 @@ fn not_in_repository(base: String) -> std.process.ProcessExit {
     bin_path: "/usr/bin/env" as std.types.FilePath,
     args: ["-i", "git", "-C", base, "rev-parse", "--git-dir"]
   )
-  holds(ok: !check.success, failing: "the temporary folder lies in a repository")
+  if check.exit_code == 128 && std.algebra.string_contains(s: check.stderr, pattern: not_a_repository_needle) {
+    std.process.ExitSuccess
+  } else if check.success {
+    std.process.exit_failure(reason: "the temporary folder lies in a repository")
+  } else {
+    std.process.exit_failure(reason: join(["could not confirm the temporary folder is outside a repository, git did not give the expected refusal: ", check.stderr], ""))
+  }
+}
+
+fn make_repo_dir(base: String) -> std.process.ProcessExit {
+  holds(ok: extdeps.shell.shell.Mkdir.Parents(path: join([base, "/repo"], "")).success, failing: "the fixture repository directory could not be created")
 }
 
 fn build_repository(base: String) -> std.process.ProcessExit {
   let repo = join([base, "/repo"], "")
-  and_then(first: git_step(base: base, repo: repo, argv: ["init", "-q"], named: "init"), next: fn() {
-    and_then(first: commit_via(base: base, repo: repo, content: "a\n", message: "initial"), next: fn() {
-      and_then(first: id_matches(base: base, repo: repo, rev_name: "HEAD", expected: revision_a_hex, label: "initial"), next: fn() {
-        and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "-b", "main"], named: "checkout main"), next: fn() {
-          and_then(first: commit_via(base: base, repo: repo, content: "b\n", message: "second"), next: fn() {
-            and_then(first: id_matches(base: base, repo: repo, rev_name: "HEAD", expected: revision_b_hex, label: "second"), next: fn() {
-              and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "-b", "side", revision_a_hex], named: "checkout side"), next: fn() {
-                and_then(first: commit_via(base: base, repo: repo, content: "c\n", message: "third"), next: fn() {
-                  and_then(first: id_matches(base: base, repo: repo, rev_name: "HEAD", expected: revision_c_hex, label: "third"), next: fn() {
-                    and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "--orphan", "detached"], named: "checkout orphan"), next: fn() {
-                      and_then(first: commit_via(base: base, repo: repo, content: "d\n", message: "orphan"), next: fn() {
-                        id_matches(base: base, repo: repo, rev_name: "HEAD", expected: revision_d_hex, label: "orphan")
+  and_then(first: make_repo_dir(base: base), next: fn() {
+    and_then(first: git_step(base: base, repo: repo, argv: ["init", "-q", "-b", "main"], named: "init"), next: fn() {
+      and_then(first: commit_via(base: base, repo: repo, content: "a\n", message: "A"), next: fn() {
+        and_then(first: git_step(base: base, repo: repo, argv: ["branch", "base-a"], named: "branch base-a"), next: fn() {
+          and_then(first: commit_via(base: base, repo: repo, content: "b\n", message: "B"), next: fn() {
+            and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "-b", "sibling", "base-a"], named: "checkout sibling"), next: fn() {
+              and_then(first: commit_via(base: base, repo: repo, content: "c\n", message: "C"), next: fn() {
+                and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "--orphan", "orphan"], named: "checkout orphan"), next: fn() {
+                  and_then(first: commit_via(base: base, repo: repo, content: "d\n", message: "D"), next: fn() {
+                    and_then(first: git_step(base: base, repo: repo, argv: ["checkout", "-q", "main"], named: "checkout main"), next: fn() {
+                      and_then(first: id_matches(base: base, repo: repo, rev_name: "base-a", expected: revision_a_hex, label: "A"), next: fn() {
+                        and_then(first: id_matches(base: base, repo: repo, rev_name: "main", expected: revision_b_hex, label: "B"), next: fn() {
+                          and_then(first: id_matches(base: base, repo: repo, rev_name: "sibling", expected: revision_c_hex, label: "C"), next: fn() {
+                            id_matches(base: base, repo: repo, rev_name: "orphan", expected: revision_d_hex, label: "D")
+                          })
+                        })
                       })
                     })
                   })
@@ -299,8 +319,8 @@ test fn landed_standing_inhabits_an_ancestor_as_landed() -> std.process.ProcessE
   with_built_repository(judge: fn(repo, non_repository) {
     match landed_standing_in(repository_path: repo, local_hex: revision_a_hex) {
       Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: adm } } =>
-        holds(ok: admitted_equals(expected_main_hex: revision_b_hex, admitted: adm), failing: "a local revision descended from main was not landed on the admitted main revision")
-      Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: _ } } => std.process.exit_failure(reason: "a local revision descended from main was reported as not landed")
+        holds(ok: admitted_equals(expected_main_hex: revision_b_hex, admitted: adm), failing: "an ancestor of main was not landed on the admitted main revision")
+      Present { value: gunbc.fleet.origin_main_revision_observe.TreeNotLandedOnAdmitted { local: _, admitted: _ } } => std.process.exit_failure(reason: "an ancestor of main was reported as not landed")
       Present { value: gunbc.fleet.origin_main_revision_observe.TreeLandedUnobserved { cause: c } } => std.process.exit_failure(reason: join(["a landed standing that should have been observed came back unverifiable: ", c], ""))
       none => std.process.exit_failure(reason: "the local revision was not a valid git object id")
     }
