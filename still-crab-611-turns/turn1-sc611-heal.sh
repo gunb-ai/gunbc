@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # turn1-sc611-heal.sh -- TURN 1 of the one-heal stack for #18641, per manager stern-ant-257 msg_b5800376/msg_362f8580.
-# Stack (pinned when the turn script was sent): main at MAIN_SHA; #18668 head ca556b007017 (already in the checkpoint, verified);
+# Stack (pinned; manager msg_aa4bef33): MAIN_SHA passed at launch, PIN = 014dacce1735784cffd035892bf7ee46dac68350, which must be an
+# ancestor of origin/main at run time; #18668 head ca556b007017 (already in the checkpoint, verified);
 # #18652 and gentle-wolf-614 NOT riding (side chat requested changes on #18652 at 1d34aa498e3; manager: don't wait).
 # #18491 is on main: heal refuses a gunbc binary whose build slice isn't the checkout's, so the EMITTER IS BUILT FROM EXACTLY THE MERGED TREE, in this turn.
 # Steps: guard; preconditions; STEP-M merge main (only allowed conflict: v1_compiler_infer.rs, kept OURS -- the manager's
 #   starting mirror for #18641; main's side still carries the 41 keyed lines #18641 retires); STEP-A cold build of the merged
 #   head (cap 900 s, --version == merged head, no -dirty); STEP-B install at target/release/gunbc; STEP-C heal_repair
 #   generation 1 only, stop when the second run dir appears (its appearance proves the regenerated tree compiled; if heal
-#   exits before that, the build error is the finding: send it); STEP-D allowed changes EXACTLY the three mirrors, each
-#   cmp-equal to the first run's emitted/src/<basename>; FEWER is a question to the manager; any other file STOP-FOR-REVIEW,
-#   nothing committed; STEP-E local commit, NO push.
+#   exits before that, the build error is the finding: send it); STEP-D allowed changes a SUBSET of the three mirrors that
+#   CONTAINS v1_compiler_infer.rs, each cmp-equal to the first run's emitted/src/<basename>; anything outside the three
+#   stops as STOP-FOR-REVIEW, nothing committed; STEP-E local commit, NO push (message names the files that really changed).
 # Launch (manager's queue route (b), detached, absolute paths; turn-wall-v2 owns TURN_MARK, this script NEVER sets it):
 #   cd /home/briansrls/.worktrees/gunbc && ./heavy-gate.sh && setsid nohup ./heavy-fifo.sh still-crab-611 turn1_sc611_<RUN_TAG> \
 #     /home/briansrls/.worktrees/gunbc/turn-wall-v2.sh 88 -- env -u CARGO_TARGET_DIR bash /home/briansrls/.worktrees/gunbc/still-crab-611-inbox/turn1-sc611-heal.sh <MAIN_SHA> <CHECKPOINT> <RUN_TAG>
@@ -59,8 +60,10 @@ git -C $WT merge-base --is-ancestor "$PIN_18668" "$CHECKPOINT" || fail "FAIL:PRE
   || fail "FAIL:PRE:STARTING-MIRROR-NOT-OURS" 4
 
 # --- STEP-M: merge main at MAIN_SHA; the only allowed conflict is the infer mirror, kept OURS ---
+# (manager msg_aa4bef33 B.1: main may move while we wait in the queue -- MAIN_SHA must be an ANCESTOR of origin/main, not equal it)
 git -C $WT fetch -q origin main || fail "FAIL:STEP-M:FETCH" 9
-[ "$(git -C $WT rev-parse origin/main)" = "$MAIN_SHA" ] || fail "FAIL:STEP-M:MAIN-MOVED-PAST-PIN origin/main=$(git -C $WT rev-parse origin/main)" 9
+git -C $WT merge-base --is-ancestor "$MAIN_SHA" origin/main \
+  || fail "FAIL:STEP-M:MAIN-NOT-ANCESTOR-OF origin/main=$(git -C $WT rev-parse origin/main)" 9
 if git -C $WT merge-base --is-ancestor "$MAIN_SHA" HEAD; then
   say "STEP-M main already contained ($MAIN_SHA), nothing to merge"
 else
@@ -152,17 +155,19 @@ while IFS= read -r f; do
   cmp "$WT/$f" "$RUN1/emitted/src/$(basename "$f")" || fail "FAIL:STEP-D:NOT-RUN1-OUTPUT: $f" 14
   N_ALLOWED_CHANGED=$((N_ALLOWED_CHANGED+1))
 done <<< "$CHANGED"
-if [ "$N_ALLOWED_CHANGED" -lt 3 ]; then
-  say "FEWER-THAN-THREE-MIRRORS-CHANGED: $N_ALLOWED_CHANGED of 3 -- question to the manager before anything else"
-  while IFS= read -r f; do [ -f "$WT/$f" ] && grep -qxF "$f" <<< "$CHANGED" || { echo "UNCHANGED-MIRROR: $f"; git -C $WT diff --stat -- "$f" | cat; }; done < "$ALLOWED"
-  fail "QUESTION:MANAGER:FEWER-THAN-THREE-MIRRORS ($N_ALLOWED_CHANGED of 3)" 14
-fi
+# (manager msg_aa4bef33 B.2: the expected changed set CONTAINS v1_compiler_infer.rs and is a SUBSET of the three --
+#  infer_lookup.rs and compile.rs were healed in 0ce9641bfac and nothing of theirs changed since; the loop above already
+#  stops anything outside the three; every changed file was cmp-equal to run 1's emitted/src)
+grep -qxF 'src/v1/stage0/src/v1_compiler_infer.rs' <<< "$CHANGED" \
+  || fail "FAIL:STEP-D:INFER-MIRROR-UNCHANGED (this heal must rewrite infer.rs)" 14
+say "STEP-D OK: $N_ALLOWED_CHANGED mirror(s) changed, infer.rs among them, all cmp-equal to run 1"
 
-# --- STEP-E: local commit of the healed mirrors, no push ---
+# --- STEP-E: local commit of the healed mirrors, no push; the message names the files that really changed (manager msg_aa4bef33 B.3) ---
+FILES=$(awk -F/ '{print $NF}' <<< "$CHANGED" | tr '\n' ',' | sed 's/,$//')
 # shellcheck disable=SC2086
 git -C $WT add -- $CHANGED || fail "FAIL:STEP-E:ADD" 18
 git -C $WT -c user.name='Brian Searls' -c user.email='briansrls@gmail.com' commit -q \
-  -m "heal: regenerate src/v1/stage0 mirrors from the carrier-retirement + main + #18668 stack (infer, infer_lookup, compile)" \
+  -m "heal: regenerate src/v1/stage0 mirrors from the carrier-retirement + main + #18668 stack (changed: $FILES)" \
   -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" || fail "FAIL:STEP-E:COMMIT" 19
 git -C $WT checkout -q -B "$BR" HEAD || fail "FAIL:STEP-E:RESET-BR" 19
 say "STEP-E heal commit=$(git -C $WT rev-parse HEAD) parent=$MERGED (branch $BR moved to it; NO push)"
