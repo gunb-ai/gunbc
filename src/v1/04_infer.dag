@@ -1128,8 +1128,8 @@ fn declared_type_conformance_diags_core(position: DeclaredTypePosition, subject:
       || structured_value_at_kernel_scalar_declared_type(declared: declared, produced: produced, position: position, scope: scope)
       || coproduct_declared_head_rejects_foreign_coproduct(
       position: position,
-      declared_coproduct: nominal_coproduct_head_name(n: declared, scope: scope),
-      produced_coproduct: nominal_coproduct_head_name(n: produced, scope: scope),
+      declared: declared,
+      produced: produced,
       scope: scope) {
     declared_type_obligation_diags(obligation: obligation, scope: scope)
   }
@@ -3995,8 +3995,8 @@ fn declared_type_inhabitance(obligation: DeclaredTypeObligation, scope: InferSco
   } else if product_at_scalar_declared_type(declared: declared, produced: produced, scope: scope) {
     InhabitanceRefused { reason: RefusedProductAtScalar }
   } else if coproduct_declared_head_rejects_foreign_coproduct(
-      position: obligation.position, declared_coproduct: declared_coproduct_head,
-      produced_coproduct: produced_coproduct_head, scope: scope) {
+      position: obligation.position, declared: declared,
+      produced: produced, scope: scope) {
     InhabitanceRefused { reason: RefusedDistinctCoproductHead }
   } else if product_versus_coproduct_head_mismatch(declared: declared, produced: produced, scope: scope) {
     InhabitanceRefused { reason: RefusedProductCoproductHeadMismatch }
@@ -4366,7 +4366,7 @@ fn declared_head_is_kernel_scalar_through_refinement(declared: v1.std.core.Node,
   }
 }
 
-fn product_versus_coproduct_head_mismatch(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool {
+fn product_versus_coproduct_name_path(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool {
   let declared_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: declared)
   let produced_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: produced)
   if application_type_names_compatible(
@@ -4385,18 +4385,70 @@ fn product_versus_coproduct_head_mismatch(declared: v1.std.core.Node, produced: 
   }
 }
 
-fn coproduct_declared_head_rejects_foreign_coproduct(
-    position: DeclaredTypePosition, declared_coproduct: String,
-    produced_coproduct: String, scope: InferScope) -> Bool {
+fn product_versus_coproduct_head_mismatch(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool {
+  let readings = settled_readings_for_comparison(declared: declared, produced: produced, scope: scope)
+  match readings.declared {
+    Present { value: expected } => match readings.produced {
+      Present { value: actual } =>
+        if std.decl_ref.declaration_ref_eq(a: expected.head, b: actual.head) {
+          false
+        } else if settled_head_is_std_algebra_empty(n: produced, env: scope.type_env) {
+          product_versus_coproduct_name_path(declared: declared, produced: produced, scope: scope)
+        } else {
+          match settled_crossing_rejects(expected: expected, actual: actual) {
+            Present { value: answer } => answer
+            Absent => product_versus_coproduct_name_path(declared: declared, produced: produced, scope: scope)
+          }
+        }
+      Absent => product_versus_coproduct_name_path(declared: declared, produced: produced, scope: scope)
+    }
+    Absent => product_versus_coproduct_name_path(declared: declared, produced: produced, scope: scope)
+  }
+}
+
+fn coproduct_head_names_disagree(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool {
+  let declared_coproduct = nominal_coproduct_head_name(n: declared, scope: scope)
+  let produced_coproduct = nominal_coproduct_head_name(n: produced, scope: scope)
   if declared_coproduct == "" || produced_coproduct == "" {
-    false
-  } else if !kernel_lane_admitted_position(position: position) {
     false
   } else {
     !application_type_names_compatible(
       formal_name: declared_coproduct, lit_name: produced_coproduct,
       type_env: scope.type_env, module_name: scope.module_name,
       source_indices: scope.type_env.source_indices)
+  }
+}
+
+fn coproduct_declared_head_rejects_foreign_coproduct(
+    position: DeclaredTypePosition, declared: v1.std.core.Node,
+    produced: v1.std.core.Node, scope: InferScope) -> Bool {
+  if !kernel_lane_admitted_position(position: position) {
+    false
+  } else {
+    let readings = settled_readings_for_comparison(declared: declared, produced: produced, scope: scope)
+    match readings.declared {
+      Present { value: expected } => match readings.produced {
+        Present { value: actual } =>
+          if v1.compiler.infer_types.is_coproduct_type(n: expected.declaration) && v1.compiler.infer_types.is_coproduct_type(n: actual.declaration) {
+            if std.decl_ref.declaration_ref_eq(a: expected.head, b: actual.head) {
+              false
+            } else if declared_realizes_as_kernel_numeric(declared: expected.declaration, produced: produced, source_indices: scope.type_env.source_indices) {
+              false
+            } else {
+              true
+            }
+          } else if settled_head_is_std_algebra_empty(n: produced, env: scope.type_env) {
+            coproduct_head_names_disagree(declared: declared, produced: produced, scope: scope)
+          } else {
+            match settled_crossing_rejects(expected: expected, actual: actual) {
+              Present { value: answer } => answer
+              Absent => coproduct_head_names_disagree(declared: declared, produced: produced, scope: scope)
+            }
+          }
+        Absent => coproduct_head_names_disagree(declared: declared, produced: produced, scope: scope)
+      }
+      Absent => coproduct_head_names_disagree(declared: declared, produced: produced, scope: scope)
+    }
   }
 }
 
@@ -4417,16 +4469,69 @@ fn declared_realizes_as_kernel_numeric(
   }
 }
 
-fn settled_product_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
-  if n.declaration == none && n.connective != v1.std.core.Conj { return none }
+type SettledDeclarationReading {
+  head: std.decl_ref.DeclarationRef,
+  declaration: v1.std.core.Node
+}
+
+fn settled_declaration_reading(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> SettledDeclarationReading? {
+  if n.return_cardinality == v1.std.core.CardOptional { return none }
   match v1.compiler.infer_env.settled_type(n: n, source_indices: env.source_indices, env: env, fuel: 16) {
     Present { value: settled } =>
       let head = settled.head
+      if std.decl_ref.declaration_ref_is_type_parameter(ref: head) { return none }
       match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: concat(head.module_path as String, ".", head.decl_name as String)) {
         Present { value: decl } =>
-          if v1.compiler.infer_types.is_product_type(n: decl) && !is_where_refinement_type(ty: decl) { Present { value: head } } else { none }
+          if !is_where_refinement_type(ty: decl) { Present { value: SettledDeclarationReading { head: head, declaration: decl } } } else { none }
         Absent => none
       }
+    Absent => none
+  }
+}
+
+type SettledComparisonReadings {
+  declared: SettledDeclarationReading?,
+  produced: SettledDeclarationReading?
+}
+
+fn settled_readings_for_comparison(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> SettledComparisonReadings {
+  let d_excl = nominal_head_name_excluded(n: declared, scope: scope) && settled_head_is_known_excluded_declaration(n: declared, env: scope.type_env)
+  let p_excl = nominal_head_name_excluded(n: produced, scope: scope) && settled_head_is_known_excluded_declaration(n: produced, env: scope.type_env)
+  if d_excl || p_excl {
+    SettledComparisonReadings { declared: none, produced: none }
+  } else {
+    SettledComparisonReadings {
+      declared: settled_declaration_reading(n: declared, env: scope.type_env),
+      produced: settled_declaration_reading(n: produced, env: scope.type_env)
+    }
+  }
+}
+
+fn settled_crossing_rejects(expected: SettledDeclarationReading, actual: SettledDeclarationReading) -> Bool? {
+  let declared_shape = v1.compiler.infer_types.is_product_type(n: expected.declaration) || v1.compiler.infer_types.is_coproduct_type(n: expected.declaration)
+  let produced_shape = v1.compiler.infer_types.is_product_type(n: actual.declaration) || v1.compiler.infer_types.is_coproduct_type(n: actual.declaration)
+  if !declared_shape || !produced_shape {
+    none
+  } else if (v1.compiler.infer_types.is_product_type(n: expected.declaration) && v1.compiler.infer_types.is_coproduct_type(n: actual.declaration))
+    || (v1.compiler.infer_types.is_coproduct_type(n: expected.declaration) && v1.compiler.infer_types.is_product_type(n: actual.declaration)) {
+    Present { value: true }
+  } else {
+    Present { value: false }
+  }
+}
+
+fn settled_head_is_std_algebra_empty(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  match settled_declaration_reading(n: n, env: env) {
+    Present { value: reading } =>
+      (reading.head.module_path as String) == "std.algebra" && (reading.head.decl_name as String) == "Empty"
+    Absent => false
+  }
+}
+
+fn settled_product_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
+  match settled_declaration_reading(n: n, env: env) {
+    Present { value: reading } =>
+      if v1.compiler.infer_types.is_product_type(n: reading.declaration) { Present { value: reading.head } } else { none }
     Absent => none
   }
 }
@@ -4465,25 +4570,44 @@ fn nominal_product_inhabitance_refusal(
   }
 }
 
-fn nominal_product_head_name(n: v1.std.core.Node, scope: InferScope) -> String {
+fn settled_head_is_known_excluded_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  match settled_declaration_reading(n: n, env: env) {
+    Present { value: reading } =>
+      let mod_path = reading.head.module_path as String
+      let decl = reading.head.decl_name as String
+      (mod_path == "std.types" && decl == "Bool")
+        || (mod_path == "std.algebra" && decl == "FreeMonoid")
+        || (mod_path == "std.algebra" && decl == "FreeSemigroup")
+        || (mod_path == "std.algebra" && decl == "FinitelySupportedFunction")
+        || (mod_path == "std.optional" && decl == "Optional")
+    Absent => false
+  }
+}
+
+fn nominal_head_name_excluded(n: v1.std.core.Node, scope: InferScope) -> Bool {
   let source_indices = scope.type_env.source_indices
   let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
-  if name == "" || n.return_cardinality == v1.std.core.CardOptional || v1.compiler.infer_types.type_node_is_callable(n: n)
+  name == ""
+    || n.return_cardinality == v1.std.core.CardOptional
+    || v1.compiler.infer_types.type_node_is_callable(n: n)
     || std.types.is_kernel_type(name: name)
     || v1.std.core.qualified_last_segment(name: name) == "Optional"
     || v1.compiler.infer_types.node_is_element_collection(n: n, source_indices: source_indices)
-    || v1.compiler.infer_types.node_is_keyed_collection(n: n, source_indices: source_indices) {
-    ""
-  } else {
-    match expected_type_head_exposure(formal: n, scope: scope) {
-      v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.ApplicationHead { constructor_identity: _, argument_identities: _ } } =>
-        nominal_product_head_name_if_declared_product(name: name, scope: scope)
-      v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.ProductHead { type_identity: _ } } =>
-        nominal_product_head_name_if_declared_product(name: name, scope: scope)
-      v1.compiler.type_head_exposure.OpaqueTypeHead { type_identity: _ } =>
-        nominal_product_head_name_if_declared_product(name: name, scope: scope)
-      _ => ""
-    }
+    || v1.compiler.infer_types.node_is_keyed_collection(n: n, source_indices: source_indices)
+}
+
+fn nominal_product_head_name(n: v1.std.core.Node, scope: InferScope) -> String {
+  if nominal_head_name_excluded(n: n, scope: scope) { return "" }
+  let source_indices = scope.type_env.source_indices
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+  match expected_type_head_exposure(formal: n, scope: scope) {
+    v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.ApplicationHead { constructor_identity: _, argument_identities: _ } } =>
+      nominal_product_head_name_if_declared_product(name: name, scope: scope)
+    v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.ProductHead { type_identity: _ } } =>
+      nominal_product_head_name_if_declared_product(name: name, scope: scope)
+    v1.compiler.type_head_exposure.OpaqueTypeHead { type_identity: _ } =>
+      nominal_product_head_name_if_declared_product(name: name, scope: scope)
+    _ => ""
   }
 }
 
@@ -4500,24 +4624,17 @@ fn nominal_product_head_name_if_declared_product(name: String, scope: InferScope
 }
 
 fn nominal_coproduct_head_name(n: v1.std.core.Node, scope: InferScope) -> String {
+  if nominal_head_name_excluded(n: n, scope: scope) { return "" }
   let source_indices = scope.type_env.source_indices
   let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
-  if name == "" || n.return_cardinality == v1.std.core.CardOptional || v1.compiler.infer_types.type_node_is_callable(n: n)
-    || std.types.is_kernel_type(name: name)
-    || v1.std.core.qualified_last_segment(name: name) == "Optional"
-    || v1.compiler.infer_types.node_is_element_collection(n: n, source_indices: source_indices)
-    || v1.compiler.infer_types.node_is_keyed_collection(n: n, source_indices: source_indices) {
-    ""
-  } else {
-    match expected_type_head_exposure(formal: n, scope: scope) {
-      v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.ApplicationHead { constructor_identity: _, argument_identities: _ } } =>
-        nominal_coproduct_head_name_if_declared_coproduct(name: name, scope: scope)
-      v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.CoproductHead { type_identity: _ } } =>
-        nominal_coproduct_head_name_if_declared_coproduct(name: name, scope: scope)
-      v1.compiler.type_head_exposure.OpaqueTypeHead { type_identity: _ } =>
-        nominal_coproduct_head_name_if_declared_coproduct(name: name, scope: scope)
-      _ => ""
-    }
+  match expected_type_head_exposure(formal: n, scope: scope) {
+    v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.ApplicationHead { constructor_identity: _, argument_identities: _ } } =>
+      nominal_coproduct_head_name_if_declared_coproduct(name: name, scope: scope)
+    v1.compiler.type_head_exposure.ExposedTypeHead { view: v1.compiler.type_head_exposure.CoproductHead { type_identity: _ } } =>
+      nominal_coproduct_head_name_if_declared_coproduct(name: name, scope: scope)
+    v1.compiler.type_head_exposure.OpaqueTypeHead { type_identity: _ } =>
+      nominal_coproduct_head_name_if_declared_coproduct(name: name, scope: scope)
+    _ => ""
   }
 }
 
@@ -10954,8 +11071,8 @@ fn record_field_type_diags(expected_node: v1.std.core.Node, owner_for_params: v1
       scope: scope)
   } else if coproduct_declared_head_rejects_foreign_coproduct(
       position: PositionRecordLiteralField,
-      declared_coproduct: nominal_coproduct_head_name(n: expected_node, scope: scope),
-      produced_coproduct: nominal_coproduct_head_name(n: got_value, scope: scope),
+      declared: expected_node,
+      produced: got_value,
       scope: scope) {
     declared_type_obligation_diags(
       obligation: DeclaredTypeObligation {
