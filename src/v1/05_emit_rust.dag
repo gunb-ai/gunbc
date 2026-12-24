@@ -9108,15 +9108,33 @@ data rust_declared_bottom_seam_call_names: std.types.List<String> = [
   "pure_dag_seam_unreachable_string"
 ]
 
-fn rust_is_declared_bottom_seam_call(node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+data rust_declared_bottom_seam_owner_module: String = "std.error_primitives"
+
+fn rust_call_resolves_to_declaration(
+  node: v1.std.core.Node,
+  module_path: String,
+  decl_name: String
+) -> Bool {
   match node.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      (node.children |> count) == 0
-        && (rust_declared_bottom_seam_call_names
-          |> filter(callee => callee == v1.std.core.qualified_last_segment(name: v1.std.core.expr_call_func_at(texpr: node, source_indices: source_indices)))
-          |> count) == 1
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match v1.std.core.call_semantics_target(cs: cs) {
+        v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: resolved_name } =>
+          owner == module_path && resolved_name == decl_name
+        _ => false
+      }
     _ => false
   }
+}
+
+fn rust_is_declared_bottom_seam_call(node: v1.std.core.Node) -> Bool {
+  (node.children |> count) == 0
+    && (rust_declared_bottom_seam_call_names
+      |> filter(seam_name => rust_call_resolves_to_declaration(
+        node: node,
+        module_path: rust_declared_bottom_seam_owner_module,
+        decl_name: seam_name
+      ))
+      |> count) == 1
 }
 
 fn rust_body_is_expr_match(body: v1.std.core.Node) -> Bool {
@@ -9126,65 +9144,92 @@ fn rust_body_is_expr_match(body: v1.std.core.Node) -> Bool {
   }
 }
 
-fn rust_match_scrutinee_is_bottom_call(body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn rust_match_scrutinee_is_bottom_call(body: v1.std.core.Node) -> Bool {
   match body.children |> first {
-    Present { value: scrutinee } => rust_is_declared_bottom_seam_call(node: scrutinee, source_indices: source_indices)
+    Present { value: scrutinee } => rust_is_declared_bottom_seam_call(node: scrutinee)
     Absent => false
   }
 }
 
-fn rust_body_is_declared_unreachable_marker(body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn rust_body_is_declared_unreachable_marker(body: v1.std.core.Node) -> Bool {
   rust_body_is_expr_match(body: body)
     && (v1.std.core.match_arm_nodes(texpr: body) |> count) == 0
-    && rust_match_scrutinee_is_bottom_call(body: body, source_indices: source_indices)
+    && rust_match_scrutinee_is_bottom_call(body: body)
 }
 
-fn rust_call_argument_signature(body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  body.children
-    |> map(arg =>
-      match v1.std.core.arg_name_at(n: arg, source_indices: source_indices) {
-        Present { value: label } => concat(label, concat("~", v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.arg_value(n: arg))))
-        Absent => concat("~", v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.arg_value(n: arg)))
+fn rust_argument_is_direct_parameter_reference(
+  arg: v1.std.core.Node,
+  param: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  let param_name = v1.std.core.param_node_name_at(n: param, source_indices: source_indices)
+  let value = v1.std.core.arg_value(n: arg)
+  let label_names_the_parameter = match v1.std.core.arg_name_at(n: arg, source_indices: source_indices) {
+    Present { value: label } => label == param_name
+    Absent => false
+  }
+  let value_is_a_body_binding = match value.expr_data {
+    v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.LocalValueBinding } } =>
+      v1.std.core.authored_name_at(source_indices: source_indices, node: value) == param_name
+    _ => false
+  }
+  label_names_the_parameter && value_is_a_body_binding
+}
+
+fn rust_arguments_are_declared_parameter_references(
+  args: List<v1.std.core.Node>,
+  params: List<v1.std.core.Node>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  match args |> first {
+    Absent => (params |> count) == 0
+    Present { value: arg } =>
+      match params |> first {
+        Absent => false
+        Present { value: param } =>
+          rust_argument_is_direct_parameter_reference(arg: arg, param: param, source_indices: source_indices)
+            && rust_arguments_are_declared_parameter_references(
+              args: args |> skip(1),
+              params: params |> skip(1),
+              source_indices: source_indices
+            )
       }
-    )
-    |> join(separator: ",")
-}
-
-fn rust_declared_parameter_signature(params: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  function_value_params(params: params)
-    |> map(param =>
-      concat(v1.std.core.param_node_name_at(n: param, source_indices: source_indices),
-        concat("~", v1.std.core.param_node_name_at(n: param, source_indices: source_indices)))
-    )
-    |> join(separator: ",")
+  }
 }
 
 fn rust_body_is_self_call_forwarding_declared_arguments(
-  name: String,
+  declaration: std.decl_ref.DeclarationRef,
   params: List<v1.std.core.Node>,
   body: v1.std.core.Node,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
   match body.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      v1.std.core.expr_call_func_at(texpr: body, source_indices: source_indices) == name
-        && rust_call_argument_signature(body: body, source_indices: source_indices)
-          == rust_declared_parameter_signature(params: params, source_indices: source_indices)
+      rust_call_resolves_to_declaration(
+        node: body,
+        module_path: declaration.module_path,
+        decl_name: declaration.decl_name
+      )
+        && rust_arguments_are_declared_parameter_references(
+          args: body.children,
+          params: function_value_params(params: params),
+          source_indices: source_indices
+        )
     _ => false
   }
 }
 
 fn rust_body_kind(
-  name: String,
+  declaration: std.decl_ref.DeclarationRef,
   params: List<v1.std.core.Node>,
   body: v1.std.core.Node,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> extdeps.languages.rust.emit.NativeEmitterBodyKind {
   if rust_body_is_self_call_forwarding_declared_arguments(
-    name: name, params: params, body: body, source_indices: source_indices
+    declaration: declaration, params: params, body: body, source_indices: source_indices
   ) {
     BareSelfCall
-  } else if rust_body_is_declared_unreachable_marker(body: body, source_indices: source_indices) {
+  } else if rust_body_is_declared_unreachable_marker(body: body) {
     DeclaredUnreachableMarker
   } else {
     CarriesProgram
@@ -9281,7 +9326,12 @@ fn emitter_literal_definition_decision(
 ) -> extdeps.languages.rust.emit.NativeEmitterDefinitionDecision {
   extdeps.languages.rust.emit.native_emitter_definition_decision(
     declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
-    kind: rust_body_kind(name: name, params: params, body: body, source_indices: scope.type_env.source_indices)
+    kind: rust_body_kind(
+      declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name),
+      params: params,
+      body: body,
+      source_indices: scope.type_env.source_indices
+    )
   )
 }
 
