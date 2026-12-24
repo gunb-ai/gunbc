@@ -262,7 +262,7 @@ fn pool_checkpoint_of<Q: std.measure.Quantity, S: std.measure.Scale>(pool: produ
           compacts: compacts,
           generation: generation,
           leases: pool.leases |> flat_map(l => match pool_checkpoint_lease_of(lease: l) { std.optional.Present { value: c } => [c]  std.optional.Absent => [] }),
-          retired: pool.leases |> filter(l => pool_lease_is_retired(lease: l)) |> map(l => l.encumbrance.reference),
+          retired: pool.leases |> filter(l => pool_lease_is_retired(lease: l)) |> map(l => product.capacity.pool.pool_lease_reference(lease: l)),
         },
       }
   }

@@ -39,6 +39,10 @@ type LeaseStanding
   | LeaseLapsed { at: std.types.EpochSecs }
   | LeaseTermUnknown
 
+fn pool_lease_reference<Q: std.measure.Quantity, S: std.measure.Scale>(lease: PoolLease<Q, S>) -> std.types.NonEmptyStr {
+  lease.encumbrance.reference
+}
+
 fn pool_lease_for<Q: std.measure.Quantity, S: std.measure.Scale>(pool: Pool<Q, S>, reference: std.types.NonEmptyStr) -> PoolLease<Q, S>? {
   first(filter(pool.leases, l => (l.encumbrance.reference as String) == (reference as String)))
 }
