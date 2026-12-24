@@ -730,17 +730,11 @@ fn dashboard_hold_previous_pair_receipt(
         }
         gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservationRefused { reason: reason } =>
           HoldRefused { detail: concat("the previous-receipt slot could not be observed — this run refuses to replace what it cannot read (fail-closed); ", reason) }
-        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => match dashboard_pair_slot_entry_admission(instance: instance, build: build) {
-          EntryReleased { entry } => dashboard_move_receipt_into_previous_slot(
-            instance: instance,
-            build: build,
-            displaced_slot_entry: entry,
-          )
-          EntryHeldByRetention { detail } => HoldRefused { detail: detail }
-          EntryUnreadable { detail } => HoldRefused {
-            detail: concat("this run refuses to replace state whose age or identity it cannot establish (fail-closed; an operator step is required): ", detail),
-          }
-        }
+        gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedPresent => dashboard_move_receipt_into_previous_slot(
+          instance: instance,
+          build: build,
+          displaced_slot_entry: NoSlotEntry,
+        )
       }
     }
   }
