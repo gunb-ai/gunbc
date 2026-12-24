@@ -1599,40 +1599,21 @@ fn word_index(body: String, word: String) -> std.optional.Optional<std.types.Int
 }
 
 fn word_index_from(body: String, word: String, at: std.types.Int) -> std.optional.Optional<std.types.Int> {
-  let word_len = word_length(word: word)
-  let body_len = scalar_count(text: body)
-  if at < 0 || word_len == 0 || at + word_len > body_len {
+  word_walk(body: body, word: word, word_len: word_length(word: word), body_len: scalar_count(text: body), at: at)
+}
+
+fn word_walk(body: String, word: String, word_len: std.types.Int, body_len: std.types.Int, at: std.types.Int) -> std.optional.Optional<std.types.Int> {
+  if word_len == 0 || at < 0 || at + word_len > body_len {
     std.optional.optional_absent()
   } else {
-    let locate = fold(
-      std.host_text.string_split_on(s: body, delimiter: word),
-      init: WordLocate { running: 0, at: at, word_len: word_len, body_len: body_len, found: std.optional.optional_absent() },
-      f: (acc, piece) => word_locate_step(acc: acc, piece: piece),
-    )
-    locate.found
-  }
-}
-
-type WordLocate {
-  running: std.types.Int
-  at: std.types.Int
-  word_len: std.types.Int
-  body_len: std.types.Int
-  found: std.optional.Optional<std.types.Int>
-}
-
-fn word_locate_step(acc: WordLocate, piece: String) -> WordLocate {
-  if ! std.optional.optional_is_absent(acc.found) {
-    acc
-  } else {
-    let candidate = acc.running + scalar_count(text: piece)
-    let admissible = acc.at <= candidate && candidate + acc.word_len <= acc.body_len
-    WordLocate {
-      running: candidate + acc.word_len,
-      at: acc.at,
-      word_len: acc.word_len,
-      body_len: acc.body_len,
-      found: if admissible { std.optional.optional_present(value: candidate) } else { acc.found },
+    match bounded_window(body: body, from: at, to: at + word_len) {
+      std.optional.Absent => std.optional.optional_absent()
+      std.optional.Present { value: window } =>
+        if window == word {
+          std.optional.optional_present(value: at)
+        } else {
+          word_walk(body: body, word: word, word_len: word_len, body_len: body_len, at: at + 1)
+        }
     }
   }
 }
