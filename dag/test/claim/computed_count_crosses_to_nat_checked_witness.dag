@@ -1,0 +1,28 @@
+module test.claim.computed_count_crosses_to_nat_checked_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn a_negative_reported_total_bytes_is_refused_as_an_unwhole_extent() -> Bool {
+  match gunbc.instruments.emission_entry_instrument.stderr_capture_extent(truncated: false, total_bytes: -1, retained_bytes: 4096) {
+    gunbc.instruments.emission_entry_instrument.StderrCaptureExtentUnwhole { field: f, value: v } => f == ("stderr_total_bytes" as std.types.NonEmptyStr) && v == -1
+    _ => false
+  }
+}
+
+test fn a_negative_reported_retained_bytes_is_refused_as_an_unwhole_extent() -> Bool {
+  match gunbc.instruments.emission_entry_instrument.stderr_capture_extent(truncated: true, total_bytes: 8192, retained_bytes: -7) {
+    gunbc.instruments.emission_entry_instrument.StderrCaptureExtentUnwhole { field: f, value: v } => f == ("stderr_retained_bytes" as std.types.NonEmptyStr) && v == -7
+    _ => false
+  }
+}
+
+test fn a_whole_reported_capture_extent_keeps_both_counts() -> Bool {
+  match gunbc.instruments.emission_entry_instrument.stderr_capture_extent(truncated: true, total_bytes: 8192, retained_bytes: 4096) {
+    gunbc.instruments.emission_entry_instrument.StderrCaptureExtentObserved { extent: e } =>
+      e.truncated
+        && std.measure.byte_size_count(b: e.total) == 8192
+        && std.measure.byte_size_count(b: e.retained) == 4096
+    _ => false
+  }
+}
