@@ -83,6 +83,18 @@ data tpp_service_owner_source: String = "module tpp.svc\nservice Helper {\n  ope
 
 data tpp_service_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.svc.Helper) -> Int {\n  1\n}\n"
 
+data tpp_same_module_variant_source: String = "module tpp.use_mod\ntype Shape\n  = Circle { r: Int }\n  | Empty\n\nfn pick_unit(v: Empty) -> Int {\n  1\n}\n"
+
+data tpp_same_module_payload_source: String = "module tpp.use_mod\ntype Shape\n  = Circle { r: Int }\n  | Empty\n\nfn pick_payload(v: Circle) -> Int {\n  1\n}\n"
+
+data tpp_imported_unit_variant_use_source: String = "module tpp.use_mod\nimport tpp.owner_types { Empty }\nfn pick(v: Empty) -> Int {\n  1\n}\n"
+
+data tpp_imported_payload_variant_use_source: String = "module tpp.use_mod\nimport tpp.owner_types { Circle }\nfn pick(v: Circle) -> Int {\n  1\n}\n"
+
+data tpp_uses_clause_full_source: String = "module tpp.use_mod\nfn pick() -> Int uses h: tpp.res.Holder {\n  1\n}\n"
+
+data tpp_uses_clause_short_source: String = "module tpp.res\nresource Holder {\n  kind: Capability\n  mode: Read\n  acquire {}\n  release {}\n}\n\nfn pick() -> Int uses h: Holder {\n  1\n}\n"
+
 fn tpp_single(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)
@@ -118,14 +130,7 @@ fn tpp_clean(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtu
   gunbc.instruments.multi_module_compile_fixture.row_census(fixture: fixture, rows: [])
 }
 
-fn tpp_no_row_naming(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: fixture,
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_contains(subject_substring: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
+
 
 test fn a_missing_full_path_in_a_parameter_annotation_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   tpp_refused_at(fixture: tpp_single(tpp_param_source), subject: "tpp.gone.Nope", k: 1)
@@ -228,31 +233,31 @@ test fn a_bare_name_bound_to_a_data_value_in_the_same_module_is_refused_where_a_
 }
 
 test fn a_unit_variant_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_unit_variant_full_use_source), subject: "tpp.owner_types.Empty")
+  tpp_clean(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_unit_variant_full_use_source))
 }
 
-test fn a_unit_variant_by_its_short_name_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_unit_variant_short_use_source), subject: "Empty")
+test fn a_unit_variant_short_name_whose_owner_only_is_imported_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_unit_variant_short_use_source), subject: "Empty", k: 1)
 }
 
 test fn a_variant_with_a_payload_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_payload_variant_full_use_source), subject: "tpp.owner_types.Circle")
+  tpp_clean(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_payload_variant_full_use_source))
 }
 
-test fn a_variant_with_a_payload_by_its_short_name_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_payload_variant_short_use_source), subject: "Circle")
+test fn a_variant_with_a_payload_short_name_whose_owner_only_is_imported_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_payload_variant_short_use_source), subject: "Circle", k: 1)
 }
 
 test fn an_alias_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_alias_full_use_source), subject: "tpp.owner_types.MyAlias")
+  tpp_clean(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_alias_full_use_source))
 }
 
 test fn an_alias_by_its_short_name_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_alias_short_use_source), subject: "MyAlias")
+  tpp_clean(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_alias_short_use_source))
 }
 
 test fn a_refined_type_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_refined_type_use_source), subject: "tpp.owner_types.Small")
+  tpp_clean(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_refined_type_use_source))
 }
 
 test fn a_type_parameter_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -265,4 +270,28 @@ test fn a_resource_name_by_its_full_path_is_refused_where_a_type_is_expected() -
 
 test fn a_service_name_by_its_full_path_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   tpp_refused_at(fixture: tpp_pair(owner_path: "svc", owner_source: tpp_service_owner_source, use_source: tpp_service_use_source), subject: "tpp.svc.Helper", k: 1)
+}
+
+test fn a_unit_variant_short_name_in_its_own_module_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_single(tpp_same_module_variant_source))
+}
+
+test fn a_variant_with_a_payload_short_name_in_its_own_module_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_single(tpp_same_module_payload_source))
+}
+
+test fn a_unit_variant_short_name_imported_by_itself_is_answered_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_imported_unit_variant_use_source), subject: "Empty", k: 1)
+}
+
+test fn a_variant_with_a_payload_short_name_imported_by_itself_is_answered_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_imported_payload_variant_use_source), subject: "Circle", k: 1)
+}
+
+test fn a_resource_named_in_a_uses_clause_by_its_full_path_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_pair(owner_path: "res", owner_source: tpp_resource_owner_source, use_source: tpp_uses_clause_full_source))
+}
+
+test fn a_resource_named_in_a_uses_clause_by_its_short_name_in_its_own_module_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_single(tpp_uses_clause_short_source))
 }
