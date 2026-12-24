@@ -94,7 +94,7 @@ fn standing_under(head: String, base: std.optional.Optional<String>, module_path
   }
 }
 
-fn stmt_tag_identity(n: Node) -> String {
+fn stmt_tag_identity(n: v2.std.node.Node) -> String {
   match std.algebra.list_at_optional(xs: n.children, index: 0) {
     std.optional.Present { value: edge } => match edge.target.kind { TypeNode { connective: Atom { identity: b } } => b, _ => "" }
     std.optional.Absent => ""
@@ -106,7 +106,7 @@ fn digest_head_tag() -> String {
 fn or_else_stmt_tag() -> String { stmt_tag_identity(n: v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "N", text: "V"), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]))) }
 fn assign_stmt_tag() -> String { stmt_tag_identity(n: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "N", text: "V")) }
 
-fn digest_head_stmt() -> Node {
+fn digest_head_stmt() -> v2.std.node.Node {
   match std.algebra.list_head(xs: gunbc.parse_verdict_restore.parse_verdict_population_digest_statements(roots: ["dag"])) {
     std.optional.Present { value: n } => n,
     std.optional.Absent => v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "MISSING", text: "MISSING"), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["absent"]))
@@ -120,7 +120,7 @@ fn digest_head_left_tag() -> String {
   }
 }
 
-fn or_else_fallback_words_contains(n: Node, v: String) -> Bool {
+fn or_else_fallback_words_contains(n: v2.std.node.Node, v: String) -> Bool {
   match std.algebra.list_at_optional(xs: n.children, index: 2) {
     std.optional.Present { value: e } => std.algebra.fold_list(xs: v2.extdeps.languages.bash_build.bash_word_literal_texts(n: e.target, acc: []), empty: false, cons: fn(acc, t) { acc || t == v })
     std.optional.Absent => false
@@ -134,7 +134,7 @@ fn digest_head_right_words_contains(v: String) -> Bool {
   }
 }
 
-fn mutant_or_else_with_fallback(word: String) -> Node {
+fn mutant_or_else_with_fallback(word: String) -> v2.std.node.Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "N", text: "git rev-parse --verify --quiet HEAD:dag"), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: [word]))
 }
 
@@ -144,19 +144,19 @@ fn mutant_or_else_with_fallback(word: String) -> Node {
 
 
 
-fn proper_digest_left_value() -> Node {
+fn proper_digest_left_value() -> v2.std.node.Node {
   v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["git", "rev-parse", "--verify", "--quiet", "HEAD:dag"]))
 }
 
-fn mutant_fallback_test_z_true() -> Node {
+fn mutant_fallback_test_z_true() -> v2.std.node.Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: proper_digest_left_value()), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["test", "-z", "true"]))
 }
 
-fn mutant_left_bare_literal() -> Node {
+fn mutant_left_bare_literal() -> v2.std.node.Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: v2.extdeps.languages.bash_build.bash_build_word_lit(text: "git rev-parse --verify --quiet HEAD:dag")), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]))
 }
 
-fn parse_verdict_digest_root_lookup() -> Node {
+fn parse_verdict_digest_root_lookup() -> v2.std.node.Node {
   v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
     v2.extdeps.languages.bash_build.bash_build_word_lit(text: "git"),
     v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rev-parse"),
@@ -166,21 +166,21 @@ fn parse_verdict_digest_root_lookup() -> Node {
   ]))
 }
 
-fn expected_digest_root_or_else() -> Node {
+fn expected_digest_root_or_else() -> v2.std.node.Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(
     left: v2.extdeps.languages.bash_build.bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: parse_verdict_digest_root_lookup()),
     right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
   )
 }
 
-fn mutant_digest_negated_fallback() -> Node {
+fn mutant_digest_negated_fallback() -> v2.std.node.Node {
   v2.extdeps.languages.bash_build.bash_build_or_else(
     left: v2.extdeps.languages.bash_build.bash_build_assign(name: "PARSE_VERDICT_ROOT_0", value: parse_verdict_digest_root_lookup()),
     right: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])),
   )
 }
 
-fn flatten_contains_text(n: Node, v: String) -> Bool {
+fn flatten_contains_text(n: v2.std.node.Node, v: String) -> Bool {
   std.algebra.fold_list(xs: v2.extdeps.languages.bash_build.bash_word_literal_texts(n: n, acc: []), empty: false, cons: fn(acc, t) { acc || t == v })
 }
 
@@ -303,7 +303,7 @@ fn audit_trust_prefix() -> std.types.List<gunbc.witness.compiler_gate_workflow.C
     light_bound_step(step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "build_witness_fold"),
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.read_set_schema.fast_lane_decision_step_id),
     light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name, id: ""),
-    light_bound_step(step_name: parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
+    light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
   ]
 }
 
@@ -616,7 +616,7 @@ fn plant_wrong_order() -> std.types.List<gunbc.witness.compiler_gate_workflow.Co
     light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name, id: ""),
     light_bound_step(step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "build_witness_fold"),
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.read_set_schema.fast_lane_decision_step_id),
-    light_bound_step(step_name: parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
+    light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
   ]
 }
 
@@ -625,7 +625,7 @@ fn plant_renamed_walk() -> std.types.List<gunbc.witness.compiler_gate_workflow.C
     light_bound_step(step_name: gunbc.read_set_restore.fast_lane_published_unit_restore_step_name, id: "build_witness_fold"),
     light_bound_step(step_name: "emit_build_v2_native_cli_row", id: gunbc.read_set_schema.fast_lane_decision_step_id),
     light_bound_step(step_name: "Walk parse-population RENAMED", id: ""),
-    light_bound_step(step_name: parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
+    light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
   ]
 }
 
@@ -646,7 +646,7 @@ fn plant_continue_on_error_added() -> std.types.List<gunbc.witness.compiler_gate
       role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: gunbc.parse_verdict_publish.parse_verdict_publish_step_name,
     },
-    light_bound_step(step_name: parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
+    light_bound_step(step_name: gunbc.parse_verdict_publish.parse_verdict_digest_step_name, id: gunbc.parse_verdict_publish.parse_verdict_digest_step_id),
   ]
 }
 
