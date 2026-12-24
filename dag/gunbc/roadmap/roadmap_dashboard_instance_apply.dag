@@ -841,8 +841,9 @@ fn dashboard_restore_previous_after_refused_install(
   } else {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_refused(detail: "this run reads nothing from the previous-receipt slot")
   }
+  let admitted_record = gunbc.live_deploy.release_locus.instance_release_record(body: slot_read.stdout, observed_digest: dashboard_target_digest(instance: instance, path: build.install_path))
   let admitted = slot_read.success
-    && (match gunbc.live_deploy.release_locus.instance_release_record(body: slot_read.stdout, observed_digest: dashboard_target_digest(instance: instance, path: build.install_path)) {
+    && (match admitted_record {
       std.optional.Present { value: _ } => true
       std.optional.Absent => false
     })
@@ -857,21 +858,18 @@ fn dashboard_restore_previous_after_refused_install(
   } else {
     gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_ok(stdout: "the slot entry is kept")
   }
-  let readback_ok = restore_attempted
-    && linked.success
-    && slot_removed.success
-    && slot_read.success
-    && gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(
-      ran: gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
-        instance: instance,
-        program: "/usr/bin/cmp" as std.types.FilePath,
-        args: ["-", destination],
-        mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: slot_read.stdout },
-      ),
-    ).success
-  let receipt_restored = restore_attempted && linked.success && slot_removed.success && readback_ok
-  let restored_together = receipt_restored
   let pair_record = dashboard_pair_receipt_record_at(instance: instance, binary: build.install_path as String, slot: "")
+  let readback_agrees = match pair_record {
+    std.optional.Present { value } => match admitted_record {
+      std.optional.Present { value: held_record } =>
+        value.source_revision == held_record.source_revision
+          && value.artifact_digest == held_record.artifact_digest
+      std.optional.Absent => false
+    }
+    std.optional.Absent => false
+  }
+  let receipt_restored = restore_attempted && linked.success && slot_removed.success && readback_agrees
+  let restored_together = receipt_restored
   let pair_detail = match pair_record {
     std.optional.Present { value } => if restored_together {
       concat("; the restored sibling receipt names the binary standing at the locus (the belt's own read admits it): ", value.artifact_digest as String)
