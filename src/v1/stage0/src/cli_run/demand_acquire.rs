@@ -520,13 +520,26 @@ fn close_over_layout(
     let mut reference_demands = Vec::new();
     let mut admitted: Vec<(String, String)> = Vec::new();
     let mut known: HashSet<String> = index.keys().cloned().collect();
+    // A session cache hit replays the name's read facts for its caller. One closure
+    // consumes those facts once, even when many declarations probe the same missing
+    // prefix or a successful probe is followed by admission. Keep this local so the
+    // next closure still receives its own complete receipt.
+    let probes = RefCell::new(std::collections::HashMap::<String, LayoutReadAnswer>::new());
+    let probe = |name: &str| {
+        if let Some(answer) = probes.borrow().get(name) {
+            return answer.clone();
+        }
+        let answer = read(name);
+        probes.borrow_mut().insert(name.to_owned(), answer.clone());
+        answer
+    };
     while let Some((module, source)) = queue.pop_front() {
         admitted.push((module.clone(), source.path.clone()));
         let parsed = frontend.parse(&source);
         let (demanded, parsed_imports) =
             demanded_module_names(&parsed, &module, &known, &|name| match index.get(name) {
                 Some(seed) => Ok(Some(seed.clone())),
-                None => read(name),
+                None => probe(name),
             })?;
         syntax.insert(source.path.clone(), parsed);
         // The second edge source, from this same parse: demanded names that are
@@ -552,7 +565,7 @@ fn close_over_layout(
             if index.contains_key(&name) {
                 continue;
             }
-            let Some(acquired) = read(&name)? else {
+            let Some(acquired) = probe(&name)? else {
                 continue;
             };
             known.insert(name.clone());
@@ -2542,6 +2555,51 @@ mod tests {
     }
 
     const QUALIFIED_PROVIDER: &str = "module qp.lib\n\ntype Color\n  = Red\n  | Green\n\ntype Pair = Pair { left: Int, right: Int }\n\ntype Config = Config { enabled: Bool }\n\ndata base: Int = 3\n\ndata config: Config = Config { enabled: true }\n\ntype Row = Row { lib: Int }\n\ndata rows: List<Row> = [Row { lib: 5 }]\n\nfn twice(x: Int) -> Int { x + x }\n";
+
+    #[test]
+    fn shared_layout_probes_run_once_per_closure_and_keep_both_edges() {
+        let source = |name: &str, body: &str| {
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: format!("{}.dag", name.replace('.', "/")),
+                content: format!("module {name}\n\n{body}\n"),
+            })
+        };
+        let seeds = ["qp.left", "qp.right"].map(|name| {
+            (
+                name.to_owned(),
+                source(name, "fn main() -> Int { qp.lib.base }"),
+            )
+        });
+        let lib = source("qp.lib", "data base: Int = 3");
+        let mut frontend = super::BatchFrontend::default();
+        for _ in 0..2 {
+            let seen = super::RefCell::new(super::HashSet::new());
+            let read = |name: &str| {
+                assert!(seen.borrow_mut().insert(name.to_owned()), "repeated {name}");
+                super::read_set_record("probe", name);
+                Ok((name == "qp.lib").then(|| lib.clone()))
+            };
+            let (result, receipt) = super::with_read_facts(|| {
+                super::close_over_layout(seeds.to_vec(), &read, &mut frontend)
+            });
+            let closure = result.unwrap_or_else(|e| panic!("{}", e.into_message()));
+            assert_eq!(closure.sources.len(), 3);
+            for (name, seed) in &seeds {
+                assert!(
+                    closure
+                        .reference_demands
+                        .contains(&(seed.path.clone(), "qp.lib".into())),
+                    "{name}"
+                );
+            }
+            for name in ["qp", "qp.lib", "qp.lib.base"] {
+                assert!(
+                    receipt.facts.contains(&("probe".into(), name.into())),
+                    "{name}"
+                );
+            }
+        }
+    }
 
     fn qualified_fixture(entry_module: &str, entry_body: &str) -> (PathBuf, String, String) {
         let dir = fixture_dir();
