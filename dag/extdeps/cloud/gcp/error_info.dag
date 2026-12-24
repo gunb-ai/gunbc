@@ -191,11 +191,15 @@ fn gcp_safe_reason_suffix(error_value: extdeps.languages.json.emit.JsonValue) ->
 
 fn gcp_safe_status_and_codes(status: std.types.HttpStatus, body: String) -> String {
   let codes = gcp_safe_error_codes(body: body)
-  if codes == "" {
-    concat("HTTP ", concat(to_string(status), ", body not shown, not readable as an error record"))
-  } else {
+  if codes != "" {
     concat("HTTP ", concat(to_string(status), codes))
-  }
+  } else
+    match extdeps.languages.json.parse.parse_json_document(s: body) {
+      extdeps.languages.json.parse.JsonDocumentParsed { value: _ } =>
+        concat("HTTP ", concat(to_string(status), ", body not shown, no reviewed code in it"))
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } =>
+        concat("HTTP ", concat(to_string(status), ", body not shown, not readable as an error record"))
+    }
 }
 
 fn gcp_safe_error_codes(body: String) -> String {

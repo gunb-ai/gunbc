@@ -148,28 +148,14 @@ fn bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestRefusal) 
       } else {
         concat("store: Secret Manager refused to add the credential version; nothing was sent to the BMC: ", extdeps.cloud.gcp.error_info.gcp_safe_status_and_codes(status: status, body: body))
       }
-    _ => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
-      extdeps.transports.rest.RestExchangeStatusRefused { status, body: _ } =>
-        concat("store: Secret Manager refused to add the credential version; nothing was sent to the BMC: HTTP ", to_string(status))
-      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
-        concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", detail as String)
-      extdeps.transports.rest.RestExchangeUnreached { cause } =>
-        concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", cause as String)
-      extdeps.transports.rest.RestExchangeUndecodable { status: _, cause } =>
-        concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", cause as String)
-    }
+    _ => concat("store: AddVersion outcome UNKNOWN -- a version may have been minted; nothing was sent to the BMC: ", extdeps.transports.rest.rest_refusal_text(o: refusal))
   }
 }
 
 fn bmc_read_back_refusal_text(refusal: extdeps.transports.rest.RestRefusal) -> String {
   match refusal {
     extdeps.transports.rest.RestStatusRefused { status, body } => extdeps.cloud.gcp.error_info.gcp_safe_status_and_codes(status: status, body: body)
-    extdeps.transports.rest.RestTransportRefused { cause } => cause as String
-    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
-      cause as String
-    }
-    extdeps.transports.rest.RestBodyUndecodable { status, cause } => concat("HTTP ", to_string(status), " with an undecodable body: ", cause as String)
+    _ => extdeps.transports.rest.rest_refusal_text(o: refusal)
   }
 }
 

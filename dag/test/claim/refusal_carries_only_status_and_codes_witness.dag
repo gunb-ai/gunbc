@@ -5,6 +5,10 @@ data readable_error_body: String = "{\"error\":{\"status\":\"INVALID_ARGUMENT\",
 
 data unreadable_body_with_marker: String = "ZQXV7T is not an error record"
 
+data readable_body_without_reviewed_code: String = "{\"note\":\"ZQXV7T-inside\"}"
+
+data transport_cause_with_marker: String = "connect to store failed: ZQXV7T"
+
 test fn add_version_refusal_keeps_status_and_codes_and_drops_body_text() -> Bool {
   let text = gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: readable_error_body })
   !text.contains("ZQXV7T")
@@ -58,4 +62,30 @@ test fn add_version_refusal_of_ambiguous_server_error_keeps_unknown_and_status_w
     && text.contains("503")
     && text.contains("status=INVALID_ARGUMENT")
     && text.contains("reason=CREDENTIALS_MISSING")
+}
+
+test fn add_version_refusal_of_readable_body_without_reviewed_code_says_so_plainly() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestStatusRefused { status: 400, body: readable_body_without_reviewed_code })
+  !text.contains("ZQXV7T")
+    && text.contains("400")
+    && text.contains("body not shown, no reviewed code in it")
+}
+
+test fn add_version_transport_refusal_keeps_unknown_and_drops_cause_text() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_add_version_refusal_reason(refusal: extdeps.transports.rest.RestTransportRefused { cause: transport_cause_with_marker })
+  !text.contains("ZQXV7T")
+    && text.contains("UNKNOWN")
+    && text.contains("transport refused")
+}
+
+test fn read_back_transport_refusal_drops_cause_text() -> Bool {
+  let text = gunbc.tools.bmc_onboard.bmc_read_back_refusal_text(refusal: extdeps.transports.rest.RestTransportRefused { cause: transport_cause_with_marker })
+  !text.contains("ZQXV7T")
+    && text.contains("transport refused (cause withheld on a credential path)")
+}
+
+test fn actuator_read_back_transport_refusal_drops_cause_text() -> Bool {
+  let text = gunbc.secret_provision_actuator.read_back_refusal_text(refusal: extdeps.transports.rest.RestTransportRefused { cause: transport_cause_with_marker })
+  !text.contains("ZQXV7T")
+    && text.contains("transport refused (cause withheld on a credential path)")
 }
