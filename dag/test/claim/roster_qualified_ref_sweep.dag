@@ -560,3 +560,183 @@ test fn n7_qualify_type_binder_nonroot_rewrites_holds() -> Bool {
         lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
   }
 }
+
+test fn n7_qualify_type_own_root_type_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-own-root-type-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/own-root-type")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype List<T> {\n  it: T\n}\n\nfn f(xs: List<String>) -> Int {\n  probe(xs)\n}\n",
+        needle: "qualify-type-locally-bound spelling=List binder=root-type",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_own_alias_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-own-alias-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/own-alias")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype List = Bool\n\nfn f(x: List) -> Int {\n  probe(x)\n}\n",
+        needle: "qualify-type-locally-bound spelling=List binder=alias",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_own_type_param_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-own-type-param-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/own-type-param")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f<List>(x: List) -> Int {\n  x\n}\n",
+        needle: "qualify-type-locally-bound spelling=List binder=type-param",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_home_module_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-home-module-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/home-module")],
+        before: "module std.types\n\ntype List<T> {\n  it: T\n}\n\nfn f(xs: List<Int>) -> Int {\n  probe(xs)\n}\n",
+        needle: "qualify-type-locally-bound spelling=List binder=root-type",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_optional_bare_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-optional-bare-rewrites",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/optional-bare")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: List?) -> Int {\n  probe(x)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: std.types.List?) -> Int {\n  probe(x)\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_optional_generic_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-optional-generic-rewrites",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/optional-generic")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<Int>?) -> Int {\n  probe(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: std.types.List<Int>?) -> Int {\n  probe(xs)\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_bool_optional_stays_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-bool-optional-stays",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/bool-optional")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: Bool?, xs: List<String>) -> Int {\n  probe(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: Bool?, xs: std.types.List<String>) -> Int {\n  probe(xs)\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_cast_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-cast-rewrites",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/cast")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: List<Int>) -> Int {\n  x as List<Int>\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(x: std.types.List<Int>) -> Int {\n  x as std.types.List<Int>\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_alias_rhs_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-alias-rhs-rewrites",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/alias-rhs")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype MyL = List<Int>\n\nfn f(x: MyL) -> Int {\n  probe(x)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype MyL = std.types.List<Int>\n\nfn f(x: MyL) -> Int {\n  probe(x)\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_variant_payload_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-variant-payload-rewrites",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/variant-payload")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype U =\n  | A(List<Int>)\n  | B\n\nfn f(u: U) -> Int {\n  probe(u)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype U =\n  | A(std.types.List<Int>)\n  | B\n\nfn f(u: U) -> Int {\n  probe(u)\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_decoy_root_type_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-decoy-root-type-rewrites",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/decoy-root-type")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype Map<K, V> {\n  k: K\n  v: V\n}\n\nfn f(xs: List<Int>) -> Int {\n  probe(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype Map<K, V> {\n  k: K\n  v: V\n}\n\nfn f(xs: std.types.List<Int>) -> Int {\n  probe(xs)\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_imported_name_stays_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-type-imported-name-stays",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/imported-name")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nimport probe.other { List }\n\nfn f(xs: List<Int>) -> Int {\n  probe(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nimport probe.other { List }\n\nfn f(xs: List<Int>) -> Int {\n  probe(xs)\n}\n",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
