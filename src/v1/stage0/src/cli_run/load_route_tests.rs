@@ -589,7 +589,7 @@ fn a_provider_admitted_only_by_its_located_directory_misses_the_store_when_that_
 }
 
 #[test]
-fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_refuses_when_the_link_or_its_bytes_move(
+fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolves_when_the_link_or_its_bytes_move(
 ) {
     let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
     let roots = enter_workspace();
@@ -632,36 +632,83 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_refuses_w
          replays warm; the referent's own directory is no second decision"
     );
 
+    // The referent's bytes change. The address of a stored program is (scope, closure) and the
+    // closure carries the bytes the resolve read, so the old program is not served for new bytes:
+    // the store misses, resolves afresh, and the answer is the changed referent's.
     std::fs::write(
         &referent,
         format!("module {provider}\n\nfn base() -> Int {{ 4 }}\n"),
     )
     .expect("the referent's bytes change");
     let third = EntrySession::per_entry(&all);
-    match load_with(&third, entry(), &functions, Some(package.store.as_path())) {
-        Ok(_) => panic!(
-            "the store served a program whose referent changed: the link and content facts are what \
-             must account for it"
-        ),
-        Err(_) => {}
-    }
-    std::fs::write(&referent, &body).expect("the referent's bytes return");
-    let fourth = EntrySession::per_entry(&all);
-    let again = load_with(&fourth, entry(), &functions, Some(package.store.as_path()))
-        .expect("the same unchanged tree replays warm once more");
-    assert!(stored(&again), "the replay is served by the store");
+    let changed = load_with(&third, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry still resolves: the root names the file and the referent holds it");
+    assert!(
+        !stored(&changed),
+        "a program stored for the referent's old bytes is not served once its bytes move"
+    );
+    assert_ne!(
+        cold.subject, changed.subject,
+        "the re-resolve answers the changed referent, not the one the warm load carried"
+    );
 
+    // The file link itself is retargeted, to a second referent with other bytes. The link's fact
+    // accounts for the spelled path and the referent's content fact for the bytes, and the address
+    // moves with the bytes: this is the case the control's name promised and never had.
+    let second_referent = outside.join(format!("{provider}-moved.dag"));
+    std::fs::write(
+        &second_referent,
+        format!("module {provider}\n\nfn base() -> Int {{ 9 }}\n"),
+    )
+    .expect("the second referent's bytes");
+    std::fs::remove_file(root_b.join("p.dag")).expect("the old file link leaves");
+    std::os::unix::fs::symlink(&second_referent, root_b.join("p.dag"))
+        .expect("the file link now points at the second referent");
+    let fourth = EntrySession::per_entry(&all);
+    let retargeted = load_with(&fourth, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry resolves through the retargeted file link");
+    assert!(
+        !stored(&retargeted),
+        "a program stored for the first referent is not served when the file link is retargeted"
+    );
+    assert_ne!(
+        changed.subject, retargeted.subject,
+        "the retargeted link answers the second referent"
+    );
+
+    // Back to the first referent's original bytes. A commit writes at its own address and evicts
+    // nothing, so the manifest the unchanged tree was served from is still there and the load is
+    // served warm again.
+    std::fs::remove_file(root_b.join("p.dag")).expect("the second link leaves");
+    std::os::unix::fs::symlink(&referent, root_b.join("p.dag"))
+        .expect("the file link points at the first referent again");
+    std::fs::write(&referent, &body).expect("the referent's bytes return");
+    let fifth = EntrySession::per_entry(&all);
+    let again = load_with(&fifth, entry(), &functions, Some(package.store.as_path()))
+        .expect("the same unchanged tree replays warm once more");
+    assert!(
+        stored(&again),
+        "the address is (scope, closure), so a tree that returns to bytes it was resolved at          replays warm from the manifest committed then; a commit keeps its neighbours"
+    );
+
+    // The root's own directory is renamed and the root becomes a link to it. `source_root_identity`
+    // canonicalises, so the walked root's identity is that same directory before and after;
+    // `census_candidate_under_walked_root` therefore still admits the candidate, `finish_scope`
+    // folds the roots as they were given, and the bytes are unchanged -- neither the scope nor the
+    // closure moves, and the addressed program is served. Containment was decided once about the
+    // located spelling and that decision has not changed, so refusing here would refuse a lawful
+    // read.
     let moved = tree.path().join("B-moved");
     std::fs::rename(&root_b, &moved).expect("the directory leaves");
     std::os::unix::fs::symlink(&moved, &root_b).expect("the directory itself becomes a link");
-    let fifth = EntrySession::per_entry(&all);
-    match load_with(&fifth, entry(), &functions, Some(package.store.as_path())) {
-        Ok(_) => panic!(
-            "the store served a program after its root's directory was retargeted: the containment \
-             observation the admission compared is missing from the read set"
-        ),
-        Err(_) => {}
-    }
+    let sixth = EntrySession::per_entry(&all);
+    let after_move = load_with(&sixth, entry(), &functions, Some(package.store.as_path()))
+        .expect("the root still names the file: its identity is the directory the link leads to");
+    assert!(
+        stored(&after_move),
+        "renaming the root's directory and linking back to it changes neither the scope nor the \
+         closure, so the addressed program is served"
+    );
 }
 
 struct OrderCorpus {
