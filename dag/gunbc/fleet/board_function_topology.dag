@@ -36,7 +36,7 @@ data board_function_topology_rows: std.types.List<BoardFunctionTopologyRow> = [
 ]
 
 fn board_function_detach_route(catalog: extdeps.boards.types.BaseboardCatalogRow, f: extdeps.boards.types.BoardFunction) -> PcieDetachRoute? {
-  map(filter(board_function_topology_rows, r => r.catalog == catalog && r.board_function == f), r => r.route).first()
+  map(filter(board_function_topology_rows, r => extdeps.board_authority.board_authority_ref_eq(a: r.catalog.model, b: catalog.model) && r.board_function == f), r => r.route).first()
 }
 
 type EthernetControllerTopologyRow {
@@ -64,5 +64,5 @@ data ethernet_controller_topology_rows: std.types.List<EthernetControllerTopolog
 ]
 
 fn ethernet_controller_detach_route(catalog: extdeps.boards.types.BaseboardCatalogRow, controller: std.types.NonEmptyStr) -> PcieDetachRoute? {
-  map(filter(ethernet_controller_topology_rows, r => r.catalog == catalog && (r.controller as String) == (controller as String)), r => r.route).first()
+  map(filter(ethernet_controller_topology_rows, r => extdeps.board_authority.board_authority_ref_eq(a: r.catalog.model, b: catalog.model) && (r.controller as String) == (controller as String)), r => r.route).first()
 }
