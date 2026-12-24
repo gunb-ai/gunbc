@@ -562,7 +562,7 @@ pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> Str
 }
 
 fn encode_field(value: &str) -> String {
-    value.replace('%', "%25").replace(' ', "%20")
+    value.to_string()
 }
 
 fn decode_field(value: &str) -> Option<String> {
