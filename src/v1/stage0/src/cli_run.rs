@@ -17553,6 +17553,7 @@ struct ExprVarClassification<'a> {
 /// plain value read would not.
 #[derive(Default)]
 pub(crate) struct BarePositions {
+    pub(crate) free_variables: BTreeSet<i64>,
     /// Free names at any position OTHER than a dotted head: a free variable, an unbound callee, a
     /// record literal's type, a variant pattern's constructor, a type annotation.
     pub(crate) undotted: BTreeSet<String>,
@@ -17850,6 +17851,7 @@ fn collect_node_refs_inner(
                         bare.insert(node.name.clone());
                         let dotted_head = classify.dotted_head_nodes.contains(&Rc::as_ptr(node));
                         let positions = &mut classify.bare_positions;
+                        positions.free_variables.insert(node.span.start);
                         if dotted_head {
                             positions.dotted_heads.insert(node.name.clone());
                         } else {
@@ -19993,19 +19995,28 @@ pub fn resolve_coproduct_wire_policy(
     let mut selected = None;
     let mut owner = None;
     for tm in modules {
-        let imports = module_imports(tm.module.clone());
-        let Some(policy) = resolve_local_coproduct_wire_policy(
+        let declaration = tm.items.iter().find(|item| {
+            item.connective == crate::v1_std_core::Connective::Disj
+                && crate::v1_compiler_emit_core_support::is_type_def_item((*item).clone())
+                && crate::v1_std_core::authored_name_at(si.clone(), (*item).clone())
+                    == coproduct_name
+        });
+        let all_unit =
+            declaration.is_some_and(|item| item.children.iter().all(|arm| arm.children.is_empty()));
+        let policy = match resolve_local_coproduct_wire_policy(
             coproduct_name.to_string(),
-            false,
+            all_unit,
             tm.items.clone(),
-            imports,
+            module_imports(tm.module.clone()),
             si.clone(),
-        ) else {
-            continue;
+        ) {
+            Some(policy) if policy.error_message.is_some() => return Some(policy),
+            Some(policy) => policy,
+            None if declaration.is_some() => {
+                crate::v1_compiler_emit_rust::rust_tagged_object_policy()
+            }
+            None => continue,
         };
-        if policy.error_message.is_some() {
-            continue;
-        }
         if let (Some(previous), Some(first)) = (&selected, owner) {
             if previous != &policy {
                 return Some(crate::v1_compiler_emit_rust::rust_serde_error_policy(

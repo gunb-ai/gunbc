@@ -7573,6 +7573,33 @@ pub struct PreparedScopeIndexes {
 }
 
 impl PreparedScopeIndexes {
+    fn require_interpreter_operation(&self, key: &str) -> InterpResult<()> {
+        let readers = crate::v1_compiler_infer::runtime_key_readers();
+        let expected = readers
+            .iter()
+            .find_map(|r| match r.as_ref() {
+                crate::v1_compiler_infer::RuntimeKeyReader::InterpreterService {
+                    owner,
+                    service,
+                    ..
+                } if key.rsplit_once('.').is_some_and(|(s, _)| s == service) => Some(owner),
+                _ => None,
+            })
+            .ok_or_else(|| InterpError::TypeError {
+                msg: format!("no interpreter service declared for {key}"),
+            })?;
+        let operation = self.indexed_service_operation(key)?;
+        if operation
+            .is_some_and(|(item, _)| self.file_module_paths.get(&item.span.file) == Some(expected))
+        {
+            Ok(())
+        } else {
+            Err(InterpError::NoSuchFunction {
+                name: format!("{key} requires its declaration in {expected}"),
+            })
+        }
+    }
+
     fn indexed_service_operation(&self, key: &str) -> InterpResult<Option<&ServiceOp>> {
         if let Some(owners) = self.service_collisions.get(key) {
             return Err(InterpError::NoSuchFunction {
@@ -8260,7 +8287,7 @@ impl InterpContext {
                                         let owner = file_module_paths
                                             .get(declaration.span.file.as_str())
                                             .map(String::as_str)
-                                            .unwrap_or_default();
+                                            .unwrap_or(declaration.span.file.as_str());
                                         let span = &declaration.span;
                                         let position = source_indices
                                             .get(span.file.as_str())
@@ -11635,9 +11662,9 @@ fn operation_unloaded_or_undetermined(
     }
     !ctx.indexes.modules.iter().any(|module| {
         crate::v1_compiler_infer::operation_reference_literals(
-            module.module.clone(), si.clone(), Rc::new(im::Vector::new())
+            module.module.clone(), module.module.clone(), si.clone(), Rc::new(im::Vector::new())
         ).iter().any(|literal| {
-            crate::v1_compiler_infer::acquisition_operation_read(literal.clone(),module.module.children.clone(), si.clone())
+            crate::v1_compiler_infer::acquisition_operation_read(literal.clone(),module.module.children.clone(), Rc::new(Default::default()),si.clone())
                 .iter().any(|read| matches!(read.as_ref(),
                     crate::v1_compiler_infer::AcquisitionRead::ReadServiceAt { file, service: requested, .. }
                     if file == path && requested.as_deref().is_none_or(|name| name == service)
@@ -12406,6 +12433,27 @@ fn fresh_ctx() -> InterpContext {
         diagnostics: Rc::new(im::vector![]),
     };
     InterpContext::new(&graph, Rc::new(im::HashMap::new()), ExecutionMode::Hermetic)
+}
+
+#[test]
+fn builtin_operations_name_the_missing_service_owner() {
+    let ctx = fresh_ctx();
+    for (error, owner) in [
+        (fixture_now_secs(&ctx).unwrap_err(), "extdeps.clock"),
+        (
+            resolve_env_var_token(&ctx, "probe").unwrap_err(),
+            "extdeps.shell",
+        ),
+        (
+            eval_filesystem_read_builtin("probe".into(), &ctx).unwrap_err(),
+            "extdeps.filesystem.filesystem_io",
+        ),
+    ] {
+        assert!(
+            matches!(error, InterpError::NoSuchFunction{ref name} if name.contains(owner)),
+            "{error:?}"
+        );
+    }
 }
 
 #[test]
@@ -16832,7 +16880,7 @@ pub(crate) fn record_field_wire_key(
                         .file_module_paths
                         .get(file)
                         .map(String::as_str)
-                        .unwrap_or_default();
+                        .unwrap_or(file);
                     format!("{owner}.{type_name} ({file})")
                 };
                 return Err(format!("conflicting wire keys for {type_name}.{field}, {} uses {prior_key:?} and {} uses {key:?}",location(previous),location(declaration)));
@@ -18039,17 +18087,10 @@ fn eval_algebra_method_inner(
 }
 
 pub fn fixture_now_secs(ctx: &InterpContext) -> InterpResult<u64> {
-    let result = if ctx
-        .indexes
-        .indexed_service_operation("Clock.UnixSecs")?
-        .is_some()
-    {
-        let val = wet_service_call(ctx, "Clock", "UnixSecs", &[], &Env::empty())?;
-        unix_secs_from_clock_value(&val, ctx)
-    } else {
-        realize_clock_unix_secs_transport()
-    };
-    result.map_err(|e| InterpError::TypeError { msg: e.to_string() })
+    ctx.indexes
+        .require_interpreter_operation("Clock.UnixSecs")?;
+    let val = wet_service_call(ctx, "Clock", "UnixSecs", &[], &Env::empty())?;
+    unix_secs_from_clock_value(&val, ctx).map_err(|e| InterpError::TypeError { msg: e.to_string() })
 }
 
 fn wet_service_call(
@@ -18109,19 +18150,6 @@ fn unix_secs_from_clock_value(
     }
 }
 
-fn realize_clock_unix_secs_transport() -> Result<u64, crate::recorded_fixture::FixtureError> {
-    let output = std::process::Command::new("date")
-        .args(["+%s"])
-        .output()
-        .map_err(|_| crate::recorded_fixture::FixtureError::ClockUnavailable)?;
-    if !output.status.success() {
-        return Err(crate::recorded_fixture::FixtureError::ClockUnavailable);
-    }
-    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    s.parse::<u64>()
-        .map_err(|_| crate::recorded_fixture::FixtureError::ClockUnavailable)
-}
-
 /// Native read of THIS process's environment, matching the former `printenv` subprocess:
 /// unset → None, empty → None, value trimmed. `dispatch_service_wet` routes `shell.Env.Get`
 /// here for OnTarget locality (shell-to-dag residual census §0b); shell argv remains the
@@ -18135,46 +18163,26 @@ fn wet_env_var(name: &str) -> Option<String> {
     }
 }
 
-/// WHY THIS SEAM STAYS `ExpectSuccess` EVEN THOUGH ITS OUTCOME LOOKS LIKE DATA.
-///
-/// The consumer below swallows every failure arm into `None` (`_ => None`) — the tell that an
-/// exit code is an observation, the shape `OutcomeIsData` exists for. Re-arming on that tell
-/// alone would be wrong, by a state-space conflation one level down: `None` means BOTH "the
-/// variable is unset" (a legitimate answer) and "the `shell.Env.Get` dispatch failed" (a broken
-/// probe). `OutcomeIsData` would make a broken env service indistinguishable from an empty
-/// environment — a silent conflation, worse than the crude loud arm.
-///
-/// The fix is a PAIR: split the consumer's `None` into probe-broken (refuses) vs answer-absent
-/// (`None`), then re-arm this site to `OutcomeIsData`. Recorded rather than done here because
-/// the split changes this function's return type and every caller — its own change with its
-/// own witnesses.
-fn resolve_env_var_token(ctx: &InterpContext, var_name: &str, declared: bool) -> Option<String> {
-    if declared {
-        let args = [(Some("name".to_string()), str_value(var_name.to_string()))];
-        match eval_service_call(
-            "shell.Env",
-            "Get",
-            &args,
-            &Env::empty(),
-            ctx,
-            // Interpreter-own seam: no .dag call node carries `expect:`, so the arm is stated
-            // here, not defaulted. See `resolve_env_var_token_expectation_note` below for why
-            // ExpectSuccess and not OutcomeIsData despite the swallowing consumer.
-            ExpectationDeclaration::Declared(ExpectedOutcome::ExpectSuccess),
-        ) {
-            Ok(Value::Record { ref fields, .. }) => {
-                ctx.field(&fields, "value").and_then(|v| match v {
-                    Value::Str(s) if !s.is_empty() => Some(s.to_string()),
-                    _ => None,
-                })
-            }
-            Ok(Value::Str(ref s)) if !s.is_empty() => Some(s.to_string()),
+fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> InterpResult<Option<String>> {
+    ctx.indexes.require_interpreter_operation("shell.Env.Get")?;
+    let args = [(Some("name".to_string()), str_value(var_name.to_string()))];
+    let response = eval_service_call(
+        "shell.Env",
+        "Get",
+        &args,
+        &Env::empty(),
+        ctx,
+        ExpectationDeclaration::Declared(ExpectedOutcome::ExpectSuccess),
+    )?;
+    match response {
+        Value::Record { ref fields, .. } => Ok(ctx.field(fields, "value").and_then(|v| match v {
+            Value::Str(s) if !s.is_empty() => Some(s.to_string()),
             _ => None,
-        }
-    } else if execution_mode_is_hermetic(ctx.execution_mode) {
-        None
-    } else {
-        wet_env_var(var_name)
+        })),
+        Value::Str(ref s) => Ok((!s.is_empty()).then(|| s.to_string())),
+        _ => Err(InterpError::TypeError {
+            msg: "shell.Env.Get returned an invalid response".into(),
+        }),
     }
 }
 
@@ -23714,13 +23722,13 @@ pub fn resolve_auth(
     }
 
     let token = match env_var_name {
-        Some(var) => match ctx.indexes.indexed_service_operation("shell.Env.Get") {
+        Some(var) => match resolve_env_var_token(ctx, &var) {
             Err(e) => {
                 return AuthResolution::DeclaredButUnwired {
                     reason: e.to_string(),
                 }
             }
-            Ok(op) => resolve_env_var_token(ctx, &var, op.is_some()),
+            Ok(token) => token,
         },
         None => None,
     };
@@ -25126,19 +25134,29 @@ fn type_annotation_names(ctx: &InterpContext, ty: &Rc<Node>, target: &str) -> bo
             .any(|c| type_annotation_names(ctx, c, target))
 }
 
+pub(crate) fn service_mock_bindings<'a>(
+    ctx: &'a InterpContext,
+    module: &'a TypedModule,
+) -> impl Iterator<Item = &'a Rc<Node>> {
+    module.items.iter().filter(move |item| {
+        item.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
+            && item.type_annotation.as_ref().is_some_and(|annotation| {
+                authored_name_at(ctx.si(), annotation.clone()) == "ServiceMockCatalog"
+                    && ctx
+                        .indexes
+                        .file_module_paths
+                        .get(&annotation.span.file)
+                        .is_some_and(|owner| owner == "std.hermetic_replay")
+            })
+    })
+}
+
 pub(crate) fn resolve_published_mock_keys(
     ctx: &InterpContext,
 ) -> InterpResult<std::collections::HashSet<String>> {
     let mut keys = std::collections::HashSet::new();
     for module in ctx.modules.iter() {
-        if !module.items.iter().any(|item| {
-            item.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemService
-        }) {
-            continue;
-        }
-        for binding in module.items.iter().filter(|item| {
-            crate::v1_compiler_infer::service_mock_binding((*item).clone(), ctx.si())
-        }) {
+        for binding in service_mock_bindings(ctx, module) {
             let reference = binding
                 .body
                 .as_ref()
@@ -25164,9 +25182,12 @@ pub(crate) fn resolve_published_mock_keys(
             let node = ctx
                 .lookup_fn_node(&name)
                 .ok_or_else(|| InterpError::NoSuchFunction { name: name.clone() })?;
-            let Some(ty) = node.type_annotation.as_ref() else {
-                continue;
-            };
+            let ty = node
+                .type_annotation
+                .as_ref()
+                .ok_or_else(|| InterpError::TypeError {
+                    msg: format!("missing type for published mock catalog {name}"),
+                })?;
             if !type_annotation_names(ctx, ty, "PublishedMockCase") {
                 continue;
             }
@@ -25175,21 +25196,37 @@ pub(crate) fn resolve_published_mock_keys(
                 .as_ref()
                 .ok_or_else(|| InterpError::NoSuchFunction { name: name.clone() })?;
             let val = eval_expr(body, &Env::empty(), ctx)?;
-            let Value::List(items) = &val else { continue };
+            let Value::List(items) = &val else {
+                return Err(InterpError::TypeError {
+                    msg: format!("published mock catalog {name} must be a list"),
+                });
+            };
             for item in items.iter() {
-                if let Value::Record { type_name, fields } = item {
-                    if ctx.sym_eq(*type_name, "PublishedMockCase") {
-                        if let Some(op_key) = published_case_operation_key(ctx, fields) {
-                            if ctx
-                                .indexes
-                                .indexed_service_operation(&op_key)
-                                .ok()
-                                .flatten()
-                                .is_some_and(|(service, _)| service.span.file == binding.span.file)
-                            {
-                                keys.insert(op_key);
-                            }
+                let Value::Record { type_name, fields } = item else {
+                    return Err(InterpError::TypeError {
+                        msg: format!("published mock catalog {name} contains a non-record"),
+                    });
+                };
+                if ctx.sym_eq(*type_name, "PublishedMockCase") {
+                    let op_key = published_case_operation_key(ctx, fields).ok_or_else(|| {
+                        InterpError::TypeError {
+                            msg: format!("missing operation key in published mock catalog {name}"),
                         }
+                    })?;
+                    if module.items.iter().any(|service| {
+                        service.module_item_kind
+                            == crate::v1_std_core::ParsedModuleItemKind::ModuleItemService
+                            && service.span.file == binding.span.file
+                            && service.children.iter().any(|operation| {
+                                op_key
+                                    == format!(
+                                        "{}.{}",
+                                        authored_name_at(ctx.si(), service.clone()),
+                                        authored_name_at(ctx.si(), operation.clone())
+                                    )
+                            })
+                    }) {
+                        keys.insert(op_key);
                     }
                 }
             }
@@ -25228,27 +25265,8 @@ fn eval_mock_response(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<V
 }
 
 fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResult<Value> {
-    if ctx
-        .indexes
-        .indexed_service_operation("Filesystem.Read")?
-        .is_none()
-    {
-        return Err(if execution_mode_is_hermetic(ctx.execution_mode) {
-            InterpError::TypeError {
-                msg:
-                    "hermetic mode: filesystem_read requires Filesystem.Read in the import \
-                      closure (import extdeps.filesystem.filesystem_io) — refusing direct disk read"
-                        .to_string(),
-            }
-        } else {
-            InterpError::Unimplemented {
-                what: "filesystem_read requires Filesystem.Read in the import closure \
-                       (import extdeps.filesystem.filesystem_io)"
-                    .to_string(),
-            }
-        });
-    }
-
+    ctx.indexes
+        .require_interpreter_operation("Filesystem.Read")?;
     let args = [(Some("path".to_string()), str_value(path))];
     let result = eval_service_call(
         "Filesystem",

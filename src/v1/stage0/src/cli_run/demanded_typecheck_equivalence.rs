@@ -553,7 +553,11 @@ fn realization_edges_producer_body() {
     // THE PRODUCER, exercised FIRST and asserted on its own output -- before realization_of -- so a
     // regression in the deep-walk producer goes RED here, at the producer-output boundary, rather
     // than incidentally downstream. No hand-built edge vector anywhere.
-    let edges = infer::realization_edges(carrier.clone(), si.clone());
+    let home = modules
+        .iter()
+        .find(|m| m.module.span.file == carrier.span.file)
+        .unwrap();
+    let edges = infer::realization_edges(home.module.clone(), carrier.clone(), si.clone());
 
     // (1) The deep-only name is reached by the seven-family block: read by exactly the seven reader
     // families, compared as a SET (never list order), and by NO row-edge reader -- that is what

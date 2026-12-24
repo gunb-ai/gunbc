@@ -14060,17 +14060,17 @@ fn inactive_realization() -> Realization {
 fn realization_enforcing(realization: Realization) -> Bool { realization.active }
 
 
-fn realization_edges(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
+fn realization_edges(module_node: v1.std.core.Node, n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
   let read_names = realization_read_names(n: n, source_indices: source_indices)
   concat(
     fold([ "spelled", "inhabitance_row", "algebra_row", "dispatch", "provider_demand", "effect_analysis", "global_bare_lookup" ], init: [], f: (acc, reader) =>
       fold(read_names, init: acc, f: (a2, nm) =>
         list_push(a2, RealizationEdge { reader: reader, name: nm, span: n.span }))),
-    concat(realization_row_edges(item: n, source_indices: source_indices),
+    concat(realization_row_edges(module_node: module_node, item: n, source_indices: source_indices),
       realization_provider_row_edges(item: n, source_indices: source_indices)))
 }
 
-fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
+fn realization_row_edges(module_node: v1.std.core.Node, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
   let reader = match v1.compiler.infer_env.transparent_alias_rhs(pre: item) {
     Present { value: _ } => "alias_rhs_expansion"
     Absent => match v1.compiler.infer_env.parameterized_alias_rhs(pre: item, source_indices: source_indices) {
@@ -14091,7 +14091,7 @@ fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.
       }
     }
   }
-  concat(runtime_key_reader_row_edges(item: item, source_indices: source_indices),
+  concat(runtime_key_reader_row_edges(module_node: module_node, item: item, source_indices: source_indices),
     if reader == "" { [] } else {
       match rhs {
         Absent => []
@@ -14135,20 +14135,42 @@ type AcquisitionRead
   | ReadContractModule { home: String }
   | ReadBinding { spelling: String }
 
-fn service_mock_binding(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  item.module_item_kind == v1.std.core.ModuleItemDataValue && match item.type_annotation {
-    Absent => false
-    Present { value: annotation } => v1.std.core.authored_name_at(source_indices: source_indices, node: annotation) == "std.hermetic_replay.ServiceMockCatalog"
+fn acquisition_type_matches(module_node: v1.std.core.Node, site: v1.std.core.Node, home: String, leaf: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  let spelling = v1.std.core.authored_name_at(source_indices: source_indices, node: site)
+  if spelling == concat(home, ".", leaf) { true }
+  else if spelling != leaf { false }
+  else {
+    let owner = v1.std.core.authored_name_at(source_indices: source_indices, node: module_node)
+    let local = any(module_node.children, item =>
+      item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == leaf)
+    let imports = v1.std.core.module_imports(n: module_node)
+    let named = filter(imports, imp => any(v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices), name => name == leaf))
+    if owner == home { true }
+    else if local { false }
+    else if count(named) > 0 { all(named, imp => import_module_path_at(imp: imp, source_indices: source_indices) == home) }
+    else {
+      starts_with(s: owner, prefix: concat(home, "."))
+        || any(imports, imp => v1.std.core.import_is_all(n: imp) && import_module_path_at(imp: imp, source_indices: source_indices) == home)
+        || home == "std.types" && leaf == "List"
+        || home == "std.operation_argv" && leaf == "OperationRef"
+          && all(["path", "service", "operation"], field => realization_record_field_value(record: site, field_name: field, source_indices: source_indices) != none)
+    }
   }
 }
 
-fn published_mock_catalog(item: v1.std.core.Node, member: std.decl_ref.DeclarationRef, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn service_mock_binding(module_node: v1.std.core.Node, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  item.module_item_kind == v1.std.core.ModuleItemDataValue && match item.type_annotation {
+    Absent => false
+    Present { value: annotation } => acquisition_type_matches(module_node: module_node, site: annotation, home: "std.hermetic_replay", leaf: "ServiceMockCatalog", source_indices: source_indices)
+  }
+}
+
+fn published_mock_catalog(module_node: v1.std.core.Node, item: v1.std.core.Node, member: std.decl_ref.DeclarationRef, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   item.module_item_kind == v1.std.core.ModuleItemDataValue && match item.type_annotation {
     Absent => false
     Present { value: annotation } => {
-      let outer = v1.std.core.authored_name_at(source_indices: source_indices, node: annotation)
-      (outer == "List" || outer == "std.types.List") && count(annotation.children) == 1
-        && any(annotation.children, element => v1.std.core.authored_name_at(source_indices: source_indices, node: element) == concat(member.module_path as String, ".", member.decl_name as String))
+      acquisition_type_matches(module_node: module_node, site: annotation, home: "std.types", leaf: "List", source_indices: source_indices) && count(annotation.children) == 1
+        && any(annotation.children, element => acquisition_type_matches(module_node: module_node, site: element, home: member.module_path as String, leaf: member.decl_name as String, source_indices: source_indices))
     }
   }
 }
@@ -14157,7 +14179,7 @@ fn interpreter_service_matches(item: v1.std.core.Node, service: String, source_i
   item.module_item_kind == v1.std.core.ModuleItemService && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == service
 }
 
-fn acquisition_runtime_root(owner: String, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn acquisition_runtime_root(owner: String, module_node: v1.std.core.Node, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   (item.module_item_kind == v1.std.core.ModuleItemDataValue || item.module_item_kind == v1.std.core.ModuleItemService) &&
     fold(runtime_key_readers, init: false, f: (found, reader) => found || match reader {
       WireContractShape { name: _ } => realization_wire_contract_read_row(item: item, source_indices: source_indices)
@@ -14165,19 +14187,19 @@ fn acquisition_runtime_root(owner: String, item: v1.std.core.Node, source_indice
       RestCarrier { name: _ } => false
       OperationReference { name: _ } => false
       RoutedEquality { name: _ } => false
-      PublishedMockCatalog { member: member } => published_mock_catalog(item: item, member: member, source_indices: source_indices)
+      PublishedMockCatalog { member: member } => published_mock_catalog(module_node: module_node, item: item, member: member, source_indices: source_indices)
       InterpreterService { owner: m, service: s, trigger: _ } => m == owner && interpreter_service_matches(item: item, service: s, source_indices: source_indices)
     })
 }
 
-fn acquisition_operation_string(literal: v1.std.core.Node, field_name: String, local_items: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
+fn acquisition_operation_string(literal: v1.std.core.Node, field_name: String, local_items: List<v1.std.core.Node>, free_positions: List<Int>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
   match realization_record_field_value(record: literal, field_name: field_name, source_indices: source_indices) {
     Absent => none
     Present { value: field } => match field.expr_data {
       v1.std.core.ExprVar { binding_kind: _ } => {
         let key = v1.std.core.expr_var_name_at(texpr: field, source_indices: source_indices)
         match std.algebra.list_find_first(xs: local_items, predicate: fn(item) {
-          item.module_item_kind == v1.std.core.ModuleItemDataValue && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == key
+          item.module_item_kind == v1.std.core.ModuleItemDataValue && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == key && any(free_positions, position => position == field.span.start)
         }) {
           Absent => none
           Present { value: data_item } => match data_item.body {
@@ -14191,12 +14213,12 @@ fn acquisition_operation_string(literal: v1.std.core.Node, field_name: String, l
   }
 }
 
-fn acquisition_operation_read(literal: v1.std.core.Node, local_items: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
-  match acquisition_operation_string(literal: literal, field_name: "path", local_items: local_items, source_indices: source_indices) {
+fn acquisition_operation_read(literal: v1.std.core.Node, local_items: List<v1.std.core.Node>, free_positions: List<Int>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
+  match acquisition_operation_string(literal: literal, field_name: "path", local_items: local_items, free_positions: free_positions, source_indices: source_indices) {
     Absent => []
     Present { value: file } => [ReadServiceAt {
       file: file,
-      service: acquisition_operation_string(literal: literal, field_name: "service", local_items: local_items, source_indices: source_indices),
+      service: acquisition_operation_string(literal: literal, field_name: "service", local_items: local_items, free_positions: free_positions, source_indices: source_indices),
       position: literal.span.start
     }]
   }
@@ -14245,7 +14267,7 @@ fn acquisition_interpreter_services(items: List<v1.std.core.Node>, callees: List
   })
 }
 
-fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, local_items: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
+fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, module_node: v1.std.core.Node, free_positions: List<Int>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
   flat_map(runtime_key_readers, reader => match reader {
     WireContractShape { name: _ } =>
       if item.connective == v1.std.core.Disj { [ReadContractModule { home: concat(owner, "_contracts") }] }
@@ -14259,7 +14281,7 @@ fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, local_items
         [ReadDeclaration { owner: rest_result_carrier_declaration.home_module, member: rest_result_carrier_declaration.type_name }]
       } else { [] }
     OperationReference { name: _ } =>
-      flat_map(operation_reference_literals(n: item, source_indices: source_indices, acc: []), literal => acquisition_operation_read(literal: literal, local_items: local_items, source_indices: source_indices))
+      flat_map(operation_reference_literals(module_node: module_node, n: item, source_indices: source_indices, acc: []), literal => acquisition_operation_read(literal: literal, local_items: module_node.children, free_positions: free_positions, source_indices: source_indices))
     RoutedEquality { name: _ } =>
       match equality_read_for_declaration(item: item, source_indices: source_indices) {
         Present { value: target } => [ReadDeclaration { owner: target.module_path as String, member: target.decl_name as String }]
@@ -14342,13 +14364,13 @@ fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModul
       PublishedMockCatalog { member: member } =>
         fold(modules, init: acc, f: (names, m) =>
           fold(v1.std.core.module_items(n: m.module), init: names, f: (a, item) =>
-            if service_mock_binding(item: item, source_indices: source_indices) || published_mock_catalog(item: item, member: member, source_indices: source_indices) {
+            if service_mock_binding(module_node: m.module, item: item, source_indices: source_indices) || published_mock_catalog(module_node: m.module, item: item, member: member, source_indices: source_indices) {
               list_push(acc: a, item: concat(v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), ".", v1.std.core.authored_name_at(source_indices: source_indices, node: item)))
             } else { a }))
     })
 }
 
-fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
+fn runtime_key_reader_row_edges(module_node: v1.std.core.Node, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
   fold(runtime_key_readers, init: [], f: (acc, r) =>
     match r {
       WireContractShape { name: _ } =>
@@ -14366,7 +14388,7 @@ fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<Stri
           acc
         }
       OperationReference { name: name } =>
-        fold(operation_reference_literals(n: item, source_indices: source_indices, acc: []), init: acc, f: (a, literal) =>
+        fold(operation_reference_literals(module_node: module_node, n: item, source_indices: source_indices, acc: []), init: acc, f: (a, literal) =>
           match realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices) {
             Present { value: service } => list_push(acc: a, item: RealizationEdge { reader: name, name: service, span: literal.span })
             Absent => a
@@ -14381,22 +14403,21 @@ fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<Stri
     })
 }
 
-fn operation_reference_literals(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: List<v1.std.core.Node>) -> List<v1.std.core.Node> {
-  let spelled = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+fn operation_reference_literals(module_node: v1.std.core.Node, n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, acc: List<v1.std.core.Node>) -> List<v1.std.core.Node> {
   let own = match n.expr_data {
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
-      if spelled == "std.operation_argv.OperationRef" {
+      if acquisition_type_matches(module_node: module_node, site: n, home: "std.operation_argv", leaf: "OperationRef", source_indices: source_indices) {
         list_push(acc: acc, item: n)
       } else { acc }
     _ => acc
   }
-  let own = fold(n.children, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
-  let own = fold(n.params, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
-  let own = fold(n.properties, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
-  let own = fold(n.uses, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
-  let own = match n.transport { Present { value: t } => operation_reference_literals(n: t, source_indices: source_indices, acc: own)  Absent => own }
-  let own = match n.type_annotation { Present { value: t } => operation_reference_literals(n: t, source_indices: source_indices, acc: own)  Absent => own }
-  match n.body { Present { value: b } => operation_reference_literals(n: b, source_indices: source_indices, acc: own)  Absent => own }
+  let own = fold(n.children, init: own, f: (a, c) => operation_reference_literals(module_node: module_node, n: c, source_indices: source_indices, acc: a))
+  let own = fold(n.params, init: own, f: (a, c) => operation_reference_literals(module_node: module_node, n: c, source_indices: source_indices, acc: a))
+  let own = fold(n.properties, init: own, f: (a, c) => operation_reference_literals(module_node: module_node, n: c, source_indices: source_indices, acc: a))
+  let own = fold(n.uses, init: own, f: (a, c) => operation_reference_literals(module_node: module_node, n: c, source_indices: source_indices, acc: a))
+  let own = match n.transport { Present { value: t } => operation_reference_literals(module_node: module_node, n: t, source_indices: source_indices, acc: own)  Absent => own }
+  let own = match n.type_annotation { Present { value: t } => operation_reference_literals(module_node: module_node, n: t, source_indices: source_indices, acc: own)  Absent => own }
+  match n.body { Present { value: b } => operation_reference_literals(module_node: module_node, n: b, source_indices: source_indices, acc: own)  Absent => own }
 }
 
 fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
@@ -14596,10 +14617,10 @@ fn realization_provider_row_edges(item: v1.std.core.Node, source_indices: Map<St
     })
 }
 
-fn realization_row_names(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
+fn realization_row_names(module_node: v1.std.core.Node, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   concat(realization_read_names(n: item, source_indices: source_indices),
     concat(
-      realization_row_edges(item: item, source_indices: source_indices) |> map(e => e.name),
+      realization_row_edges(module_node: module_node, item: item, source_indices: source_indices) |> map(e => e.name),
       realization_provider_row_edges(item: item, source_indices: source_indices) |> map(e => e.name)))
 }
 
@@ -14612,13 +14633,15 @@ fn realization_read_names(n: v1.std.core.Node, source_indices: Map<String, v1.st
   map_keys(spelled_names_into(n: n, source_indices: source_indices, acc: empty_map(), deep: true))
 }
 
+type DemandDeclaration { module_node: v1.std.core.Node, item: v1.std.core.Node }
+
 fn realization_names(modules: List<v1.compiler.resolve.ResolvedModule>, seeds: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, Bool> {
   let declaration_index = fold(modules, init: empty_map(), f: (idx, m) => {
     let owner = v1.std.core.authored_name_at(source_indices: source_indices, node: m.module)
     fold(v1.std.core.module_items(n: m.module), init: idx, f: (by_item, item) =>
       fold(v1.compiler.resolve.get_declared_names(item: item, source_indices: source_indices), init: by_item, f: (ix, nm) =>
         fold([nm, concat(owner, ".", nm)], init: ix, f: (names, key) =>
-          map_insert(names, key, list_push(match map_get(names, key) { Present { value: l } => l  Absent => [] }, item)))))
+          map_insert(names, key, list_push(match map_get(names, key) { Present { value: l } => l  Absent => [] }, DemandDeclaration { module_node: m.module, item: item })))))
   })
   let demand_seeds = concat(seeds, runtime_key_reader_seed_names(modules: modules, source_indices: source_indices))
   let seeded = fold(demand_seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
@@ -14753,13 +14776,13 @@ fn demanded_declaration_names(modules: List<v1.compiler.resolve.ResolvedModule>,
   demand_wave_loop(w: first, fn_index: fn_index, source_indices: source_indices).demanded
 }
 
-fn demand_wave_add(w: DemandWave, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
-  fold(realization_row_names(item: item, source_indices: source_indices), init: w, f: (acc, nm) =>
+fn demand_wave_add(w: DemandWave, item: DemandDeclaration, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
+  fold(realization_row_names(module_node: item.module_node, item: item.item, source_indices: source_indices), init: w, f: (acc, nm) =>
     if map_has(m: acc.demanded, key: nm) { acc }
     else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm) } })
 }
 
-fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<v1.std.core.Node>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
+fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<DemandDeclaration>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
   if count(w.fresh) == 0 { w } else {
     let next = fold(w.fresh, init: DemandWave { demanded: w.demanded, fresh: [] }, f: (acc, nm) =>
       fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, item) => demand_wave_add(w: a2, item: item, source_indices: source_indices)))
@@ -19093,7 +19116,7 @@ fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, paren
   }
   let typed_item_results = infer_items_demanded(items: ctx.resolved_items, scope: infer_scope, demand: demand, equality_key_census: equality_key_census)
   let typed_items = map(typed_item_results, tir => tir.item)
-  let source_edges = fold(realized_items, init: [], f: (acc, item) => concat(acc, realization_edges(n: item, source_indices: source_indices)))
+  let source_edges = fold(realized_items, init: [], f: (acc, item) => concat(acc, realization_edges(module_node: resolved.module, n: item, source_indices: source_indices)))
   let typed_edges = fold(typed_items, init: [], f: (acc, item) => concat(acc, realization_typed_edges(n: item, source_indices: source_indices)))
   let audit_diags = realization_audit(realization: realization, edges: concat(source_edges, typed_edges), module_name: resolved_module_name)
   let infer_emissions = infer_emissions_concat_all(chunks: map(typed_item_results, tir => tir.emissions))
@@ -19734,7 +19757,7 @@ fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_
               v1.std.core.module_items(n: rm.module) |> filter(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name) |> map(item =>
                 GeneratedDeclarationRoot {
                   declaration: target,
-                  dependencies: realization_row_names(item: item, source_indices: source_indices) |> filter(n => n != name)
+                  dependencies: realization_row_names(module_node: rm.module, item: item, source_indices: source_indices) |> filter(n => n != name)
                 })
             }
         }

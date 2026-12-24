@@ -562,6 +562,7 @@ impl DeclarationSelection {
                     }
                     if v1_compiler_infer::acquisition_runtime_root(
                         module.to_owned(),
+                        tree.clone(),
                         item.clone(),
                         si.clone(),
                     ) {
@@ -587,7 +588,8 @@ impl DeclarationSelection {
             }) {
                 let si = Rc::new(im::hashmap! {parsed.lines.file.clone() => parsed.lines.clone()});
                 selected.extend(tree.children.iter().enumerate().filter_map(|(idx, item)| {
-                    v1_compiler_infer::service_mock_binding(item.clone(), si.clone()).then_some(idx)
+                    v1_compiler_infer::service_mock_binding(tree.clone(), item.clone(), si.clone())
+                        .then_some(idx)
                 }));
             }
         }
@@ -1512,11 +1514,9 @@ fn demanded_module_names(
             .iter()
             .map(|chain| chain.join(".")),
     );
-    let local_items = original
-        .tree()
-        .map_err(ResolveFailure::Diagnostics)?
-        .children
-        .clone();
+    let module_node = original.tree().map_err(ResolveFailure::Diagnostics)?;
+    let free_positions: Rc<im::Vector<i64>> =
+        Rc::new(refs.positions.free_variables.iter().copied().collect());
     let service_owner = |file: &str, position: i64| {
         super::source_layout_lookup::module_at_path(file).ok_or_else(|| {
             let location = crate::v1_std_core::byte_to_line_col(parsed.lines.clone(), position);
@@ -1531,7 +1531,13 @@ fn demanded_module_names(
         if item.module_item_kind
             == crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration
         {
-            for edge in v1_compiler_infer::realization_row_edges(item.clone(), si.clone()).iter() {
+            for edge in v1_compiler_infer::realization_row_edges(
+                module_node.clone(),
+                item.clone(),
+                si.clone(),
+            )
+            .iter()
+            {
                 if edge.reader == "alias_rhs_expansion" || edge.reader == "where_refinement_chain" {
                     references.insert(edge.name.clone());
                 }
@@ -1540,7 +1546,8 @@ fn demanded_module_names(
         for dependency in v1_compiler_infer::acquisition_implicit_reads(
             self_module.to_owned(),
             item.clone(),
-            local_items.clone(),
+            module_node.clone(),
+            free_positions.clone(),
             si.clone(),
         )
         .iter()
@@ -3463,6 +3470,15 @@ mod tests {
         for root in governed_roots() {
             crate::cli_run::collect_dag_files_result(Path::new(&root), &mut files).unwrap();
         }
+        let member = crate::v1_compiler_infer::runtime_key_readers()
+            .iter()
+            .find_map(|reader| match reader.as_ref() {
+                crate::v1_compiler_infer::RuntimeKeyReader::PublishedMockCatalog { member } => {
+                    Some(member.clone())
+                }
+                _ => None,
+            })
+            .unwrap();
         let mut operations = BTreeMap::new();
         let mut cases = BTreeMap::new();
         let mut catalogs = BTreeMap::new();
@@ -3506,42 +3522,43 @@ mod tests {
                     continue;
                 };
                 let identity = format!("{owner}.{}", name(item));
-                match name(ty).as_str() {
-                    "std.hermetic_replay.PublishedMockCase" => {
-                        let field = |key: &str| {
-                            realization_record_string_field(
-                                body.clone(),
-                                key.to_string(),
-                                si.clone(),
-                            )
+                if crate::v1_compiler_infer::acquisition_type_matches(
+                    tree.clone(),
+                    ty.clone(),
+                    member.module_path.clone(),
+                    member.decl_name.clone(),
+                    si.clone(),
+                ) {
+                    let field = |key: &str| {
+                        realization_record_string_field(body.clone(), key.to_string(), si.clone())
                             .unwrap_or_else(|| panic!("{identity}.{key}"))
-                        };
-                        cases.insert(
-                            identity.clone(),
-                            format!("{}.{}", field("service"), field("operation")),
-                        );
-                    }
-                    "List" | "std.types.List"
-                        if ty
-                            .children
-                            .iter()
-                            .any(|elem| name(elem) == "std.hermetic_replay.PublishedMockCase") =>
-                    {
-                        catalogs.insert(
-                            identity,
-                            body.children.iter().map(reference).collect::<BTreeSet<_>>(),
-                        );
-                    }
-                    "std.hermetic_replay.ServiceMockCatalog" => {
-                        let target = realization_record_field_value(
-                            body.clone(),
-                            "cases".to_string(),
-                            si.clone(),
-                        )
-                        .unwrap();
-                        bindings.insert((owner.clone(), reference(&target)));
-                    }
-                    _ => {}
+                    };
+                    cases.insert(
+                        identity.clone(),
+                        format!("{}.{}", field("service"), field("operation")),
+                    );
+                } else if crate::v1_compiler_infer::published_mock_catalog(
+                    tree.clone(),
+                    item.clone(),
+                    member.clone(),
+                    si.clone(),
+                ) {
+                    catalogs.insert(
+                        identity,
+                        body.children.iter().map(reference).collect::<BTreeSet<_>>(),
+                    );
+                } else if crate::v1_compiler_infer::service_mock_binding(
+                    tree.clone(),
+                    item.clone(),
+                    si.clone(),
+                ) {
+                    let target = realization_record_field_value(
+                        body.clone(),
+                        "cases".to_string(),
+                        si.clone(),
+                    )
+                    .unwrap();
+                    bindings.insert((owner.clone(), reference(&target)));
                 }
             }
         }
@@ -3709,6 +3726,9 @@ mod tests {
         let (dir, root, entry) = qualified_fixture(
             "a",
             r#"
+type StatusEvent = Arrived { count: Int } | Gone
+fn event() -> StatusEvent { Arrived { count: 1 } }
+fn counted(e: StatusEvent) -> Bool { match e { Arrived { count: n } => n == 1  Gone => false } }
 type OperationRef { path: String, service: String }
 type PublishedMockCase { operation_key: String }
 data catalog: List<PublishedMockCase> = [PublishedMockCase { operation_key: "unrelated" }]
@@ -3721,7 +3741,7 @@ fn main() -> Bool {
   let a = v2.std.node.host_text_type_node()
   let b = v2.std.node.host_text_type_node()
   let r = OperationRef { path: "notes.txt", service: "text" }
-  qp.lib.config.enabled && qp.lib.twice(x: 3) == 6 && r.service == "text" &&
+  counted(event()) && qp.keys.published_answer() && qp.lib.config.enabled && qp.lib.twice(x: 3) == 6 && r.service == "text" &&
     v2.std.diagnostic.node_locus(node: a) == v2.std.diagnostic.node_locus(node: b) &&
     v2.std.node.node_occurrence(node: a) == v2.std.node.node_occurrence(node: b) &&
     expected() == test.fixture.demanded_scope.wire_decode.selected() &&
@@ -3730,7 +3750,7 @@ fn main() -> Bool {
     filesystem_read(path: "dag/extdeps/shell.dag").content != ""
 }
 fn refused() -> Bool {
-  extdeps.clock.Clock.UnixSecs().unix_secs != ""
+  qp.keys.published_answer() && extdeps.clock.Clock.UnixSecs().unix_secs != ""
 }
 fn other() -> Bool { qp.z.main() }
 fn published() -> Bool { count(test.fixture.m4_universal_governed_corpus.m4_universal_governed_probe_corpus) == 1 }
@@ -3748,9 +3768,87 @@ fn frame() -> std.operation_argv.OperationRef {
   std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" }
 }
 fn unrelated() -> Bool { count(catalog) == 1 }
+fn foreign_event() -> qp.tags.StatusEvent { qp.tags.Sent }
+fn foreign_catalog() -> Bool { qp.other_keys.duplicate() }
+fn foreign_filesystem() -> Bool { qp.disk.write() }
 "#,
         );
         for (file, body) in [
+            (
+                "tags",
+                r#"module qp.tags
+import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming }
+type StatusEvent = Sent | Returned
+data event_wire: CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "qp.tags", decl_name: "StatusEvent", field: std.decl_ref.WholeDeclaration }
+  encoding: InternallyTaggedObject { tag_field: "event", naming: SnakeCase }
+}
+"#,
+            ),
+            (
+                "keys",
+                r#"module qp.keys
+import std.hermetic_replay { PublishedMockCase, ServiceMockCatalog }
+service KeyOwner {
+  operation Read {
+    input {}
+    output { text: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit { 0 => Unit
+      nonzero => String "failed" }
+    mock_response { 0 => { text: "local" } "local read" }
+  }
+  operation Check {
+    input {}
+    output { text: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit { 0 => Unit
+      nonzero => String "failed" }
+    mock_response { 0 => { text: "checked" } "local check" }
+  }
+}
+data published_keys: List<PublishedMockCase> = [
+  PublishedMockCase { service: "KeyOwner", operation: "Read", operation_key: "KeyOwner.Read", case_id: 0 },
+  PublishedMockCase { service: "KeyOwner", operation: "Check", operation_key: "KeyOwner.Check", case_id: 1 }
+]
+data binding: ServiceMockCatalog = ServiceMockCatalog { cases: qp.keys.published_keys }
+fn published_answer() -> Bool { KeyOwner.Check().text == "checked" }
+"#,
+            ),
+            (
+                "other_keys",
+                r#"module qp.other_keys
+service KeyOwner {
+  operation Read {
+    input {}
+    output { text: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit { 0 => Unit
+      nonzero => String "failed" }
+  }
+}
+fn duplicate() -> Bool { KeyOwner.Read().text == "" }
+"#,
+            ),
+            (
+                "disk",
+                r#"module qp.disk
+service Filesystem {
+  operation Write {
+    input {}
+    output { text: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit { 0 => Unit
+      nonzero => String "failed" }
+  }
+}
+fn write() -> Bool { Filesystem.Write().text == "" }
+"#,
+            ),
             ("z", "module qp.z\nfn main() -> Bool { false }\n"),
             (
                 "config",
@@ -3788,6 +3886,22 @@ fn unrelated() -> Bool { count(catalog) == 1 }
                 }
                 let result = evaluate_entry(&ctx, &format!("qp.a.{requested}"), &[]);
                 let keys = crate::v1_interpreter::resolve_published_mock_keys(&ctx).unwrap();
+                if requested == "main" {
+                    assert!(
+                        keys.contains("KeyOwner.Read") && keys.contains("KeyOwner.Check"),
+                        "{names:?}: {keys:?}"
+                    );
+                    let event = evaluate_entry(&ctx, "qp.a.event", &[]).unwrap();
+                    let wire = crate::cli_run::value_to_wire_json(&event, &ctx);
+                    if names.is_empty() || names.contains(&"foreign_event") {
+                        assert!(wire.unwrap_err().contains("StatusEvent"));
+                    } else {
+                        assert_eq!(
+                            wire.unwrap(),
+                            serde_json::json!({"_variant":"Arrived","count":1})
+                        );
+                    }
+                }
                 (format!("{result:?}"), keys)
             };
             let alone = answer(&[requested]);
@@ -3815,6 +3929,9 @@ fn unrelated() -> Bool { count(catalog) == 1 }
                 "wire",
                 "frame",
                 "unrelated",
+                "foreign_event",
+                "foreign_catalog",
+                "foreign_filesystem",
             ] {
                 if requested != sibling {
                     assert_eq!(
@@ -3946,6 +4063,331 @@ fn sibling() -> qp.{foreign}.Shared {{ qp.{foreign}.Shared {{ flag: false }} }}
                 }
                 fs::remove_dir_all(dir).unwrap();
             }
+        }
+    }
+
+    #[test]
+    fn the_default_enum_tag_competes_with_explicit_encodings() {
+        use crate::v1_interpreter::{evaluate_entry, ExecutionMode};
+        let (dir, root, entry) = qualified_fixture(
+            "a",
+            r#"type Event = Arrived { count: Int } | Gone
+fn main() -> Event { Arrived { count: 1 } }
+fn other() -> qp.z.Event { qp.z.Left }
+"#,
+        );
+        fs::write(dir.join("qp/z.dag"),r#"module qp.z
+import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming }
+type Event = Sent { count: Int } | Left
+data event_wire: CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "qp.z", decl_name: "Event", field: std.decl_ref.WholeDeclaration }
+  encoding: InternallyTaggedObject { tag_field: "event", naming: SnakeCase }
+}
+"#).unwrap();
+        let mut roots = governed_roots();
+        roots.push(root);
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        for names in [&["main"][..], &["main", "other"][..], &[][..]] {
+            let r = session
+                .resolve_path(&entry, names)
+                .unwrap_or_else(|e| panic!("{names:?}: {}", e.message()));
+            let ctx = crate::cli_run::make_eval_context(
+                &r.graph,
+                r.source_indices,
+                ExecutionMode::Hermetic,
+            );
+            let value = evaluate_entry(&ctx, "qp.a.main", &[]).unwrap();
+            let answer = crate::cli_run::value_to_wire_json(&value, &ctx);
+            if names.len() == 1 {
+                assert_eq!(
+                    answer.unwrap(),
+                    serde_json::json!({"_variant":"Arrived","count":1})
+                );
+            } else {
+                let reason = answer.unwrap_err();
+                assert!(
+                    ["Event", "a.dag", "z.dag"]
+                        .iter()
+                        .all(|s| reason.contains(s)),
+                    "{reason}"
+                );
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "live-corpus: compares service owner bindings on selected and full entries"]
+    fn the_interpreter_finds_each_declared_mock_binding_at_both_widths() {
+        use crate::v1_std_core::{authored_name_at, ParsedModuleItemKind::ModuleItemService};
+        let roots = governed_roots();
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let mut files = vec![];
+        for root in roots {
+            crate::cli_run::collect_dag_files_result(Path::new(&root), &mut files).unwrap();
+        }
+        use std::collections::BTreeSet;
+        let mut expected = BTreeSet::new();
+        let mut actual = [BTreeSet::new(), BTreeSet::new()];
+        for file in files {
+            if !file.read().unwrap().contains("ServiceMockCatalog") {
+                continue;
+            }
+            let path = file.path().to_str().unwrap();
+            let (owner, source) = super::read_entry(path).unwrap();
+            let parsed = super::BatchFrontend::default().parse(&source);
+            let tree = parsed.tree().unwrap();
+            let si = Rc::new(im::hashmap! {parsed.lines.file.clone()=>parsed.lines.clone()});
+            let declared = tree
+                .children
+                .iter()
+                .filter(|n| {
+                    crate::v1_compiler_infer::service_mock_binding(
+                        tree.clone(),
+                        (*n).clone(),
+                        si.clone(),
+                    )
+                })
+                .map(|n| format!("{owner}.{}", authored_name_at(si.clone(), n.clone())))
+                .collect::<BTreeSet<_>>();
+            if declared.is_empty() {
+                continue;
+            }
+            let service = tree
+                .children
+                .iter()
+                .find(|item| item.module_item_kind == ModuleItemService)
+                .unwrap_or_else(|| panic!("no service in {owner}"));
+            let select = format!("{owner}.{}", authored_name_at(si, service.clone()));
+            expected.extend(declared);
+            use crate::v1_compiler_infer::DeclarationScope::{EveryDeclaration, ReachableFrom};
+            let selected = ReachableFrom {
+                requested: Rc::new(im::vector![select]),
+            };
+            for (set, scope) in actual.iter_mut().zip([selected, EveryDeclaration]) {
+                let options =
+                    crate::v1_compiler_compile::run_settle_compile_options(Rc::new(scope));
+                let (sources, settled) = session
+                    .settle(&owner, &source, options)
+                    .unwrap_or_else(|e| panic!("{owner}: {e:?}"));
+                let graph = settled
+                    .graph
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("no typed graph for {owner}"));
+                let indices = Rc::new(
+                    settled
+                        .source_indices
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
+                );
+                let ctx = crate::cli_run::make_eval_context(
+                    graph,
+                    indices,
+                    crate::v1_interpreter::ExecutionMode::Hermetic,
+                );
+                let module = ctx.typed_module_for_authored_path(&owner).unwrap();
+                for item in crate::v1_interpreter::service_mock_bindings(&ctx, &module) {
+                    set.insert(format!("{owner}.{}", item.name));
+                }
+                match super::resolved_entry(sources, settled) {
+                    Ok(_) => eprintln!(
+                        "{owner} keys {:?}",
+                        crate::v1_interpreter::resolve_published_mock_keys(&ctx).unwrap()
+                    ),
+                    Err(e) => eprintln!(
+                        "{owner} binding identities only, entry refused {}",
+                        e.message()
+                    ),
+                }
+            }
+        }
+        assert!(!expected.is_empty());
+        for found in actual {
+            assert_eq!(found, expected);
+        }
+    }
+
+    #[test]
+    fn a_catalog_uses_its_provider_even_with_a_duplicate_operation() {
+        let service = r#"service Probe {
+  operation Get {
+    input {}
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "failure"
+    }
+    mock_response {
+      0 => { ok: "a" } "available"
+    }
+  }
+  operation Hidden {
+    input {}
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "failure"
+    }
+    mock_response {
+      0 => { ok: "secret" } "unpublished"
+    }
+  }
+}
+"#;
+        for duplicate in [false, true] {
+            let other = if duplicate { "qp.z.hit()" } else { "true" };
+            let (dir, root, entry) = qualified_fixture(
+                "a",
+                &format!(
+                    r#"import std.hermetic_replay {{ PublishedMockCase }}
+{service}
+data published: List<PublishedMockCase> = [PublishedMockCase {{ service: "Probe", operation: "Get", operation_key: "Probe.Get", case_id: 1 }}]
+data binding: std.hermetic_replay.ServiceMockCatalog = std.hermetic_replay.ServiceMockCatalog {{ cases: qp.a.published }}
+fn main() -> Bool {{ Probe.Get().ok == "a" }}
+fn hidden() -> Bool {{ Probe.Hidden().ok == "secret" }}
+fn other() -> Bool {{ {other} }}
+fn independent() -> Bool {{ true }}
+"#
+                ),
+            );
+            fs::write(
+                dir.join("qp/z.dag"),
+                format!("module qp.z\n{service}\nfn hit() -> Bool {{ Probe.Get().ok == \"a\" }}\n"),
+            )
+            .unwrap();
+            let mut roots = governed_roots();
+            roots.push(root);
+            let session =
+                DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+            for names in [
+                &["main"][..],
+                &["hidden"][..],
+                &["main", "hidden", "independent"][..],
+                &["main", "other"][..],
+                &[][..],
+            ] {
+                let r = session
+                    .resolve_path(&entry, names)
+                    .unwrap_or_else(|e| panic!("{names:?}: {}", e.message()));
+                let ctx = crate::cli_run::make_eval_context(
+                    &r.graph,
+                    r.source_indices,
+                    crate::v1_interpreter::ExecutionMode::Hermetic,
+                );
+                let keys = crate::v1_interpreter::resolve_published_mock_keys(&ctx).unwrap();
+                assert_eq!(
+                    keys,
+                    std::collections::HashSet::from(["Probe.Get".to_string()]),
+                    "{names:?}"
+                );
+                if !duplicate || (!names.contains(&"other") && !names.is_empty()) {
+                    if names.contains(&"main") || names.is_empty() {
+                        let actual = crate::v1_interpreter::evaluate_entry(&ctx, "qp.a.main", &[]);
+                        assert!(
+                            matches!(actual, Ok(crate::v1_interpreter::Value::Bool(true))),
+                            "{names:?} {actual:?}"
+                        );
+                    }
+                    if names.contains(&"hidden") || names.is_empty() {
+                        let refusal =
+                            crate::v1_interpreter::evaluate_entry(&ctx, "qp.a.hidden", &[])
+                                .unwrap_err();
+                        assert!(
+                            format!("{refusal:?}").contains("UnpublishedMockCase"),
+                            "{names:?} {refusal:?}"
+                        );
+                    }
+                }
+            }
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn imported_operation_and_catalog_types_keep_their_edges() {
+        let (dir, root, entry) = qualified_fixture(
+            "a",
+            r#"import std.operation_argv { OperationRef }
+import std.hermetic_replay { PublishedMockCase }
+data published: List<PublishedMockCase> = []
+fn main() -> OperationRef { OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" } }
+"#,
+        );
+        let mut roots = governed_roots();
+        roots.push(root);
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let r = session
+            .resolve_path(&entry, &["main"])
+            .unwrap_or_else(|e| panic!("{}", e.message()));
+        for (owner, decl) in [("extdeps.shell", "shell.Move"), ("qp.a", "published")] {
+            assert!(
+                r.graph
+                    .modules
+                    .iter()
+                    .any(|m| m.type_env.module_path == owner
+                        && m.items.iter().any(|item| item.name == decl)),
+                "{owner}.{decl}"
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_foreign_filesystem_cannot_supply_the_builtin() {
+        let (dir, root, entry) = qualified_fixture(
+            "a",
+            r#"service Filesystem {
+  operation Read {
+    input { path: String }
+    output { content: String from "stdout", success: Bool from "success" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "failed"
+    }
+    mock_response {
+      0 => { content: "foreign", success: true } "wrong owner"
+    }
+  }
+}
+fn main() -> Bool { filesystem_read(path: "file").content == "foreign" }
+fn other() -> Bool { Filesystem.Read(path: "file").content == "foreign" }
+"#,
+        );
+        let session = DemandAcquisition::for_entry(&[root], CustomRootDuplicate::Refuse).unwrap();
+        for names in [&["main", "other"][..], &[][..], &["main"][..]] {
+            let result = match session.resolve_path(&entry, names) {
+                Ok(r) => main_value(&r.graph, r.source_indices),
+                Err(e) => e.message().to_string(),
+            };
+            assert!(
+                result.contains("extdeps.filesystem.filesystem_io"),
+                "{names:?}: {result}"
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bound_path_variables_do_not_read_module_constants() {
+        for body in [
+            "fn main(path: String) -> std.operation_argv.OperationRef { REF }",
+            "fn main() -> std.operation_argv.OperationRef { let path = \"runtime\"\n REF }",
+            "fn main() -> List<std.operation_argv.OperationRef> { map([\"runtime\"], path => REF) }",
+            "type Source = File { name: String } | Nil\nfn main(source: Source) -> std.operation_argv.OperationRef { match source { File { name: path } => REF  Nil => std.operation_argv.OperationRef { path: \"dag/extdeps/shell.dag\", service: \"shell.Move\", operation: \"File\" } } }",
+        ] {
+            let body=body.replace("REF",r#"std.operation_argv.OperationRef { path: path, service: "shell.Move", operation: "File" }"#);
+            let (dir,root,entry)=qualified_fixture("a",&format!("data path: String = \"notes.txt\"\n{body}\n"));
+            let mut roots=governed_roots();roots.push(root);
+            let session=DemandAcquisition::for_entry(&roots,CustomRootDuplicate::Refuse).unwrap();
+            session.resolve_path(&entry,&["main"]).unwrap_or_else(|e|panic!("{body}: {}",e.message()));
+            fs::remove_dir_all(dir).unwrap();
         }
     }
 
