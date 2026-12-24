@@ -2827,7 +2827,7 @@ fn infer_match_arm_pattern_is_constructor(arm: v2.std.node.Node) -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: pat, diagnostics: _ } =>
       match infer_coproduct_arm_pattern(pat: pat) {
-        ArmPatternVariant { tag: _, fields: _ } => true
+        ArmPatternVariant { tag: _, fields: _, owner: _ } => true
         ArmPatternWildcard => false
         ArmPatternBinder { name: _ } => false
         ArmPatternUnread => false
@@ -3002,7 +3002,7 @@ fn infer_match_field_type_instantiated(field_type: v2.std.node.Node, instances: 
 }
 
 type InferCoproductArmPattern
-  = ArmPatternVariant { tag: v2.std.node.Symbol, fields: std.types.List<v2.std.node.Edge> }
+  = ArmPatternVariant { tag: v2.std.node.Symbol, fields: std.types.List<v2.std.node.Edge>, owner: std.optional.Optional<v2.std.qualified_name.QualifiedName> }
   | ArmPatternWildcard
   | ArmPatternBinder { name: v2.std.node.Symbol }
   | ArmPatternUnread
@@ -3023,7 +3023,7 @@ fn infer_coproduct_arm_pattern(pat: v2.std.node.Node) -> InferCoproductArmPatter
 fn infer_coproduct_arm_pattern_constructed(pat: v2.std.node.Node) -> InferCoproductArmPattern {
   if v2.std.node.pending_owner_reference_optional(node: pat) {
     match v2.std.node.pending_owner_reference_authored(node: pat) {
-      std.optional.Present { value: tag } => ArmPatternVariant { tag: tag, fields: std.algebra.Empty }
+      std.optional.Present { value: tag } => ArmPatternVariant { tag: tag, fields: std.algebra.Empty, owner: std.optional.optional_absent() }
       std.optional.Absent => ArmPatternUnread
     }
   } else {
@@ -3031,14 +3031,14 @@ fn infer_coproduct_arm_pattern_constructed(pat: v2.std.node.Node) -> InferCoprod
       std.optional.Present { value: tag_pending } =>
         match v2.std.node.pending_owner_reference_authored(node: tag_pending) {
           std.optional.Present { value: tag } =>
-            ArmPatternVariant { tag: tag, fields: std.algebra.skip(xs: pat.children, n: 1) }
+            ArmPatternVariant { tag: tag, fields: std.algebra.skip(xs: pat.children, n: 1), owner: std.optional.optional_absent() }
           std.optional.Absent => ArmPatternUnread
         }
       std.optional.Absent =>
         match v2.std.qualified_name.declaration_reference_path_optional(node: pat) {
           std.optional.Present { value: path } =>
             match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
-              std.optional.Present { value: tag } => ArmPatternVariant { tag: tag, fields: std.algebra.Empty }
+              std.optional.Present { value: tag } => ArmPatternVariant { tag: tag, fields: std.algebra.Empty, owner: std.optional.optional_present(value: path) }
               std.optional.Absent => ArmPatternUnread
             }
           std.optional.Absent =>
@@ -3048,11 +3048,18 @@ fn infer_coproduct_arm_pattern_constructed(pat: v2.std.node.Node) -> InferCoprod
                 match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
                   std.optional.Absent => ArmPatternUnread
                   std.optional.Present { value: tag } =>
-                    ArmPatternVariant { tag: tag, fields: std.algebra.skip(xs: pat.children, n: 1) }
+                    ArmPatternVariant { tag: tag, fields: std.algebra.skip(xs: pat.children, n: 1), owner: std.optional.optional_present(value: path) }
                 }
             }
         }
     }
+  }
+}
+
+fn infer_arm_variant_owner_agrees(coproduct: InferMatchCoproduct, tag: v2.std.node.Symbol, owner: std.optional.Optional<v2.std.qualified_name.QualifiedName>) -> Bool {
+  match owner {
+    std.optional.Absent => true
+    std.optional.Present { value: qn } => qn == v2.std.qualified_name.qualified_name_snoc(qn: coproduct.path, segment: tag)
   }
 }
 
@@ -3225,9 +3232,12 @@ fn infer_nested_field_pattern_check(
     ArmPatternBinder { name: _ } =>
       v2.std.diagnostic.outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
     ArmPatternUnread => v2.std.diagnostic.outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
-    ArmPatternVariant { tag: tag, fields: fields } =>
+    ArmPatternVariant { tag: tag, fields: fields, owner: owner } =>
       match infer_match_coproduct_of_type(scrutinee_type: field_type, resolved: resolved) {
         CoproductRead { coproduct: coproduct } =>
+          if !infer_arm_variant_owner_agrees(coproduct: coproduct, tag: tag, owner: owner) {
+            v2.std.diagnostic.outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: pat))
+          } else {
           match infer_match_variant_payload(variants: coproduct.variants, tag: tag) {
             std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: pat))
             std.optional.Present { value: payload } =>
@@ -3251,6 +3261,7 @@ fn infer_nested_field_pattern_check(
         CoproductArityMismatch => v2.std.diagnostic.outcome_rejected(infer_match_type_argument_arity_mismatch_diagnostic(node: target))
         CoproductNotDeclared => v2.std.diagnostic.outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
       }
+      }
   }
 }
 
@@ -3267,7 +3278,10 @@ fn infer_coproduct_arm_row(arm: v2.std.node.Node, coproduct: InferMatchCoproduct
               v2.std.diagnostic.outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, restriction: ArmUnrestricted, body: body, arm: arm, catch_all_binder: false })
             ArmPatternBinder { name: _ } =>
               v2.std.diagnostic.outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, restriction: ArmUnrestricted, body: body, arm: arm, catch_all_binder: true })
-            ArmPatternVariant { tag: tag, fields: fields } =>
+            ArmPatternVariant { tag: tag, fields: fields, owner: owner } =>
+              if !infer_arm_variant_owner_agrees(coproduct: coproduct, tag: tag, owner: owner) {
+                v2.std.diagnostic.outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: arm))
+              } else {
               match infer_match_variant_payload(variants: coproduct.variants, tag: tag) {
                 std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: arm))
                 std.optional.Present { value: payload } =>
@@ -3277,6 +3291,7 @@ fn infer_coproduct_arm_row(arm: v2.std.node.Node, coproduct: InferMatchCoproduct
                       v2.std.diagnostic.outcome_accepted(value: InferCoproductArmRow { covers: CoversVariant { tag: tag }, restriction: checked, body: body, arm: arm, catch_all_binder: false })
                     }
                   )
+              }
               }
           }
       }
@@ -3420,6 +3435,22 @@ fn infer_coproduct_arm_body_types(
         }
     }
   })
+}
+
+fn infer_underived_pending_arm_optional(arms: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match arms {
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: arm, tail: rest } =>
+      match v2.std.node_query.find_core_child(root: arm, marker: v2.std.node.MatchArmPatternEdge) {
+        v2.std.diagnostic.Accepted { value: pat, diagnostics: _ } =>
+          if v2.std.node.pending_owner_reference_at_any_depth(node: pat) {
+            std.optional.optional_present(value: arm)
+          } else {
+            infer_underived_pending_arm_optional(arms: rest)
+          }
+        v2.std.diagnostic.Rejected { diagnostics: _ } => infer_underived_pending_arm_optional(arms: rest)
+      }
+  }
 }
 
 fn infer_match_frontier(node: v2.std.node.Node, cd: v2.std.diagnostic.Diagnostics, advisories: v2.std.diagnostic.Diagnostics) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
@@ -3866,11 +3897,16 @@ fn infer_match_coproduct(
                   std.optional.Present { value: scrutinee_facts } =>
                     match infer_branch_operand_resolved_type_with_entries(node: scrutinee_target, facts: scrutinee_facts, entries: entries, instances: infer_no_type_variable_instances(), resolved: resolved) {
                       v2.std.witness.Violates { diagnostic: _ } =>
-                        infer_match_frontier(
-                          node: node,
-                          cd: cd,
-                          advisories: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: infer_match_scrutinee_type_underived_diagnostic(node: scrutinee_target)) }
-                        )
+                        match infer_underived_pending_arm_optional(arms: arms) {
+                          std.optional.Present { value: pending_arm } =>
+                            v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: pending_arm))
+                          std.optional.Absent =>
+                            infer_match_frontier(
+                              node: node,
+                              cd: cd,
+                              advisories: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: infer_match_scrutinee_type_underived_diagnostic(node: scrutinee_target)) }
+                            )
+                        }
                       v2.std.witness.Holds { value: scrutinee_type } =>
                         match infer_match_coproduct_of_type(scrutinee_type: scrutinee_type, resolved: resolved) {
                           CoproductNotDeclared => v2.std.diagnostic.outcome_rejected(infer_match_scrutinee_not_coproduct_diagnostic(node: scrutinee_target))
@@ -10084,7 +10120,7 @@ fn infer_match_arm_catch_all_binder_types(arm: v2.std.node.Node, scrutinee_type:
     v2.std.diagnostic.Accepted { value: pat, diagnostics: _ } =>
       match infer_coproduct_arm_pattern(pat: pat) {
         ArmPatternBinder { name: _ } => [InferBinderType { site: pat.occurrence_id, derived: scrutinee_type }]
-        ArmPatternVariant { tag: _tag, fields: _ } => infer_no_binder_types()
+        ArmPatternVariant { tag: _tag, fields: _, owner: _ } => infer_no_binder_types()
         ArmPatternWildcard => infer_no_binder_types()
         ArmPatternUnread => infer_no_binder_types()
       }
@@ -10162,7 +10198,10 @@ fn infer_match_arm_binder_types(arm: v2.std.node.Node, coproduct: InferMatchCopr
         ArmPatternUnread => infer_match_arm_binders_empty()
         ArmPatternWildcard => infer_match_arm_binders_empty()
         ArmPatternBinder { name: _ } => infer_match_arm_binders_empty()
-        ArmPatternVariant { tag: tag, fields: fields } =>
+        ArmPatternVariant { tag: tag, fields: fields, owner: owner } =>
+          if !infer_arm_variant_owner_agrees(coproduct: coproduct, tag: tag, owner: owner) {
+            infer_match_arm_binders_empty()
+          } else {
           match infer_match_variant_payload(variants: coproduct.variants, tag: tag) {
             std.optional.Absent => infer_match_arm_binders_empty()
             std.optional.Present { value: payload } =>
@@ -10172,6 +10211,7 @@ fn infer_match_arm_binder_types(arm: v2.std.node.Node, coproduct: InferMatchCopr
                   MatchArmBinders { rows: rows } => infer_match_arm_field_binder(acc: acc, rows: rows, payload: payload, coproduct: coproduct, owed: owed, e: e)
                 }
               })
+          }
           }
       }
   }

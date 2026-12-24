@@ -2696,7 +2696,7 @@ fn resolve_pattern_construct_deferred_tag(ctx: ResolveContext, pat: v2.std.node.
             std.algebra.Cons { head: authored, tail: std.algebra.Empty } =>
               match resolve_construct_tag_walk(ctx: ctx, reference: reference) {
                 ResolveWalkRefused { first: first_diag, rest: _, observation: _, partial: _, partial_dependencies: _ } =>
-                  if first_diag.head.reason == ^resolve_reason_unbound_symbol {
+                  if first_diag.head.reason == ^resolve_reason_unbound_symbol && resolve_pattern_atom_names_constructor(ctx: ctx, id: authored) {
                     std.optional.optional_present(
                       value: resolve_construct_walk_with_tag(
                         n: pat,
@@ -2763,7 +2763,7 @@ fn resolve_pattern_unbound_bare_atom_pending(ctx: ResolveContext, pat: v2.std.no
         std.optional.Present { value: authored } =>
           match walk {
             ResolveWalkRefused { first: first_diag, rest: _, observation: _, partial: _, partial_dependencies: _ } =>
-              if first_diag.head.reason == ^resolve_reason_unbound_symbol {
+              if first_diag.head.reason == ^resolve_reason_unbound_symbol && resolve_pattern_atom_names_constructor(ctx: ctx, id: authored) {
                 std.optional.optional_present(
                   value: ResolveWalkAccepted {
                     value: v2.std.node.pending_owner_reference_node(site: pending_site, authored: authored, occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
@@ -2778,30 +2778,6 @@ fn resolve_pattern_unbound_bare_atom_pending(ctx: ResolveContext, pat: v2.std.no
             _ => std.optional.optional_absent()
           }
       }
-  }
-}
-
-fn resolve_match_arm_frame_binders(ctx: ResolveContext, pat: v2.std.node.Node) -> FrameBinders {
-  match resolve_pattern_childless_atom(pat: pat) {
-    std.optional.Absent => resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty())
-    std.optional.Present { value: _ } =>
-      if resolve_pattern_atom_defers_to_scrutinee(ctx: ctx, pat: pat, walk: resolve_node_walk(ctx: ctx, n: pat)) {
-        frame_binders_empty()
-      } else {
-        resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty())
-      }
-  }
-}
-
-fn resolve_pattern_atom_defers_to_scrutinee(ctx: ResolveContext, pat: v2.std.node.Node, walk: ResolveNodeWalk) -> Bool {
-  match resolve_pattern_unbound_bare_atom_pending(
-    ctx: ctx,
-    pat: pat,
-    site: std.optional.optional_present(value: v2.std.node.ArmNameSite),
-    walk: walk
-  ) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
   }
 }
 
@@ -3425,7 +3401,7 @@ fn resolve_match_arm_walk(ctx: ResolveContext, arm: v2.std.node.Node) -> Resolve
           resolve_catch_all_binder_read_gate(
             ctx: ctx,
             pat: pat,
-            walk: resolve_match_arm_admitted(ctx: ctx, arm: arm, pat: pat, fb: resolve_match_arm_frame_binders(ctx: ctx, pat: pat))
+            walk: resolve_match_arm_admitted(ctx: ctx, arm: arm, pat: pat, fb: resolve_pattern_binders(ctx: ctx, pat: pat, acc: frame_binders_empty()))
           )
       }
       }
@@ -3487,10 +3463,8 @@ fn resolve_candidate_is_value(ctx: ResolveContext, candidate: v2.std.symbol_inde
 fn resolve_catch_all_binder_read_gate(ctx: ResolveContext, pat: v2.std.node.Node, walk: ResolveNodeWalk) -> ResolveNodeWalk {
   match walk {
     ResolveWalkRefused { first: _first, rest: _, observation: _, partial: _, partial_dependencies: _ } => walk
-    ResolveWalkAccepted { value: resolved_pat, diagnostics: _, bindings: bindings, dependencies: _ } =>
-      if v2.std.node.pending_owner_reference_optional(node: resolved_pat) {
-        walk
-      } else if any(xs: pattern_binders(ctx: ctx, pat: pat), predicate: fn(c) {
+    ResolveWalkAccepted { value: _, diagnostics: _, bindings: bindings, dependencies: _ } =>
+      if any(xs: pattern_binders(ctx: ctx, pat: pat), predicate: fn(c) {
         match c.site {
           v2.compiler.lexical_scope.ArmPatternBinderSite => !resolve_binder_site_read(site: c.atom.occurrence_id, bindings: bindings)
           v2.compiler.lexical_scope.FieldBinderSite { pattern: _pattern, field: _ } => false

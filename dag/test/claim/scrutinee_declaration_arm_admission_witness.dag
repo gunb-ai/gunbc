@@ -56,6 +56,14 @@ fn own(t: T) -> Int {\n  match t {\n    Wrap { inner: Other } => 1\n    Wrap { i
 
 
 
+data sdaw_entry_bare_variant_read: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up => Up\n    Down { code } => 0\n  }\n}\n"
+
+data sdaw_entry_bare_variant_read_single: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up => Up\n  }\n}\n"
+
+data sdaw_entry_bare_variant_unread: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    Up => 1\n    Down { code } => 0\n  }\n}\n"
+
+data sdaw_entry_fresh_binder_read: String = "module sdaw_entry\n\nfn classify(d: sdaw_owner.Direction) -> Int {\n  match d {\n    zz_nc46_catch_all => zz_nc46_catch_all\n  }\n}\n"
+
 fn sdaw_artifact(sym: v2.std.node.Symbol, file_path: String) -> v2.std.artifact.Artifact {
   v2.std.artifact.Artifact {
     kind: v2.std.artifact.SourceFile,
@@ -181,6 +189,18 @@ fn sdaw_expect_refused(reading: SdawReading, reason_prefix: String) -> std.proce
     std.process.exit_failure(reason: "accepted: " + sdaw_reason_text(reasons: reading.reasons))
   } else {
     if reading.stage == "infer" && std.list.list_member(xs: reading.reasons, x: reason_prefix, eq: fn(a, b) { std.host_text.starts_with(text: a, prefix: b) }) {
+      std.process.ExitSuccess
+    } else {
+      std.process.exit_failure(reason: reading.stage + ": " + sdaw_reason_text(reasons: reading.reasons))
+    }
+  }
+}
+
+fn sdaw_expect_refused_resolve(reading: SdawReading, reason_prefix: String) -> std.process.ProcessExit {
+  if reading.admitted {
+    std.process.exit_failure(reason: "accepted: " + sdaw_reason_text(reasons: reading.reasons))
+  } else {
+    if reading.stage == "assemble" && std.list.list_member(xs: reading.reasons, x: reason_prefix, eq: fn(a, b) { std.host_text.starts_with(text: a, prefix: b) }) {
       std.process.ExitSuccess
     } else {
       std.process.exit_failure(reason: reading.stage + ": " + sdaw_reason_text(reasons: reading.reasons))
@@ -326,4 +346,20 @@ test fn sdaw_control_qualified_arm_emits_program() -> std.process.ProcessExit {
 
 test fn sdaw_specimen_cardinality_closure_prepares() -> Bool {
   v2.std.node.symbol_lexeme(sym: v2.std.cardinality.structural_node_size_dimension().measured) == "cardinality_structural_node_size"
+}
+
+test fn sdaw_red_bare_variant_read_refuses_program() -> std.process.ProcessExit {
+  sdaw_expect_refused_resolve(reading: sdaw_reading(entry: sdaw_entry_bare_variant_read), reason_prefix: "resolve_reason_unbound_symbol")
+}
+
+test fn sdaw_red_bare_variant_read_single_arm_refuses_program() -> std.process.ProcessExit {
+  sdaw_expect_refused_resolve(reading: sdaw_reading(entry: sdaw_entry_bare_variant_read_single), reason_prefix: "resolve_reason_unbound_symbol")
+}
+
+test fn sdaw_control_bare_variant_unread_admits_program() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading(entry: sdaw_entry_bare_variant_unread))
+}
+
+test fn sdaw_control_fresh_binder_read_arm_admits_program() -> std.process.ProcessExit {
+  sdaw_exit(reading: sdaw_reading(entry: sdaw_entry_fresh_binder_read))
 }
