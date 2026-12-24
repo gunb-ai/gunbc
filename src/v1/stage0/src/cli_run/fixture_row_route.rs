@@ -1437,7 +1437,11 @@ fn run_census_pair_check(
         (_, NotRunnable(cause)) => return refused("b", cause),
         (Observed(a), Observed(b)) => (census_triples(a), census_triples(b)),
     };
-    let held = census_pair_relation_holds(&triples_a, &triples_b, relation);
+    // THE VERDICT AND THE PRINTED NUMBERS COME FROM ONE DECISION, never two: `census_pair_relation_decide`
+    // folds the FULL histograms (the same maps `census_histogram_map` builds) and returns both the held
+    // bool and, for `CountDelta`, the two selected counts the delta was subtracted from. The text is
+    // built AFTER the verdict, so shortening it cannot move Held/DidNotHold/Refused.
+    let decision = census_pair_relation_decide(&triples_a, &triples_b, relation);
     let relation_label = match relation {
         CensusPairRelation::HistogramsEqual => "histograms_equal".to_string(),
         CensusPairRelation::BlockingHistogramsEqual => "blocking_histograms_equal".to_string(),
@@ -1454,12 +1458,33 @@ fn run_census_pair_check(
             format!("count_delta(selector={selector:?}, cmp={cmp:?}, k={k}, measure={measure:?})")
         }
     };
-    let detail = format!(
-        "arm=census_pair relation={relation_label} source_a_hist={:?} source_b_hist={:?}",
-        census_histogram_map(&triples_a),
-        census_histogram_map(&triples_b)
+    let ha = census_histogram_map(&triples_a);
+    let hb = census_histogram_map(&triples_b);
+    let (a_blocking, a_advisory) = census_blocking_advisory_totals(&triples_a);
+    let (b_blocking, b_advisory) = census_blocking_advisory_totals(&triples_b);
+    // The target key of `differ_by_exactly_key` (forced to blocking, the accessor's target); none for the
+    // other relations. It is ALWAYS printed, equal or not -- a red must be able to show `target:a=0 b=0`.
+    let target: Option<CensusKey> = match relation {
+        CensusPairRelation::DifferByExactlyKey { key } => {
+            Some((key.diagnostic_class.clone(), key.subject_name.clone(), true))
+        }
+        _ => None,
+    };
+    // The relation, the two totals and the selected counts are counted into the line budget (so the
+    // whole pair line stays bounded), and a small tail is reserved for `equal_keys_left_out=<n>`.
+    let selected_part = match decision.selected {
+        Some((sa, sb)) => format!(" selected_a={sa} selected_b={sb} delta={}", sa - sb),
+        None => String::new(),
+    };
+    let prefix = format!(
+        "arm=census_pair relation={relation_label} a_total={a_blocking}/{a_advisory} b_total={b_blocking}/{b_advisory}{selected_part} "
     );
-    observed_verdict(held, detail)
+    let key_budget = CENSUS_PAIR_KEY_LIST_BUDGET_BYTES
+        .saturating_sub(prefix.len() + EQUAL_KEYS_TAIL_RESERVE_BYTES);
+    let (listed, equal_keys_left_out) =
+        census_pair_key_list_text(&ha, &hb, target.as_ref(), key_budget);
+    let detail = format!("{prefix}differing={listed} equal_keys_left_out={equal_keys_left_out}");
+    observed_verdict(decision.held, detail)
 }
 
 fn observed_verdict(held: bool, detail: String) -> CheckVerdict {
@@ -1501,6 +1526,123 @@ fn census_key_count(hist: &CensusHist, key: &CensusKey) -> i64 {
     hist.get(key).copied().unwrap_or(0)
 }
 
+/// THE BYTE BUDGET for the differing-key list on one census-pair line, in ONE place. Derived and
+/// justified in the shorter-pair-print spec: it sits inside `restricted_compile_answer_bound`'s
+/// `restricted_compile_answer_refusal_allowance_bytes` (262144), so a few dozen pair lines at 2048
+/// cannot approach the whole-answer bound. The bound itself is NOT touched.
+const CENSUS_PAIR_KEY_LIST_BUDGET_BYTES: usize = 2048;
+/// Reserved at the end of the line for ` equal_keys_left_out=<n>` so the budget covers the whole line.
+const EQUAL_KEYS_TAIL_RESERVE_BYTES: usize = 48;
+
+/// THE VERDICT AND THE PRINTED NUMBERS, decided together over the FULL histograms so the text can
+/// never drift from the decision. `selected` carries the two `census_count` values the `CountDelta`
+/// delta was subtracted from (None for every other relation), so `run_census_pair_check` prints the
+/// SAME numbers the verdict used rather than recomputing them.
+struct CensusPairDecision {
+    held: bool,
+    selected: Option<(i64, i64)>,
+}
+
+/// PER-SIDE BLOCKING / ADVISORY ROW TOTALS, summed over the row `count` field (the same sum the
+/// histogram carries, just split by the blocking flag). Printed as `a_total=<b>/<a>`.
+fn census_blocking_advisory_totals(rows: &[CensusRowTriple]) -> (i64, i64) {
+    let mut blocking = 0i64;
+    let mut advisory = 0i64;
+    for (_class, _subject, blk, count) in rows {
+        if *blk {
+            blocking += count;
+        } else {
+            advisory += count;
+        }
+    }
+    (blocking, advisory)
+}
+
+/// ONE KEY RENDERED FOR THE LIST: `(class,subject,blocking):a=<ca> b=<cb>` (never `ca!=cb`, so an
+/// equal target reads `a=0 b=0`, not the false `0!=0`).
+fn census_key_entry_text(key: &CensusKey, ca: i64, cb: i64) -> String {
+    let (class, subject, blocking) = key;
+    format!("({class},{subject},{blocking}):a={ca} b={cb}")
+}
+
+/// THE DIFFERING-KEY LIST: over the UNION of the two histogram maps (missing == 0), keys whose
+/// counts differ, ORDERED target-first, then blocking-before-advisory, then sorted lexicographically,
+/// so a flood of advisory differences cannot push out the one blocking key that decides. Whole
+/// entries are added while they fit in `budget_bytes`; the target (when present) is NEVER dropped
+/// (a red must be able to show `target:a=0 b=0`), and the first key is always printed even if it
+/// alone exceeds the budget (an oversized single entry must not vanish). Anything cut is reported as
+/// ` and <M> more` -- never a silent cut. Returns the list text and the number of equal keys left out.
+fn census_pair_key_list_text(
+    ha: &CensusHist,
+    hb: &CensusHist,
+    target: Option<&CensusKey>,
+    budget_bytes: usize,
+) -> (String, i64) {
+    let mut union: Vec<&CensusKey> = ha.keys().collect();
+    for key in hb.keys() {
+        if !union.contains(&key) {
+            union.push(key);
+        }
+    }
+    let differing: Vec<&CensusKey> = union
+        .iter()
+        .filter(|key| census_key_count(ha, key) != census_key_count(hb, key))
+        .copied()
+        .collect();
+    // Equal keys are only counted, never listed. The target, if equal, is still shown -- so it must
+    // not be counted among the keys left out.
+    let mut equal_keys_left_out = union
+        .iter()
+        .filter(|key| census_key_count(ha, key) == census_key_count(hb, key))
+        .count() as i64;
+
+    let mut ordered: Vec<&CensusKey> = Vec::new();
+    if let Some(t) = target {
+        ordered.push(t);
+        let in_union = ha.contains_key(t) || hb.contains_key(t);
+        if in_union && census_key_count(ha, t) == census_key_count(hb, t) {
+            equal_keys_left_out -= 1;
+        }
+    }
+    let mut non_target: Vec<&CensusKey> = differing
+        .iter()
+        .copied()
+        .filter(|k| Some(*k) != target)
+        .collect();
+    non_target.sort_by(|x, y| {
+        let blocking_rank = |k: &CensusKey| if k.2 { 0 } else { 1 };
+        blocking_rank(x)
+            .cmp(&blocking_rank(y))
+            .then_with(|| x.cmp(y))
+    });
+    ordered.extend(non_target);
+
+    let mut parts: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    let mut printed_differing = 0usize;
+    for key in ordered.iter() {
+        let is_target = target == Some(*key);
+        let entry =
+            census_key_entry_text(key, census_key_count(ha, key), census_key_count(hb, key));
+        let sep = usize::from(!parts.is_empty());
+        let fits = used + sep + entry.len() <= budget_bytes;
+        if !is_target && !fits && !parts.is_empty() {
+            break;
+        }
+        used += sep + entry.len();
+        parts.push(entry);
+        if differing.contains(key) {
+            printed_differing += 1;
+        }
+    }
+    let mut listed = parts.join(",");
+    let more = differing.len() - printed_differing;
+    if more > 0 {
+        listed.push_str(&format!(" and {more} more"));
+    }
+    (listed, equal_keys_left_out)
+}
+
 /// THE RELATION, decided over the histogram maps. Pure over already-extracted row triples so it is unit
 /// testable without the compiler (the same reason `census_histograms_match` is pure). `HistogramsEqual`
 /// and `BlockingHistogramsEqual` require every key of EITHER side to carry the same count on the other
@@ -1516,18 +1658,34 @@ fn census_pair_relation_holds(
     b: &[CensusRowTriple],
     relation: &CensusPairRelation,
 ) -> bool {
+    census_pair_relation_decide(a, b, relation).held
+}
+
+/// THE RELATION, decided over the histogram maps AND the selected counts the print shows. Same fold as
+/// `census_pair_relation_holds`; the `CountDelta` arm reports the two `census_count` values it subtracted
+/// so `run_census_pair_check` prints them verbatim instead of computing a second, divergent count.
+fn census_pair_relation_decide(
+    a: &[CensusRowTriple],
+    b: &[CensusRowTriple],
+    relation: &CensusPairRelation,
+) -> CensusPairDecision {
+    let held_only = |held: bool| CensusPairDecision {
+        held,
+        selected: None,
+    };
     match relation {
-        CensusPairRelation::HistogramsEqual => {
-            census_histograms_equal_maps(&census_histogram_map(a), &census_histogram_map(b))
-        }
+        CensusPairRelation::HistogramsEqual => held_only(census_histograms_equal_maps(
+            &census_histogram_map(a),
+            &census_histogram_map(b),
+        )),
         CensusPairRelation::BlockingHistogramsEqual => {
             let blocking_only = |rows: &[CensusRowTriple]| -> Vec<CensusRowTriple> {
                 rows.iter().filter(|(_, _, blk, _)| *blk).cloned().collect()
             };
-            census_histograms_equal_maps(
+            held_only(census_histograms_equal_maps(
                 &census_histogram_map(&blocking_only(a)),
                 &census_histogram_map(&blocking_only(b)),
-            )
+            ))
         }
         CensusPairRelation::DifferByExactlyKey { key } => {
             let ha = census_histogram_map(a);
@@ -1536,10 +1694,10 @@ fn census_pair_relation_holds(
             // The target is asserted FIRST and separately: a comparator that passed on two identical
             // censuses (target count 0 on both) would witness nothing.
             if census_key_count(&ha, &target) - census_key_count(&hb, &target) != 1 {
-                return false;
+                return held_only(false);
             }
             // Then every key of either side, over the UNION, at offset 0 except the target at +1.
-            ha.keys().chain(hb.keys()).all(|key| {
+            held_only(ha.keys().chain(hb.keys()).all(|key| {
                 let da = census_key_count(&ha, key);
                 let db = census_key_count(&hb, key);
                 if *key == target {
@@ -1547,7 +1705,7 @@ fn census_pair_relation_holds(
                 } else {
                     da == db
                 }
-            })
+            }))
         }
         CensusPairRelation::CountDelta {
             selector,
@@ -1559,11 +1717,17 @@ fn census_pair_relation_holds(
             // selection rule so the delta cannot diverge from `Count`, on the one measure spelled on the
             // relation. Selecting the wrong population inverts the sign (the firmware
             // SoleConstructorViolation case), so the selector is explicit.
-            let delta = census_count(selector, a, *measure) - census_count(selector, b, *measure);
-            match cmp {
+            let selected_a = census_count(selector, a, *measure);
+            let selected_b = census_count(selector, b, *measure);
+            let delta = selected_a - selected_b;
+            let held = match cmp {
                 CensusDeltaCmp::DeltaEq => delta == *k,
                 CensusDeltaCmp::DeltaAtLeast => delta >= *k,
                 CensusDeltaCmp::DeltaAtMost => delta <= *k,
+            };
+            CensusPairDecision {
+                held,
+                selected: Some((selected_a, selected_b)),
             }
         }
     }
@@ -2112,6 +2276,196 @@ mod tests {
             &vec![row("TypeMismatch", "text_len", true, 1)],
             &diff_newwall
         ));
+    }
+
+    #[test]
+    fn the_census_pair_held_line_lists_no_key() {
+        use super::CompileDiagnosticCensus::Observed;
+        let row = |c: &str, s: &str, blk: bool, n: i64| CompileDiagnosticCensusRow {
+            diagnostic_class: c.to_string(),
+            subject_name: s.to_string(),
+            blocking: blk,
+            count: n,
+            rendered_pair: None,
+        };
+        // 400 equal keys on both sides; a single shared advisory key set. Nothing differs -> held,
+        // and a held histograms_equal line prints NO key tuple at all.
+        let a: Vec<_> = (0..400)
+            .map(|i| row("Cls", &format!("s{i}"), false, 1))
+            .collect();
+        let b = a.clone();
+        let verdict = run_census_pair_check(
+            &Observed(a),
+            &Observed(b),
+            &CensusPairRelation::HistogramsEqual,
+        );
+        let detail = match &verdict {
+            CheckVerdict::Held { detail } => detail.clone(),
+            other => panic!("expected held, got {other:?}"),
+        };
+        assert!(
+            detail.contains("differing= equal_keys_left_out=400"),
+            "{detail}"
+        );
+        assert!(
+            !detail.contains("):a="),
+            "a held histograms_equal line lists no key: {detail}"
+        );
+        assert!(
+            detail.len() <= CENSUS_PAIR_KEY_LIST_BUDGET_BYTES,
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn the_census_pair_failed_line_names_the_one_differing_key() {
+        use super::CompileDiagnosticCensus::Observed;
+        let row = |c: &str, s: &str, blk: bool, n: i64| CompileDiagnosticCensusRow {
+            diagnostic_class: c.to_string(),
+            subject_name: s.to_string(),
+            blocking: blk,
+            count: n,
+            rendered_pair: None,
+        };
+        let a: Vec<_> = (0..400)
+            .map(|i| row("Cls", &format!("s{i}"), false, 1))
+            .collect();
+        // b equals a on all 400 plus carries one extra blocking key.
+        let mut b: Vec<_> = a.clone();
+        b.push(row("A", "k", true, 1));
+        let verdict = run_census_pair_check(
+            &Observed(a),
+            &Observed(b),
+            &CensusPairRelation::HistogramsEqual,
+        );
+        let detail = match &verdict {
+            CheckVerdict::DidNotHold { detail } => detail.clone(),
+            other => panic!("expected did-not-hold, got {other:?}"),
+        };
+        assert!(detail.contains("(A,k,true):a=0 b=1"), "{detail}");
+        assert!(detail.contains("equal_keys_left_out=400"), "{detail}");
+    }
+
+    #[test]
+    fn the_census_pair_caps_the_list_and_says_how_many_more() {
+        // The budget is the helper's PARAMETER here (production passes the constant); a tiny budget
+        // keeps only the first keys and appends the exact cut count.
+        let triple = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let a: Vec<_> = (0..20)
+            .map(|i| triple("Cls", &format!("s{i}"), false, 2))
+            .collect();
+        let b: Vec<_> = (0..20)
+            .map(|i| triple("Cls", &format!("s{i}"), false, 1))
+            .collect();
+        let (listed, equal_left) = census_pair_key_list_text(
+            &census_histogram_map(&a),
+            &census_histogram_map(&b),
+            None,
+            46, // only the first two of the twenty keys fit
+        );
+        assert!(listed.starts_with("(Cls,s0,false):a=2 b=1,"), "{listed}");
+        assert!(listed.ends_with(" and 18 more"), "{listed}");
+        assert_eq!(equal_left, 0);
+    }
+
+    #[test]
+    fn the_census_pair_always_shows_the_differ_target_key_even_when_equal() {
+        // Two IDENTICAL censuses under differ_by_exactly_key: the target is 0==0 (equal), but the
+        // target-always rule keeps it in the text as `a=0 b=0`. Drop that branch and this test fails.
+        let (listed, equal_left) = {
+            let triple = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+                (c.to_string(), s.to_string(), blk, n)
+            };
+            let rows = vec![triple("Noise", "n", true, 1)];
+            let target = ("T".to_string(), "k".to_string(), true);
+            census_pair_key_list_text(
+                &census_histogram_map(&rows),
+                &census_histogram_map(&rows),
+                Some(&target),
+                CENSUS_PAIR_KEY_LIST_BUDGET_BYTES,
+            )
+        };
+        assert!(listed.starts_with("(T,k,true):a=0 b=0"), "{listed}");
+        assert_eq!(
+            equal_left, 1,
+            "the one equal Noise key is counted, not listed"
+        );
+    }
+
+    #[test]
+    fn the_census_pair_count_delta_prints_the_deciding_counts() {
+        use super::CompileDiagnosticCensus::Observed;
+        let row = |c: &str, s: &str, blk: bool, n: i64| CompileDiagnosticCensusRow {
+            diagnostic_class: c.to_string(),
+            subject_name: s.to_string(),
+            blocking: blk,
+            count: n,
+            rendered_pair: None,
+        };
+        let rel = CensusPairRelation::CountDelta {
+            selector: Rc::new(CensusSelector::AllBlocking),
+            cmp: CensusDeltaCmp::DeltaAtMost,
+            k: 0,
+            measure: CensusMeasure::MeasureOccurrences,
+        };
+        let a = vec![row("A", "x", true, 1), row("B", "y", true, 1)];
+        let b = a.clone();
+        let detail = match run_census_pair_check(&Observed(a.clone()), &Observed(b.clone()), &rel) {
+            CheckVerdict::Held { detail } => detail,
+            other => panic!("expected held, got {other:?}"),
+        };
+        assert!(
+            detail.contains("selected_a=2 selected_b=2 delta=0"),
+            "{detail}"
+        );
+        // One extra blocking row on side a flips the delta to 1 -> did-not-hold, and the text shows it.
+        let mut a3 = a.clone();
+        a3.push(row("C", "z", true, 1));
+        let detail = match run_census_pair_check(&Observed(a3), &Observed(b), &rel) {
+            CheckVerdict::DidNotHold { detail } => detail,
+            other => panic!("expected did-not-hold, got {other:?}"),
+        };
+        assert!(
+            detail.contains("selected_a=3 selected_b=2 delta=1"),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn the_census_pair_verdict_ignores_the_print_budget() {
+        // The verdict comes from the full histograms (`census_pair_relation_decide`); the printed list
+        // is separately budgeted. A tiny budget cuts the DECIDING key out of the text, yet the verdict
+        // is still did-not-hold -- proving nobody ever decides on the printed list.
+        let triple = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        // target (T,k,true) at +1 (a=2,b=1); three further keys present on a only -> they differ ->
+        // differ_by_exactly_key does NOT hold (a second key differs).
+        let mut a = vec![triple("T", "k", true, 2)];
+        let mut b = vec![triple("T", "k", true, 1)];
+        for i in 0..3 {
+            a.push(triple("Filler", &format!("f{i}"), true, 1));
+        }
+        let rel = CensusPairRelation::DifferByExactlyKey {
+            key: Rc::new(CensusRelationKey {
+                diagnostic_class: "T".to_string(),
+                subject_name: "k".to_string(),
+            }),
+        };
+        // Full-histogram verdict: did-not-hold, independent of any budget.
+        assert!(!census_pair_relation_decide(&a, &b, &rel).held);
+        // Tiny budget: only the forced target fits; all three deciding Filler keys are cut.
+        let target = ("T".to_string(), "k".to_string(), true);
+        let (listed, _) = census_pair_key_list_text(
+            &census_histogram_map(&a),
+            &census_histogram_map(&b),
+            Some(&target),
+            30,
+        );
+        assert!(listed.starts_with("(T,k,true):a=2 b=1"), "{listed}");
+        assert!(listed.ends_with(" and 3 more"), "{listed}");
     }
 
     #[test]
