@@ -2,7 +2,7 @@ module test.claim.emitted_rust_literals_cross_one_escaping_boundary_witness
 
 test fn witness_format_entry_escapes_text_and_adds_one_placeholder_per_arg() -> Bool {
   v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
-    v1.compiler.emit.FormatText { text: "/a{}/" },
+    v1.compiler.emit.FormatText { text: "/a\{\}/" },
     v1.compiler.emit.FormatArg { arg_expr: "id" }
   ]) == "format!(\"/a\{\{\}\}\{\}\", id)"
 }
@@ -303,26 +303,23 @@ test fn witness_format_entry_argument_braces_are_left_untouched() -> Bool {
 }
 
 fn d2_placeholder_count(expr: String) -> Int {
-  if expr == "" { 0 }
-  else {
-    let bare = replace(replace(expr, "{{", ""), "}}", "")
-    std.algebra.count(xs: split(delimiter: "{}", s: bare)) - 1
-  }
+  let bare = replace(replace(expr, "{{", ""), "}}", "")
+  (string_length(s: bare) - string_length(s: replace(bare, "{}", ""))) / 2
 }
 
 test fn witness_format_entry_placeholder_count_matches_argument_count() -> Bool {
   let with_args = v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
-    v1.compiler.emit.FormatText { text: "/a{}/" },
+    v1.compiler.emit.FormatText { text: "/a\{\}/" },
     v1.compiler.emit.FormatArg { arg_expr: "id" },
-    v1.compiler.emit.FormatText { text: "%{p}" },
+    v1.compiler.emit.FormatText { text: "%\{p\}" },
     v1.compiler.emit.FormatArg { arg_expr: "q" }
   ])
   let no_args = v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
-    v1.compiler.emit.FormatText { text: "keep {} and {z} literal" }
+    v1.compiler.emit.FormatText { text: "keep \{\} and \{z\} literal" }
   ])
-  with_args == "format!(\"/a\{\{\}\}/\%\{\}/{}\", id, q)"
+  with_args == "format!(\"/a\{\{\}\}/\{\}%\{\{p\}\}\{\}\", id, q)"
     && d2_placeholder_count(with_args) == 2
-    && d2_placeholder_count(no_args) == 0
+    && no_args == "keep \{\} and \{z\} literal.to_string()"
 }
 
 test fn witness_mock_quote_escaped_by_dry_run_emission_itself() -> Bool {
