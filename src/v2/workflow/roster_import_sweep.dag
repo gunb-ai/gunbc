@@ -1596,7 +1596,7 @@ fn roster_rows_label_plan(sites: std.algebra.FreeMonoid<v2.compiler.reference_si
             match roster_kernel_type_target_checked(row: row) {
               KernelTargetRefused { reason: kernel_reason } => LabelsRenameRefused { reason: kernel_reason }
               KernelTargetOk { target: to } =>
-                match roster_type_locally_bound_refusal(normalized_root: normalized_root, row: row) {
+                match roster_type_locally_bound_refusal(normalized_root: normalized_root, row: row, sites: sites, sides: sides, imported: imported) {
                   std.optional.Present { value: bound_reason } => LabelsRenameRefused { reason: bound_reason }
                   std.optional.Absent =>
                     match roster_namespace_shadow_refusal(parse_root: normalized_root, row: row, target: to) {
@@ -5689,15 +5689,54 @@ fn roster_root_type_binder(normalized_root: v2.std.node.Node, call: String) -> s
   })
 }
 
-fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, row: RosterHeadRow) -> std.optional.Optional<RosterRefusalReason> {
+fn roster_type_bound_head_binder(st: v2.compiler.reference_site_collector.ScopedReferenceSite, imported_named: Bool) -> std.optional.Optional<String> {
+  match st.head {
+    v2.compiler.reference_site_collector.HeadBoundAtRootValue => std.optional.Present { value: "value" }
+    v2.compiler.reference_site_collector.HeadBoundAtRootConstructor => std.optional.Present { value: "constructor" }
+    v2.compiler.reference_site_collector.HeadBindingUndecided => if imported_named { std.optional.Absent } else { std.optional.Present { value: "undecided" } }
+    v2.compiler.reference_site_collector.HeadBoundInFrame => std.optional.Absent
+    v2.compiler.reference_site_collector.HeadLexicallyUnbound => std.optional.Absent
+  }
+}
+
+fn roster_spelling_imported(imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RosterHeadRow) -> Bool {
+  std.algebra.fold_list(xs: imported, empty: false, cons: fn(found, b) { found || v2.std.node.symbol_lexeme(sym: b.binding) == row.call })
+}
+
+fn roster_type_bound_head_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, row: RosterHeadRow, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
+  let imported_from_home = roster_symbol_imported(imported: imported, row: row)
+  let imported_named = roster_spelling_imported(imported: imported, row: row)
+  std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if !roster_spelling_is(qn: st.site.spelling, call: row.call) || !roster_type_position_kind(p: st.position) {
+          std.optional.Absent
+        } else if roster_site_is_free(sides: sides, site: st, row: row, imported_from_home: imported_from_home) {
+          std.optional.Absent
+        } else {
+          match roster_type_bound_head_binder(st: st, imported_named: imported_named) {
+            std.optional.Present { value: binder } => std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
+            std.optional.Absent => std.optional.Absent
+          }
+        }
+    }
+  })
+}
+
+fn roster_type_locally_bound_refusal(normalized_root: v2.std.node.Node, row: RosterHeadRow, sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>) -> std.optional.Optional<RosterRefusalReason> {
   match roster_root_type_binder(normalized_root: normalized_root, call: row.call) {
     std.optional.Present { value: binder } => std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: binder } }
-    std.optional.Absent => std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: normalized_root), empty: std.optional.Absent, cons: fn(acc, name) {
-      match acc {
-        std.optional.Present { value: _ } => acc
-        std.optional.Absent => if name == row.call { std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "type-param" } } } else { std.optional.Absent }
+    std.optional.Absent =>
+      match roster_type_bound_head_refusal(sites: sites, sides: sides, row: row, imported: imported) {
+        std.optional.Present { value: head_reason } => std.optional.Present { value: head_reason }
+        std.optional.Absent => std.algebra.fold_list(xs: roster_type_param_binder_names(parse_root: normalized_root), empty: std.optional.Absent, cons: fn(acc, name) {
+          match acc {
+            std.optional.Present { value: _ } => acc
+            std.optional.Absent => if name == row.call { std.optional.Present { value: RefusalQualifyTypeLocallyBound { spelling: row.call, binder: "type-param" } } } else { std.optional.Absent }
+          }
+        })
       }
-    })
   }
 }
 

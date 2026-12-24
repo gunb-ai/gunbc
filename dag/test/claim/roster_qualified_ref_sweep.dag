@@ -740,3 +740,48 @@ test fn n7_qualify_type_imported_name_stays_holds() -> Bool {
         lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
   }
 }
+
+test fn n7_qualify_type_root_value_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-root-value-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/root-value")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn List(n: Int) -> Int {\n  n\n}\n\nfn f(xs: List<Int>) -> Int {\n  probe(xs)\n}\n",
+        needle: "qualify-type-locally-bound spelling=List binder=value",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_root_constructor_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-root-constructor-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/root-constructor")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ntype Shape =\n  | List\n  | Tree\n\nfn f(xs: List<Int>) -> Int {\n  probe(xs)\n}\n",
+        needle: "qualify-type-locally-bound spelling=List binder=constructor",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_type_undecided_binder_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-type-undecided-binder-refuses",
+        rows: [n7_type_row(call: "List", key: "qualify/n7/type/List/undecided-binder")],
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn g(n: Int) -> Int {\n  match n {\n    List => use(fn() -> List<Int> { [] })\n    _ => 0\n  }\n}\n",
+        needle: "qualify-type-locally-bound spelling=List binder=undecided",
+        sides: n7_sides_type(home: "std.types", import_name: "List"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
