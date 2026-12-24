@@ -664,7 +664,7 @@ fn rest_page_refusal_cause(page: Int, refusal: extdeps.transports.rest.RestRefus
 }
 
 fn rest_roster_page(token: Secret, org: std.types.NonEmptyStr, per_page: Int, cursor: std.page_fold.PageCursor) -> OrganizationRunnerRosterPageRead
-  uses net: Network
+  uses net: std.resources.Network
 {
   match cursor {
     std.page_fold.OffsetPage { page: n } => match extdeps.github.actions_self_hosted_runners.github.ActionsSelfHostedRunners.ListOrganizationRunnersPage(installation_token: token, org: org, per_page: per_page, page: n as Int) {
@@ -677,7 +677,7 @@ fn rest_roster_page(token: Secret, org: std.types.NonEmptyStr, per_page: Int, cu
 }
 
 fn organization_runner_roster_report_via_rest(org: std.types.NonEmptyStr, page_size: std.page_fold.PageSize, token: Secret) -> OrganizationRunnerRosterReport
-  uses net: Network
+  uses net: std.resources.Network
 {
   let walk = roster_walk_pump_by(
     walk: roster_walk_begin(),

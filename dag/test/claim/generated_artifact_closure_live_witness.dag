@@ -1,0 +1,20 @@
+module test.claim.generated_artifact_closure_live_witness
+
+
+data generated_artifact_path: String = "dag/gunbc/generated_artifact.dag"
+
+data os_install_path: String = "dag/gunbc/os_install.dag"
+
+data merge_driver_path: String = "dag/gunbc/generated_artifact_merge_driver.dag"
+
+fn closure_has(closure: std.types.List<String>, path: String) -> Bool {
+  any(closure, p => p == path)
+}
+
+test fn the_live_program_closure_excludes_the_renderer_and_holds_the_module() -> Bool {
+  let closure = v2.lens.module_graph.running_program_source_closure()
+  gunbc.generated_artifact.generated_artifact_closure_excludes_forbidden(closure: closure)
+    && closure_has(closure: closure, path: generated_artifact_path)
+    && closure_has(closure: closure, path: os_install_path)
+    && !closure_has(closure: closure, path: merge_driver_path)
+}
