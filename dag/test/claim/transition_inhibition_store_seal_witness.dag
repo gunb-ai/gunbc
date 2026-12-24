@@ -65,33 +65,33 @@ test fn a_residue_pairing_a_context_with_foreign_evidence_is_refused_at_compile(
     k: 1
   )
 }
-fn pair_delta(hostile: String, safe: String, delta_cmp: CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  row_census_pair(fixture: scs_fixture(content: hostile), source_b: safe, relation: census_relation_total_blocking_delta(cmp: delta_cmp, k: k))
+fn pair_delta(hostile: String, safe: String, delta_cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: scs_fixture(content: hostile), source_b: safe, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: delta_cmp, k: k))
 }
 test fn no_root_taking_standing_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: root_standing_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_least(), k: 1)
+  pair_delta(hostile: root_standing_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 }
 test fn no_set_takes_a_store_beside_the_guard() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: foreign_store_set_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_least(), k: 1)
+  pair_delta(hostile: foreign_store_set_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 }
 test fn no_mark_takes_a_store_beside_the_guard() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: foreign_store_mark_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_least(), k: 1)
+  pair_delta(hostile: foreign_store_mark_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 }
 test fn no_clear_takes_a_location_beside_its_basis() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: foreign_store_clear_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_least(), k: 1)
+  pair_delta(hostile: foreign_store_clear_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 }
 test fn a_root_is_readable_through_an_inhibition_store_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: root_out_of_store_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_most(), k: 0)
+  pair_delta(hostile: root_out_of_store_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 }
 test fn a_transition_context_over_a_chosen_instance_root_is_accepted_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  rows_all(rows: [
-    pair_delta(hostile: chosen_instance_root_context_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_most(), k: 0),
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    pair_delta(hostile: chosen_instance_root_context_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: chosen_instance_root_context_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionContext", k: 0),
   ])
 }
 test fn the_lawful_mint_route_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  rows_all(rows: [
-    pair_delta(hostile: lawful_mint_route_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_most(), k: 0),
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    pair_delta(hostile: lawful_mint_route_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionInhibitionStore", k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionContext", k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionGuard", k: 0),

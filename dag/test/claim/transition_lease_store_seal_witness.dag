@@ -98,36 +98,36 @@ test fn a_guard_carrying_another_instances_hold_is_refused_at_compile() -> gunbc
 data authored_acquired_outcome_route_source: String = probe_outcomes_over(name: "probe_transition_lease_authored_acquired_outcome", lease_store_extra: ", transition_lease_acquire_of", transition_extra: "", body: "fn f(s: TransitionLeaseStore, k: DurableHoldSlotKey, o: DurableHoldOwnerRef, g: CasGeneration) -> TransitionLeaseAcquire {\n  transition_lease_acquire_of(store: s, outcome: FileHoldAcquired { slot_key: k, owner: o, generation: g })\n}\n")
 data foreign_outcome_rebind_route_source: String = probe_outcomes_over(name: "probe_transition_lease_foreign_outcome_rebind", lease_store_extra: ", transition_lease_acquire_of", transition_extra: "", body: "fn f(a: TransitionLeaseStore, b: TransitionLeaseStore, o: FileHoldAcquireOutcome) -> TransitionLeaseAcquire {\n  transition_lease_acquire_of(store: b, outcome: o)\n}\n")
 data authored_lease_acquired_guard_route_source: String = probe_outcomes_over(name: "probe_transition_lease_authored_lease_acquired_guard", lease_store_extra: "", transition_extra: ", lease_acquisition_of", body: "fn f(c: TransitionContext, s: TransitionSubject, a: TransitionActor, h: TransitionLeaseHeld) -> LeaseAcquisition {\n  lease_acquisition_of(context: c, subject: s, holder: a, outcome: TransitionLeaseAcquired { held: h })\n}\n")
-fn pair_delta(hostile: String, safe: String, delta_cmp: CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  row_census_pair(fixture: scs_fixture(content: hostile), source_b: safe, relation: census_relation_total_blocking_delta(cmp: delta_cmp, k: k))
+fn pair_delta(hostile: String, safe: String, delta_cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: scs_fixture(content: hostile), source_b: safe, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: delta_cmp, k: k))
 }
 test fn no_acquire_takes_a_lease_store_beside_its_context() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: store_beside_context_acquire_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_least(), k: 1)
+  pair_delta(hostile: store_beside_context_acquire_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 }
 test fn no_guard_is_minted_from_an_authored_create_outcome() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  rows_all(rows: [
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: authored_create_outcome_source), diagnostic_class: "MissingExport", subject_name: "lease_acquisition_from_create", k: 1),
-    pair_delta(hostile: authored_create_outcome_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_least(), k: 1),
+    pair_delta(hostile: authored_create_outcome_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
   ])
 }
 test fn no_outcome_can_be_folded_into_a_held_lease() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  row_callable_route_is_gone(source: authored_acquired_outcome_route_source, baseline: closure_outcomes_baseline_source, callable: "transition_lease_acquire_of")
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_is_gone(source: authored_acquired_outcome_route_source, baseline: closure_outcomes_baseline_source, callable: "transition_lease_acquire_of")
 }
 test fn no_outcome_from_another_store_can_be_rebound() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  row_callable_route_is_gone(source: foreign_outcome_rebind_route_source, baseline: closure_outcomes_baseline_source, callable: "transition_lease_acquire_of")
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_is_gone(source: foreign_outcome_rebind_route_source, baseline: closure_outcomes_baseline_source, callable: "transition_lease_acquire_of")
 }
 test fn no_outcome_can_be_folded_into_a_guard() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  row_callable_route_is_gone(source: authored_lease_acquired_guard_route_source, baseline: closure_outcomes_baseline_source, callable: "lease_acquisition_of")
+  gunbc.instruments.multi_module_compile_fixture.row_callable_route_is_gone(source: authored_lease_acquired_guard_route_source, baseline: closure_outcomes_baseline_source, callable: "lease_acquisition_of")
 }
 test fn no_root_taking_acquire_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: root_taking_acquire_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_least(), k: 1)
+  pair_delta(hostile: root_taking_acquire_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
 }
 test fn a_root_is_readable_through_a_lease_store_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  pair_delta(hostile: root_out_of_store_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_most(), k: 0)
+  pair_delta(hostile: root_out_of_store_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 }
 test fn the_lawful_lease_mint_route_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  rows_all(rows: [
-    pair_delta(hostile: lawful_mint_route_source, safe: closure_baseline_source, delta_cmp: delta_cmp_at_most(), k: 0),
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    pair_delta(hostile: lawful_mint_route_source, safe: closure_baseline_source, delta_cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionLeaseStore", k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionGuard", k: 0),
     gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: scs_fixture(content: lawful_mint_route_source), diagnostic_class: "SoleConstructorViolation", subject_name: "TransitionContext", k: 0),
