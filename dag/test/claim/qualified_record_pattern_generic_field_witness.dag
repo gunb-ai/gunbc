@@ -1,0 +1,56 @@
+module test.claim.qualified_record_pattern_generic_field_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn census_rows_of(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(source) {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: c } => []
+  }
+}
+
+fn blocking_count_at(source: String, class_name: String, subject: String) -> Int {
+  census_rows_of(source)
+    |> filter(r => r.blocking && (r.diagnostic_class as String) == class_name && r.subject_name == subject)
+    |> count
+}
+
+fn blocking_class_count(source: String, class_name: String) -> Int {
+  census_rows_of(source)
+    |> filter(r => r.blocking && (r.diagnostic_class as String) == class_name)
+    |> count
+}
+
+data generic_record_head: String = "module probe_qrg\ntype Outcome\n  = Got { n: Int }\n  | Missing { why: String }\ntype Elsewhere\n  = Away { at: Int }\n  | Gone\ntype Boxed<T> {\n  result: T\n  note: Int\n}\nfn boxed_outcome() -> Boxed<Outcome> {\n  probe_qrg.Boxed { result: probe_qrg.Got { n: 3 }, note: 1 }\n}\n"
+
+data qualified_outer_qualified_inner: String = "fn read_qualified() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: probe_qrg.Got { n: n }, note: _ } => n\n    probe_qrg.Boxed { result: probe_qrg.Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data bare_outer_bare_inner: String = "fn read_bare() -> Int {\n  match boxed_outcome() {\n    Boxed { result: Got { n: n }, note: _ } => n\n    Boxed { result: Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data qualified_outer_foreign_qualified_inner: String = "fn read_foreign_qualified() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: probe_qrg.Away { at: a }, note: _ } => a\n    probe_qrg.Boxed { result: probe_qrg.Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data qualified_outer_foreign_bare_inner: String = "fn read_foreign_bare() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: Away { at: a }, note: _ } => a\n    probe_qrg.Boxed { result: Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+test fn a_qualified_record_pattern_reads_its_generic_field_at_the_instantiated_type() -> Bool {
+  let source = concat(generic_record_head, qualified_outer_qualified_inner)
+  blocking_class_count(source, "VariantNotFound") == 0
+    && blocking_class_count(source, "UnresolvedType") == 0
+    && blocking_class_count(source, "NonExhaustiveMatch") == 0
+}
+
+test fn the_bare_spelling_of_the_same_match_stays_clean() -> Bool {
+  let source = concat(generic_record_head, bare_outer_bare_inner)
+  blocking_class_count(source, "VariantNotFound") == 0
+    && blocking_class_count(source, "NonExhaustiveMatch") == 0
+}
+
+test fn a_qualified_variant_of_another_coproduct_in_the_generic_field_refuses() -> Bool {
+  let source = concat(generic_record_head, qualified_outer_foreign_qualified_inner)
+  blocking_count_at(source, "VariantNotFound", "probe_qrg.Away") == 1
+}
+
+test fn a_bare_variant_of_another_coproduct_in_the_generic_field_refuses() -> Bool {
+  let source = concat(generic_record_head, qualified_outer_foreign_bare_inner)
+  blocking_count_at(source, "VariantNotFound", "Away") == 1
+}

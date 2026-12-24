@@ -142,15 +142,6 @@ pub struct ItemInfo {
     pub has_non_tail_self_call: bool,
 }
 
-pub fn reached_resources_declared_frontier_trigger() -> Rc<DissolutionCondition> {
-    thread_local! {
-        static CACHED: Rc<DissolutionCondition> = {
-            crate::std_dissolution::unbound_dissolution("reached_resources is the transitive resource reach of an item, published by v1.compiler.infer_service expand_transitive_services_once beside the declared resource_requirements, and NOTHING reads it yet. ITS NAMED CONSUMER is the purity evidence for repeated direct calls: std.demand_occurrence PurityEvidence, which today the interpreter's v1_interpreter demand_share_reach walk answers from declared effects and a body walk, and which is scheduled to be answered from this field instead (gunbc.planning.piece.effect_analysis_covers_resources_and_callable_values, gunbc.plans.demand_engine_program section 2.3.1: an undetermined demand never shares). DISSOLVES WHEN that consumer reads reached_resources as its purity evidence, or when the field is deleted because the reach moved to the carrier the demand key reads. Each entry carries the key its declaring item minted (reached_resource_key: the resource declaration when the resolved node has one, else a qualified spelling, else the declaring item module plus the spelling), so one leaf name reached from two modules stays two entries. Until then a reader that treats resource_requirements as the reach, or treats an absent entry as purity, is reading the wrong field.".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<DissolutionCondition>| c.clone())
-}
-
 pub fn item_is_effectful_callee(info: Rc<ItemInfo>) -> bool {
     (((info.service_names.clone().len() as i64) > 0)
         || ((item_resource_names(info.clone()).len() as i64) > 0))

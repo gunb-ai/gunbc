@@ -534,15 +534,6 @@ if same_count.clone() {
 }))
 }
 
-pub fn total_service_count(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
-    Rc::new(v1_rt::map_values(&registry))
-        .iter()
-        .cloned()
-        .fold(0, |acc: i64, info: Rc<ItemInfo>| {
-            v1_rt::int_add(acc, (info.service_names.clone().len() as i64))
-        })
-}
-
 pub fn total_effect_count(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
     Rc::new(v1_rt::map_values(&registry))
         .iter()
