@@ -28,7 +28,6 @@ type TypeBinding {
   name: String
   resolved: v1.std.core.Node
   provenance: std.induction.SubValueRelation
-  alias_rhs: v1.std.core.Node?
 }
 
 type UnitVariantContribution {
@@ -759,7 +758,7 @@ fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding
               census: env.symbol_index,
               source_indices: env.source_indices
             ),
-            provenance: std.induction.SubValueUnknown, alias_rhs: none
+            provenance: std.induction.SubValueUnknown
           }
         }
       } else {
@@ -767,7 +766,7 @@ fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding
           value: TypeBinding {
             name: name,
             resolved: resolved,
-            provenance: std.induction.SubValueUnknown, alias_rhs: none
+            provenance: std.induction.SubValueUnknown
           }
         }
       }
@@ -924,34 +923,6 @@ fn verified_type_declaration(d: std.decl_ref.DeclarationRef, env: TypeEnv) -> v1
         Present { value: item }
       } else { none }
   }
-}
-
-fn verified_fallback_stamp(rhs: v1.std.core.Node, written: String, env: TypeEnv) -> std.decl_ref.DeclarationRef? {
-  if rhs.declaration != none || std.types.is_kernel_type(name: written) { none }
-  else if qualified_all_but_last(name: written) == "" && symbol_index_named_import_source(index: env.symbol_index, module_path: env.module_path, name: written) != none {
-    declaration_named_in_module(name: written, module_path: env.module_path, env: env)
-  }
-  else { verified_fallback_lookup(rhs: rhs, written: written, env: env) }
-}
-
-fn verified_fallback_lookup(rhs: v1.std.core.Node, written: String, env: TypeEnv) -> std.decl_ref.DeclarationRef? {
-  match lookup_type_for(env: env, node: rhs) {
-      Absent => none
-      Present { value: bound } =>
-        match declaration_ref_of_declaration_node(decl: bound, source_indices: env.source_indices, env: env) {
-          Absent => none
-          Present { value: d } =>
-            if std.decl_ref.declaration_ref_is_type_parameter(ref: d) { Present { value: d } }
-            else if v1.std.core.qualified_last_segment(name: written) != (d.decl_name as String) { none }
-            else if qualified_all_but_last(name: written) != "" && (d.module_path as String) != qualified_all_but_last(name: written) { none }
-            else {
-              match verified_type_declaration(d: d, env: env) {
-                Present { value: _ } => Present { value: d }
-                Absent => none
-              }
-            }
-        }
-    }
 }
 
 fn owner_type_declaration(env: TypeEnv, module_path: String, name: String) -> std.decl_ref.DeclarationRef? {
@@ -1503,7 +1474,7 @@ fn env_with_type_variable_bindings(env: TypeEnv, tp_names: List<String>) -> Type
     let tp_binding = TypeBinding {
       name: tp_name,
       resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: tp_name, span: v1.std.core.kernel_span(name: tp_name), ident_span: Present { value: v1.std.core.kernel_span(name: tp_name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.TypeVariable { id: tp_name } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: NoExprData },
-      provenance: std.induction.SubValueUnknown, alias_rhs: none
+      provenance: std.induction.SubValueUnknown
     }
     let shadowed = effective_visible_binding(str_bindings: e.str_bindings, parents: e.parents, name: tp_name)
     let updated_index = unit_variant_index_shadow_insert(unit_variant_index: e.unit_variant_index, shadowed: shadowed, binding: tp_binding, source_indices: e.source_indices)
