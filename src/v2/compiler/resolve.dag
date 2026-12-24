@@ -2023,11 +2023,27 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.Dec
   }
 }
 
+fn collection_roster_path_prefix(prefix: v2.std.qualified_name.QualifiedName, whole: v2.std.qualified_name.QualifiedName) -> Bool {
+  match prefix {
+    std.algebra.Empty => true
+    std.algebra.Cons { head: h, tail: t } =>
+      match whole {
+        std.algebra.Empty => false
+        std.algebra.Cons { head: w, tail: wt } =>
+          if h == w {
+            collection_roster_path_prefix(prefix: t, whole: wt)
+          } else {
+            false
+          }
+      }
+  }
+}
+
 fn collection_roster_row_names_declaration_being_resolved(ctx: ResolveContext, row: std.decl_ref.DeclarationRef) -> Bool {
   let path = declaration_ref_path(r: row)
   match ctx.declaring {
-    DeclaringAt { path: declaring } => declaring == path
-    DeclaringInSpine { path: declaring, body: _ } => declaring == path
+    DeclaringAt { path: declaring } => collection_roster_path_prefix(prefix: path, whole: declaring)
+    DeclaringInSpine { path: declaring, body: _ } => collection_roster_path_prefix(prefix: path, whole: declaring)
     NotDeclaring => false
   }
 }
