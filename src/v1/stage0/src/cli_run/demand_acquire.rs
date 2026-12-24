@@ -3748,6 +3748,98 @@ fn main() -> Bool {{
     }
 
     #[test]
+    #[ignore = "live-corpus: reads operation references and their service declarations"]
+    fn constant_operation_paths_name_their_service_declarations() {
+        use crate::v1_compiler_infer::{
+            acquisition_operation_read, operation_reference_literals, AcquisitionRead,
+        };
+        use crate::v1_std_core::{authored_name_at, ParsedModuleItemKind::ModuleItemService};
+        use std::collections::BTreeSet;
+        let mut files = vec![];
+        for root in governed_roots() {
+            crate::cli_run::collect_dag_files_result(Path::new(&root), &mut files).unwrap();
+        }
+        let mut frontend = super::BatchFrontend::default();
+        let mut missing = Vec::new();
+        let mut computed = Vec::new();
+        let mut paths = BTreeSet::new();
+        let mut constants = 0;
+        for file in files {
+            if !file.read().unwrap().contains("OperationRef") {
+                continue;
+            }
+            let (owner, source) = super::read_entry(file.path().to_str().unwrap()).unwrap();
+            let parsed = frontend.parse(&source);
+            let tree = parsed.tree().unwrap();
+            let si = Rc::new(im::hashmap! {parsed.lines.file.clone()=>parsed.lines.clone()});
+            let refs = parsed.references(&owner, &Default::default()).unwrap();
+            let free: Rc<im::Vector<i64>> =
+                Rc::new(refs.positions.free_variables.iter().copied().collect());
+            for item in tree.children.iter() {
+                let literals = operation_reference_literals(
+                    tree.clone(),
+                    item.clone(),
+                    si.clone(),
+                    Rc::default(),
+                );
+                for literal in literals.iter() {
+                    let reader = format!("{owner}.{}", authored_name_at(si.clone(), item.clone()));
+                    let reads = acquisition_operation_read(
+                        literal.clone(),
+                        tree.children.clone(),
+                        free.clone(),
+                        si.clone(),
+                    );
+                    let Some(AcquisitionRead::ReadServiceAt { file, service, .. }) =
+                        reads.iter().next().map(Rc::as_ref)
+                    else {
+                        computed.push(reader);
+                        continue;
+                    };
+                    let service = service
+                        .as_ref()
+                        .unwrap_or_else(|| panic!("computed service in {reader} at {file}"));
+                    let module = super::super::source_layout_lookup::module_at_path(file)
+                        .unwrap_or_else(|| panic!("{reader}: {file} is outside the source layout"));
+                    let (declared, provider) = super::read_entry(file).unwrap();
+                    assert_eq!(declared, module, "{reader}: {file}");
+                    let provider = frontend.parse(&provider);
+                    let lines =
+                        Rc::new(im::hashmap! {provider.lines.file.clone()=>provider.lines.clone()});
+                    let exists = provider.tree().unwrap().children.iter().any(|n| {
+                        n.module_item_kind == ModuleItemService
+                            && authored_name_at(lines.clone(), n.clone()) == *service
+                    });
+                    if !exists {
+                        missing.push(format!("{reader} -> {file} {service}"));
+                    }
+                    paths.insert(file.clone());
+                    constants += 1;
+                }
+            }
+        }
+        missing.sort();
+        computed.sort();
+        eprintln!(
+            "{constants} constant references in {} service files, missing={missing:?}, computed={computed:?}",
+            paths.len()
+        );
+        assert_eq!(missing, [
+            "test.claim.operation_realization_witness.a_binding_to_an_undeclared_identity_refuses_before_the_subject_runs -> dag/extdeps/bmc/ipmi_chassis_control.dag diagnostic.ipmi.Tool",
+            "test.fixture.demanded_scope.frame_operation_reference.a_reference_at_the_wrong_path_is_refused -> dag/extdeps/transports/shell.dag shell.Move",
+            "test.fixture.demanded_scope.frame_operation_reference.a_reference_naming_no_service_is_refused -> dag/extdeps/shell.dag shell.NoSuchService",
+        ]);
+        assert_eq!(
+            computed,
+            [
+                "test.claim.effect_plan_bash_materialize_real_execution_witness.wet_ref",
+                "v2.test.claim.effect_plan_bash_materialize.operation_ref",
+            ]
+        );
+        assert!(paths.contains("dag/extdeps/cloud/gcp/secret_manager.dag"));
+    }
+
+    #[test]
     fn the_sidecar_policy_belongs_to_the_declaring_module() {
         use crate::v1_interpreter::{evaluate_entry, ExecutionMode};
         let (dir, root, entry) = qualified_fixture(
