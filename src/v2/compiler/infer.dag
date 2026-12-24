@@ -3021,22 +3021,38 @@ fn infer_coproduct_arm_pattern(pat: v2.std.node.Node) -> InferCoproductArmPatter
 }
 
 fn infer_coproduct_arm_pattern_constructed(pat: v2.std.node.Node) -> InferCoproductArmPattern {
-  match v2.std.qualified_name.declaration_reference_path_optional(node: pat) {
-    std.optional.Present { value: path } =>
-      match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
-        std.optional.Present { value: tag } => ArmPatternVariant { tag: tag, fields: std.algebra.Empty }
-        std.optional.Absent => ArmPatternUnread
-      }
-    std.optional.Absent =>
-      match v2.std.node_query.construct_tag_path_optional(n: pat) {
-        std.optional.Absent => ArmPatternUnread
-        std.optional.Present { value: path } =>
-          match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
-            std.optional.Absent => ArmPatternUnread
-            std.optional.Present { value: tag } =>
-              ArmPatternVariant { tag: tag, fields: std.algebra.skip(xs: pat.children, n: 1) }
-          }
-      }
+  if v2.std.node.pending_owner_reference_optional(node: pat) {
+    match v2.std.node.pending_owner_reference_authored(node: pat) {
+      std.optional.Present { value: tag } => ArmPatternVariant { tag: tag, fields: std.algebra.Empty }
+      std.optional.Absent => ArmPatternUnread
+    }
+  } else {
+    match infer_pattern_construct_tag_pending(pat: pat) {
+      std.optional.Present { value: tag_pending } =>
+        match v2.std.node.pending_owner_reference_authored(node: tag_pending) {
+          std.optional.Present { value: tag } =>
+            ArmPatternVariant { tag: tag, fields: std.algebra.skip(xs: pat.children, n: 1) }
+          std.optional.Absent => ArmPatternUnread
+        }
+      std.optional.Absent =>
+        match v2.std.qualified_name.declaration_reference_path_optional(node: pat) {
+          std.optional.Present { value: path } =>
+            match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+              std.optional.Present { value: tag } => ArmPatternVariant { tag: tag, fields: std.algebra.Empty }
+              std.optional.Absent => ArmPatternUnread
+            }
+          std.optional.Absent =>
+            match v2.std.node_query.construct_tag_path_optional(n: pat) {
+              std.optional.Absent => ArmPatternUnread
+              std.optional.Present { value: path } =>
+                match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+                  std.optional.Absent => ArmPatternUnread
+                  std.optional.Present { value: tag } =>
+                    ArmPatternVariant { tag: tag, fields: std.algebra.skip(xs: pat.children, n: 1) }
+                }
+            }
+        }
+    }
   }
 }
 

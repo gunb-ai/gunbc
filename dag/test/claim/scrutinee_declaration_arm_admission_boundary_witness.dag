@@ -222,3 +222,203 @@ test fn sdaw_control_pending_node_well_formed_both_sites() -> Bool {
   v2.std.node.well_formed(n: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Up))
     && v2.std.node.well_formed(n: sdaw_pending(site: v2.std.node.NestedConstructorSite, authored: ^Up))
 }
+
+fn sdaw_minted_id(n: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: n } }
+}
+
+fn sdaw_named_atom(name: v2.std.node.Symbol, n: Int) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: sdaw_minted_id(n: n) }
+}
+
+fn sdaw_int_type() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^Int } }, children: [])
+}
+
+fn sdaw_binder_field(type_node: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.core_edge(marker: v2.std.node.BinderTypeEdge, target: type_node)]
+  )
+}
+
+fn sdaw_variant_payload() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^code }, target: sdaw_binder_field(type_node: sdaw_int_type()), declaration: v2.std.node.NotADeclaration }
+    ]
+  )
+}
+
+fn sdaw_declared_direction() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
+    children: [
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Up }, target: sdaw_variant_payload(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Down }, target: sdaw_variant_payload(), declaration: v2.std.node.NotADeclaration }
+    ]
+  )
+}
+
+fn sdaw_declared_index() -> v2.std.symbol_index.SymbolIndex {
+  v2.std.symbol_index.SymbolIndex {
+    entries: std.algebra.map_insert(m: std.algebra.empty_map(), key: sdaw_owner_qn(), value: sdaw_declared_direction()),
+    global_bare: std.algebra.empty_map(),
+    bound_declarings: std.algebra.empty_map(),
+    declared_payloads: std.algebra.empty_map(),
+    renaming_aliases: std.algebra.empty_map(),
+    declared_type_params: std.algebra.empty_map(),
+    declared_resources: std.algebra.empty_map(),
+    namespace_bodies: std.algebra.empty_map(),
+    module_roots: std.algebra.empty_map(),
+    primitive_contracts: std.algebra.empty_map(),
+    realization_entries: std.algebra.empty_map(),
+    service_payloads: std.algebra.empty_map()
+  }
+}
+
+fn sdaw_match_resolved() -> v2.compiler.resolve.ResolvedTree {
+  v2.compiler.resolve.ResolvedTree {
+    root: sdaw_zero_atom(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    resolved_declarations: sdaw_declared_index(),
+    occurrence_resolutions: std.algebra.empty_map(),
+    duplicate_binding_records: [],
+    module_outcomes: [],
+    outcome_index: v2.compiler.resolve.empty_module_outcome_index(),
+    member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(),
+    constructing_module: std.optional.optional_absent()
+  }
+}
+
+fn sdaw_facts_of(evidence: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.DerivedGrounding { grounding: v2.std.constraints.CanonicalGrounding {
+      node: evidence,
+      witness: v2.std.constraints.CanonicalGroundingWitness {
+        structural: v2.std.witness.StructuralPropertyWitness { property: ^constraint_property_being_canonical, evidence: evidence },
+        closedness: v2.std.witness.StructuralPropertyWitness { property: ^constraint_property_candidate_set_closedness, evidence: evidence }
+      }
+    } },
+    descent: v2.std.witness.Holds { value: v2.std.cardinality.LexicographicDescent { non_increasing: [], strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^sdaw_descent } } },
+    denotation: std.optional.optional_absent(),
+    type_instances: [],
+    refinement_carrier: std.optional.optional_absent()
+  }
+}
+
+fn sdaw_scrutinee() -> v2.std.node.Node {
+  sdaw_named_atom(name: ^d, n: 11)
+}
+
+fn sdaw_body_up() -> v2.std.node.Node {
+  v2.std.qualified_name.lexical_reference_node(label: ^code, occurrence_id: sdaw_minted_id(n: 12))
+}
+
+fn sdaw_body_down() -> v2.std.node.Node {
+  v2.std.qualified_name.lexical_reference_node(label: ^code, occurrence_id: sdaw_minted_id(n: 13))
+}
+
+fn sdaw_match_entries() -> std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>> {
+  std.algebra.map_insert(
+    m: std.algebra.map_insert(
+      m: std.algebra.map_insert(
+        m: std.algebra.empty_map(),
+        key: sdaw_scrutinee(),
+        value: [sdaw_facts_of(evidence: v2.std.qualified_name.declaration_reference_node(qn: sdaw_owner_qn(), occurrence_id: sdaw_minted_id(n: 14)))]
+      ),
+      key: sdaw_body_up(),
+      value: [sdaw_facts_of(evidence: sdaw_int_type())]
+    ),
+    key: sdaw_body_down(),
+    value: [sdaw_facts_of(evidence: sdaw_int_type())]
+  )
+}
+
+fn sdaw_fielded_pattern(tag_target: v2.std.node.Node, binder_n: Int) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.core_edge(marker: v2.std.node.ConstructTagEdge, target: tag_target),
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^code }, target: sdaw_named_atom(name: ^code, n: binder_n), declaration: v2.std.node.NotADeclaration }
+    ]
+  )
+}
+
+fn sdaw_arm_with_body(pattern: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmPatternEdge, target: pattern),
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmBodyEdge, target: body)
+    ]
+  )
+}
+
+fn sdaw_match_site(arm_up: v2.std.node.Node, arm_down: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
+    children: [
+      v2.std.node.Edge { label: v2.std.node.Positional, target: sdaw_scrutinee(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: arm_up, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: arm_down, declaration: v2.std.node.NotADeclaration }
+    ]
+  )
+}
+
+fn sdaw_infer_match_fielded(tag_up: v2.std.node.Node, tag_down: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
+  v2.compiler.infer.infer_match(
+    node: sdaw_match_site(
+      arm_up: sdaw_arm_with_body(pattern: sdaw_fielded_pattern(tag_target: tag_up, binder_n: 21), body: sdaw_body_up()),
+      arm_down: sdaw_arm_with_body(pattern: sdaw_fielded_pattern(tag_target: tag_down, binder_n: 22), body: sdaw_body_down())
+    ),
+    partials: std.algebra.Empty,
+    entries: sdaw_match_entries(),
+    resolved: sdaw_match_resolved(),
+    expected: std.optional.optional_absent(),
+    rigid_binders: std.algebra.Empty
+  )
+}
+
+fn sdaw_reject_detail(d: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  "reject:" + v2.std.diagnostic.diagnostics_reason_lexemes(d: d)
+}
+
+test fn sdaw_red_field_binder_bare_arm_body_uses_binder_at_payload_type() -> std.process.ProcessExit {
+  match sdaw_infer_match_fielded(
+    tag_up: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Up),
+    tag_down: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Down)
+  ) {
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match facts.grounding {
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => std.process.ExitSuccess
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => std.process.exit_failure(reason: "match-frontier-underived")
+        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => std.process.exit_failure(reason: "match-grounding-no-value")
+      }
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.process.exit_failure(reason: sdaw_reject_detail(d: d))
+  }
+}
+
+test fn sdaw_control_field_binder_qualified_arm_body_uses_binder() -> std.process.ProcessExit {
+  match sdaw_infer_match_fielded(tag_up: sdaw_ref(variant: ^Up), tag_down: sdaw_ref(variant: ^Down)) {
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match facts.grounding {
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => std.process.ExitSuccess
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => std.process.exit_failure(reason: "match-frontier-underived")
+        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => std.process.exit_failure(reason: "match-grounding-no-value")
+      }
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.process.exit_failure(reason: sdaw_reject_detail(d: d))
+  }
+}
+
+test fn sdaw_red_bare_non_variant_name_refuses_not_a_variant() -> Bool {
+  match sdaw_infer_match_fielded(
+    tag_up: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Sideways),
+    tag_down: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Down)
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^infer_reason_pending_owner_reference_not_a_variant
+  }
+}
