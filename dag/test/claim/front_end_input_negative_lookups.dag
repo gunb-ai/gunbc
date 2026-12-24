@@ -8,6 +8,16 @@ data fixture_witness_root: String = "src/v2"
 
 data fixture_undemanded_cause: String = "not named by the front-end input decider, so it was not read"
 
+data fixture_misfiled_prefix: String = "the read held under "
+
+data fixture_misfiled_middle: String = " is the read of "
+
+data fixture_misfiled_suffix: String = ", so it is not that file's bytes"
+
+data fixture_misfiled_target_relative: String = "std/determinism.dag"
+
+data fixture_misfiled_held_relative: String = "std/algebra.dag"
+
 fn bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree {}, host_directory: fixture_witness_root }]
 }
@@ -54,6 +64,21 @@ test fn absent_module_refuses_with_the_source_authority_cause_holds() -> Bool {
           && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
           && match v2.cli.shared_input_view.shared_input_member_of(view: view, name: fixture_absent_name) { std.optional.Absent => true, _ => false }
       _ => false
+    }
+  })
+}
+
+test fn a_held_read_filed_under_another_file_key_refuses_with_the_misfiled_cause_holds() -> Bool {
+  with_env(fn(env) {
+    let target = v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: fixture_misfiled_target_relative }
+    let other = v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: fixture_misfiled_held_relative }
+    let target_key = v2.compiler.source_authority.module_file_key(file: target)
+    let other_key = v2.compiler.source_authority.module_file_key(file: other)
+    let held = std.algebra.map_insert(m: std.algebra.empty_map(), key: target_key, value: v2.compiler.module_acquisition.held_source_read_of(file: other, content: "module a.b\nfn f() -> Bool { true }\n"))
+    match v2.compiler.module_acquisition.population_member_of(name: fixture_present_name, file: target, host_directory: fixture_witness_root, held: held) {
+      v2.compiler.module_acquisition.PopulationMemberRefused { cause: cause } =>
+        cause == concat(concat(concat(concat(fixture_misfiled_prefix, target_key), fixture_misfiled_middle), other_key), fixture_misfiled_suffix)
+      v2.compiler.module_acquisition.PopulationMemberRead { member: _ } => false
     }
   })
 }
