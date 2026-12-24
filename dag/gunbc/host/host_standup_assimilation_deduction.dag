@@ -9,7 +9,7 @@ data gunbc_host_standup_assimilation_deduction_scope_disposition: Disposition = 
 
 type DhcpLeaseTableObservation
   = LeaseTableObserved { table: Cr1000aDhcpLeaseTable }
-  | LeaseTableUnreadable { reason: NonEmptyStr }
+  | LeaseTableUnreadable { reason: std.types.NonEmptyStr }
 
 type OsInstallActuationAssertPlan
   = AssertOsInstallActuationPending
@@ -54,7 +54,7 @@ data srv3_unreadable_lease_observation: DhcpLeaseTableObservation = LeaseTableUn
   reason: "router dhcp lease table unreachable" as NonEmptyStr,
 }
 
-data srv3_os_install_to_host_identity_transition: NonEmptyStr = "os-install-actuated-to-host-identity-converge" as NonEmptyStr
+data srv3_os_install_to_host_identity_transition: std.types.NonEmptyStr = "os-install-actuated-to-host-identity-converge" as std.types.NonEmptyStr
 
 fn hang_budget_millisecond(ms: Milliseconds) -> Millisecond {
   std.measure.millisecond(count: ms)
@@ -78,7 +78,7 @@ fn stall_transition_cause_priority(cause: StallTransitionCause) -> Int {
   }
 }
 
-fn stall_failure_reason(stall: std.temporal_effect.StallBudgetVerdict) -> NonEmptyStr? {
+fn stall_failure_reason(stall: std.temporal_effect.StallBudgetVerdict) -> std.types.NonEmptyStr? {
   match stall {
     std.temporal_effect.StallWithinBudget => none
     std.temporal_effect.StallBudgetExceeded { step_id: sid, elapsed_ms: e, limit_ms: l } =>
@@ -116,7 +116,7 @@ fn deduce_os_install_actuation_verdict(
 fn refusal_reason_for_os_install_actuation_verdict(
   obs: DhcpLeaseTableObservation,
   stall: std.temporal_effect.StallBudgetVerdict,
-) -> NonEmptyStr? {
+) -> std.types.NonEmptyStr? {
   match obs {
     LeaseTableUnreadable { reason: r } => Present { value: r }
     LeaseTableObserved { table: _ } => stall_failure_reason(stall: stall)
@@ -180,7 +180,7 @@ fn srv3_deduce_os_install_to_host_identity_verdict(
 ) -> std.upsert_decision.ObservationVerdict {
   deduce_os_install_actuation_verdict(
     obs: obs,
-    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     stall: std.temporal_effect.stall_budget_verdict(
       budget: srv3_os_install_to_host_identity_budget(elapsed: elapsed),
     ),

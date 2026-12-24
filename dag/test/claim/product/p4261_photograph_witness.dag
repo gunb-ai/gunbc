@@ -65,14 +65,14 @@ fn same_name_two_frames(board: product.placement_supply.PhysicalAssetIdentity) -
     board: board,
     origin: product.electrical.photograph.CapturedFrame { surface: product.electrical.photograph.TopSurface, capture: product.electrical.photograph.AndonstarMicroscopeScreen, taken_on: product.electrical.photograph.CapturedOn { on: "2026-11-02" } },
     bytes: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: 99999)),
-    store: product.electrical.photograph.StoreLocation { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
+    store: product.electrical.photograph.DriveFolderEntry { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
   },
   product.electrical.photograph.Photograph {
     content: std.content_hash.Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.content_hash.Sha256DigestHex },
     board: board,
     origin: product.electrical.photograph.CapturedFrame { surface: product.electrical.photograph.TopSurface, capture: product.electrical.photograph.AndonstarMicroscopeScreen, taken_on: product.electrical.photograph.CapturedOn { on: "2026-11-02" } },
     bytes: std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: 100199)),
-    store: product.electrical.photograph.StoreLocation { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
+    store: product.electrical.photograph.DriveFolderEntry { folder_id: "1671091bl5rwXNkniFu-dIE_0M8LcxZKa", folder_name: "E1/photos_top", file_name: "t4_01.jpg" },
   }]
 }
 
@@ -260,7 +260,7 @@ test fn the_store_holds_the_atlas_receipts() -> Bool {
     && count(frames_with_a_silent_device(store: held)) == 55
     && match product.p4261.e1_photographs.e1_photograph(manifest_first_top_frame) {
       std.optional.Present { value } => std.measure.finite_byte_size_count(size: value.bytes) == 2108657
-        && (value.store.folder_name as String) == "E1/photos_top"
+        && product.electrical.photograph.store_folder_is(s: value.store, name: "E1/photos_top")
       std.optional.Absent => false
     }
 }
@@ -308,7 +308,7 @@ test fn identity_is_the_bytes_and_not_the_file_name() -> Bool {
   let a = std.content_hash.Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.content_hash.Sha256DigestHex }
   let b = std.content_hash.Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.content_hash.Sha256DigestHex }
   let frames = same_name_two_frames(product.p4261.e1_b.p4261_e1_layout.asset)
-  count(std.list.distinct_by_key(frames, p => p.store.file_name as String)) == 1
+  count(std.list.distinct_by_key(frames, p => product.electrical.photograph.store_file_name(s: p.store) as String)) == 1
     && count(std.list.distinct_by_key(frames, p => p.content.hex as String)) == 2
     && !std.content_hash.content_hash_eq_cryptographic(left: a, right: b)
     && match product.electrical.photograph.photograph_in_store(store: frames, content: a) {
@@ -335,7 +335,7 @@ test fn every_row_resolves_by_its_own_content() -> Bool {
 test fn a_citation_to_bytes_the_store_holds_is_checkable() -> Bool {
   match first_captured_frame() {
     std.optional.Absent => false
-    std.optional.Present { value: frame } => match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: (product.electrical.photograph.InStore { content: frame.content, region: std.optional.Absent })) {
+    std.optional.Present { value: frame } => match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: product.electrical.photograph.InStore { content: frame.content, region: std.optional.Absent }) {
       product.electrical.photograph.CheckableAgainstStoredBytes { surface, region: _ } => match frame.origin {
         product.electrical.photograph.CapturedFrame { surface: shot, capture: _, taken_on: _ } => surface == shot
         product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false
@@ -350,7 +350,7 @@ test fn a_citation_points_at_a_box_and_the_box_arrives() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: frame } =>
       let box = product.electrical.photograph.PixelRegion { left: 175, top: 120, width: 65, height: 40 }
-      match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: (product.electrical.photograph.InStore { content: frame.content, region: (std.optional.Present { value: box }) })) {
+      match product.electrical.photograph.cite(store: product.p4261.e1_photographs.e1_photographs, citation: product.electrical.photograph.InStore { content: frame.content, region: std.optional.Present { value: box } }) {
         product.electrical.photograph.CheckableAgainstStoredBytes { surface: _, region: std.optional.Present { value: kept } } =>
           kept.left == 175 && kept.top == 120 && kept.width == 65 && kept.height == 40
             && string_contains(product.electrical.photograph.photograph_citation_text(citation: product.electrical.photograph.InStore { content: frame.content, region: std.optional.Present { value: box } }), "175")
@@ -518,8 +518,7 @@ test fn a_frame_the_board_cites_is_a_frame_somebody_can_open() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: frame } => match product.p4261.e1_photographs.e1_photograph(frame.content) {
       std.optional.Present { value: found } =>
-        (found.store.folder_id as String) == (frame.store.folder_id as String)
-          && (found.store.file_name as String) == (frame.store.file_name as String)
+        product.electrical.photograph.store_location_eq(a: found.store, b: frame.store)
           && std.measure.finite_byte_size_count(size: found.bytes) == std.measure.finite_byte_size_count(size: frame.bytes)
       std.optional.Absent => false
     }

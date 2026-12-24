@@ -11,7 +11,7 @@ test fn an_expired_build_charge_is_free_and_an_unexpired_one_is_held() -> Bool {
 }
 
 test fn the_seat_term_is_one_instant_the_cap_plus_the_lease_margin() -> Bool {
-  let m = gunbc.compute.unit_bounds.compute_unit_lease_margin()
+  let m = gunbc.compute.unit_timeouts.compute_unit_lease_margin()
   let e = gunbc.compute.compute_seat_term.compute_seat_term(now: 5000)
   e == 5000 + gunbc.compute.compute_seat_term.compute_reservation_term_seconds + m
     && gunbc.compute.compute_seat_term.compute_seat_term(now: 6000) == e + 1000
@@ -39,15 +39,15 @@ test fn the_acquire_derives_its_span_from_the_instant_it_is_handed() -> Bool {
 
 test fn a_lease_spent_at_its_render_instant_is_not_launched() -> Bool {
   let e = 20000
-  let w = e - gunbc.compute.unit_bounds.compute_unit_lease_margin()
-  let spent_at = match gunbc.compute.compute_seat_term.compute_unit_lease_reading_at(expires_at: e, now: w) { gunbc.compute.compute_seat_term.ComputeUnitLeaseSpent { expires_at: x, now: n } => x == e && n == w  _ => false }
-  let spent_after = match gunbc.compute.compute_seat_term.compute_unit_lease_reading_at(expires_at: e, now: e) { gunbc.compute.compute_seat_term.ComputeUnitLeaseSpent { expires_at: _, now: _ } => true  _ => false }
-  let launchable = match gunbc.compute.compute_seat_term.compute_unit_lease_reading_at(expires_at: e, now: w - 1) { gunbc.compute.compute_seat_term.ComputeUnitLeaseLaunchable { bound: _, properties: _, setenv: _ } => true  _ => false }
+  let w = e - gunbc.compute.unit_timeouts.compute_unit_lease_margin()
+  let spent_at = match gunbc.compute.unit_bounds.compute_unit_lease_reading_at(expires_at: e, now: w) { gunbc.compute.unit_bounds.ComputeUnitLeaseSpent { expires_at: x, now: n } => x == e && n == w  _ => false }
+  let spent_after = match gunbc.compute.unit_bounds.compute_unit_lease_reading_at(expires_at: e, now: e) { gunbc.compute.unit_bounds.ComputeUnitLeaseSpent { expires_at: _, now: _ } => true  _ => false }
+  let launchable = match gunbc.compute.unit_bounds.compute_unit_lease_reading_at(expires_at: e, now: w - 1) { gunbc.compute.unit_bounds.ComputeUnitLeaseLaunchable { bound: _, properties: _, setenv: _ } => true  _ => false }
   spent_at && spent_after && launchable
 }
 
 test fn the_unit_bound_is_rendered_from_the_work_deadline_at_its_render_instant() -> Bool {
-  let g = std.measure.second_count(s: gunbc.compute.unit_bounds.compute_unit_start_timeout)
+  let g = std.measure.second_count(s: gunbc.compute.unit_timeouts.compute_unit_start_timeout)
   let early = match gunbc.compute.unit_bounds.compute_unit_lease_bound_at(work_deadline: 10000, now: 9000) {
     std.optional.Present { value: b } => std.measure.second_count(s: b.runtime) == 1000 && b.start_by == 9000 + g
     std.optional.Absent => false
@@ -63,9 +63,9 @@ test fn the_unit_bound_is_rendered_from_the_work_deadline_at_its_render_instant(
 
 test fn the_worst_case_stop_of_a_leased_unit_ends_by_the_ledger_expiry() -> Bool {
   let e = 50000
-  let w = e - gunbc.compute.unit_bounds.compute_unit_lease_margin()
-  let g = std.measure.second_count(s: gunbc.compute.unit_bounds.compute_unit_start_timeout)
-  let t = std.measure.second_count(s: gunbc.compute.unit_bounds.compute_unit_stop_timeout)
+  let w = e - gunbc.compute.unit_timeouts.compute_unit_lease_margin()
+  let g = std.measure.second_count(s: gunbc.compute.unit_timeouts.compute_unit_start_timeout)
+  let t = std.measure.second_count(s: gunbc.compute.unit_timeouts.compute_unit_stop_timeout)
   [w - 7000, w - 100, w - g, w - 1] |> all(r => match gunbc.compute.unit_bounds.compute_unit_lease_bound_at(work_deadline: w, now: r) {
     std.optional.Present { value: b } => b.start_by + g + std.measure.second_count(s: b.runtime) + 2 * t <= e
     std.optional.Absent => false
@@ -101,8 +101,8 @@ test fn the_leased_unit_carries_its_start_check_timeouts_and_runtime() -> Bool {
             std.optional.Absent => false
           }
           let runtime_ok = match setting_value(properties: properties, wanted: "RuntimeMaxSec") { std.optional.Present { value: v } => v == "1000"  std.optional.Absent => false }
-          let start_ok = match setting_value(properties: properties, wanted: "TimeoutStartSec") { std.optional.Present { value: v } => v == to_string(value: std.measure.second_count(s: gunbc.compute.unit_bounds.compute_unit_start_timeout))  std.optional.Absent => false }
-          let stop_ok = match setting_value(properties: properties, wanted: "TimeoutStopSec") { std.optional.Present { value: v } => v == to_string(value: std.measure.second_count(s: gunbc.compute.unit_bounds.compute_unit_stop_timeout))  std.optional.Absent => false }
+          let start_ok = match setting_value(properties: properties, wanted: "TimeoutStartSec") { std.optional.Present { value: v } => v == to_string(value: std.measure.second_count(s: gunbc.compute.unit_timeouts.compute_unit_start_timeout))  std.optional.Absent => false }
+          let stop_ok = match setting_value(properties: properties, wanted: "TimeoutStopSec") { std.optional.Present { value: v } => v == to_string(value: std.measure.second_count(s: gunbc.compute.unit_timeouts.compute_unit_stop_timeout))  std.optional.Absent => false }
           let env_ok = setenv |> any(s => (s.name as String) == (gunbc.compute.unit_bounds.compute_unit_start_guard_variable as String) && (s.value as String).contains("-lt"))
           let unleased = gunbc.compute.unit_bounds.compute_grant_unit_properties(granted: std.measure.kibibyte(count: 1024), working_directory: "/tmp", process_bounds: std.optional.Absent)
           let unleased_ok = ["RuntimeMaxSec", "TimeoutStopSec", "TimeoutStartSec", "ExecCondition"] |> all(k => match setting_value(properties: unleased, wanted: k) { std.optional.Absent => true  std.optional.Present { value: _ } => false })

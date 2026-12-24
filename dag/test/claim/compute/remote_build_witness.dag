@@ -147,7 +147,7 @@ test fn a_two_module_claims_request_reads_back_as_two_hermetic_claim_runs() -> B
         gunbc.compute.remote_build.RemoteBuildRequestRefused { cause: _ } => false
         gunbc.compute.remote_build.RemoteBuildWorkDecoded { work } =>
           gunbc.compute.remote_build.remote_build_request_text(r: work) == gunbc.compute.remote_build.remote_build_request_text(r: w_work(req: req))
-            && join(map(gunbc.compute.remote_build.remote_build_work_operations(op: work.operation), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n") == join([
+            && join(map(gunbc.compute.remote_build_serve.remote_build_work_operations(op: work.operation), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n") == join([
               gunbc.compute.work_request.work_operation_canonical(op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/compute/remote_build_witness.dag" as std.types.FilePath, functions: "a_compile_request_reads_back_as_itself,an_entry_outside_dag_refuses" as std.types.NonEmptyStr, hermetic: true, window: none }),
               gunbc.compute.work_request.work_operation_canonical(op: gunbc.compute.work_request.RunClaims { entry: "dag/test/claim/nested/beta_witness.dag" as std.types.FilePath, functions: "beta" as std.types.NonEmptyStr, hermetic: true, window: none }),
             ], "\n")
@@ -157,8 +157,8 @@ test fn a_two_module_claims_request_reads_back_as_two_hermetic_claim_runs() -> B
 
 test fn a_claim_run_and_a_compile_of_one_entry_key_apart() -> Bool {
   let entry = "dag/test/claim/nested/beta_witness.dag" as std.types.FilePath
-  join(map(gunbc.compute.remote_build.remote_build_work_operations(op: gunbc.compute.remote_build.RemoteRunClaims { modules: [gunbc.compute.remote_build.RemoteClaimModule { entry: entry, functions: ["beta"] }] }), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n")
-    != join(map(gunbc.compute.remote_build.remote_build_work_operations(op: gunbc.compute.remote_build.RemoteCompileEntry { entry: entry }), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n")
+  join(map(gunbc.compute.remote_build_serve.remote_build_work_operations(op: gunbc.compute.remote_build.RemoteRunClaims { modules: [gunbc.compute.remote_build.RemoteClaimModule { entry: entry, functions: ["beta"] }] }), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n")
+    != join(map(gunbc.compute.remote_build_serve.remote_build_work_operations(op: gunbc.compute.remote_build.RemoteCompileEntry { entry: entry }), op => gunbc.compute.work_request.work_operation_canonical(op: op)), "\n")
 }
 
 test fn a_claims_module_outside_the_claim_universe_refuses() -> Bool {
