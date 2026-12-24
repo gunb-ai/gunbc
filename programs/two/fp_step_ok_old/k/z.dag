@@ -1,0 +1,11 @@
+module k.z
+
+fn find(steps: std.types.List<k.lib.Step>, kind: String) -> std.optional.Optional<k.lib.Art> {
+  match steps {
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: st, tail: rest } => match st {
+      k.lib.ArtStep { step: art } => if art.kind == kind { std.optional.Present { value: art } } else { find(steps: rest, kind: kind) }
+      k.lib.Dep { step: _ } => find(steps: rest, kind: kind)
+    }
+  }
+}
