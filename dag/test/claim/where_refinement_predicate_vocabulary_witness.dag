@@ -298,8 +298,9 @@ data unenrolled_no_table_row_reason: String = ": predicate not enforced at compi
 fn probe_reason_rows(p: WherePredicateProbe, reason: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: probe_fixture(p: p),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_contains(
-      subject_substring: reason,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "WhereRefinementUnenforced"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: reason),
       severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory()
     ),
     cmp: cmp,
@@ -313,7 +314,6 @@ test fn w_deliberate_deferrals_are_observable_as_deferrals() -> gunbc.instrument
       |> map(p => gunbc.instruments.multi_module_compile_fixture.rows_all([
            probe_reason_rows(p: p, reason: deferred_at_compile_time_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
            probe_reason_rows(p: p, reason: unenrolled_no_table_row_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)])))
-)
 }
 
 test fn w_unenrolled_spellings_are_observable_as_unenrolled() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -322,5 +322,4 @@ test fn w_unenrolled_spellings_are_observable_as_unenrolled() -> gunbc.instrumen
       |> map(p => gunbc.instruments.multi_module_compile_fixture.rows_all([
            probe_reason_rows(p: p, reason: unenrolled_no_table_row_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
            probe_reason_rows(p: p, reason: deferred_at_compile_time_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)])))
-)
 }
