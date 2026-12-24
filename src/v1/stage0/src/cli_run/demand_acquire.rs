@@ -288,6 +288,7 @@ pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
 /// served here must account for the file it was built from), but the unchanged bytes left the disk once
 /// already, so counting it again would report an acquisition that never happened
 /// (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
+#[derive(Clone, Copy)]
 enum CountAcquisition {
     Yes,
     AlreadyAcquired,
@@ -302,14 +303,11 @@ enum CountAcquisition {
 /// already remembers. The link chain is not walked again either; the links this path is reached through
 /// were recorded by the acquisition that actually read it.
 pub(crate) fn read_set_record_already_acquired(path: &str, content: &str) {
-    let out = std::env::var("GUNBC_READ_SET_OUT")
-        .ok()
-        .filter(|o| !o.is_empty());
-    if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
-        return;
-    }
-    read_set_record_to_with(
-        out,
+    // Bytes this run already holds are still the file they came from. The fact travels the same chain
+    // route as a fresh read -- the link it followed and the file at the end of the chain are both
+    // accounted for -- and only the COUNT is suppressed: nobody read those bytes a second time
+    // (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
+    read_set_record_chain_from(
         "file",
         path,
         Some(content),
@@ -319,7 +317,7 @@ pub(crate) fn read_set_record_already_acquired(path: &str, content: &str) {
 }
 
 fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
-    read_set_record_chain_from(kind, path, consumed, None);
+    read_set_record_chain_from(kind, path, consumed, None, CountAcquisition::Yes);
 }
 
 fn read_set_record_chain_from(
@@ -327,6 +325,7 @@ fn read_set_record_chain_from(
     path: &str,
     consumed: Option<&str>,
     decided: Option<&str>,
+    count: CountAcquisition,
 ) {
     let out = std::env::var("GUNBC_READ_SET_OUT")
         .ok()
@@ -339,7 +338,8 @@ fn read_set_record_chain_from(
     // acquisition: the fact still enters at the asked spelling, and the count is taken after the walk,
     // at the referent when links were followed and at the spelling when they were not
     // (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
-    let defer_count = kind == "file" && consumed.is_some();
+    let defer_count =
+        kind == "file" && consumed.is_some() && matches!(count, CountAcquisition::Yes);
     read_set_record_to_with(
         out.clone(),
         kind,
@@ -349,7 +349,7 @@ fn read_set_record_chain_from(
         if defer_count {
             CountAcquisition::Deferred
         } else {
-            CountAcquisition::Yes
+            count
         },
     );
     let root = workspace_root();
@@ -432,7 +432,7 @@ fn read_set_record_chain_from(
     // fact without bytes never gets this far: read_set_record_to_with refuses it where the chain
     // starts, so the followed-link route keeps its one caller -- the walk that met a real link.
     let referent = super::module_index_path_key(&current);
-    read_set_record_to(out, kind, &referent, consumed, None);
+    read_set_record_observed_with(out, kind, &referent, consumed, None, count);
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
@@ -2054,7 +2054,13 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
         .to_string_lossy()
         .into_owned();
     let observation = located_dir.to_string_lossy().into_owned();
-    read_set_record_chain_from("contain", &rel, None, Some(&observation));
+    read_set_record_chain_from(
+        "contain",
+        &rel,
+        None,
+        Some(&observation),
+        CountAcquisition::Yes,
+    );
     held
 }
 
@@ -3574,6 +3580,80 @@ mod tests {
                 let _ = fs::remove_file(file);
             }
         }
+    }
+
+    /// A frame opened AFTER a run already holds the bytes still has to account for the file those
+    /// bytes came from. The layout path is a link, so the asked spelling can only ever report the
+    /// link text; the referent's digest is the fact that moves when the bytes behind the link move,
+    /// and a frame that replays facts without it replays an answer nothing keys
+    /// (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
+    #[test]
+    fn an_inner_frame_opened_after_the_bytes_are_held_still_accounts_for_the_referent() {
+        let carried = CarriedModule::create("innerframe");
+        let roots = ["dag".to_string()];
+        let ((inner,), outer) = super::with_read_facts(|| {
+            let first = super::read_governed_layout_module(&roots, &carried.module)
+                .expect("the layout root reads cleanly")
+                .expect("the layout path the root names is held");
+            assert_eq!(
+                first.path, carried.located,
+                "the first read is accounted under the spelling the layout gave it"
+            );
+            let second = super::with_read_facts(|| {
+                super::read_governed_layout_module(&roots, &carried.module)
+                    .expect("the layout root reads cleanly again")
+                    .expect("the same layout path is held on the second read")
+            });
+            assert_eq!(
+                second.0.path, carried.located,
+                "the second read answers the same spelling, from bytes this run already holds"
+            );
+            (second.1,)
+        });
+        assert!(
+            outer.facts.contains(&("file".to_string(), carried.located.clone()))
+                && outer
+                    .observed("file", &carried.located)
+                    .is_some_and(|held| held.starts_with("link:")),
+            "the asked spelling is a link, accounted for by its link text; the outer frame holds {:?}",
+            outer.facts
+        );
+        assert!(
+            outer
+                .observed("file", &carried.referent)
+                .is_some_and(|held| held.starts_with("sha256:")),
+            "the frame that read the bytes accounts for the referent with those bytes; the outer \
+             frame holds {:?}",
+            outer.facts
+        );
+        assert_eq!(
+            outer.acquisitions("file", &carried.referent),
+            1,
+            "the frame that opened the run acquired the referent's unchanged bytes {} times",
+            outer.acquisitions("file", &carried.referent)
+        );
+        assert!(
+            inner
+                .facts
+                .contains(&("file".to_string(), carried.located.clone())),
+            "the inner frame accounts for the spelling it was asked; it holds {:?}",
+            inner.facts
+        );
+        assert_eq!(
+            inner.acquisitions("file", &carried.referent),
+            0,
+            "the inner frame acquired bytes this run already held {} times",
+            inner.acquisitions("file", &carried.referent)
+        );
+        assert_eq!(
+            inner.observed("file", &carried.referent),
+            outer.observed("file", &carried.referent),
+            "the inner frame holds no content fact for the file whose bytes it was served: a frame \
+             opened after the first read cannot replay an answer that stops at the link text. The \
+             inner frame holds {:?} and the outer holds {:?}",
+            inner.facts,
+            outer.facts
+        );
     }
 
     #[test]
