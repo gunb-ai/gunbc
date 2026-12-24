@@ -279,10 +279,13 @@ fn srv1_l2_roster_shares_one_store() -> Bool {
   )
 }
 
+fn srv1_l2_replica_count_nat() -> std.nat.Nat {
+  std.algebra.fold_list(xs: srv1_serving_replica_roster, empty: std.nat.Zero, cons: fn(acc, _item) { std.nat.Succ { prev: acc } })
+}
+
 fn srv1_l2_capacity_requirement() -> std.measure.ByteSize {
   let per_replica = std.measure.byte_size_count(b: srv1_disk_guard_contract.required_free_per_replica)
-  let replicas = std.algebra.length(srv1_serving_replica_roster)
-  std.measure.byte_size(count: per_replica * replicas)
+  std.measure.byte_size(count: std.nat.nat_mul(a: per_replica, b: srv1_l2_replica_count_nat()))
 }
 
 data srv1_l2_capacity_contract_identity: std.types.NonEmptyStr = "srv1-l2-capacity-anchor" as std.types.NonEmptyStr
@@ -335,7 +338,7 @@ fn srv1_l2_capacity_check() -> v2.std.diagnostic.Outcome<Bool> {
   let free = srv1_l2_free_space()
   let verdict = srv1_l2_capacity_verdict(
     tier: srv1_disk_guard_contract.required_free_per_replica,
-    replicas: std.algebra.length(srv1_serving_replica_roster),
+    replicas: srv1_l2_replica_count_nat(),
     free: free,
     sharing_permission_read: srv1_l2_store_sharing_is_read(s: srv1_l2_store_sharing),
     roster_shares_one_store: srv1_l2_roster_shares_one_store()
