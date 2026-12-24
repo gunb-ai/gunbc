@@ -1792,7 +1792,7 @@ mod closure_parse_once_controls {
     const PARSE_ERROR_MEMBER: &str =
         "module probe_arity_zero_import\nimport std.types {\n}\nfn answers() -> Int { 7 }\n";
 
-    const CROSSING_MEMBER: &str = "module efr_member\nfn host_is_empty(s: String) -> Bool {\n  v2.std.text.string_is_empty(s: s)\n}\nfn crosses() -> Bool {\n  host_is_empty(s: \"a\")\n}\n";
+    const CROSSING_MEMBER: &str = "module efr_member\nimport v2.std.text { string_is_empty }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n";
 
     fn census_fixed_point(content: &str) -> Rc<v1_compiler_compile::ResolvedPipelineResult> {
         let pool = fixture_acquisition().expect("fixture acquisition");
