@@ -50,36 +50,42 @@ fn test_route(
     init: [],
     f: (acc, operand) => if test_route_operand_runs_remotely(operand: operand) { acc } else { append(acc, operand.text) }
   )
+  let remote_texts = fold(
+    operands,
+    init: [],
+    f: (acc, operand) => if test_route_operand_runs_remotely(operand: operand) { append(acc, operand.text) } else { acc }
+  )
+  let governed_names = fold(
+    source_roots,
+    init: [],
+    f: (acc, root) => if root.governed { append(acc, root.name) } else { acc }
+  )
   let unserved = fold(
     source_roots,
     init: [],
     f: (acc, root) => if root.governed { acc } else { append(acc, root.name) }
   )
   let decided = match fixture_store {
-    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" {
-      TestRouteRefused { cause: BlankFixtureStore }
-    } else {
-      TestRouteLocal
-    }
-    std.optional.Absent => if local || wet || record {
+    std.optional.Present { value: v } => TestRouteLocal
+    std.optional.Absent => if dry_run {
+      TestRouteRefused { cause: DryRunDispatch }
+    } else if local || wet || record {
       TestRouteLocal
     } else if env_spells_local || env_places_here {
       TestRouteLocal
     } else if count(others) == count(operands) {
       TestRouteLocal
     } else if count(others) > 0 {
-      TestRouteRefused { cause: MixedTargets { others: others } }
+      TestRouteRefused { cause: MixedTargets { others: remote_texts } }
     } else if count(unserved) > 0 {
-      TestRouteRefused { cause: UnservedSourceRoots { roots: unserved } }
-    } else if dry_run {
-      TestRouteRefused { cause: DryRunDispatch }
+      TestRouteRefused { cause: UnservedSourceRoots { roots: governed_names } }
     } else {
       TestRouteRemote
     }
   }
   match host {
     std.optional.Present { value: pin } => match decided {
-      TestRouteLocal => TestRouteRefused { cause: HostPinnedWhileLocal { pin: pin } }
+      TestRouteLocal => TestRouteRefused { cause: HostPinnedWhileLocal { pin: concat("-", pin) } }
       _ => decided
     }
     std.optional.Absent => decided
