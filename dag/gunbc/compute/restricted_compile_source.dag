@@ -121,8 +121,36 @@ data restricted_compile_archive_mode: std.types.NonEmptyStr = "0644"
 data restricted_compile_archive_permissions: String = "rw-r--r--"
 data restricted_compile_archive_owner_ids: String = "0/0"
 
-fn restricted_compile_archive_members(paths: std.types.List<String>) -> std.types.List<String> {
-  concat(paths, concat([gunbc.compute.restricted_compile_units.restricted_compile_identity_member(), gunbc.compute.restricted_compile_units.restricted_compile_path_member(), gunbc.compute.restricted_compile_units.restricted_compile_claims_member()], concat(gunbc.compute.restricted_compile_units.restricted_compile_declared_members(), [gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member()])))
+type RestrictedCompileArchiveRole
+  = CompilerBuildArchive
+  | OperationArchive { supplies_gunbc: Bool }
+
+fn restricted_compile_request_file_members() -> std.types.List<String> {
+  concat(
+    [gunbc.compute.restricted_compile_units.restricted_compile_identity_member(), gunbc.compute.restricted_compile_units.restricted_compile_path_member(), gunbc.compute.restricted_compile_units.restricted_compile_claims_member()],
+    concat(gunbc.compute.restricted_compile_units.restricted_compile_declared_members(), [gunbc.compute.restricted_compile_units.restricted_compile_supplied_member()]),
+  )
+}
+
+fn restricted_compile_build_slice_paths(paths: std.types.List<String>) -> std.types.List<String> {
+  filter(paths, p => gunbc.compute.work_provider_local.compute_subject_in_build_slice(path: p))
+}
+
+fn restricted_compile_archive_members(paths: std.types.List<String>, role: RestrictedCompileArchiveRole) -> std.types.List<String> {
+  match role {
+    CompilerBuildArchive => concat(restricted_compile_build_slice_paths(paths: paths), restricted_compile_request_file_members())
+    OperationArchive { supplies_gunbc } => concat(paths, concat(restricted_compile_request_file_members(), concat(
+      [gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member()],
+      if supplies_gunbc { [gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc_member()] } else { [] as std.types.List<String> },
+    )))
+  }
+}
+
+fn restricted_compile_supplied_file_text(role: RestrictedCompileArchiveRole) -> String {
+  match role {
+    CompilerBuildArchive => ""
+    OperationArchive { supplies_gunbc } => if supplies_gunbc { concat(gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc(), "\u{0}") } else { "" }
+  }
 }
 
 fn restricted_compile_member_list_text(members: std.types.List<String>) -> String {

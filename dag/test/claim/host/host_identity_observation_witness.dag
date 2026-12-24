@@ -64,7 +64,7 @@ test fn witness_hostname_set_cas_refuses_base_mismatch() -> Bool {
     hostnamectl_path: host_identity_hostnamectl_path,
     transport: gunbc.host.host_effect.LocalShell,
     base: "altrad8ud-1l2t-1" as extdeps.dns.domain_name.DnsLabel,
-    desired: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String as extdeps.dns.domain_name.DnsLabel,
+    desired: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String as extdeps.dns.domain_name.DnsLabel,
   ) {
     gunbc.hostname_set.HostnameSetCasBaseMismatch { observed: o, base: b } =>
       o == "localhost" && b == "altrad8ud-1l2t-1" as extdeps.dns.domain_name.DnsLabel
@@ -126,7 +126,7 @@ test fn witness_host_effect_apply_failure_is_not_observation() -> Bool {
 
 test fn witness_fixture_row_materializes_deployed_intent_v0() -> Bool {
   let d = gunbc.deployed_intent_v0.deployed_intent_v0_from_observation_row(
-    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     target_host: gunbc.fleet.fleet_intent.srv1_host,
     row: gunbc_srv1_host_identity_observation_fixture_row,
   )
@@ -137,34 +137,34 @@ test fn witness_fixture_row_materializes_deployed_intent_v0() -> Bool {
 test fn witness_persisted_base_records_observed_not_design() -> Bool {
   let d = gunbc_srv1_deployed_intent_v0_persisted
   gunbc.deployed_intent_v0.deployed_intent_observed_short_hostname(d: d) == "altrad8ud-1l2t-1"
-    && d.fleet_slot == gunbc.fleet.fleet_host_identity.operator_host_srv1
+    && d.fleet_slot == gunbc.fleet.fleet_host_identity.operator_host_dc8318
     && gunbc.deployed_intent_v0.deployed_intent_observed_differs_from_fleet_slot(d: d)
 }
 
 test fn witness_srv2_persisted_base_records_typo_hostname() -> Bool {
   let d = gunbc_srv2_deployed_intent_v0_persisted
   gunbc.deployed_intent_v0.deployed_intent_observed_short_hostname(d: d) == "alstrad8d-1l2t-2"
-    && d.fleet_slot == gunbc.fleet.fleet_host_identity.operator_host_srv2
+    && d.fleet_slot == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
     && gunbc.deployed_intent_v0.deployed_intent_observed_differs_from_fleet_slot(d: d)
 }
 
 test fn witness_design_intent_conflation_red() -> Bool {
   let wrong_row = gunbc.host.host_identity_observation.HostIdentityObservationRow {
-    short_hostname_raw: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    short_hostname_raw: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     probed_at: "2026-07-02",
   }
   let conflated = gunbc.deployed_intent_v0.deployed_intent_v0_from_observation_row(
-    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     target_host: gunbc.fleet.fleet_intent.srv1_host,
     row: wrong_row,
   )
   !gunbc.deployed_intent_v0.deployed_intent_observed_differs_from_fleet_slot(d: conflated)
-    && gunbc.deployed_intent_v0.deployed_intent_observed_short_hostname(d: conflated) == gunbc.fleet.fleet_host_identity.operator_host_srv1
+    && gunbc.deployed_intent_v0.deployed_intent_observed_short_hostname(d: conflated) == gunbc.fleet.fleet_host_identity.operator_host_dc8318
 }
 
 test fn witness_srv1_ssh_transport_targets_operator_host() -> Bool {
   match gunbc.host.host_identity_adopt.srv1_host_identity_ssh_transport() {
-    gunbc.host.host_effect.SshShell { ssh_host: h } => h == gunbc.fleet.fleet_host_identity.operator_host_srv1
+    gunbc.host.host_effect.SshShell { ssh_host: h } => h == gunbc.fleet.fleet_host_identity.operator_host_dc8318
     gunbc.host.host_effect.LocalShell => false
     gunbc.host.host_effect.FleetSsh { target: _, context: _, kind: _ } => false
     gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => false
@@ -174,7 +174,7 @@ test fn witness_srv1_ssh_transport_targets_operator_host() -> Bool {
 test fn witness_adopt_receipt_materializes_fixture_observation() -> Bool {
   let obs = gunbc.host.host_identity_observation.fixture_host_identity_observation()
   let receipt = gunbc.host.host_identity_adopt.host_identity_adopt_receipt(
-    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     target_host: gunbc.fleet.fleet_intent.srv1_host,
     observation: obs,
     transport: gunbc.host.host_identity_adopt.srv1_host_identity_ssh_transport(),
@@ -182,16 +182,16 @@ test fn witness_adopt_receipt_materializes_fixture_observation() -> Bool {
   )
   gunbc.host.host_identity_adopt.host_identity_adopt_receipt_is_valid(receipt: receipt)
     && receipt.observed_short_hostname == "altrad8ud-1l2t-1"
-    && receipt.key.host == gunbc.fleet.fleet_host_identity.operator_host_srv1
+    && receipt.key.host == gunbc.fleet.fleet_host_identity.operator_host_dc8318
     && gunbc.host.host_identity_adopt.host_identity_transport_label(transport: gunbc.host.host_identity_adopt.srv1_host_identity_ssh_transport()) == "SshShell:srv1"
 }
 
 test fn witness_already_converged_host_receipt_is_valid() -> Bool {
-  let obs = gunbc.host.host_identity_observation.host_identity_observation_from_stdout(stdout: gunbc.fleet.fleet_host_identity.operator_host_srv1, probed_at: "2026-07-02")
+  let obs = gunbc.host.host_identity_observation.host_identity_observation_from_stdout(stdout: gunbc.fleet.fleet_host_identity.operator_host_dc8318, probed_at: "2026-07-02")
   match obs {
     Present { value: o } => {
       let receipt = gunbc.host.host_identity_adopt.host_identity_adopt_receipt(
-        fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         target_host: gunbc.fleet.fleet_intent.srv1_host,
         observation: o,
         transport: gunbc.host.host_identity_adopt.srv1_host_identity_ssh_transport(),
@@ -205,7 +205,7 @@ test fn witness_already_converged_host_receipt_is_valid() -> Bool {
 }
 
 test fn witness_adopt_model_hash_is_stable() -> Bool {
-  gunbc.host.host_identity_knob.host_identity_knob_key(host: gunbc.fleet.fleet_host_identity.operator_host_srv1).host == gunbc.fleet.fleet_host_identity.operator_host_srv1
+  gunbc.host.host_identity_knob.host_identity_knob_key(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).host == gunbc.fleet.fleet_host_identity.operator_host_dc8318
     && gunbc.host.host_identity_adopt.host_identity_adopt_model_hash() == gunbc.host.host_identity_adopt.host_identity_adopt_model_hash()
 }
 
@@ -217,7 +217,7 @@ test fn witness_desired_intent_from_modeled_fleet_slot() -> Bool {
 }
 
 test fn witness_desired_hostname_comes_from_allocation_not_slot_spelling() -> Bool {
-  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Present { value: allocated } =>
       match gunbc.deployed_intent_v1.gunbc_srv1_deployed_intent_v1 {
         Present { value: desired } => desired.desired_hostname_short == allocated
@@ -242,10 +242,10 @@ test fn witness_patch_emits_exactly_one_modify_hunk() -> Bool {
   match gunbc.host.host_identity_knob.host_identity_patch_from_intents(
     base_hostname: "altrad8ud-1l2t-1",
     observed_hostname: "altrad8ud-1l2t-1",
-    desired_hostname: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    desired_hostname: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   ) {
     std.change.KeyedApplyHunk { from: f, to: t } =>
-      f.hostname_short == "altrad8ud-1l2t-1" && t.hostname_short == gunbc.fleet.fleet_host_identity.operator_host_srv1
+      f.hostname_short == "altrad8ud-1l2t-1" && t.hostname_short == gunbc.fleet.fleet_host_identity.operator_host_dc8318
     _ => false
   }
 }
@@ -253,9 +253,9 @@ test fn witness_patch_emits_exactly_one_modify_hunk() -> Bool {
 test fn witness_patch_noop_when_already_converged() -> Bool {
   gunbc.host.host_identity_converge.host_identity_precondition_is_noop(
     verdict: gunbc.host.host_identity_knob.host_identity_patch_from_intents(
-      base_hostname: gunbc.fleet.fleet_host_identity.operator_host_srv1,
-      observed_hostname: gunbc.fleet.fleet_host_identity.operator_host_srv1,
-      desired_hostname: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      base_hostname: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+      observed_hostname: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+      desired_hostname: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     )
   )
 }
@@ -265,14 +265,14 @@ test fn witness_drift_conflict_red_no_apply_arm() -> Bool {
     verdict: gunbc.host.host_identity_knob.host_identity_patch_from_intents(
       base_hostname: "altrad8ud-1l2t-1",
       observed_hostname: "unexpected-host",
-      desired_hostname: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+      desired_hostname: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     )
   )
     && !gunbc.host.host_identity_converge.host_identity_precondition_permits_apply(
       verdict: gunbc.host.host_identity_knob.host_identity_patch_from_intents(
         base_hostname: "altrad8ud-1l2t-1",
         observed_hostname: "unexpected-host",
-        desired_hostname: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        desired_hostname: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
       ),
     )
 }
@@ -355,7 +355,7 @@ data host_identity_mutation_marker: String = "host-identity-mutation-marker-9c2e
 test fn witness_unprivileged_refusal_no_shell() -> Bool {
   let plan = gunbc.host.host_identity_converge.ApplyPlan {
     base: gunbc.deployed_intent_v0.deployed_intent_observed_short_hostname(d: gunbc_srv1_deployed_intent_v0_persisted) as extdeps.dns.domain_name.DnsLabel,
-    desired: require_dns_label(raw: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String),
+    desired: require_dns_label(raw: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String),
   }
   match gunbc.host.host_identity_converge.host_identity_apply_gated(
     access: gunbc.host.host_identity_access.host_identity_srv1_access,
@@ -378,7 +378,7 @@ test fn witness_stale_readback_not_converged() -> Bool {
     Present { value: obs } =>
       !gunbc.host.host_identity_converge.host_identity_read_back_matches(
         observed: obs,
-        desired_hostname: require_dns_label(raw: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String),
+        desired_hostname: require_dns_label(raw: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String),
       )
     Absent => false
   }

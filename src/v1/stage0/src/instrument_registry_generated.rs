@@ -69,6 +69,7 @@ pub const CLAIM_ROUTE_EVAL_STEP_BUDGET_KEY: &str = "eval_step_budget";
 pub const CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_ADMITS: &str = "admits";
 pub const CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_BLOCKS: &str = "blocks";
 pub const CLAIM_ROUTE_EVAL_STEP_STANDING_WORD_UNJUDGED: &str = "unjudged";
+pub const CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES: usize = 16384;
 
 // THE CLAIM ROUTE'S VERDICT SUM, rendered from gunbc.target_invocation `ClaimRouteVerdict`
 // in its own declaration order. The host classifies every member outcome into it and the
