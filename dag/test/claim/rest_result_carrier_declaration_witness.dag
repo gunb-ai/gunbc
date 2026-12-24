@@ -3,11 +3,15 @@ module test.claim.rest_result_carrier_declaration_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data carrier_home_source: String = "module extdeps.transports.rest\ntype RestResult<Body> = RestAnswered \{ answer: Body \} | RestRefused \{ refusal: String \}\n"
+data carrier_home_source: String = "module extdeps.transports.rest\ntype RestRefusal\n  = RestStatusRefused \{ status: std.types.HttpStatus, body: String \}\n  | RestTransportRefused \{ cause: std.types.NonEmptyStr \}\n  | RestBodyUndecodable \{ status: std.types.HttpStatus, cause: std.types.NonEmptyStr \}\n  | RestCredentialRefused \{ refusal: std.access.AccessRefusal \}\n\ntype RestResult<Body>\n  = RestAnswered \{ answer: Body \}\n  | RestRefused \{ refusal: RestRefusal \}\n"
 
 data qualified_arms_source: String = "module rcdw.qualified\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  match Fetcher.Get() \{\n    extdeps.transports.rest.RestAnswered \{ answer: _ \} => true\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n"
 
 data homonym_carrier_source: String = "module rcdw.homonym\ntype RestResult<B> = LocalAnswered \{ body: B \} | LocalRefused\n\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn local_is_answered(r: rcdw.homonym.RestResult<Bool>) -> Bool \{\n  match r \{\n    rcdw.homonym.LocalAnswered \{ body: _ \} => true\n    rcdw.homonym.LocalRefused => false\n  \}\n\}\n\nfn probe() -> Bool \{\n  match Fetcher.Get() \{\n    extdeps.transports.rest.RestAnswered \{ answer: _ \} => true\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n"
+
+data variant_only_carrier_source: String = "module extdeps.transports.rest\ntype Other<T> = RestResult \{ value: T \} | OtherArm\n"
+
+data bare_caller_source: String = "module rcdw.bare\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  let response = Fetcher.Get()\n  true\n\}\n"
 
 fn carrier_fixture(entry_path: String, entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
@@ -19,8 +23,92 @@ fn carrier_fixture(entry_path: String, entry_source: String) -> gunbc.instrument
   )
 }
 
+fn bare_carrierless_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: bare_caller_source)],
+    entry: "rcdw/bare.dag"
+  )
+}
+
+fn variant_only_bare_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: variant_only_carrier_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: bare_caller_source)
+    ],
+    entry: "rcdw/bare.dag"
+  )
+}
+
+fn rcdw_count(
+  fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest,
+  class_filter: gunbc.instruments.multi_module_compile_fixture.ClassFilter,
+  subject_filter: gunbc.instruments.multi_module_compile_fixture.SubjectFilter,
+  k: Int
+) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: class_filter,
+      subject_filter: subject_filter,
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
 test data a_rest_call_resolves_its_carrier_with_no_carrier_import: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: carrier_fixture(entry_path: "rcdw/qualified.dag", entry_source: qualified_arms_source))
 
 test data a_rest_call_resolves_its_carrier_past_a_homonym_in_scope: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: carrier_fixture(entry_path: "rcdw/homonym.dag", entry_source: homonym_carrier_source))
+
+test data a_rest_call_emits_the_caller_referring_to_the_carrier_by_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    carrier_fixture(entry_path: "rcdw/qualified.dag", entry_source: qualified_arms_source),
+    "src/rcdw_qualified.rs",
+    ["extdeps", "transports", "rest", "RestResult"],
+    []
+  )
+
+test data a_rest_carrier_emits_the_real_refusal_shape: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    carrier_fixture(entry_path: "rcdw/qualified.dag", entry_source: qualified_arms_source),
+    "src/extdeps_transports_rest.rs",
+    ["RestRefusal", "RestStatusRefused", "RestTransportRefused", "RestBodyUndecodable", "RestCredentialRefused", "RestResult"],
+    []
+  )
+
+test data a_malformed_carrier_declaration_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rcdw_count(
+    variant_only_bare_fixture(),
+    gunbc.instruments.multi_module_compile_fixture.class_is("UnresolvedType"),
+    gunbc.instruments.multi_module_compile_fixture.subject_contains("extdeps.transports.rest.RestResult"),
+    1
+  )
+
+test data a_malformed_carrier_declaration_refusal_blames_no_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rcdw_count(
+    variant_only_bare_fixture(),
+    gunbc.instruments.multi_module_compile_fixture.class_any(),
+    gunbc.instruments.multi_module_compile_fixture.subject_contains("receiver"),
+    0
+  )
+
+test data a_rest_call_without_the_carrier_refuses_exactly_once_naming_it: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rcdw_count(
+    bare_carrierless_fixture(),
+    gunbc.instruments.multi_module_compile_fixture.class_is("UnresolvedType"),
+    gunbc.instruments.multi_module_compile_fixture.subject_contains("extdeps.transports.rest.RestResult"),
+    1
+  )
+
+test data a_rest_call_without_the_carrier_blames_no_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rcdw_count(
+    bare_carrierless_fixture(),
+    gunbc.instruments.multi_module_compile_fixture.class_any(),
+    gunbc.instruments.multi_module_compile_fixture.subject_contains("receiver"),
+    0
+  )

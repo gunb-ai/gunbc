@@ -7051,6 +7051,13 @@ fn rest_result_carrier_qualified_name() -> String {
   concat(rest_result_carrier_declaration.module_path as String, concat(".", rest_result_carrier_declaration.decl_name as String))
 }
 
+fn rest_result_carrier_declaration_is_valid(decl: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  v1.compiler.infer_env.authored_name(env: env, node: decl) == "RestResult"
+    && decl.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
+    && decl.connective == v1.std.core.Disj
+    && (decl.params |> count) == 1
+}
+
 type RestOperationResultType {
   resolved_result: v1.std.core.Node?
   diagnostics: List<v1.std.core.ErrorNode>
@@ -7069,17 +7076,24 @@ fn rest_operation_result_type(resolution: v1.compiler.infer_lookup.KnownMethodRe
         }
         match carrier_decl {
           Present { value: decl } =>
-            match body_slot {
-              Present { value: slot } =>
-                RestOperationResultType {
-                  resolved_result: Present { value: v1.compiler.infer_resolve.generic_declaration_application(n: carrier, decl: decl, type_name: carrier_name, resolved_args: [body], slot_bindings: map_insert(empty_map(), v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: slot), body), env: scope.type_env) },
-                  diagnostics: []
-                }
-              Absent =>
-                RestOperationResultType {
-                  resolved_result: none,
-                  diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedType { name: concat(carrier_name, " (the rest result carrier declares no body type parameter)"), span: site }, module_name: scope.module_name)]
-                }
+            if rest_result_carrier_declaration_is_valid(decl: decl, env: scope.type_env) {
+              match body_slot {
+                Present { value: slot } =>
+                  RestOperationResultType {
+                    resolved_result: Present { value: v1.compiler.infer_resolve.generic_declaration_application(n: carrier, decl: decl, type_name: carrier_name, resolved_args: [body], slot_bindings: map_insert(empty_map(), v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: slot), body), env: scope.type_env) },
+                    diagnostics: []
+                  }
+                Absent =>
+                  RestOperationResultType {
+                    resolved_result: none,
+                    diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedType { name: concat(carrier_name, " (the rest result carrier declares no body type parameter)"), span: site }, module_name: scope.module_name)]
+                  }
+              }
+            } else {
+              RestOperationResultType {
+                resolved_result: none,
+                diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedType { name: concat(carrier_name, " (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)"), span: site }, module_name: scope.module_name)]
+              }
             }
           Absent =>
             RestOperationResultType {

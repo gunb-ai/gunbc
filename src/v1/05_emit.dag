@@ -2567,7 +2567,7 @@ fn rest_result_not_realized_fact(target: v1.compiler.artifact.RenderTarget) -> S
 
 fn rest_result_module_in_closure(typed: v1.compiler.infer_items.ResolvedGraph) -> Bool {
   let home = v1.compiler.infer.rest_result_carrier_declaration.module_path as String
-  typed.modules |> any(tm => v1.compiler.infer_env.authored_name(env: tm.type_env, node: tm.module) == home)
+  typed.modules |> any(tm => v1.compiler.infer_env.authored_name(env: tm.type_env, node: tm.module) == home && tm.items |> any(item => v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: item, env: tm.type_env)))
 }
 
 fn rest_emission_refusal_fact(target: v1.compiler.artifact.RenderTarget, result_module_in_closure: Bool) -> String? {
