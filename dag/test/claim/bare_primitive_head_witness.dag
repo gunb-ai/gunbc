@@ -116,8 +116,8 @@ test fn bph_head_with_no_collection_roster_row_admitted_by_declared_contract() -
 
 fn bph_head_is_roster_row(head: v2.std.node.Symbol) -> Bool {
   match v2.compiler.fold_lowering.collection_roster_row_optional(head: head) {
-    v2.std.optional.Present { value: _ } => true
-    v2.std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -157,4 +157,10 @@ test fn bph_roster_concat_row_as_alias_refuses_unbound() -> Bool {
 
 test fn bph_roster_concat_in_type_slot_refuses_unbound() -> Bool {
   bph_refused_with(subject_src: bph_subject_type_slot, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol) && bph_head_is_roster_row(head: ^concat)
+}
+
+data bph_subject_type_slot_split: String = "module p\n\nfn f(x: split) -> Int {\n  0\n}\n"
+
+test fn bph_primitive_split_in_type_slot_refuses_unbound() -> Bool {
+  bph_admits(subject_src: bph_subject_split, peers: bph_peers(contract_src: bph_contract_split)) && bph_refused_with(subject_src: bph_subject_type_slot_split, peers: bph_peers(contract_src: bph_contract_split), reason: ^resolve_reason_unbound_symbol)
 }
