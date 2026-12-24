@@ -7,6 +7,13 @@ type NormalizeResult {
   diagnostics: List<v1.std.core.ErrorNode>
 }
 
+fn container_arity_mismatch_at(n: v1.std.core.Node, expected: Int) -> Bool {
+  # asked of a USE of a container spelling, never of a declaration that happens to be
+  # named List/Set/Map: a declaration carries parameters or a body.
+  let is_a_declaration = (n.params |> count) != 0 || n.body != none
+  !is_a_declaration && (n.children |> count) != expected
+}
+
 fn container_diagnostics_at(n: v1.std.core.Node, module_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
   match n.expr_data {
     v1.std.core.NoExprData =>
@@ -22,13 +29,7 @@ fn container_diagnostics_at(n: v1.std.core.Node, module_name: String, source_ind
         v1.std.core.ContainerSpellingDeclared { arity: expected } =>
           let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
           let got = n.children |> count
-          let mismatch = if contains(name, ".") {
-            got != expected
-          } else {
-            got == 0 && (n.params |> count) == 0 && n.connective == v1.std.core.NoConnective
-              && n.body == none && (n.uses |> count) == 0 && (n.properties |> count) == 0
-          }
-          if mismatch {
+          if container_arity_mismatch_at(n: n, expected: expected) {
             [v1.std.core.make_error_node(
               diagnostic: v1.std.core.ArityMismatch { name: name, expected: expected, got: got, span: n.span },
               module_name: module_name
