@@ -7259,6 +7259,107 @@ fn demand_share_reach(
     verdict
 }
 
+/// One finding of `v1.compiler.infer_demand_key` `repeated_direct_calls` in one module.
+pub enum RepeatedDirectCallFinding {
+    Repeated {
+        callee: String,
+        first: String,
+        again: String,
+        same_region: bool,
+    },
+    Undecided {
+        callee: String,
+        site: String,
+        cause: String,
+    },
+}
+
+/// Every finding in the modules `admit` names. Each callee's purity comes from the reach walk that
+/// admits demand shares; `std.demand_occurrence` judges.
+pub fn repeated_direct_call_findings(
+    ctx: &InterpContext,
+    admit: &dyn Fn(&str) -> bool,
+) -> Vec<RepeatedDirectCallFinding> {
+    use crate::std_demand_occurrence::{PurityEvidence, RepeatFinding, RepeatReach};
+    use crate::v1_compiler_infer_demand_key as demand;
+    let pure_operations = demand_share_pure_operations();
+    let mut memo: std::collections::HashMap<Rc<str>, Option<Rc<str>>> = Default::default();
+    let mut found = Vec::new();
+    let site = |node: &Rc<Node>| -> String {
+        let file: String = node.span.file.to_string();
+        match ctx.source_indices.get(&file) {
+            Some(index) => {
+                let at = crate::v1_std_core::byte_to_line_col(index.clone(), node.span.start);
+                format!("{file}:{}:{}", at.line, at.col)
+            }
+            None => format!("{file}@{}", node.span.start),
+        }
+    };
+    for module in ctx.modules.iter() {
+        if !admit(&module.module.span.file) {
+            continue;
+        }
+        for item in module.items.iter() {
+            let Some(body) = item.body.as_ref() else {
+                continue;
+            };
+            let calls = demand::direct_calls_of_body(body.clone(), ctx.source_indices.clone());
+            if calls.len() < 2 {
+                continue;
+            }
+            let mut purity = HashMap::new();
+            let mut callee_of: std::collections::HashMap<usize, String> = Default::default();
+            for call in calls.iter() {
+                callee_of.insert(Rc::as_ptr(&call.call) as usize, call.callee.clone());
+                if !purity.contains_key(&call.callee) {
+                    let reach = demand_share_reach(ctx, &call.callee, &pure_operations, &mut memo);
+                    let evidence = match reach {
+                        None => PurityEvidence::PurityProved,
+                        Some(cause) => PurityEvidence::PurityUndetermined {
+                            cause: cause.to_string(),
+                        },
+                    };
+                    purity.insert(call.callee.clone(), Rc::new(evidence));
+                }
+            }
+            let callee = |node: &Rc<Node>| {
+                callee_of
+                    .get(&(Rc::as_ptr(node) as usize))
+                    .cloned()
+                    .unwrap_or_else(|| "unknown callee".to_string())
+            };
+            let judged = demand::repeated_direct_calls(
+                calls.clone(),
+                Rc::new(purity),
+                ctx.source_indices.clone(),
+            );
+            for finding in judged.iter() {
+                found.push(match finding.as_ref() {
+                    RepeatFinding::Repeated {
+                        first,
+                        again,
+                        reach,
+                        ..
+                    } => RepeatedDirectCallFinding::Repeated {
+                        callee: callee(again),
+                        first: site(first),
+                        again: site(again),
+                        same_region: matches!(reach, RepeatReach::SameRegion),
+                    },
+                    RepeatFinding::RepeatUndecided { site: at, cause } => {
+                        RepeatedDirectCallFinding::Undecided {
+                            callee: callee(at),
+                            site: site(at),
+                            cause: cause.clone(),
+                        }
+                    }
+                });
+            }
+        }
+    }
+    found
+}
+
 /// Whether a data declaration's value may outlive the entry evaluation that produced it: every
 /// operation its body reaches, through the data it reads, is known pure.
 fn data_value_reach_is_pure(ctx: &InterpContext, data: &Rc<Node>, body: &Node) -> bool {

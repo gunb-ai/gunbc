@@ -12782,15 +12782,6 @@ fn provenance_callee_sig(callee: String, param_types: Map<String, String>, let_p
   }
 }
 
-fn descent_pattern_bound_names(pattern: v1.std.core.MatchPattern) -> List<String> {
-  match pattern {
-    v1.std.core.Bind { declaration: declaration } => [declaration.name]
-    v1.std.core.VariantPattern { name: _, parent_enum: _, field_bindings: bindings, parent_identity: _ } =>
-      bindings |> flat_map(fb => descent_pattern_bound_names(pattern: v1.std.core.field_binding_pattern(n: fb)))
-    _ => []
-  }
-}
-
 fn descent_ctx_shadowing_names(ctx: DescentContext, names: List<String>) -> DescentContext {
   DescentContext {
     fn_name: ctx.fn_name, param_names: ctx.param_names, param_order: ctx.param_order,
@@ -13029,7 +13020,7 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
           }
         } else { ctx }
         }
-        let annotated_body = annotate_descent(body: v1.std.core.arm_body(n: arm_node), ctx: descent_ctx_shadowing_names(ctx: arm_ctx, names: descent_pattern_bound_names(pattern: v1.std.core.arm_pattern(n: arm_node))))
+        let annotated_body = annotate_descent(body: v1.std.core.arm_body(n: arm_node), ctx: descent_ctx_shadowing_names(ctx: arm_ctx, names: v1.std.core.pattern_bound_names(pattern: v1.std.core.arm_pattern(n: arm_node))))
         v1.std.core.make_arm_node(occurrence_identity: arm_node.occurrence_identity, pattern: v1.std.core.arm_pattern(n: arm_node), guard: v1.std.core.arm_guard(n: arm_node), body: annotated_body, span: arm_node.span)
       )
       v1.std.core.Node {

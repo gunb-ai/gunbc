@@ -52,6 +52,8 @@ pub enum TargetProducer {
     },
     /// `gunbc.target_binding` `DeclaredOperationProducer { row }`: a declared operation row (gunbc.compute.declared_operation_key), realized as RunDeclared on a remote-build serving host; the row word is carried so a second declared row is a registry row, never another variant. No local-provider entry admits a declared row yet, so a request that runs here refuses typed.
     DeclaredOperation { row: &'static str },
+    /// `gunbc.target_binding` `RepeatedDirectCallReportProducer`: every direct call `std.demand_occurrence` judges repeated or undecided, reported without refusing.
+    RepeatedDirectCallReport,
 }
 
 // THE CLAIM ROUTE'S LINE VOCABULARY, rendered from gunbc.target_invocation. The host WRITES
@@ -147,6 +149,13 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "cardinality-realization".to_string(),
             },
             TargetProducer::CardinalityRealization,
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "repeated-direct-call-report".to_string(),
+            },
+            TargetProducer::RepeatedDirectCallReport,
         ),
         (
             Label {
@@ -751,18 +760,27 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
 // gunbc.instrument_targets instrument_source_roots_rows(). A row is the instrument's own fact;
 // the host looks it up instead of listing it.
 
+#[rustfmt::skip]
 pub fn heads_reading_differential_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }
 
+#[rustfmt::skip]
 pub fn self_host_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }
 
+#[rustfmt::skip]
 pub fn v2_native_cli_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }
 
+#[rustfmt::skip]
 pub fn emitted_crate_workspace_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
+}
+
+#[rustfmt::skip]
+pub fn repeated_direct_call_report_source_roots() -> Vec<String> {
+    vec!["dag".to_string(), "src/v2".to_string(), "src/v1".to_string()]
 }

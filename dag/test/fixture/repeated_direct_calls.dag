@@ -1,0 +1,75 @@
+module test.fixture.repeated_direct_calls
+
+type Box<T> {
+  items: std.types.List<T>
+}
+
+fn pure_of(n: Int) -> Int { n + 1 }
+
+fn empty_box<T>() -> Box<T> { Box { items: [] } }
+
+fn box_size<T>(b: Box<T>) -> Int { 0 }
+
+fn yes_same_block(n: Int) -> Int { pure_of(n: n) + pure_of(n: n) }
+
+fn yes_no_argument() -> Int { box_size(b: ints()) + box_size(b: ints()) }
+
+fn ints() -> Box<Int> { Box { items: [1] } }
+
+fn yes_named_order(a: Int, b: Int) -> Int { two(a: a, b: b) + two(b: b, a: a) }
+
+fn two(a: Int, b: Int) -> Int { a - b }
+
+fn no_different_input(n: Int, m: Int) -> Int { pure_of(n: n) + pure_of(n: m) }
+
+fn no_opposite_arms(n: Int) -> Int { if n == 0 { pure_of(n: n) } else { pure_of(n: n) + 1 } }
+
+fn paths_only(n: Int) -> Int {
+  let a = pure_of(n: n)
+  if a == 0 { pure_of(n: n) } else { 0 }
+}
+
+fn no_shadowed(n: Int) -> Int {
+  let a = pure_of(n: n)
+  let n = a + 5
+  a + pure_of(n: n)
+}
+
+fn yes_outer_after_inner_shadow(n: Int) -> Int {
+  let a = pure_of(n: n)
+  let b = match maybe(n: a) {
+    std.optional.Present { value: n } => pure_of(n: n)
+    std.optional.Absent => 0
+  }
+  a + b + pure_of(n: n)
+}
+
+fn maybe(n: Int) -> std.optional.Optional<Int> { std.optional.Present { value: n } }
+
+fn no_lambda_parameter(xs: std.types.List<Int>, x: Int) -> Int {
+  let a = pure_of(n: x)
+  a + (xs |> map(x => pure_of(n: x)) |> count)
+}
+
+fn yes_inside_lambda(xs: std.types.List<Int>) -> std.types.List<Int> { xs |> map(x => pure_of(n: x) + pure_of(n: x)) }
+
+fn no_different_type_argument() -> Int {
+  let a: Box<Int> = empty_box()
+  let b: Box<String> = empty_box()
+  box_size(b: a) + box_size(b: b)
+}
+
+fn yes_same_type_argument() -> Int {
+  let a: Box<Int> = empty_box()
+  let b: Box<Int> = empty_box()
+  box_size(b: a) + box_size(b: b)
+}
+
+fn no_unused_first(n: Int) -> Int {
+  let _ = pure_of(n: n)
+  pure_of(n: n)
+}
+
+fn undecided_read(p: String) -> Bool { read_ok(p: p) && read_ok(p: p) }
+
+fn read_ok(p: String) -> Bool { extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).success }

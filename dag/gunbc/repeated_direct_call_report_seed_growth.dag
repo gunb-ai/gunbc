@@ -1,0 +1,25 @@
+module gunbc.repeated_direct_call_report_seed_growth
+
+
+data repeated_direct_call_report_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef {
+      module_path: "v1_compiler.target_invocation_host",
+      decl_name: "run_repeated_direct_call_report",
+      field: std.decl_ref.WholeDeclaration
+    },
+    std.decl_ref.DeclarationRef {
+      module_path: "v1_compiler.v1_interpreter",
+      decl_name: "repeated_direct_call_findings",
+      field: std.decl_ref.WholeDeclaration
+    }
+  ],
+
+  reason: "The producer arm for gunbc.target_binding RepeatedDirectCallReportProducer. The host resolves the roots gunbc.instrument_targets repeated_direct_call_report_source_roots names, reads each callee's purity from the interpreter's existing reach walk (demand_share_reach), and hands both to v1.compiler.infer_demand_key repeated_direct_calls, where std.demand_occurrence judges. The host decides nothing. It holds the purity read because that walk needs the interpreter context.",
+
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+
+  trigger: "Delete both declarations when a callee's purity is a compiler fact and the typecheck route judges direct calls through repeated_direct_calls, SUFFICIENT FOR the whole-repository report to be read off a compile's diagnostics.",
+
+  current_boundary: "src/v1/stage0/src/target_invocation_host.rs run_repeated_direct_call_report, behind gunbc test //gunbc/instruments:repeated-direct-call-report"
+}

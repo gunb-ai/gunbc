@@ -2195,6 +2195,121 @@ pub fn whole_tree_strict_sources(
     })
 }
 
+/// What `judge_each_module_once` reached: `blocked` names a module whose own closure refuses, with
+/// the first line of the refusal; `unattempted` names one the run stopped before.
+pub struct ModuleCoverage {
+    pub judged: usize,
+    pub blocked: Vec<(String, String)>,
+    pub unattempted: Vec<String>,
+}
+
+/// Every `.dag` file under `roots`.
+pub fn repeated_direct_call_subject(roots: &[String]) -> Result<Vec<String>, String> {
+    let mut acquired = Vec::new();
+    for root in roots {
+        collect_dag_files_result(&workspace_root().join(root), &mut acquired)?;
+    }
+    let mut files: Vec<String> = acquired
+        .iter()
+        .map(|dag| workspace_relative_repo_path(&dag.path().to_string_lossy()))
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+/// How many files one compile starts from. A group that fails before typing is halved, so the size
+/// moves cost and never the answer.
+const MODULES_JUDGED_TOGETHER: usize = 1024;
+
+/// Compile `subject` in groups and hand `judge` each group's context with the modules no earlier
+/// group judged. Shared dependencies are typed once per group.
+pub fn judge_each_module_once(
+    roots: &[String],
+    subject: &[String],
+    judge: &mut dyn FnMut(&v1_interpreter::InterpContext, &dyn Fn(&str) -> bool),
+) -> Result<ModuleCoverage, String> {
+    let acquisition = super::demand_acquire::DemandAcquisition::for_entry(
+        roots,
+        super::demand_acquire::CustomRootDuplicate::Refuse,
+    )?;
+    let wanted: HashSet<&str> = subject.iter().map(String::as_str).collect();
+    let mut judged: HashSet<String> = HashSet::new();
+    let mut blocked: BTreeMap<String, String> = BTreeMap::new();
+    let mut groups: Vec<Vec<String>> = subject
+        .chunks(MODULES_JUDGED_TOGETHER)
+        .rev()
+        .map(<[String]>::to_vec)
+        .collect();
+    while let Some(mut group) = groups.pop() {
+        group.retain(|f| !judged.contains(f) && !blocked.contains_key(f));
+        if group.is_empty() {
+            continue;
+        }
+        let entries: Vec<String> = group
+            .iter()
+            .map(|f| workspace_root().join(f).to_string_lossy().into_owned())
+            .collect();
+        let resolved = match acquisition.resolve_together(&entries) {
+            Ok(resolved) => resolved,
+            Err(refusal) if group.len() == 1 => {
+                let cause = refusal.message().lines().next().unwrap_or_default();
+                blocked.insert(group.remove(0), cause.to_string());
+                continue;
+            }
+            Err(_) => {
+                let rest = group.split_off(group.len() / 2);
+                groups.push(rest);
+                groups.push(group);
+                continue;
+            }
+        };
+        let mut fresh: HashSet<String> = HashSet::new();
+        for module in resolved.graph.modules.iter() {
+            let file = workspace_relative_repo_path(&module.module.span.file);
+            if !wanted.contains(file.as_str()) || judged.contains(&file) {
+                continue;
+            }
+            match resolved.blocked.get(&module.module.name) {
+                Some(cause) => {
+                    let cause = cause.lines().next().unwrap_or_default();
+                    blocked.insert(file, cause.to_string());
+                }
+                None => {
+                    fresh.insert(file);
+                }
+            }
+        }
+        let ctx = v1_interpreter::InterpContext::new(
+            &resolved.graph,
+            resolved.source_indices,
+            v1_interpreter::ExecutionMode::Hermetic,
+        );
+        judge(&ctx, &|f| fresh.contains(&workspace_relative_repo_path(f)));
+        for file in &fresh {
+            println!("JUDGED\t{file}");
+        }
+        judged.extend(fresh);
+        eprintln!(
+            "[judge-each-module-once] judged={} blocked={} of={} typed_here={}",
+            judged.len(),
+            blocked.len(),
+            subject.len(),
+            resolved.graph.modules.len()
+        );
+    }
+    let unattempted = subject
+        .iter()
+        .filter(|f| !judged.contains(*f) && !blocked.contains_key(*f))
+        .cloned()
+        .collect();
+    Ok(ModuleCoverage {
+        judged: judged.len(),
+        blocked: blocked.into_iter().collect(),
+        unattempted,
+    })
+}
+
 pub(crate) fn resolve_entry_file_under_roots(
     source_roots: &[String],
     entry: &str,
@@ -3742,6 +3857,85 @@ mod sc267_reference_walker_twin_tests {
         assert!(
             cause.contains("unsupported binder syntax") && cause.contains("parameter"),
             "refusal must name the binder, got: {cause}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod repeated_direct_call_known_answers {
+    use super::*;
+    use crate::v1_interpreter::{repeated_direct_call_findings, RepeatedDirectCallFinding};
+
+    const CASES: &str = "dag/test/fixture/repeated_direct_calls.dag";
+
+    /// The function each finding sits in, with its verdict and callee, in source order.
+    fn findings() -> Vec<(String, &'static str, String)> {
+        let source = std::fs::read_to_string(workspace_root().join(CASES)).expect("fixture");
+        let enclosing = |site: &str| {
+            let line: usize = site.rsplit(':').nth(1).unwrap().parse().unwrap();
+            source
+                .lines()
+                .take(line)
+                .filter_map(|l| l.strip_prefix("fn "))
+                .last()
+                .and_then(|l| l.split(['(', '<']).next())
+                .unwrap()
+                .to_string()
+        };
+        let leaf = |callee: String| callee.rsplit('.').next().unwrap().to_string();
+        let mut found = Vec::new();
+        let coverage = judge_each_module_once(
+            &["dag".to_string()],
+            &[CASES.to_string()],
+            &mut |ctx, admit| {
+                for finding in repeated_direct_call_findings(ctx, admit) {
+                    found.push(match finding {
+                        RepeatedDirectCallFinding::Repeated {
+                            callee,
+                            again,
+                            same_region,
+                            ..
+                        } => (
+                            enclosing(&again),
+                            if same_region {
+                                "repeated"
+                            } else {
+                                "some paths"
+                            },
+                            leaf(callee),
+                        ),
+                        RepeatedDirectCallFinding::Undecided { callee, site, .. } => {
+                            (enclosing(&site), "undecided", leaf(callee))
+                        }
+                    });
+                }
+            },
+        )
+        .expect("the fixture resolves");
+        assert!(coverage.blocked.is_empty(), "{:?}", coverage.blocked);
+        found
+    }
+
+    #[test]
+    fn every_known_answer_is_reported_and_no_accepted_case_is() {
+        let row = |at: &str, verdict, callee: &str| (at.to_string(), verdict, callee.to_string());
+        assert_eq!(
+            findings(),
+            vec![
+                row("yes_same_block", "repeated", "pure_of"),
+                row("yes_no_argument", "undecided", "box_size"),
+                row("yes_no_argument", "repeated", "ints"),
+                row("yes_no_argument", "undecided", "box_size"),
+                row("yes_named_order", "repeated", "two"),
+                row("paths_only", "some paths", "pure_of"),
+                row("yes_outer_after_inner_shadow", "repeated", "pure_of"),
+                row("yes_inside_lambda", "repeated", "pure_of"),
+                row("no_different_type_argument", "undecided", "empty_box"),
+                row("no_different_type_argument", "undecided", "empty_box"),
+                row("yes_same_type_argument", "undecided", "empty_box"),
+                row("yes_same_type_argument", "undecided", "empty_box"),
+                row("undecided_read", "undecided", "read_ok"),
+            ]
         );
     }
 }
