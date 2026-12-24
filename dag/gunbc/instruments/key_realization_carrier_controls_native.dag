@@ -1,0 +1,40 @@
+module gunbc.instruments.key_realization_carrier_controls_native
+
+
+
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
+
+type FixtureCase {
+  name: String
+  observed: Bool
+  expected: Bool
+}
+
+fn fixture_cases() -> List<FixtureCase> {
+  [
+    FixtureCase { name: "descendant_occurrence_splits_the_key", observed: test.fixture.key_realization_carrier_controls.krc_descendant_occurrence_splits_the_key(), expected: true },
+    FixtureCase { name: "equivalent_key_overwrite_keeps_the_original_representative", observed: test.fixture.key_realization_carrier_controls.krc_equivalent_key_overwrite_keeps_the_original_representative(), expected: true },
+    FixtureCase { name: "unadmitted_declared_key_answers_structurally", observed: test.fixture.key_realization_carrier_controls.krc_unadmitted_declared_key_answers_structurally(), expected: true },
+    FixtureCase { name: "free_standing_keys_by_the_declared_relation", observed: test.fixture.key_realization_carrier_controls.krc_free_standing_keys_by_the_declared_relation(), expected: true },
+    FixtureCase { name: "generic_identity_preserves_the_realization", observed: test.fixture.key_realization_carrier_controls.krc_generic_identity_preserves_the_realization(), expected: true },
+    FixtureCase { name: "param_boundary_keys_by_the_declared_relation", observed: test.fixture.key_realization_carrier_controls.krc_param_boundary_keys_by_the_declared_relation(), expected: true },
+    FixtureCase { name: "equivalent_key_merge_keeps_the_base_representative", observed: test.fixture.key_realization_carrier_controls.krc_equivalent_key_merge_keeps_the_base_representative(), expected: true },
+    FixtureCase { name: "distinct_keys_sharing_the_coarser_hash_both_survive", observed: test.fixture.key_realization_carrier_controls.krc_distinct_keys_sharing_the_coarser_hash_both_survive(), expected: true },
+    FixtureCase { name: "equivalent_key_overwrite_through_a_generic_frame_keeps_the_original_representative", observed: test.fixture.key_realization_carrier_controls.krc_equivalent_key_overwrite_through_a_generic_frame_keeps_the_original_representative(), expected: true },
+  ]
+}
+
+fn verdict_word(held: Bool) -> String { if held { "held" } else { "not_held" } }
+
+fn bool_word(b: Bool) -> String { if b { "true" } else { "false" } }
+
+fn case_line(c: FixtureCase) -> String {
+  concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
+}
+
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
+  let cases = fixture_cases()
+  let failed = count(filter(cases, c => c.observed != c.expected))
+  let terminal = if failed > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { std.compiler_entry.NativeClaimHeld }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+}

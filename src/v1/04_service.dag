@@ -136,6 +136,85 @@ fn collect_callee_edges(texpr: v1.std.core.Node, source_indices: Map<String, v1.
   result.result
 }
 
+fn push_callee_edge_unique(acc: CalleeAccum, edge: CalleeEdge) -> CalleeAccum {
+  match callee_edge_dedup_key(edge: edge) {
+    NotTracked => acc
+    Tracked { key: key } =>
+      if emit_map_has(m: acc.seen, key: key) { acc }
+      else { CalleeAccum { seen: map_insert(acc.seen, key, true), result: list_push(acc.result, edge) } }
+  }
+}
+
+fn merge_derived_callee_edges(called: List<CalleeEdge>, derived: List<CalleeEdge>) -> List<CalleeEdge> {
+  let walked = fold(called, init: CalleeAccum { seen: empty_map(), result: [] }, f: (acc, edge) => push_callee_edge_unique(acc: acc, edge: edge))
+  let merged = fold(derived, init: walked, f: (acc, edge) => push_callee_edge_unique(acc: acc, edge: edge))
+  merged.result
+}
+
+type AuthorityFindingAccum {
+  seen: Map<String, Bool>
+  result: List<EffectIncompleteness>
+}
+
+fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
+  let callers = map_keys(derived)
+  let seeded = AuthorityFindingAccum { seen: empty_map(), result: [] }
+  let walked = fold(callers, init: seeded, f: (acc, caller) =>
+    match map_get(derived, caller) {
+      Absent => acc
+      Present { value: edges } => fold(edges, init: acc, f: (a, edge) =>
+        match edge {
+          ResolvedCallee { identity: authority, call_site: call_site } =>
+            let key = callable_identity(id: authority)
+            if emit_map_has(m: a.seen, key: key) { a }
+            else {
+              let found = match map_get(registry, key: key) {
+                Present { value: _ } =>
+                  a.result
+                Absent => list_push(a.result, AdmittedKeyAuthorityUngrounded { authority: authority, call_site: call_site })
+              }
+              AuthorityFindingAccum { seen: map_insert(a.seen, key, true), result: found }
+            }
+          PrimitiveCallee => a
+          FunctionValueCallee { call_site: _ } => a
+          LocalBindingCallee { name: _, call_site: _ } => a
+          UnresolvedCallee { spelling: _, call_site: _ } => a
+        })
+    })
+  walked.result
+}
+
+fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
+  let callers = map_keys(derived)
+  let seeded = AuthorityFindingAccum { seen: empty_map(), result: [] }
+  let walked = fold(callers, init: seeded, f: (acc, caller) =>
+    match map_get(derived, caller) {
+      Absent => acc
+      Present { value: edges } => fold(edges, init: acc, f: (a, edge) =>
+        match edge {
+          ResolvedCallee { identity: authority, call_site: call_site } =>
+            let key = callable_identity(id: authority)
+            if emit_map_has(m: a.seen, key: key) { a }
+            else {
+              let found = match map_get(registry, key: key) {
+                Present { value: info } =>
+                  match info.service_names |> first {
+                    Present { value: service } => list_push(a.result, AdmittedKeyAuthorityNotEffectFree { authority: authority, service: service, call_site: call_site })
+                    Absent => a.result
+                  }
+                Absent => a.result
+              }
+              AuthorityFindingAccum { seen: map_insert(a.seen, key, true), result: found }
+            }
+          PrimitiveCallee => a
+          FunctionValueCallee { call_site: _ } => a
+          LocalBindingCallee { name: _, call_site: _ } => a
+          UnresolvedCallee { spelling: _, call_site: _ } => a
+        })
+    })
+  walked.result
+}
+
 type ItemCallees {
   item_identity: v1.std.core.DeclaredCallableIdentity
   has_body: Bool
@@ -146,7 +225,7 @@ type ModuleCallees {
   items: List<ItemCallees>
 }
 
-fn item_callees_for(m: v1.compiler.infer_items.TypedModule, module_name: String, item: v1.std.core.Node) -> ItemCallees {
+fn item_callees_for(m: v1.compiler.infer_items.TypedModule, module_name: String, item: v1.std.core.Node, derived: Map<String, List<CalleeEdge>>) -> ItemCallees {
   let item_identity = v1.std.core.DeclaredCallableIdentity {
     owner_module_path: module_name,
     decl_name: v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: item)
@@ -155,18 +234,23 @@ fn item_callees_for(m: v1.compiler.infer_items.TypedModule, module_name: String,
   if has_no_body {
     ItemCallees { item_identity: item_identity, has_body: false, called: [] }
   } else {
+    let own = collect_callee_edges(texpr: item.body.value, source_indices: m.type_env.source_indices)
+    let derived_for_item = match map_get(derived, v1.std.core.callable_identity(id: item_identity)) {
+      Absent => []
+      Present { value: edges } => edges
+    }
     ItemCallees {
       item_identity: item_identity,
       has_body: true,
-      called: collect_callee_edges(texpr: item.body.value, source_indices: m.type_env.source_indices)
+      called: merge_derived_callee_edges(called: own, derived: derived_for_item)
     }
   }
 }
 
-fn build_module_callees(modules: List<v1.compiler.infer_items.TypedModule>) -> List<ModuleCallees> {
+fn build_module_callees(modules: List<v1.compiler.infer_items.TypedModule>, derived: Map<String, List<CalleeEdge>>) -> List<ModuleCallees> {
   modules |> map(m =>
     let module_name = v1.std.core.authored_name_at(source_indices: m.type_env.source_indices, node: m.module)
-    ModuleCallees { items: m.items |> map(item => item_callees_for(m: m, module_name: module_name, item: item)) }
+    ModuleCallees { items: m.items |> map(item => item_callees_for(m: m, module_name: module_name, item: item, derived: derived)) }
   )
 }
 
@@ -235,6 +319,8 @@ type EffectIncompleteness
   | ResolvedCalleeRegistryRowAbsent { caller: v1.std.core.DeclaredCallableIdentity, callee: v1.std.core.DeclaredCallableIdentity, call_site: std.types.SourceSpan }
   | FunctionValueEffectsUnresolved { caller: v1.std.core.DeclaredCallableIdentity, call_site: std.types.SourceSpan }
   | LocalBindingEffectsUnresolved { caller: v1.std.core.DeclaredCallableIdentity, name: String, call_site: std.types.SourceSpan }
+  | AdmittedKeyAuthorityUngrounded { authority: v1.std.core.DeclaredCallableIdentity, call_site: std.types.SourceSpan }
+  | AdmittedKeyAuthorityNotEffectFree { authority: v1.std.core.DeclaredCallableIdentity, service: String, call_site: std.types.SourceSpan }
 
 fn unresolved_callee_edges(module_callees: List<ModuleCallees>) -> List<EffectIncompleteness> {
   module_callees |> flat_map(m =>
@@ -307,17 +393,24 @@ fn expansion_pass_bound(registry: Map<String, v1.compiler.infer_items.ItemInfo>)
   item_count * (distinct_service_keys |> map_keys |> count) + 1
 }
 
-fn expand_transitive_services(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> ServiceEffectAnalysis {
-  let module_callees = build_module_callees(modules: modules)
+fn expand_transitive_services(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, derived: Map<String, List<CalleeEdge>>) -> ServiceEffectAnalysis {
+  let module_callees = build_module_callees(modules: modules, derived: derived)
   let unresolved = concat(
-    unresolved_callee_edges(module_callees: module_callees),
-    unjoinable_callee_edges(module_callees: module_callees, registry: registry)
+    concat(
+      unresolved_callee_edges(module_callees: module_callees),
+      unjoinable_callee_edges(module_callees: module_callees, registry: registry)
+    ),
+    admitted_key_authority_findings(derived: derived, registry: registry)
   )
   let closed = expand_transitive_services_loop(module_callees: module_callees, registry: registry, remaining_passes: expansion_pass_bound(registry: registry), before: total_service_count(registry: registry))
   match closed {
     EffectsComplete { registry: closed_registry } =>
-      if unresolved |> count == 0 { EffectsComplete { registry: closed_registry } }
-      else { EffectsIncomplete { partial: closed_registry, causes: unresolved } }
+      let complete = concat(
+        unresolved,
+        admitted_key_authority_purity_findings(derived: derived, registry: closed_registry)
+      )
+      if complete |> count == 0 { EffectsComplete { registry: closed_registry } }
+      else { EffectsIncomplete { partial: closed_registry, causes: complete } }
     EffectsIncomplete { partial: partial, causes: causes } =>
       EffectsIncomplete { partial: partial, causes: concat(unresolved, causes) }
   }

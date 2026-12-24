@@ -1,0 +1,99 @@
+module test.fixture.key_realization_lookup
+
+
+
+type KrkOccurrenceIndex {
+  entries: Map<v2.std.node.NodeOccurrence, Int>
+}
+
+fn krk_empty_index() -> KrkOccurrenceIndex {
+  KrkOccurrenceIndex { entries: empty_map() }
+}
+
+fn krk_insert(index: KrkOccurrenceIndex, key: v2.std.node.NodeOccurrence, value: Int) -> KrkOccurrenceIndex {
+  KrkOccurrenceIndex { entries: map_insert(m: index.entries, key: key, value: value) }
+}
+
+fn krk_contains(index: KrkOccurrenceIndex, key: v2.std.node.NodeOccurrence) -> Bool {
+  std.algebra.map_contains_key(m: index.entries, key: key)
+}
+
+fn krk_leaf(name: v2.std.node.Symbol, at: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } }
+  }
+}
+
+fn krk_synthetic_leaf(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  }
+}
+
+fn krk_leaf_with_declared_edge(name: v2.std.node.Symbol, at: Int, decl: v2.std.node.EdgeDeclaration) -> v2.std.node.Node {
+  let child = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^krk_child } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 100 } }
+  }
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: child, declaration: decl }],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } }
+  }
+}
+
+fn krk_same_occurrence_present() -> Bool {
+  let stored = v2.std.node.NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: v2.std.node.NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  )
+}
+
+fn krk_distinct_occurrence_absent() -> Bool {
+  let stored = v2.std.node.NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  !krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: v2.std.node.NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }
+  )
+}
+
+fn krk_declaration_ignored_present() -> Bool {
+  let stored = v2.std.node.NodeOccurrence { node: krk_leaf_with_declared_edge(name: ^krk_a, at: 1, decl: v2.std.node.NotADeclaration) }
+  let probe = v2.std.node.NodeOccurrence {
+    node: krk_leaf_with_declared_edge(
+      name: ^krk_a,
+      at: 1,
+      decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 99 } } }
+    )
+  }
+  krk_contains(index: krk_insert(index: krk_empty_index(), key: stored, value: 7), key: probe)
+}
+
+fn krk_synthetic_same_structure_present() -> Bool {
+  let stored = v2.std.node.NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: v2.std.node.NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  )
+}
+
+fn krk_synthetic_different_structure_absent() -> Bool {
+  let stored = v2.std.node.NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
+  !krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
+    key: v2.std.node.NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_b) }
+  )
+}
+
+fn krk_two_distinct_keys_coexist() -> Bool {
+  let with_a = krk_insert(index: krk_empty_index(), key: v2.std.node.NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }, value: 7)
+  let with_b = krk_insert(index: with_a, key: v2.std.node.NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }, value: 9)
+  krk_contains(index: with_b, key: v2.std.node.NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) })
+    && krk_contains(index: with_b, key: v2.std.node.NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) })
+}

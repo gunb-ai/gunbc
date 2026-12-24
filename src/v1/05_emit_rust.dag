@@ -2953,6 +2953,39 @@ type EmitRustContext {
   closure_source_indices: Map<String, v1.std.core.NewlineIndex>
 }
 
+fn v1_corpus_fn_key_retention_record(modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>) -> Map<String, Map<String, String>> {
+  let corpus_fn_decls = modules |> fold(init: empty_map(), f: (acc,tm) =>
+    let mod_name = authored_name(env: tm.type_env, node: tm.module)
+    tm.items |> fold(init: acc, f: (inner,item) =>
+      if item.module_item_kind == ModuleItemFunction {
+        map_insert(inner, concat(mod_name, "::", authored_name_at(source_indices: source_indices, node: item)), item)
+      } else { inner }))
+  modules |> fold(init: empty_map(), f: (acc,tm) =>
+    let mod_name = authored_name(env: tm.type_env, node: tm.module)
+    tm.items |> fold(init: acc, f: (inner,item) =>
+      if item.module_item_kind != ModuleItemFunction { inner }
+      else { match item.body {
+        Absent => inner
+        Present { value: fn_body } =>
+          let gnames = function_type_params(params: item.params) |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+          if (gnames |> count) == 0 { inner }
+          else {
+            let demand = v1_key_retention_demand_for_fn(
+              body: fn_body,
+              generic_param_names: gnames,
+              source_indices: source_indices,
+              value_params: function_value_params(params: item.params),
+              fn_decls: corpus_fn_decls,
+              module_name: mod_name,
+              depth: 0,
+              local_inits: map_key_retention_collect_let_inits(node: fn_body, acc: empty_map())
+            )
+            map_insert(inner, concat(mod_name, "::", authored_name_at(source_indices: source_indices, node: item)),
+              demand |> sort_by(b => b) |> fold(init: empty_map(), f: (m,b) => map_insert(m, b, map_key_retention_param_name(binder: b))))
+          }
+      }}))
+}
+
 fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declarations: v1.compiler.infer_emit_info.EmitDeclarations?) -> EmitRustContext {
   let base_info = match declarations {
     Present { value: built } => v1.compiler.infer.emit_graph_info_from_declarations(modules: typed.modules, built: built)
@@ -2996,6 +3029,10 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
     fn_decl_leaf_identity: base_info.fn_decl_leaf_identity,
     fn_map_key_bounds: map_key_bound_build.table,
     fn_equality_bounds: equality_bound_build.table,
+    fn_key_retention_binders: v1_corpus_fn_key_retention_record(modules: typed.modules, source_indices: closure_source_indices),
+    frame_key_retention_binders: [],
+    frame_value_params: [],
+    frame_let_inits: empty_map(),
     fn_call_forwarding: call_forwarding,
     fn_call_forwarding_sites: [],
     fn_constructor_tag_bounds: ctor_tag_bounds,
@@ -6506,6 +6543,10 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
               Present { value: row_for_this_declaration } => row_for_this_declaration.sites
               Absent => []
             },
+            fn_key_retention_binders: emit_info.fn_key_retention_binders,
+            frame_key_retention_binders: emit_info.frame_key_retention_binders,
+            frame_value_params: emit_info.frame_value_params,
+            frame_let_inits: emit_info.frame_let_inits,
             recursive_type_set: emit_info.recursive_type_set,
             fielded_variants: emit_info.fielded_variants,
             positional_payload_variants: emit_info.positional_payload_variants,
@@ -6939,39 +6980,552 @@ fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param
 }
 
 fn emit_struct_from_children(name: String, type_params: String, generic_param_names: List<String>, header_clone_param_names: List<String>, children: List<v1.std.core.Node>, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, sealed: Bool, deserialize_forbidden: Bool, env: v1.compiler.infer_env.TypeEnv, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  let has_fn_fields = type_has_fn_fields(name: name, emit_info: emit_info)
+  let has_fn_fields = v1.std.core.type_has_fn_fields(name: name, emit_info: emit_info)
+  let map_key_required = v1.compiler.infer_emit_info.set_contains(emit_info.map_key_required_type_names, v1.compiler.infer_emit_info.type_decl_identity(owner_module: env.module_path, decl_name: name))
+  let key_realization_impls = v1.compiler.emit.key_realization_delegating_impls(
+    name: name,
+    map_key_required: map_key_required,
+    generic_param_names: generic_param_names,
+    owner_module: env.module_path
+  )
+  let is_key_carrier = key_realization_impls != ""
   let surface = v1.compiler.trait_derive_emit.v1_emit_struct_from_capability_table(
     module_path: env.module_path,
     name: name,
     children: children,
-    declared_shared: shared_type_declaration_is_marked_shared(module_path: env.module_path, name: name, emit_info: emit_info),
+    declared_shared: v1.compiler.trait_derive_emit.shared_type_declaration_is_marked_shared(module_path: env.module_path, name: name, emit_info: emit_info),
     has_fn_fields: has_fn_fields,
-    map_key_required: set_contains(emit_info.map_key_required_type_names, v1.compiler.infer_emit_info.type_decl_identity(owner_module: env.module_path, decl_name: name)),
+    map_key_required: map_key_required,
+    key_realization_delegated: is_key_carrier,
     generic_param_names: generic_param_names,
-    bounds: emit_info.clone_bounded_type_params,
-    source_indices: env.source_indices,
-    header_clone_param_names: header_clone_param_names,
+    recursive_types: recursive_types,
+    sealed: sealed,
     deserialize_forbidden: deserialize_forbidden,
-    type_decl_items: emit_info.type_decl_items
+    shared_types: shared_types
   )
-  if children |> count == 0 {
-    concat(surface.derive_attr, "\n", rust_visibility_prefix(), rust_items().struct_keyword, " ", name, type_params, ";")
+  if v1.std.core.count(children) == 0 {
+    concat(surface.derive_attr, "
+", v1.std.core.rust_visibility_prefix(), v1.compiler.emit.rust_items().struct_keyword, " ", name, type_params, ";", key_realization_impls)
   } else {
-    let field_lines = children |> map(child => emit_struct_field_from_child(struct_name: name, child: child, generic_param_names: generic_param_names, recursive_types: recursive_types, shared_types: shared_types, sealed: sealed, env: env, emit_info: emit_info))
-
-    let unused_params = struct_unused_param_names(generic_param_names: generic_param_names, children: children, source_indices: env.source_indices)
-    let all_field_lines = if unused_params |> count > 0 {
-      concat(field_lines, [concat("    ", rust_visibility_prefix(), rust_phantom_field_name(), ": std::marker::PhantomData<", rust_phantom_marker_inner(unused: unused_params), ">,")])
+    let field_lines = children |> map(child => v1.compiler.emit.emit_struct_field_from_child(struct_name: name, child: child, generic_param_names: generic_param_names, recursive_types: recursive_types, shared_types: shared_types, sealed: sealed, env: env, emit_info: emit_info))
+    let unused_params = v1.compiler.emit.struct_unused_param_names(generic_param_names: generic_param_names, children: children, source_indices: env.source_indices)
+    let all_field_lines = if v1.std.core.count(unused_params) > 0 {
+      concat(field_lines, [concat("    ", v1.std.core.rust_visibility_prefix(), v1.compiler.emit.rust_phantom_field_name(), ": std::marker::PhantomData<", v1.compiler.emit.rust_phantom_marker_inner(unused: unused_params), ">,")])
     } else { field_lines }
-    let fields_str = all_field_lines |> join(separator: "\n")
-    let struct_def = concat(surface.derive_attr, "\n", rust_visibility_prefix(), rust_items().struct_keyword, " ", name, type_params, " {\n", fields_str, "\n}")
+    let fields_str = all_field_lines |> v1.std.core.join(separator: "
+")
+    let struct_def = concat(surface.derive_attr, "
+", v1.std.core.rust_visibility_prefix(), v1.compiler.emit.rust_items().struct_keyword, " ", name, type_params, " {
+", fields_str, "
+}")
     let sealed_accessors = if sealed {
-      emit_sealed_struct_accessors(name: name, type_params: type_params, generic_param_names: generic_param_names, children: children, shared_types: shared_types, env: env, emit_info: emit_info)
+      v1.compiler.emit.emit_sealed_struct_accessors(name: name, type_params: type_params, generic_param_names: generic_param_names, children: children, shared_types: shared_types, env: env, emit_info: emit_info)
     } else { "" }
     let with_accessors = concat(struct_def, sealed_accessors)
     let with_impls = if surface.impl_bodies == "" { with_accessors } else { concat(with_accessors, surface.impl_bodies) }
-    with_impls
+    concat(with_impls, key_realization_impls)
   }
+}
+
+fn key_realization_delegating_impls(name: String, map_key_required: Bool, generic_param_names: List<String>, owner_module: String) -> String {
+  if !map_key_required || (generic_param_names |> count) != 0 { "" }
+  else {
+    match key_realization_judgment(owner_module: owner_module, declared_name: name) {
+      KeyRealizationAdmitted { comparison: r, hash: a } =>
+        let eq_target = concat("crate::", module_to_filename(name: r.module_path), "::", r.decl_name)
+        let hash_target = concat("crate::", module_to_filename(name: a.module_path), "::", a.decl_name)
+        concat(
+          "\nimpl PartialEq for ", name, " { fn eq(&self, other: &Self) -> bool { ", eq_target, "(Rc::new(self.clone()), Rc::new(other.clone())) } }",
+          "\nimpl Eq for ", name, " { }",
+          "\nimpl std::hash::Hash for ", name, " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&(", hash_target, "(Rc::new(self.clone())).digest), state) } }"
+        )
+      KeyRealizationNotAdmitted => ""
+      KeyRealizationAmbiguous { carrier: carrier } =>
+        concat("\n", emit_rust_compile_error_expr(message: concat("key-realization admission for map-key carrier ", carrier, " is ambiguous (more than one admission or route row names it); the key demand refuses rather than silently choosing one")), ";")
+      KeyRealizationInconsistent { carrier: carrier, reason: reason } =>
+        concat("\n", emit_rust_compile_error_expr(message: concat("key-realization admission for map-key carrier ", carrier, " is inconsistent: ", reason)), ";")
+    }
+  }
+}
+
+type MapWriteBridgeVerdict
+  = KeepSelectedBridge
+  | AdoptAdmittedBridge
+  | RefuseMapWriteAt { carrier: String, reason: String }
+  | BranchOnGenericKeyRetention { binder: String }
+
+fn map_key_retention_branch_from_frame(
+  operand: Node,
+  frame_value_params: List<Node>,
+  frame_let_inits: Map<String, Node>,
+  generic_retention: List<String>,
+  source_indices: Map<String, NewlineIndex>
+) -> MapWriteBridgeVerdict {
+  let supplied = map_key_retention_binder_from_param_name(
+    operand: operand,
+    value_params: frame_value_params,
+    generic_param_names: generic_retention,
+    source_indices: source_indices,
+    local_inits: frame_let_inits,
+    depth: 0
+  )
+  match supplied |> first {
+    Present { value: binder } => BranchOnGenericKeyRetention { binder: binder }
+    Absent => match generic_retention |> count {
+      0 => KeepSelectedBridge
+      1 => match generic_retention |> first {
+        Present { value: binder } => BranchOnGenericKeyRetention { binder: binder }
+        Absent => KeepSelectedBridge
+      }
+      _ => RefuseMapWriteAt {
+        carrier: operand.name,
+        reason: "keyed write on an operand the site cannot bind: the frame's recorded demand names more than one binder, and no operand reading resolves this one"
+      }
+    }
+  }
+}
+
+fn admitted_map_write_bridge_verdict(selected_bridge: String, map_arg: Node?, source_indices: Map<String, NewlineIndex>, generic_retention: List<String>, frame_value_params: List<Node>, frame_let_inits: Map<String, Node>) -> MapWriteBridgeVerdict {
+  if selected_bridge != "rc_map_insert" { return KeepSelectedBridge }
+  match map_arg {
+    Present { value: arg } => match arg.inferred {
+      Present { value: Resolved { node: ty } } =>
+        match map_key_realization_evidence(map_type_node: ty, source_indices: source_indices) {
+          MapKeyEvidenceAdmitted { comparison: _, hash: _, carrier_identity: _ } =>
+            AdoptAdmittedBridge
+          MapKeyEvidenceNoOpinion => map_key_retention_branch_from_frame(operand: arg, frame_value_params: frame_value_params, frame_let_inits: frame_let_inits, generic_retention: generic_retention, source_indices: source_indices)
+          MapKeyEvidenceStructural { basis: _ } => KeepSelectedBridge
+          MapKeyEvidenceGenericBinder =>
+            match map_key_retention_binder(map_type_node: ty, retention_names: generic_retention) {
+              Present { value: binder } => BranchOnGenericKeyRetention { binder: binder }
+              Absent => KeepSelectedBridge
+            }
+          MapKeyEvidenceRefused { at: _, carrier: carrier, reason: reason } =>
+            RefuseMapWriteAt { carrier: carrier, reason: reason }
+        }
+      _ => map_key_retention_branch_from_frame(operand: arg, frame_value_params: frame_value_params, frame_let_inits: frame_let_inits, generic_retention: generic_retention, source_indices: source_indices)
+    }
+    Absent => KeepSelectedBridge
+  }
+}
+
+fn map_key_retention_param_name(binder: String) -> String {
+  concat("__kc_ret_", ascii_lowercase(s: binder))
+}
+
+fn map_key_retention_unsupplied_refusal(binder: String, cause: String) -> String {
+  emit_rust_compile_error_expr(message: concat(
+    concat(concat("EMIT REFUSED: the key-retention disposition for generic map-key binder ", binder),
+      " could not be decided at the call site: "), cause))
+}
+
+
+fn map_key_retention_args_join(args_str: String, hidden: List<String>) -> String {
+  if (hidden |> count) == 0 { args_str }
+  else if args_str == "" { hidden |> join(separator: ", ") }
+  else { concat(args_str, ", ", hidden |> join(separator: ", ")) }
+}
+
+fn map_key_retention_hidden_params(binders: List<String>) -> String {
+  binders |> map(b => concat(map_key_retention_param_name(binder: b), ": v1_rt::KeyRetention"))
+    |> join(separator: ", ")
+}
+
+fn map_key_retention_bridge_expr(binder: String, args_csv: String) -> String {
+  concat("(match ", map_key_retention_param_name(binder: binder),
+    " { v1_rt::KeyRetention::AdmittedRetention => v1_rt::rc_map_insert_admitted(", args_csv,
+    "), v1_rt::KeyRetention::OrdinaryInsert => v1_rt::rc_map_insert(", args_csv, ") })")
+}
+
+fn map_key_retention_candidate_type(arg: Node, source_indices: Map<String, NewlineIndex>, type_env: TypeEnv?) -> Node? {
+  let value = arg_value(n: arg)
+  match value.inferred {
+    Present { value: Resolved { node: ty } } => Present { value: ty }
+    _ => match value.expr_data {
+      ExprVar { binding_kind: _ } =>
+        match type_env {
+          Absent => Absent
+          Present { value: env } =>
+            match lookup_binding_by_name(env: env, name: expr_var_name_at(texpr: value, source_indices: source_indices)) {
+              Present { value: binding } => Present { value: binding.resolved }
+              Absent => Absent
+            }
+        }
+      _ => Absent
+    }
+  }
+}
+
+fn map_key_retention_nth(xs: List<Node>, idx: Int) -> Node? {
+  match xs |> enumerate |> filter(pair => pair.first == idx) |> first {
+    Absent => Absent
+    Present { value: pair } => Present { value: pair.second }
+  }
+}
+
+fn map_key_retention_value_param_position(value_params: List<Node>, pname: String, si: Map<String, NewlineIndex>) -> Int {
+  match value_params |> enumerate |> filter(pair => param_node_name_at(n: pair.second, source_indices: si) == pname) |> map(pair => pair.first) |> first {
+    Absent => -1
+    Present { value: i } => i
+  }
+}
+
+fn map_key_retention_disposition_for_type(ty: Node, frame_binders: List<String>, binder: String, si: Map<String, NewlineIndex>, owner_module: String) -> String {
+  let ty_shown = if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name }
+  let chain_forward = match map_key_retention_keyed_chain_binder(fty: ty, generics: frame_binders, source_indices: si, hops: 2) {
+    Present { value: b } => Present { value: map_key_retention_param_name(binder: b) }
+    Absent => Absent
+  }
+  match map_key_retention_binder(map_type_node: ty, retention_names: frame_binders) {
+    Present { value: forwarded } => map_key_retention_param_name(binder: forwarded)
+    Absent =>
+      if (ty.children |> count) == 0 && (frame_binders |> any(nm => nm == (if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name }))) {
+        map_key_retention_param_name(binder: if authored_name_at(source_indices: si, node: ty) != "" { authored_name_at(source_indices: si, node: ty) } else { ty.name })
+      } else if (match chain_forward { Present { value: _ } => true Absent => false }) {
+        match chain_forward {
+          Present { value: d } => d
+          Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "the key-position chain vanished mid-decision")
+        }
+      } else if is_type_variable_name(name: ty_shown) {
+        map_key_retention_unsupplied_refusal(binder: binder, cause: "the argument's key binder was not supplied by the enclosing frame")
+      } else {
+        let evidence =
+          if node_is_keyed_collection(n: ty, source_indices: si) { map_key_realization_evidence(map_type_node: ty, source_indices: si) }
+          else {
+            match declaration_carried_through_resolution(n: ty, hops: 8) {
+              Absent => MapKeyEvidenceNoOpinion
+              Present { value: carried } =>
+                match key_realization_judgment(owner_module: (carried.module_path as String), declared_name: (carried.decl_name as String)) {
+                  KeyRealizationAdmitted { comparison: c, hash: h } =>
+                    MapKeyEvidenceAdmitted { comparison: c, hash: h, carrier_identity: type_declaration_identity_key(decl_file: (carried.module_path as String), declared_name: (carried.decl_name as String)) }
+                  KeyRealizationNotAdmitted => map_key_evidence_from_key_type(key_child: ty)
+                  KeyRealizationAmbiguous { carrier: carrier } =>
+                    MapKeyEvidenceRefused { at: ty, carrier: carrier, reason: "the carrier matches more than one key realization admission, so the source does not name one relation" }
+                  KeyRealizationInconsistent { carrier: carrier, reason: why } =>
+                    MapKeyEvidenceRefused { at: ty, carrier: carrier, reason: why }
+                }
+            }
+          }
+        match evidence {
+          MapKeyEvidenceAdmitted { comparison: _, hash: _, carrier_identity: _ } => "v1_rt::KeyRetention::AdmittedRetention"
+          MapKeyEvidenceStructural { basis: _ } => "v1_rt::KeyRetention::OrdinaryInsert"
+          MapKeyEvidenceNoOpinion => map_key_retention_unsupplied_refusal(binder: binder, cause: "the argument carries no readable key type to decide the disposition from")
+          MapKeyEvidenceGenericBinder => map_key_retention_unsupplied_refusal(binder: binder, cause: "the argument's key binder was not supplied by the enclosing frame")
+          MapKeyEvidenceRefused { at: _, carrier: carrier, reason: reason } =>
+            map_key_retention_unsupplied_refusal(binder: binder, cause: concat("carrier ", carrier, " is refused by the key judgment: ", reason))
+        }
+      }
+  }
+}
+
+fn map_key_retention_call_args(
+  callee_key: String,
+  owner_module: String,
+  callee: ItemInfo?,
+  call_semantics: CallSemantics?,
+  call_inferred: InferredNode?,
+  filled_args: List<Node>,
+  si: Map<String, NewlineIndex>,
+  type_env: TypeEnv?,
+  emit_info: EmitGraphInfo
+) -> List<String> {
+  let frame_key_retention = emit_info.frame_key_retention_binders
+  match map_get(emit_info.fn_key_retention_binders, callee_key) {
+    Absent => []
+    Present { value: binder_map } =>
+      let frame_binders = map_keys(binder_map) |> sort_by(b => b)
+      let plan = match call_semantics {
+        Present { value: ResolvedDirectCallSemantics { target: _, application_plan: plan } } => plan
+        _ => []
+      }
+      let typed_params = match callee {
+        Present { value: info } => callee_typed_params(callee: info, emit_info: emit_info)
+        Absent => []
+      }
+      let key_retention_value_params = typed_params |> filter(p => match p.children |> first {
+        Absent => false
+        Present { value: te } => authored_name_at(source_indices: si, node: te) != authored_name_at(source_indices: si, node: p)
+      })
+      let key_retention_positional_actuals = filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) { Absent => true  Present { value: _ } => false })
+      let key_retention_subst_plan = plan |> fold(
+        init: (empty_map() as Map<String, Node>),
+        f: (acc,app) =>
+          let fname = app.formal.parameter_identity
+          key_retention_value_params |> fold(
+            init: acc,
+            f: (inner,q) =>
+              if param_node_name_at(n: q, source_indices: si) == fname {
+                unify_generics(
+                  formal: param_node_type_expr(n: q),
+                  actual: app.formal.declared_type,
+                  generic_names: frame_binders,
+                  source_indices: si,
+                  acc: inner
+                )
+              } else {
+                inner
+              }
+          )
+      )
+      let key_retention_subst = key_retention_value_params |> fold(
+        init: key_retention_subst_plan,
+        f: (acc,p) =>
+          let pname = param_node_name_at(n: p, source_indices: si)
+          let named_actual = filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) {
+            Present { value: nm } => nm == pname || nm == concat("_", pname)
+            Absent => false
+          }) |> first
+          let actual = match named_actual {
+            Present { value: a } => Present { value: a }
+            Absent => match map_key_retention_nth(xs: key_retention_positional_actuals, idx: map_key_retention_value_param_position(value_params: key_retention_value_params, pname: pname, si: si)) {
+              Present { value: a } => Present { value: a }
+              Absent => Absent
+            }
+          }
+          match actual {
+            Absent => acc
+            Present { value: a } => match map_key_retention_candidate_type(arg: a, source_indices: si, type_env: type_env) {
+              Absent => acc
+              Present { value: ty } => unify_generics(
+                formal: param_node_type_expr(n: p),
+                actual: ty,
+                generic_names: frame_binders,
+                source_indices: si,
+                acc: acc
+              )
+            }
+          }
+      )
+      frame_binders |> flat_map(binder =>
+        let planned = plan |> filter(app => map_key_type_node_mentions_binder(n: app.formal.declared_type, binder: binder)) |> first
+        let subst_decided = match map_get(map: key_retention_subst, key: binder) {
+          Present { value: solved } =>
+            let solved_authored = authored_name_at(source_indices: si, node: solved)
+            let solved_shown = if solved_authored != "" { solved_authored } else { solved.name }
+            if frame_key_retention |> any(nm => nm == solved_shown) {
+              Present { value: map_key_retention_param_name(binder: solved_shown) }
+            } else if unify_binding_is_concrete(n: solved, source_indices: si) {
+              Present { value: map_key_retention_disposition_for_type(ty: solved, frame_binders: frame_key_retention, binder: binder, si: si, owner_module: owner_module) }
+            } else {
+              Absent
+            }
+          Absent => Absent
+        }
+        match subst_decided {
+          Present { value: d } => [d]
+          Absent =>
+        match planned {
+          Present { value: app } => [match app.matched_argument_index {
+            Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "the key-carrying formal was filled by a default, whose expression the call site does not see")
+            Present { value: idx } => match map_key_retention_nth(xs: filled_args, idx: idx) {
+              Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "the key-carrying formal's argument index is outside the filled arguments")
+              Present { value: a } => match map_key_retention_candidate_type(arg: a, source_indices: si, type_env: type_env) {
+                Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "the key-carrying argument carries no resolved type and names no binding")
+                Present { value: ty } => map_key_retention_disposition_for_type(ty: ty, frame_binders: frame_key_retention, binder: binder, si: si, owner_module: owner_module)
+              }
+            }
+          }]
+          Absent =>
+            let value_params = typed_params |> filter(p => match p.children |> first {
+              Absent => false
+              Present { value: te } => authored_name_at(source_indices: si, node: te) != authored_name_at(source_indices: si, node: p)
+            })
+            let carrying = value_params |> filter(p => map_key_type_node_mentions_binder(n: param_node_type_expr(n: p), binder: binder)) |> first
+            match carrying {
+              Present { value: p } =>
+                let pname = param_node_name_at(n: p, source_indices: si)
+                let positional_idx = map_key_retention_value_param_position(value_params: value_params, pname: pname, si: si)
+                let positional_actuals = filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) { Absent => true  Present { value: _ } => false })
+                [match (filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) {
+                  Present { value: nm } => nm == pname || nm == concat("_", pname)
+                  Absent => false
+                }) |> first) {
+                  Present { value: a } => match map_key_retention_candidate_type(arg: a, source_indices: si, type_env: type_env) {
+                    Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "the key-carrying named argument carries no resolved type and names no binding")
+                    Present { value: ty } => map_key_retention_disposition_for_type(ty: ty, frame_binders: frame_key_retention, binder: binder, si: si, owner_module: owner_module)
+                  }
+                  Absent => match map_key_retention_nth(xs: positional_actuals, idx: positional_idx) {
+                    Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "no argument supplies the key-carrying parameter")
+                    Present { value: a } => match map_key_retention_candidate_type(arg: a, source_indices: si, type_env: type_env) {
+                      Absent => map_key_retention_unsupplied_refusal(binder: binder, cause: "the key-carrying positional argument carries no resolved type and names no binding")
+                      Present { value: ty } => map_key_retention_disposition_for_type(ty: ty, frame_binders: frame_key_retention, binder: binder, si: si, owner_module: owner_module)
+                    }
+                  }
+                }]
+              Absent => match call_inferred {
+                Present { value: Resolved { node: ty } } =>
+                  if node_is_keyed_collection(n: ty, source_indices: si) {
+                    [map_key_retention_disposition_for_type(ty: ty, frame_binders: frame_key_retention, binder: binder, si: si, owner_module: owner_module)]
+                  } else {
+                    [map_key_retention_unsupplied_refusal(binder: binder, cause: "no parameter carries the binder and the call's result is not a keyed collection")]
+                  }
+                _ => [map_key_retention_unsupplied_refusal(binder: binder, cause: "no parameter carries the binder and the call carries no resolved result type")]
+              }
+            }
+        }
+        })
+  }
+}
+
+
+fn map_key_retention_fn_value_argument_form(
+  arg: Node,
+  idx: Int,
+  application_plan: List<ResolvedCallFormal>,
+  module_name: String,
+  registry: Map<String, ItemInfo>,
+  emit_info: EmitGraphInfo,
+  source_indices: Map<String, NewlineIndex>
+) -> String? {
+  match arg.expr_data {
+    ExprVar { binding_kind: bk } => match bk {
+      Present { value: FunctionValueBinding } =>
+      let resolved_name = value_ref_normalize_self_module(name: arg.name, module_name: module_name)
+      match lookup_item_for_value_ref(resolved_name: resolved_name, self_module: module_name, binding_kind: bk, registry: registry, refs: emit_info.value_refs) {
+        ItemFound { info: info } =>
+          match map_get(emit_info.fn_key_retention_binders, concat(info.module_name, "::", info.name)) {
+            Absent => Absent
+            Present { value: binder_map } =>
+              if (map_keys(binder_map) |> count) == 0 {
+                Absent
+              } else {
+                let formal_entry = application_plan
+                  |> filter(app => app.matched_argument_index != none)
+                  |> enumerate
+                  |> filter(pair => pair.first == idx)
+                  |> first
+                match formal_entry {
+                  Absent => Present { value: emit_rust_compile_error_expr(message: concat("EMIT REFUSED: demanded generic function value ", info.name, " reaches a call argument position the resolved plan carries no formal for; its instantiation is not observable")) }
+                  Present { value: pair } => map_key_retention_function_value_form(
+                    ident: emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info),
+                    callee_key: concat(info.module_name, "::", info.name),
+                    module_name: module_name,
+                    callee: Present { value: info },
+                    resolved: Present { value: Resolved { node: pair.second.formal.declared_type } },
+                    source_indices: source_indices,
+                    emit_info: emit_info
+                  )
+                }
+              }
+          }
+        _ => Absent
+      }
+      _ => Absent
+    }
+    _ => Absent
+  }
+}
+
+fn map_key_retention_function_value_form(ident: String, callee_key: String, module_name: String, callee: ItemInfo?, resolved: InferredNode?, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String? {
+  match map_get(emit_info.fn_key_retention_binders, callee_key) {
+    Absent => Absent
+    Present { value: binder_map } =>
+      if (map_keys(binder_map) |> count) == 0 {
+        Absent
+      } else {
+        let typed_params = match callee {
+          Present { value: info } => callee_typed_params(callee: info, emit_info: emit_info)
+          Absent => []
+        }
+        let value_params = typed_params |> filter(p => match p.children |> first {
+          Absent => false
+          Present { value: te } => authored_name_at(source_indices: source_indices, node: te) != authored_name_at(source_indices: source_indices, node: p)
+        })
+        let first_value_param_name = match value_params |> first {
+          Absent => ""
+          Present { value: p } => authored_name_at(source_indices: source_indices, node: p)
+        }
+        let sub_value_params = match resolved {
+          Present { value: Resolved { node: ty } } => ty.params |> filter(q => match q.children |> first {
+            Absent => false
+            Present { value: te } => authored_name_at(source_indices: source_indices, node: te) != authored_name_at(source_indices: source_indices, node: q)
+          })
+          _ => []
+        }
+        let call_actuals = match resolved {
+          Present { value: Resolved { node: ty } } =>
+            if (sub_value_params |> count) == (value_params |> count) {
+              let built = value_params |> fold(init: [], f: (acc, p) =>
+                match map_key_retention_nth(xs: sub_value_params, idx: acc |> count) {
+                  Absent => acc
+                  Present { value: sub } => acc |> append(Node {
+                    ident: Absent,
+                    occurrence_identity: OccurrenceSynthetic,
+                    name: "",
+                    span: no_span(),
+                    ident_span: none,
+                    children: [sub],
+                    connective: NoConnective,
+                    params: [],
+                    inferred: Present { value: Resolved { node: sub } },
+                    return_cardinality: Required,
+                    uses: [],
+                    body: none,
+                    transport: none,
+                    properties: [],
+                    type_annotation: none,
+                    is_self_recursive: false,
+                    has_non_tail_self_call: false,
+                    match_pattern: none,
+                    module_item_kind: NotAModuleItem,
+                    declaration_marker: Unmarked,
+                    declaration: none,
+                    expr_data: NoExprData
+                  })
+                })
+              if (built |> count) == (value_params |> count) { built } else { [] }
+            } else { [] }
+          _ => []
+        }
+        let hidden = map_key_retention_call_args(
+          callee_key: callee_key,
+          owner_module: module_name,
+          callee: callee,
+          call_semantics: Absent,
+          call_inferred: resolved,
+          filled_args: call_actuals,
+          si: source_indices,
+          type_env: Absent,
+          emit_info: emit_info
+        )
+        let frame_binders = emit_info.frame_key_retention_binders
+        let escaping = hidden |> filter(expr => (frame_binders |> filter(b => string_contains(s: expr, pattern: map_key_retention_param_name(binder: b))) |> count) > 0)
+        if (escaping |> count) > 0 {
+          Present { value: map_key_retention_unsupplied_refusal(
+            binder: match map_keys(binder_map) |> first {
+              Present { value: b } => b
+              Absent => first_value_param_name
+            },
+            cause: "the function value is formed at a position whose enclosing frame parameters it does not capture; the consumer would have to supply a disposition it cannot name"
+          ) }
+        } else {
+          let closure_params = value_params |> enumerate |> map(pair => concat("__fv_a", to_string(value: pair.first)))
+          let closure = concat(
+            "(|", closure_params |> join(separator: ", "), "| ", ident, "(",
+            map_key_retention_args_join(
+              args_str: closure_params |> join(separator: ", "),
+              hidden: hidden
+            ),
+            "))"
+          )
+          Present { value: closure }
+        }
+      }
+  }
+}
+
+fn map_key_retention_unrecorded_refusal(module_name: String, fn_name: String) -> String {
+  emit_rust_compile_error_expr(message: concat(
+    concat("EMIT REFUSED: generic fn ", concat(module_name, concat("::", fn_name))),
+    " has no binder evidence in the corpus key-retention record -- the record and this definition diverged"
+  ))
+}
+
+fn map_write_site_emission_refusal(carrier: String, reason: String) -> String {
+  emit_rust_compile_error_expr(message: concat(
+    concat("EMIT REFUSED: admitted key realization for map-key carrier ", carrier),
+    concat(" is refused at a map write site: ", reason)
+  ))
 }
 
 fn render_rust_field_type_with_applied_binding(field: v1.std.core.Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, variant_to_enum: Map<String, String>, env: v1.compiler.infer_env.TypeEnv) -> String {
@@ -9386,6 +9940,37 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   let seam_definition_refusal_reason = extdeps.languages.rust.emit.rust_host_seam_definition_refusal_reason(
     declaration: std.decl_ref.decl_ref(module_path: scope.module_name, decl_name: name))
   if seam_definition_refusal_reason != "" && rust_body_is_bare_self_call(name: name, body: body, source_indices: si) {
+  let key_retention_frame_inits = v1.compiler.infer.map_key_retention_collect_let_inits(node: body, acc: empty_map())
+  let key_retention_recorded = map_get(emit_info.fn_key_retention_binders, concat(scope.module_name, "::", name))
+  let key_retention_unrecorded = (generic_param_names |> count) > 0
+    && match key_retention_recorded {
+      Absent => true
+      Present { value: _ } => false
+    }
+  let key_retention_binders = match key_retention_recorded {
+    Present { value: recorded } => recorded |> map_keys
+    Absent => []
+  }
+  let key_retention_binders = key_retention_binders |> sort_by(b => b)
+  let carries_key_retention = (key_retention_binders |> count) > 0
+  let plain_tco = !realized_seam && !carries_key_retention && v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
+  let use_trmc = !realized_seam && !plain_tco && !carries_key_retention && is_trmc_eligible(body: body, fn_name: name, emit_info: emit_info, si: si)
+  let hidden_params_str = map_key_retention_hidden_params(binders: key_retention_binders)
+  let params_str = if (key_retention_binders |> count) == 0 { params_str } else if params_str == "" { hidden_params_str } else { concat(params_str, ", ", hidden_params_str) }
+  let key_retention_body_emit_info = with(body_emit_info, {
+    fn_key_retention_binders: if (key_retention_binders |> count) == 0 {
+      emit_info.fn_key_retention_binders
+    } else {
+      map_insert(emit_info.fn_key_retention_binders, concat(scope.module_name, "::", name),
+        key_retention_binders |> fold(init: empty_map(), f: (acc, b) => map_insert(acc, b, map_key_retention_param_name(binder: b))))
+    },
+    frame_key_retention_binders: key_retention_binders,
+    frame_value_params: value_params,
+    frame_let_inits: key_retention_frame_inits
+  })
+  if key_retention_unrecorded {
+    return map_key_retention_unrecorded_refusal(module_name: scope.module_name, fn_name: name)
+  }
     let kw = rust_items().func_keyword
     return concat(rust_visibility_prefix(), kw, " ", v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
       v1.compiler.emit_core_support.make_indent(level: 1),
@@ -9408,6 +9993,7 @@ fn emit_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.co
   } else {
     let return_is_unit = return_type_is_unit(n: inferred, source_indices: si)
     concat(rust_uninhabited_elim_allow_attr(module_path: scope.module_name, name: name), emit_fn_def_non_tco(name: name, type_params_str: type_params_str, params_str: params_str, ret_str: ret_str, body: body, registry: registry, scope: body_scope, depth: depth, shared_types: shared_types, emit_info: body_emit_info, needs_stacker: needs_stacker, return_is_unit: return_is_unit))
+    concat(rust_uninhabited_elim_allow_attr(module_path: scope.module_name, name: name), emit_fn_def_non_tco(name: name, type_params_str: type_params_str, params_str: params_str, ret_str: ret_str, body: body, registry: registry, scope: body_scope, depth: depth, shared_types: shared_types, emit_info: key_retention_body_emit_info, needs_stacker: needs_stacker, return_is_unit: return_is_unit))
   }
 }
 
@@ -11050,6 +11636,12 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
                 _ => false
               }
               let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info)
+                match map_get(emit_info.fn_key_retention_binders, concat(info.module_name, "::", info.name)) {
+                  Absent => ident
+                  Present { value: binder_map } =>
+                    if (map_keys(binder_map) |> count) == 0 { ident }
+                    else { emit_rust_compile_error_expr(message: concat("EMIT REFUSED: function value of demanded generic fn ", info.name, " is formed outside a call argument; no call-grain instantiation carries its key-retention disposition here")) }
+                }
               let ident_str = if is_function_value {
                 ident
               } else if moves_by_value {
@@ -12421,6 +13013,14 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
   let arg_strs = filled_args |> enumerate |> map(pair =>
     let idx = pair.first
     let a = pair.second
+    let fn_value_form = if is_rt {
+      Absent
+    } else {
+      map_key_retention_fn_value_argument_form(arg: v1.std.core.arg_value(n: a), idx: idx, application_plan: application_plan, module_name: scope.module_name, registry: registry, emit_info: emit_info, source_indices: scope.type_env.source_indices)
+    }
+    match fn_value_form {
+      Present { value: fv } => fv
+      Absent =>
     let typed_emit_info = match application_plan |> skip(idx) |> first {
       Present { value: application } => v1.compiler.infer_emit_info.emit_info_with_expected_type(emit_info: emit_info, expected_type: Present { value: application.formal.substitution_basis })
       Absent => emit_info
@@ -12434,6 +13034,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
       let base = emit_cloned_arg(texpr: v1.std.core.arg_value(n: a), registry: registry, scope: arg_scope, depth: depth, shared_types: shared_types, emit_info: arg_emit_info)
       let unwrapped = rust_call_arg_fail_closed_unwrap(arg_str: base, arg: v1.std.core.arg_value(n: a), callee: callee, idx: idx, func: func, source_indices: scope.type_env.source_indices)
       rust_call_arg_function_value_adapt(arg_str: unwrapped, arg: v1.std.core.arg_value(n: a), callee: callee, idx: idx)
+    }
     }
   )
   let extra_args = match callee {
@@ -12459,6 +13060,21 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     Absent => rust_runtime_bridge_name(function_name: runtime_primitive_name)
   }
   let si = scope.type_env.source_indices
+  let call_owner_key = match call_target {
+    v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } => concat(owner, "::", decl)
+    _ => ""
+  }
+  let caller_frame_retention = emit_info.frame_key_retention_binders
+  let map_write_verdict = if is_rt {
+    match filled_args |> first {
+      Present { value: a } => admitted_map_write_bridge_verdict(selected_bridge: runtime_name, map_arg: Present { value: v1.std.core.arg_value(n: a) }, source_indices: si, generic_retention: caller_frame_retention, frame_value_params: emit_info.frame_value_params, frame_let_inits: emit_info.frame_let_inits)
+      Absent => KeepSelectedBridge
+    }
+  } else { KeepSelectedBridge }
+  let runtime_name = match map_write_verdict {
+    AdoptAdmittedBridge => "rc_map_insert_admitted"
+    _ => runtime_name
+  }
 
   let callee_self_capture = if is_rt { false } else {
     filled_args |> any(a => expr_references_var(node: v1.std.core.arg_value(n: a), var_name: func, source_indices: si))
@@ -12506,7 +13122,20 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
     if is_rt && func == "concat" && all_args |> count > 2 {
       emit_nested_rt_concat(remaining: all_args, acc: "", shared_types: shared_types)
     } else {
-      concat(func_name, "(", args_str, ")")
+      match map_write_verdict {
+        RefuseMapWriteAt { carrier: carrier, reason: reason } => map_write_site_emission_refusal(carrier: carrier, reason: reason)
+        BranchOnGenericKeyRetention { binder: binder } => map_key_retention_bridge_expr(
+          binder: binder,
+          args_csv: map_key_retention_args_join(args_str: args_str, hidden: map_key_retention_call_args(callee_key: call_owner_key, owner_module: scope.module_name, callee: callee, call_semantics: call_semantics, call_inferred: inferred, filled_args: filled_args, si: si, type_env: Present { value: scope.type_env }, emit_info: emit_info)))
+        _ =>
+          if is_rt || call_owner_key == "" {
+            concat(func_name, "(", args_str, ")")
+          } else {
+            let hidden = map_key_retention_call_args(callee_key: call_owner_key, owner_module: scope.module_name, callee: callee, call_semantics: call_semantics, call_inferred: inferred, filled_args: filled_args, si: si, type_env: Present { value: scope.type_env }, emit_info: emit_info)
+            if (hidden |> count) == 0 { concat(func_name, "(", args_str, ")") }
+            else { concat(func_name, "(", map_key_retention_args_join(args_str: args_str, hidden: hidden), ")") }
+          }
+      }
     }
   }
   match callee {
@@ -13151,6 +13780,20 @@ fn emit_rust_generic_method_call(method_name: String, receiver: v1.std.core.Node
   let lowered = concat("v1_rt::", v1.compiler.emit.emit_ident(name: bridge_name, target: v1.compiler.artifact.Rust), "(", all_strs |> join(separator: ", "), ")")
   if rust_runtime_bridge_result_wraps_in_rc(function_name: bridge_function_name) {
     rust_shared_wrap_ctor(inner_expr: lowered)
+  let bridge_name_base = rust_runtime_bridge_name(function_name: bridge_function_name)
+  let method_frame_retention = emit_info.frame_key_retention_binders
+  let map_write_verdict = admitted_map_write_bridge_verdict(selected_bridge: bridge_name_base, map_arg: Present { value: receiver }, source_indices: scope.type_env.source_indices, generic_retention: method_frame_retention, frame_value_params: emit_info.frame_value_params, frame_let_inits: emit_info.frame_let_inits)
+  let bridge_name = match map_write_verdict {
+    AdoptAdmittedBridge => "rc_map_insert_admitted"
+    _ => bridge_name_base
+  }
+  let lowered = match map_write_verdict {
+    RefuseMapWriteAt { carrier: carrier, reason: reason } => map_write_site_emission_refusal(carrier: carrier, reason: reason)
+    BranchOnGenericKeyRetention { binder: binder } => map_key_retention_bridge_expr(
+      binder: binder,
+      args_csv: all_strs |> join(separator: ", "))
+    _ => concat("v1_rt::", v1.compiler.emit.emit_ident(name: bridge_name, target: v1.compiler.artifact.Rust), "(", all_strs |> join(separator: ", "), ")")
+  }
   } else { lowered }
   }
 }

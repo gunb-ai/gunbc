@@ -892,6 +892,7 @@ fn v1_emit_struct_derives(
   declared_shared: Bool,
   has_fn_fields: Bool,
   map_key_required: Bool,
+  key_realization_delegated: Bool,
   deserialize_forbidden: Bool,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
@@ -905,19 +906,26 @@ fn v1_emit_struct_derives(
     let shape = v1_repr_grounding_derive_elem_shape_for_ord_carrier(children: children, source_indices: source_indices)
     let traits = v1_with_map_key_requirement(base: extdeps.languages.rust.capabilities.symbol_wrapped_ord_carrier_derive_traits(), map_key_required: map_key_required)
     if std.trait_derive_shape.repr_grounding_derive_completeness_predicate(extdeps.languages.rust.capabilities.rust_capability_shape_table(), traits, shape) {
-      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(traits)
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: traits, delegated: key_realization_delegated))
     } else {
       v1_trait_derive_refuse("trait_derive_emit: symbol-wrapped ord carrier refused")
     }
   } else {
     if declared_shared {
-      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_with_map_key_requirement(base: v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required))
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: v1_with_map_key_requirement(base: v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required), delegated: key_realization_delegated))
     } else {
-      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_with_map_key_requirement(base: v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required))
+      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_key_realization_filter(traits: v1_with_map_key_requirement(base: v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required), delegated: key_realization_delegated))
     }
   }
 }
 
+fn v1_key_realization_filter(traits: List<RustCapability>, delegated: Bool) -> List<RustCapability> {
+  if !delegated {
+    traits
+  } else {
+    traits |> filter(t => !(key_realization_hand_written_traits() |> any(h => h == t)))
+  }
+}
 fn v1_emit_enum_derives(
   children: List<v1.std.core.Node>,
   has_fn_fields: Bool,
@@ -2342,6 +2350,7 @@ fn v1_emit_struct_from_capability_table(
         has_fn_fields: has_fn_fields,
         map_key_required: map_key_required,
         deserialize_forbidden: deserialize_forbidden,
+        key_realization_delegated: key_realization_delegated,
         source_indices: source_indices
       )
       let impl_bodies = if std.trait_derive_shape.repr_grounding_group_completion_carrier(module_path: module_path, name: name)
@@ -2859,4 +2868,8 @@ fn v1_shared_codec_impls_source(
     refusal,
     bodies |> join(separator: "")
   )
+}
+
+fn key_realization_hand_written_traits() -> List<RustCapability> {
+  Cons { head: RustPartialEq, tail: Cons { head: RustEq, tail: Cons { head: RustHash, tail: Empty } } }
 }

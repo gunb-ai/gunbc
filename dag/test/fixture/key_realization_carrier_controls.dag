@@ -1,0 +1,256 @@
+module test.fixture.key_realization_carrier_controls
+
+
+
+type KrcOccurrenceIndex {
+  entries: Map<v2.std.node.NodeOccurrence, Int>
+}
+
+type KrcProbeKey {
+  name: v2.std.node.Symbol,
+  rank: Int
+}
+
+type KrcProbeIndex {
+  entries: Map<KrcProbeKey, Int>
+}
+
+fn krc_leaf_with_declared_edge(name: v2.std.node.Symbol, at: Int, child_at: Int, decl: v2.std.node.EdgeDeclaration) -> v2.std.node.Node {
+  let child = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^krc_child } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: child_at } }
+  }
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: child, declaration: decl }],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } }
+  }
+}
+
+fn krc_occurrence(name: v2.std.node.Symbol, at: Int, child_at: Int, decl: v2.std.node.EdgeDeclaration) -> v2.std.node.NodeOccurrence {
+  v2.std.node.NodeOccurrence { node: krc_leaf_with_declared_edge(name: name, at: at, child_at: child_at, decl: decl) }
+}
+
+fn krc_empty_index() -> KrcOccurrenceIndex {
+  KrcOccurrenceIndex { entries: empty_map() }
+}
+
+fn krc_insert(index: KrcOccurrenceIndex, key: v2.std.node.NodeOccurrence, value: Int) -> KrcOccurrenceIndex {
+  KrcOccurrenceIndex { entries: map_insert(m: index.entries, key: key, value: value) }
+}
+
+fn krc_value_at(index: KrcOccurrenceIndex, key: v2.std.node.NodeOccurrence) -> Int {
+  match std.algebra.map_lookup(m: index.entries, key: key) {
+    Present { value: v } => v
+    Absent => -1
+  }
+}
+
+fn krc_contains(index: KrcOccurrenceIndex, key: v2.std.node.NodeOccurrence) -> Bool {
+  std.algebra.map_contains_key(m: index.entries, key: key)
+}
+
+fn krc_descendant_occurrence_splits_the_key() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: v2.std.node.NotADeclaration)
+  let probe = krc_occurrence(name: ^krc_a, at: 1, child_at: 101, decl: v2.std.node.NotADeclaration)
+  !krc_contains(index: krc_insert(index: krc_empty_index(), key: stored, value: 7), key: probe)
+}
+
+fn krc_equivalent_key_overwrite_keeps_the_original_representative() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: v2.std.node.NotADeclaration)
+  let equivalent = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 99 } } }
+  )
+  let index = krc_insert(
+    index: krc_insert(index: krc_empty_index(), key: stored, value: 7),
+    key: equivalent,
+    value: 9
+  )
+  krc_value_at(index: index, key: equivalent) == 9
+    && krc_value_at(index: index, key: stored) == 9
+    && krc_single_entry_holds_the_first_key(index)
+}
+
+fn krc_single_entry_holds_the_first_key(index: KrcOccurrenceIndex) -> Bool {
+  match std.algebra.map_support_keys(m: index.entries) {
+    std.algebra.Cons { head: k, tail: rest } =>
+      match rest {
+        std.algebra.Empty => krc_key_holds_not_a_declaration(k)
+        _ => false
+      }
+    std.algebra.Empty => false
+  }
+}
+
+fn krc_key_holds_not_a_declaration(k: v2.std.node.NodeOccurrence) -> Bool {
+  match std.algebra.list_head(xs: k.node.children) {
+    Present { value: e } => match e.declaration {
+      v2.std.node.NotADeclaration => true
+      _ => false
+    }
+    Absent => false
+  }
+}
+
+fn krc_unadmitted_declared_key_answers_structurally() -> Bool {
+  let a = KrcProbeKey { name: ^krc_probe, rank: 1 }
+  let again = KrcProbeKey { name: ^krc_probe, rank: 1 }
+  let other = KrcProbeKey { name: ^krc_probe, rank: 2 }
+  let idx = KrcProbeIndex {
+    entries: map_insert(
+      m: map_insert(m: map_insert(m: empty_map(), key: a, value: 1), key: again, value: 2),
+      key: other,
+      value: 3
+    )
+  }
+  krc_probe_count_is_two(std.algebra.map_support_keys(m: idx.entries))
+    && std.algebra.map_lookup(m: idx.entries, key: again) == Present { value: 2 }
+}
+
+fn krc_probe_count_is_two(keys: List<KrcProbeKey>) -> Bool {
+  match keys {
+    std.algebra.Cons { head: _, tail: rest } => match rest {
+      std.algebra.Cons { head: _, tail: more } => match more {
+        std.algebra.Empty => true
+        _ => false
+      }
+      std.algebra.Empty => false
+    }
+    std.algebra.Empty => false
+  }
+}
+
+fn krc_free_standing_keys_by_the_declared_relation() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: v2.std.node.NotADeclaration)
+  let probe = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 99 } } }
+  )
+  let built = map_insert(m: empty_map(), key: stored, value: 7)
+  std.algebra.map_contains_key(m: built, key: probe)
+}
+
+fn krc_generic_identity_preserves_the_realization() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: v2.std.node.NotADeclaration)
+  let probe = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 99 } } }
+  )
+  let carried = krc_identity_map(m: krc_insert(index: krc_empty_index(), key: stored, value: 7).entries)
+  std.algebra.map_contains_key(m: carried, key: probe)
+}
+
+fn krc_param_probe_put(m: Map<v2.std.node.NodeOccurrence, Int>, k: v2.std.node.NodeOccurrence, v: Int) -> Map<v2.std.node.NodeOccurrence, Int> {
+  map_insert(m: m, key: k, value: v)
+}
+
+fn krc_param_boundary_keys_by_the_declared_relation() -> Bool {
+  let stored = v2.std.node.NodeOccurrence {
+    node: krc_leaf_with_declared_edge(name: ^krc_a, at: 1, child_at: 100, decl: v2.std.node.NotADeclaration)
+  }
+  let probe = v2.std.node.NodeOccurrence {
+    node: krc_leaf_with_declared_edge(
+      name: ^krc_a,
+      at: 1,
+      child_at: 100,
+      decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 99 } } }
+    )
+  }
+  let built = krc_param_probe_put(m: empty_map(), k: stored, v: 7)
+  std.algebra.map_contains_key(m: built, key: probe)
+}
+
+fn krc_identity_map<K, V>(m: Map<K, V>) -> Map<K, V> {
+  m
+}
+
+fn krc_merge_overlay(
+    acc: KrcOccurrenceIndex,
+    overlay: KrcOccurrenceIndex,
+    keys: List<v2.std.node.NodeOccurrence>
+) -> KrcOccurrenceIndex {
+  match keys {
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: k, tail: rest } => krc_merge_overlay(
+      acc: krc_insert(index: acc, key: k, value: krc_value_at(index: overlay, key: k)),
+      overlay: overlay,
+      keys: rest
+    )
+  }
+}
+
+fn krc_equivalent_key_merge_keeps_the_base_representative() -> Bool {
+  let base_key = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: v2.std.node.NotADeclaration)
+  let overlay_key = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 99 } } }
+  )
+  let base = krc_insert(index: krc_empty_index(), key: base_key, value: 7)
+  let overlay = krc_insert(index: krc_empty_index(), key: overlay_key, value: 9)
+  let merged = krc_merge_overlay(acc: base, overlay: overlay, keys: std.algebra.map_support_keys(m: overlay.entries))
+  krc_value_at(index: merged, key: base_key) == 9
+    && krc_value_at(index: merged, key: overlay_key) == 9
+    && krc_single_entry_holds_the_first_key(merged)
+}
+
+fn krc_distinct_keys_sharing_the_coarser_hash_both_survive() -> Bool {
+  let k1 = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: v2.std.node.NotADeclaration)
+  let k2 = krc_occurrence(name: ^krc_a, at: 1, child_at: 101, decl: v2.std.node.NotADeclaration)
+  let index = krc_insert(
+    index: krc_insert(index: krc_empty_index(), key: k2, value: 8),
+    key: k1,
+    value: 7
+  )
+  krc_value_at(index: index, key: k1) == 7
+    && krc_value_at(index: index, key: k2) == 8
+    && krc_occurrence_count_is_two(std.algebra.map_support_keys(m: index.entries))
+}
+
+fn krc_occurrence_count_is_two(keys: List<v2.std.node.NodeOccurrence>) -> Bool {
+  match keys {
+    std.algebra.Cons { head: _, tail: rest } => match rest {
+      std.algebra.Cons { head: _, tail: more } => match more {
+        std.algebra.Empty => true
+        _ => false
+      }
+      std.algebra.Empty => false
+    }
+    std.algebra.Empty => false
+  }
+}
+
+fn krc_generic_insert<V>(m: Map<v2.std.node.NodeOccurrence, V>, k: v2.std.node.NodeOccurrence, v: V) -> Map<v2.std.node.NodeOccurrence, V> {
+  map_insert(m: m, key: k, value: v)
+}
+
+fn krc_equivalent_key_overwrite_through_a_generic_frame_keeps_the_original_representative() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: v2.std.node.NotADeclaration)
+  let equivalent = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 99 } } }
+  )
+  let built = krc_generic_insert(
+    m: krc_generic_insert(m: empty_map(), k: stored, v: 7),
+    k: equivalent,
+    v: 9
+  )
+  match std.algebra.map_support_keys(m: built) {
+    std.algebra.Cons { head: k, tail: rest } => match rest {
+      std.algebra.Empty => krc_key_holds_not_a_declaration(k)
+      _ => false
+    }
+    std.algebra.Empty => false
+  }
+}
