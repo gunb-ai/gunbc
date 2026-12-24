@@ -59,6 +59,10 @@ data tpp_short_data_value_use_source: String = "module tpp.use_mod\ndata thing_v
 
 data tpp_types_owner_source: String = "module tpp.owner_types\ntype Shape\n  = Circle { r: Int }\n  | Empty\ntype MyAlias = Shape\ntype Small = String where brand(\"Small\")\n"
 
+data tpp_kernel_names_use_source: String = "module tpp.use_mod\ntype Box<T> {\n  v: T\n}\nfn id_int(x: Int) -> Int { x }\nfn id_string(x: String) -> String { x }\nfn id_bool(x: Bool) -> Bool { x }\nfn box_int(x: tpp.use_mod.Box<Int>) -> Int { 1 }\nfn box_string(x: tpp.use_mod.Box<String>) -> Int { 1 }\nfn box_bool(x: tpp.use_mod.Box<Bool>) -> Int { 1 }\n"
+
+data tpp_bare_nat_use_source: String = "module tpp.use_mod\nfn f(x: Nat) -> Int { 1 }\n"
+
 data tpp_unit_variant_short_use_source: String = "module tpp.use_mod\nimport tpp.owner_types { Shape }\nfn pick(v: Empty) -> Int {\n  1\n}\n"
 
 data tpp_unit_variant_full_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.owner_types.Empty) -> Int {\n  1\n}\n"
@@ -380,4 +384,12 @@ test fn a_parameterless_function_named_at_three_sites_is_refused_three_times() -
 
 test fn a_record_field_naming_a_parameterless_function_refuses_once_when_its_record_is_used_from_another_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   tpp_not_a_type_at(fixture: tpp_triple(owner_path: "fn0", owner_source: tpp_fn_no_param_source, middle_path: "use_mod", middle_source: tpp_fn0_two_rounds_owner_source, use_path: "second", use_source: tpp_fn0_two_rounds_user_source), subject: "tpp.fn0.Thing", k: 1)
+}
+
+test fn the_bare_kernel_names_are_accepted_as_parameter_return_and_type_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_kernel_names_use_source))
+}
+
+test fn a_bare_nat_in_a_type_position_is_refused_as_unresolved_and_not_by_the_new_class() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_bare_nat_use_source), subject: "Nat", k: 1)
 }
