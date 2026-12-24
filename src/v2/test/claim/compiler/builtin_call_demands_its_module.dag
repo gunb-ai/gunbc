@@ -1,0 +1,290 @@
+module v2.test.claim.compiler.builtin_call_demands_its_module
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+// A bare call head that no binder and no own declaration answers is answered by an
+// authority, and the authority's own declaration names the module that carries it. So the
+// module is owed by reference, once, the way a list literal owes std.algebra - no file list
+// that always loads std.primitives, no import, no second copy of the rows, and no list of
+// head spellings anywhere in the rule. These rows read the rule through acquisition's own
+// request list and through a closure over planted files.
+
+// ---------------------------------------------------------------- subjects
+
+data bcd_replace_call: String =
+  "module v2.test.subject\n\nfn substitute(s: String, from: String, to: String) -> String {\n  replace(s, from, to)\n}\n"
+
+data bcd_replace_calls_thrice: String =
+  "module v2.test.subject\n\nfn substitute(s: String, from: String, to: String) -> String {\n  let once = replace(s, from, to)\n  let twice = replace(once, from, to)\n  replace(twice, from, to)\n}\n"
+
+data bcd_replace_in_a_pipe: String =
+  "module v2.test.subject\n\nfn substitute(s: String, from: String, to: String) -> String {\n  s |> replace(from, to)\n}\n"
+
+data bcd_count_after_a_pipe: String =
+  "module v2.test.subject\n\nfn size_of(xs: String) -> Bool {\n  (xs |> count) > 0\n}\n"
+
+data bcd_concat_call: String =
+  "module v2.test.subject\n\nfn join(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+
+// `count` is a parameter: the frame answers the head, so no authority is asked and nothing is owed.
+data bcd_parameter_named_count: String =
+  "module v2.test.subject\n\nfn subject(count: fn(Int) -> Int, x: Int) -> Int {\n  count(x)\n}\n"
+
+// `concat` is a let-bound name: the same, in a body.
+data bcd_let_named_concat: String =
+  "module v2.test.subject\n\nfn subject(g: fn(Bool, Bool) -> Bool, a: Bool, b: Bool) -> Bool {\n  let concat = g\n  concat(a, b)\n}\n"
+
+// `replace` stands in value position, passed as an operand: a callee is owed a module, a value is not.
+data bcd_replace_in_value_position: String =
+  "module v2.test.subject\n\nfn apply_it(f: fn(Bool, Bool) -> Bool, a: Bool, b: Bool) -> Bool {\n  f(a, b)\n}\n\nfn subject(a: Bool, b: Bool) -> Bool {\n  apply_it(replace, a, b)\n}\n"
+
+data bcd_plain: String =
+  "module v2.test.subject\n\nfn subject(a: Bool) -> Bool {\n  a\n}\n"
+
+// ---------------------------------------------------------------- demand readers
+
+fn bcd_demands(content: String) -> std.types.List<v2.compiler.builtin_call_demand.BuiltinDemand> {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_acquisition.acquisition_member_requests(
+        env: v2.compiler.module_acquisition.acquisition_env_over(
+          layout: v2.cli.repository_layout.repository_storage_layout(),
+          bindings: [],
+          lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
+          grammar: prepared
+        ),
+        module: "v2.test.subject",
+        file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }),
+        content: content
+      ) {
+        v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } => requests.builtin_demands
+        v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: _ } => []
+      }
+  }
+}
+
+fn bcd_owes(content: String, module: String, declaration: String) -> Bool {
+  match std.algebra.list_find_first(
+    xs: bcd_demands(content: content),
+    predicate: fn(demand) { demand.module == module && demand.declaration == declaration }
+  ) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn bcd_owes_nothing(content: String) -> Bool {
+  std.algebra.length(xs: bcd_demands(content: content)) == 0
+}
+
+fn bcd_demand_count_for(content: String, module: String) -> Int {
+  std.algebra.fold_list(xs: bcd_demands(content: content), empty: 0, cons: fn(n, demand) {
+    if demand.module == module { n + 1 } else { n }
+  })
+}
+
+// The two authorities, asked as the rule asks them, so no row in this file repeats a path
+// or a head that the compiler already declares.
+fn bcd_primitives_module() -> String {
+  v2.std.primitive_contract_ref.primitive_contract_module_path()
+}
+
+fn bcd_roster_declaration(head: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.compiler.fold_lowering.collection_roster_row_optional(head: head) {
+    std.optional.Present { value: row } => std.optional.optional_present(value: v2.std.node.symbol_intern_lexeme(lexeme: row.row.decl_name))
+    std.optional.Absent => std.optional.optional_absent()
+  }
+}
+
+// ---------------------------------------------------------------- closure over planted files
+
+fn bcd_fixture_root() -> String {
+  "fixtures/builtin_call_demands_its_module"
+}
+
+fn bcd_bindings(primitives_present: Bool) -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [
+    v2.compiler.module_acquisition.SourceRootBinding {
+      tree: v2.std.cross_tree.import_model.V2Tree,
+      host_directory: concat(bcd_fixture_root(), "/v2")
+    },
+    v2.compiler.module_acquisition.SourceRootBinding {
+      tree: v2.std.cross_tree.import_model.DagTree,
+      host_directory: concat(bcd_fixture_root(), if primitives_present { "/dag" } else { "/absent_dag" })
+    }
+  ]
+}
+
+fn bcd_entry() -> String {
+  "v2.bcd.calls_replace"
+}
+
+fn bcd_closure_closed(primitives_present: Bool) -> Bool {
+  match bcd_closure(primitives_present: primitives_present) {
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: _, reads: _, absent_probes: _ } => true
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => false
+  }
+}
+
+fn bcd_closure(primitives_present: Bool) -> v2.compiler.module_acquisition.Acquisition {
+  v2.compiler.module_acquisition.acquire_closure_of(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
+    bindings: bcd_bindings(primitives_present: primitives_present),
+    entries: [bcd_entry()]
+  )
+}
+
+fn bcd_acquired_names(acquisition: v2.compiler.module_acquisition.Acquisition) -> std.types.List<String> {
+  match acquisition {
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      std.algebra.list_map(xs: modules, f: fn(m) { m.name })
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => []
+  }
+}
+
+fn bcd_names(names: std.types.List<String>, name: String) -> Bool {
+  match std.algebra.list_find_first(xs: names, predicate: fn(held) { held == name }) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+type BcdMissing {
+  module: String
+  declaration: String
+  asked_by_module: String
+  asked_by_file: String
+}
+
+fn bcd_missing_refusal(
+  acquisition: v2.compiler.module_acquisition.Acquisition
+) -> std.optional.Optional<BcdMissing> {
+  match acquisition {
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: refusal, reads: _ } =>
+      match refusal {
+        v2.compiler.module_acquisition.AcquisitionBuiltinModuleMissing {
+          module: missing, declaration: declaration, asked_by_module: asked_by, asked_by_file: asked_by_file
+        } =>
+          std.optional.optional_present(value: BcdMissing {
+            module: missing, declaration: declaration, asked_by_module: asked_by, asked_by_file: asked_by_file
+          })
+        _ => std.optional.optional_absent()
+      }
+    _ => std.optional.optional_absent()
+  }
+}
+
+// Resolving what the closure brought in: the same text a hand-built peer would have handed
+// the assembler, so a refusal naming the head means the demand did not deliver the rows.
+fn bcd_resolve_acquired(primitives_present: Bool) -> v2.std.node.Symbol {
+  match bcd_closure(primitives_present: primitives_present) {
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      match v2.compiler.program_assembly.assemble_program_from_ingest(
+        ingest: v2.compiler.module_acquisition.acquisition_ingest(modules: modules),
+        admission: v2.compiler.name_resolve.Admission {
+          subject: v2.compiler.name_resolve.ResolutionSubject {
+            name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: bcd_entry())
+          },
+          imports: std.algebra.Empty
+        },
+        lm: v2.extdeps.languages.dag.dag_language_model()
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+      }
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => ^acquisition_refused
+  }
+}
+
+// ---------------------------------------------------------------- the rows
+
+test fn a_bare_builtin_call_owes_the_module_that_holds_its_contract_row() -> Bool {
+  bcd_owes(
+    content: bcd_replace_call,
+    module: bcd_primitives_module(),
+    declaration: concat(bcd_primitives_module(), ".replace_contract")
+  )
+}
+
+test fn a_head_the_roster_owns_never_owes_a_contract_row() -> Bool {
+  let head = v2.std.node.symbol_intern_lexeme(lexeme: "concat")
+  match bcd_roster_declaration(head: head) {
+    std.optional.Absent => false
+    std.optional.Present { value: row_name } =>
+      bcd_owes(content: bcd_concat_call, module: "std.algebra", declaration: concat("std.algebra.", v2.std.node.symbol_lexeme(sym: row_name)))
+        && !bcd_owes(content: bcd_concat_call, module: bcd_primitives_module(), declaration: concat(bcd_primitives_module(), ".concat_contract"))
+  }
+}
+
+test fn a_head_the_roster_does_not_own_owes_the_row_owner_and_not_the_roster() -> Bool {
+  bcd_owes(
+    content: bcd_replace_call,
+    module: bcd_primitives_module(),
+    declaration: concat(bcd_primitives_module(), ".replace_contract")
+  )
+    && !bcd_owes(content: bcd_replace_call, module: "std.algebra", declaration: "std.algebra.collection_replace_shape")
+}
+
+test fn a_call_written_with_a_pipe_owes_its_module_like_a_call() -> Bool {
+  bcd_owes(
+    content: bcd_replace_in_a_pipe,
+    module: bcd_primitives_module(),
+    declaration: concat(bcd_primitives_module(), ".replace_contract")
+  )
+}
+
+test fn a_bare_head_after_a_pipe_owes_its_module_like_a_call() -> Bool {
+  let head = v2.std.node.symbol_intern_lexeme(lexeme: "count")
+  match bcd_roster_declaration(head: head) {
+    std.optional.Absent => false
+    std.optional.Present { value: row_name } =>
+      bcd_owes(content: bcd_count_after_a_pipe, module: "std.algebra", declaration: concat("std.algebra.", v2.std.node.symbol_lexeme(sym: row_name)))
+  }
+}
+
+test fn a_parameter_named_like_a_builtin_demands_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_parameter_named_count)
+}
+
+test fn a_let_named_like_a_builtin_demands_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_let_named_concat)
+}
+
+test fn a_builtin_head_in_value_position_demands_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_replace_in_value_position)
+}
+
+test fn a_module_that_calls_no_builtin_demands_nothing() -> Bool {
+  bcd_owes_nothing(content: bcd_plain)
+}
+
+test fn a_subject_that_calls_one_builtin_thrice_owes_that_module_once() -> Bool {
+  bcd_demand_count_for(content: bcd_replace_calls_thrice, module: bcd_primitives_module()) == 1
+}
+
+// The decisive control: no compiler module is in this program, and nothing imports
+// std.primitives. Before the demand it is refused as an unbound head; the closure owes the
+// module by reference and the rows arrive.
+test fn a_program_without_the_compiler_owes_the_module_that_holds_the_rows() -> Bool {
+  bcd_names(names: bcd_acquired_names(acquisition: bcd_closure(primitives_present: true)), name: bcd_primitives_module())
+}
+
+test fn a_program_without_the_compiler_resolves_the_head_the_rows_admit() -> Bool {
+  bcd_closure_closed(primitives_present: true)
+    && bcd_resolve_acquired(primitives_present: true) != ^resolve_reason_unbound_symbol
+}
+
+// One refusal, and it says which module is missing and which file asked for it. The request
+// list holds one entry per distinct declaration, so a subject that calls the same head three
+// times still asks once; the closure stops at the first refusal, so nothing else is refused.
+test fn a_missing_builtin_module_is_refused_once_and_named() -> Bool {
+  match bcd_missing_refusal(acquisition: bcd_closure(primitives_present: false)) {
+    std.optional.Absent => false
+    std.optional.Present { value: named } =>
+      named.module == bcd_primitives_module()
+        && named.declaration == concat(bcd_primitives_module(), ".replace_contract")
+        && named.asked_by_module == bcd_entry()
+        && std.algebra.string_contains(s: named.asked_by_file, pattern: "calls_replace.dag")
+  }
+}
