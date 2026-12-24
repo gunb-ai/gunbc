@@ -2,6 +2,7 @@ module test.claim.runner.provider_rebuild_receipt_forged_probe_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 data control_source: String = "module probe_rebuild_receipt_harness_control\nimport std.types { Bool }\nimport gunbc.runner.provider_guest_incarnation { IncarnationStanding, IncarnationEstablished }\nfn established(s: IncarnationStanding) -> Bool { match s { IncarnationEstablished { incarnation: _ } => true _ => false } }\n"
+data forged_source: String = "module probe_rebuild_receipt_forged\nimport std.types { NonEmptyStr }\nimport gunbc.runner.provider_guest_incarnation { ProviderRebuildReceipt }\nimport gunbc.fleet.provider_acquisition { ProviderResourceAcquisition }\nfn forge_receipt(acquisition: ProviderResourceAcquisition, attempt: NonEmptyStr, image: NonEmptyStr, action_id: NonEmptyStr, finished_at: NonEmptyStr) -> ProviderRebuildReceipt { ProviderRebuildReceipt { acquisition: acquisition, attempt: attempt, image: image, action_id: action_id, finished_at: finished_at } }\n"
 test data a_source_that_only_names_the_module_forges_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
@@ -10,7 +11,7 @@ test data a_source_that_only_names_the_module_forges_nothing: gunbc.instruments.
     k: 0)
 test data a_forged_rebuild_receipt_refuses_at_its_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/provider_rebuild_receipt_forged_probe.dag")),
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "ProviderRebuildReceipt",
     k: 1)
