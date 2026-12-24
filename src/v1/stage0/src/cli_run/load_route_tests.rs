@@ -714,9 +714,11 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
     // `containment_observation` -- the canonicalised parent -- and `closure_digest` hashes kind,
     // observation and path of every fact while `manifest_holds` observes each one again. So
     // `.../B` becoming `.../B-moved` is a changed closure fact: the manifest no longer holds, the
-    // lookup misses and the entry resolves afresh. Not stored, and another program than the one the
-    // unchanged tree replayed -- an unneeded miss, the safe side; nothing is served that the tree
-    // no longer justifies.
+    // lookup misses and the entry resolves afresh. Not stored -- an unneeded miss, the safe side,
+    // and nothing is served that the tree no longer justifies. But it is the SAME program: `
+    // LoadedProgram.subject` is `subject_digest_for_closure(&resolved.sources)`, a digest of the
+    // resolved sources and not of the read set, and the sources never moved. The fact that moved
+    // belongs to the store's key and manifest, not to the program.
     let moved = tree.path().join("B-moved");
     std::fs::rename(&root_b, &moved).expect("the directory leaves");
     std::os::unix::fs::symlink(&moved, &root_b).expect("the directory itself becomes a link");
@@ -728,10 +730,10 @@ fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_re_resolv
         "the contain fact is observed at the canonical parent, which the rename moved, so the \
          manifest no longer holds and the entry resolves afresh"
     );
-    assert_ne!(
+    assert_eq!(
         again.subject, after_move.subject,
-        "the moved containment observation is a closure fact, so the fresh resolution is another \
-         program than the one the unchanged tree replayed"
+        "the moved containment observation moves the store's key, not the program: the subject is \
+         `subject_digest_for_closure` of the sources, and no source moved"
     );
 }
 
