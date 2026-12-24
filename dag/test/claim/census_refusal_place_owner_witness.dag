@@ -72,6 +72,15 @@ fn cpo_positions_without_files() -> v2.compiler.source_root_eval.NativeCensusPos
   }
 }
 
+fn cpo_positions_a_only() -> v2.compiler.source_root_eval.NativeCensusPositionTable {
+  v2.compiler.source_root_eval.native_census_positions_absorb_accepted(
+    table: v2.compiler.source_root_eval.native_census_position_table_empty(),
+    path: ^cpo_a_cu,
+    spans: cpo_index_a(),
+    text: cpo_text()
+  )
+}
+
 fn cpo_minted(value: Int) -> v2.std.node.Node {
   v2.std.node.node_with_occurrence_id(
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^cpo_atom } },
@@ -107,12 +116,12 @@ fn cpo_projected(scope: std.content_hash.Fnv1a64Structural, cause: Int) -> v2.st
   )
 }
 
+fn cpo_locate_at(at: v2.std.diagnostic.Locus, path: v2.std.node.Symbol, positions: v2.compiler.source_root_eval.NativeCensusPositionTable) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
+  v2.compiler.source_root_eval.native_census_locate(at: at, path: path, positions: positions)
+}
+
 fn cpo_locate(node: v2.std.node.Node, path: v2.std.node.Symbol, positions: v2.compiler.source_root_eval.NativeCensusPositionTable) -> v2.compiler.native_test_vocabulary.FileRefusalAt {
-  v2.compiler.source_root_eval.native_census_locate(
-    at: v2.std.diagnostic.node_locus(node: node),
-    path: path,
-    positions: positions
-  )
+  cpo_locate_at(at: v2.std.diagnostic.node_locus(node: node), path: path, positions: positions)
 }
 
 fn cpo_is_synthetic(at: v2.compiler.native_test_vocabulary.FileRefusalAt) -> Bool {
@@ -136,9 +145,9 @@ fn cpo_is_file_not_absorbed(at: v2.compiler.native_test_vocabulary.FileRefusalAt
   }
 }
 
-fn cpo_is_span_not_recorded(at: v2.compiler.native_test_vocabulary.FileRefusalAt, value: Int) -> Bool {
+fn cpo_is_span_not_recorded(at: v2.compiler.native_test_vocabulary.FileRefusalAt, value: Int, file: v2.std.node.Symbol) -> Bool {
   match at {
-    v2.compiler.native_test_vocabulary.FileRefusalAtSpanNotRecorded { occurrence: o } => o.value == value
+    v2.compiler.native_test_vocabulary.FileRefusalAtSpanNotRecorded { occurrence: o, file: f } => o.value == value && f == file
     _ => false
   }
 }
@@ -162,8 +171,8 @@ test fn owner_range_without_its_file_names_the_file_holds() -> Bool {
   cpo_is_file_not_absorbed(at: cpo_locate(node: cpo_minted(value: 2), path: ^cpo_a_cu, positions: cpo_positions_without_files()), file: ^cpo_a_cu)
 }
 
-test fn in_range_span_never_recorded_says_so_holds() -> Bool {
-  cpo_is_span_not_recorded(at: cpo_locate(node: cpo_minted(value: 4), path: ^cpo_a_cu, positions: cpo_positions()), value: 4)
+test fn in_range_span_never_recorded_names_its_file_holds() -> Bool {
+  cpo_is_span_not_recorded(at: cpo_locate(node: cpo_minted(value: 4), path: ^cpo_a_cu, positions: cpo_positions()), value: 4, file: ^cpo_a_cu)
 }
 
 test fn pending_cause_no_file_owns_says_unowned_holds() -> Bool {
@@ -176,4 +185,53 @@ test fn other_files_minted_node_names_that_file_and_line_holds() -> Bool {
 
 test fn other_files_projected_cause_names_that_file_and_line_holds() -> Bool {
   cpo_is_other_file_line(at: cpo_locate(node: cpo_projected(scope: cpo_scope_b(), cause: 12), path: ^cpo_a_cu, positions: cpo_positions()), file: ^cpo_b_cu, line: 3, column: 1)
+}
+
+test fn foreign_textual_extent_names_that_file_and_line_holds() -> Bool {
+  cpo_is_other_file_line(
+    at: cpo_locate_at(
+      at: v2.std.diagnostic.Textual { file: ^cpo_b_cu, extent: v2.std.diagnostic.ByteRange { start: 4, end: 6 } },
+      path: ^cpo_a_cu,
+      positions: cpo_positions()
+    ),
+    file: ^cpo_b_cu,
+    line: 2,
+    column: 1
+  )
+}
+
+test fn foreign_source_port_extent_names_that_file_and_line_holds() -> Bool {
+  cpo_is_other_file_line(
+    at: cpo_locate_at(
+      at: v2.std.diagnostic.SourcePortLocus {
+        anchor: v2.std.diagnostic.LocusAnchor { at: ^cpo_port_cu },
+        file: ^cpo_b_cu,
+        extent: v2.std.diagnostic.ByteRange { start: 8, end: 10 }
+      },
+      path: ^cpo_a_cu,
+      positions: cpo_positions()
+    ),
+    file: ^cpo_b_cu,
+    line: 3,
+    column: 1
+  )
+}
+
+test fn foreign_file_never_absorbed_names_the_file_holds() -> Bool {
+  cpo_is_file_not_absorbed(
+    at: cpo_locate_at(
+      at: v2.std.diagnostic.Textual { file: ^cpo_b_cu, extent: v2.std.diagnostic.ByteRange { start: 4, end: 6 } },
+      path: ^cpo_a_cu,
+      positions: cpo_positions_a_only()
+    ),
+    file: ^cpo_b_cu
+  )
+}
+
+test fn projected_claim_from_another_scope_names_it_unowned_holds() -> Bool {
+  cpo_is_unowned(at: cpo_locate(node: cpo_projected(scope: cpo_scope_a(), cause: 12), path: ^cpo_a_cu, positions: cpo_positions()), value: 12)
+}
+
+test fn projected_claim_crossing_scopes_names_it_unowned_holds() -> Bool {
+  cpo_is_unowned(at: cpo_locate(node: cpo_projected(scope: cpo_scope_b(), cause: 4), path: ^cpo_a_cu, positions: cpo_positions()), value: 4)
 }

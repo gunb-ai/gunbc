@@ -77,3 +77,21 @@ test fn pending_occurrence_reports_its_causes_line_holds() -> Bool {
 test fn own_file_place_still_answers_a_line_holds() -> Bool {
   cpc_is_line(at: cpc_locate(node: cpc_minted(value: 2)), line: 2, column: 1)
 }
+
+test fn pending_node_gives_no_span_to_a_provenance_reader_holds() -> Bool {
+  match v2.std.provenance.node_authored_span_optional(node: cpc_pending(caused_by: 6), index: cpc_index_a()) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn minted_node_gives_its_span_to_a_provenance_reader_holds() -> Bool {
+  match v2.std.provenance.node_authored_span_optional(node: cpc_minted(value: 6), index: cpc_index_a()) {
+    std.optional.Absent => false
+    std.optional.Present { value: locus } =>
+      match locus {
+        v2.std.diagnostic.Textual { file: f, extent: _ } => f == ^cpo_a_cu
+        _ => false
+      }
+  }
+}

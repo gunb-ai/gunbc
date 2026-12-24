@@ -1743,10 +1743,11 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         ),
         "FileRefusalAtFileNotAbsorbed" => format!("<file-not-absorbed {}>", field("file")?),
         "FileRefusalAtSpanNotRecorded" => format!(
-            "<span-not-recorded {}>",
+            "<span-not-recorded {} in {}>",
             field("occurrence")?
                 .get("value")
-                .ok_or_else(|| format!("FileRefusalAtSpanNotRecorded occurrence carries no value: {at}"))?
+                .ok_or_else(|| format!("FileRefusalAtSpanNotRecorded occurrence carries no value: {at}"))?,
+            field("file")?
         ),
         other => return Err(format!("unknown file refusal locus variant {other}: {at}")),
     })
@@ -6068,19 +6069,27 @@ mod tests {
     }
 
     #[test]
-    fn file_refusal_at_text_renders_span_not_recorded_by_its_number() {
+    fn file_refusal_at_text_names_the_occurrence_and_the_file_whose_table_lacks_it() {
         let at = serde_json::json!({
             "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": { "value": 4 }
+            "occurrence": { "value": 4 },
+            "file": "b.dag"
         });
         assert_eq!(
-            file_refusal_at_text(&at).expect("names the unrecorded span's occurrence"),
-            "<span-not-recorded 4>"
+            file_refusal_at_text(&at).expect("names the unrecorded span's occurrence and its file"),
+            "<span-not-recorded 4 in \"b.dag\">"
         );
         let nameless = serde_json::json!({ "_variant": "FileRefusalAtSpanNotRecorded" });
         assert!(file_refusal_at_text(&nameless)
             .unwrap_err()
             .contains("carries no occurrence"));
+        let fileless = serde_json::json!({
+            "_variant": "FileRefusalAtSpanNotRecorded",
+            "occurrence": { "value": 4 }
+        });
+        assert!(file_refusal_at_text(&fileless)
+            .unwrap_err()
+            .contains("carries no file"));
     }
 
     /// ACCEPTED FILES' ADVISORIES ARE DECODED BY IDENTITY AND COUNTED. Two accepted files, one
