@@ -1923,48 +1923,6 @@ fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
     )
 }
 
-/// THE SHARED HERMETIC RESULT GATE for the two arms that read a hermetic compile's RESULT -- the
-/// emitted text (`run_readout_hermetic_check`) and the resolved-registry projection
-/// (`run_projection_check`). A census that could not be taken is the runner's typed `CensusNotRunnable`;
-/// a manifest operand with no emission is `PositiveControlNotHermetic`; and a REFUSED compile (the host
-/// fold reported `CompileRefused`, so it emitted and projected nothing) is the typed `CompileRefused`
-/// carrying the compiler's own blocking diagnostics -- NOT the arm's own "read path not emitted" /
-/// "declaration absent" harness error, which would blame the author's read path or declaration name for
-/// a compile that refused. On a completed compile it hands back the emission facts. The blocking
-/// projection is the SAME one the census arm uses (filter blocking, map `(class, subject, count)`), so
-/// the refusal names the compiler's judgment, never a second diagnostic vocabulary.
-fn hermetic_facts_or_refusal(observed: &Observation) -> Result<&EmissionFacts, CheckVerdict> {
-    let rows = match &observed.census {
-        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
-        super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return Err(CheckVerdict::Refused(
-                FixtureCheckRefusal::CensusNotRunnable {
-                    cause: cause.clone(),
-                },
-            ));
-        }
-    };
-    let Some(facts) = &observed.emission else {
-        return Err(CheckVerdict::Refused(
-            FixtureCheckRefusal::PositiveControlNotHermetic,
-        ));
-    };
-    if !facts.completed {
-        let blocking: Vec<(String, String, i64)> = rows
-            .iter()
-            .filter(|r| r.blocking)
-            .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
-            .collect();
-        return Err(CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
-            cause: format!(
-                "the fixture compile was refused and emitted nothing, so this check cannot read \
-                 its result; its blocking diagnostics: {blocking:?}"
-            ),
-        }));
-    }
-    Ok(facts)
-}
-
 /// THE HERMETIC TEXT ARM: the emitted `(path, content)` read from the SAME hermetic host outcome the
 /// census and positive control read (the fold rendered every module), compared with the row's
 /// `includes`/`excludes` exactly as the single-source `Text` arm does — the SAME comparison, different
@@ -1978,9 +1936,16 @@ fn run_readout_hermetic_check(
     excludes: &[String],
     observed: &Observation,
 ) -> CheckVerdict {
-    let facts = match hermetic_facts_or_refusal(observed) {
-        Ok(facts) => facts,
-        Err(verdict) => return verdict,
+    match &observed.census {
+        super::CompileDiagnosticCensus::Observed(_) => {}
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
+        }
+    }
+    let Some(facts) = &observed.emission else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
     };
     check_emitted_text(
         "hermetic_text",
@@ -2042,9 +2007,16 @@ fn run_projection_check(
     compare: &ProjectionCompare,
     observed: &Observation,
 ) -> CheckVerdict {
-    let facts = match hermetic_facts_or_refusal(observed) {
-        Ok(facts) => facts,
-        Err(verdict) => return verdict,
+    match &observed.census {
+        super::CompileDiagnosticCensus::Observed(_) => {}
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
+        }
+    }
+    let Some(facts) = &observed.emission else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
     };
     let Some(sig) = facts
         .resolved_rust_functions
@@ -4063,12 +4035,6 @@ mod tests {
         }
     }
 
-    /// A REFUSED hermetic compile is reported as the typed `CompileRefused` carrying the compiler's own
-    /// blocking diagnostics, on BOTH result-reading arms (emitted text and projection) -- not as the arm's
-    /// own "read path not emitted" / "declaration absent" harness error that blames the author's read path
-    /// or declaration name for a compile that refused. The refusal names each blocking row's class, subject
-    /// and count, omits the non-blocking row, and never says "clean". This is the check that is RED on the
-    /// unfixed route, where both arms read the refused compile's empty result as the author's misspelling.
     #[test]
     fn a_refused_hermetic_compile_reports_compile_refused_with_the_blocking_diagnostics() {
         let refused_obs = || Observation {
@@ -4100,10 +4066,8 @@ mod tests {
             CheckVerdict::Refused(refusal @ FixtureCheckRefusal::CompileRefused { .. }) => {
                 let text = refusal.to_string();
                 assert!(
-                    text.contains("SomeBlockingClass")
-                        && text.contains("some/blocking_subject")
-                        && text.contains("2"),
-                    "the refusal must name the blocking class, subject and count: {text}"
+                    text.contains("(\"SomeBlockingClass\", \"some/blocking_subject\", 2)"),
+                    "the refusal must name the blocking row with its class, subject and count: {text}"
                 );
                 assert!(
                     !text.contains("LoudNonBlocking") && !text.contains("non/blocking_subject"),
@@ -4125,8 +4089,12 @@ mod tests {
             CheckVerdict::Refused(refusal @ FixtureCheckRefusal::CompileRefused { .. }) => {
                 let text = refusal.to_string();
                 assert!(
-                    text.contains("SomeBlockingClass") && text.contains("some/blocking_subject"),
-                    "the projection arm must report the refusal with its blocking diagnostics: {text}"
+                    text.contains("(\"SomeBlockingClass\", \"some/blocking_subject\", 2)"),
+                    "the projection arm must name the blocking row with its class, subject and count: {text}"
+                );
+                assert!(
+                    !text.contains("LoudNonBlocking") && !text.contains("non/blocking_subject"),
+                    "the projection arm must omit the non-blocking row: {text}"
                 );
                 assert!(
                     !text.contains("clean"),
@@ -4139,9 +4107,6 @@ mod tests {
         }
     }
 
-    /// A COMPLETED hermetic compile still reports each arm's OWN harness error for the author's misspelling:
-    /// the refusal guard fires only on a refused compile, never on a clean one. An unemitted read path stays
-    /// `ReadPathNotEmitted`; an absent declaration stays `ProjectionDeclarationAbsent`.
     #[test]
     fn a_completed_hermetic_compile_still_reports_its_own_harness_error() {
         let completed_obs = Observation {
