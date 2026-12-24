@@ -20030,7 +20030,7 @@ pub fn resolve_coproduct_wire_policy(
         let policy = emit::resolve_local_coproduct_wire_policy(
             coproduct_name.to_owned(),
             item.children.iter().all(|arm| arm.children.is_empty()),
-            wire.typed_rows.clone(),
+            wire,
             si.clone(),
         )
         .unwrap_or_else(emit::rust_tagged_object_policy);

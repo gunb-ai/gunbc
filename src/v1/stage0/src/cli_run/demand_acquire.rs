@@ -489,7 +489,7 @@ type LayoutRead<'a> =
 /// The parsed imports of the source snapshots that supplied this index.
 struct AcquiredLayoutClosure {
     service_coverage: ServiceCoverageByFile,
-    interpreter_edges: BTreeSet<(String, String)>,
+    implicit_edges: BTreeSet<(String, String)>,
     syntax: ParsedSources,
     sources: ModuleSourceIndex,
     imports: Vec<(String, String)>,
@@ -621,6 +621,7 @@ type DeclarationRoots = std::collections::BTreeMap<String, BTreeSet<String>>;
 fn close_over_layout(
     seeds: Vec<(String, Rc<SourceFile>)>,
     read: LayoutRead,
+    custom_owners: &std::collections::HashMap<String, String>,
     frontend: &mut BatchFrontend,
     requested: Option<&DeclarationRoots>,
 ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
@@ -638,7 +639,7 @@ fn close_over_layout(
     let mut syntax = ParsedSources::new();
     let mut imports = Vec::new();
     let mut reference_demands = Vec::new();
-    let mut interpreter_edges = BTreeSet::new();
+    let mut implicit_edges = BTreeSet::new();
     let mut seen_edges = HashSet::new();
     let mut admitted = Vec::new();
     let mut known = queued.clone();
@@ -672,8 +673,8 @@ fn close_over_layout(
                 Some(seed) => Ok(Some(seed.clone())),
                 None => read(name),
             },
-            selection.whole,
-            &selection.declared,
+            custom_owners,
+            selection,
         )?;
         if first {
             syntax.insert(source.path.clone(), parsed);
@@ -698,8 +699,8 @@ fn close_over_layout(
                 known.insert(name.clone());
                 index.insert(name.clone(), acquired);
             }
-            if targets.interpreter && name != module {
-                interpreter_edges.insert((
+            if targets.implicit && name != module {
+                implicit_edges.insert((
                     workspace_relative_repo_path(&source.path),
                     workspace_relative_repo_path(&index[&name].path),
                 ));
@@ -770,7 +771,7 @@ fn close_over_layout(
     }
     Ok(AcquiredLayoutClosure {
         service_coverage,
-        interpreter_edges,
+        implicit_edges,
         syntax,
         sources: index,
         imports,
@@ -785,6 +786,7 @@ pub(crate) struct DemandAcquisition {
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
     custom: std::collections::HashMap<String, Rc<SourceFile>>,
+    custom_owners: std::collections::HashMap<String, String>,
     census_facts: ReadFacts,
     reads: RefCell<std::collections::HashMap<String, (LayoutReadAnswer, ReadFacts)>>,
     frontend: RefCell<BatchFrontend>,
@@ -815,11 +817,17 @@ impl DemandAcquisition {
     ) -> Result<Self, String> {
         let (custom, census_facts) =
             with_read_facts(|| custom_root_census_walk(source_roots, duplicates, population));
+        let custom = custom?;
+        let custom_owners = custom
+            .iter()
+            .map(|(owner, source)| (source.path.clone(), owner.clone()))
+            .collect();
         Ok(Self {
             source_roots: source_roots.to_vec(),
             duplicates,
             population,
-            custom: custom?,
+            custom,
+            custom_owners,
             census_facts,
             reads: RefCell::default(),
             frontend: RefCell::default(),
@@ -931,7 +939,15 @@ impl DemandAcquisition {
         let closure = super::pre_entry_phase::timed(
             "demand_layout_acquire",
             super::pre_entry_phase::PhaseScale::Closure,
-            || close_over_layout(seeds, read, &mut self.frontend.borrow_mut(), requested),
+            || {
+                close_over_layout(
+                    seeds,
+                    read,
+                    &self.custom_owners,
+                    &mut self.frontend.borrow_mut(),
+                    requested,
+                )
+            },
         )?;
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
         *self.service_coverage.borrow_mut() = closure.service_coverage;
@@ -948,7 +964,7 @@ impl DemandAcquisition {
             .collect();
         let mut facts =
             module_graph_facts_from_acquired(&closure.sources, closure.imports, &self.source_roots);
-        for (from, to) in closure.interpreter_edges {
+        for (from, to) in closure.implicit_edges {
             let edges = facts.adjacency.entry(from).or_default();
             if !edges.contains(&to) {
                 edges.push(to);
@@ -1477,7 +1493,7 @@ pub(crate) fn admission_on_walker_failure(
 
 #[derive(Default)]
 struct ModuleRequest {
-    interpreter: bool,
+    implicit: bool,
     whole: bool,
     service_catalog: bool,
     queried_services: BTreeSet<String>,
@@ -1492,9 +1508,10 @@ fn demanded_module_names(
     self_module: &str,
     known: &HashSet<String>,
     read: LayoutRead,
-    whole: bool,
-    declared: &BTreeSet<String>,
+    custom_owners: &std::collections::HashMap<String, String>,
+    selection: &DeclarationSelection,
 ) -> Result<(ModuleRequests, Vec<String>), ResolveFailure> {
+    let whole = selection.whole;
     let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
     let mut names = ModuleRequests::new();
     let ancestors: Vec<_> = self_module
@@ -1527,14 +1544,14 @@ fn demanded_module_names(
         match read.as_ref() {
             ReadInterpreterService { owner, service } => {
                 let target = names.entry(owner.clone()).or_default();
-                target.interpreter = true;
+                target.implicit = true;
                 target.whole = whole;
                 target.members.insert(service.clone());
             }
             ReadContractModule { home } => {
                 if holds(home) {
                     let target = names.entry(home.clone()).or_default();
-                    target.interpreter = true;
+                    target.implicit = true;
                     target.whole = whole;
                 }
             }
@@ -1580,7 +1597,13 @@ fn demanded_module_names(
     let free_positions: Rc<im::Vector<i64>> =
         Rc::new(refs.positions.free_variables.iter().copied().collect());
     let service_owner = |file: &str, position: i64| {
-        super::source_layout_lookup::module_at_path(file).ok_or_else(|| {
+        let owner = match custom_owners.get(file) {
+            Some(name) => read(name)?
+                .filter(|source| source.path == file)
+                .map(|_| name.clone()),
+            None => super::source_layout_lookup::module_at_path(file),
+        };
+        owner.ok_or_else(|| {
             let location = crate::v1_std_core::byte_to_line_col(parsed.lines.clone(), position);
             ResolveFailure::Diagnostics(format!(
                 "{}:{}:{}: error: operation reference path '{file}' is outside the source layout",
@@ -1647,7 +1670,7 @@ fn demanded_module_names(
             continue;
         }
         let root = spelling.split('.').next().unwrap();
-        let local = declared.contains(root);
+        let local = selection.declared.contains(root);
         let request = |target: &mut ModuleRequest, tail: &str| {
             target.members.insert(tail.to_owned());
             target.members.extend(
@@ -3532,6 +3555,90 @@ fn moved() -> Bool { test.fixture.demanded_scope.frame_operation_reference.a_lit
     }
 
     #[test]
+    fn an_operation_path_selects_its_admitted_custom_root_owner() {
+        use crate::cli_run::{enter_loaded_program, load_program, EntrySession, ProgramEntry};
+        use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpError, Value};
+        let dir = fixture_dir();
+        let root = dir.join("local");
+        fs::create_dir(&root).unwrap();
+        let service = root.join("ops.dag");
+        fs::write(
+            &service,
+            r#"module qp.other_home
+service LocalReader {
+  operation Read {
+    input {}
+    output { text: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit { 0 => Unit
+      nonzero => String "failed" }
+    mock_response { 0 => { text: "local" } "local read" }
+  }
+}
+fn available() -> Bool { true }
+"#,
+        )
+        .unwrap();
+        let file = crate::cli_run::module_index_path_key(&service);
+        let entry = root.join("entry.dag");
+        let mut roots = governed_roots();
+        roots.push(root.to_string_lossy().into_owned());
+        let missing = crate::cli_run::module_index_path_key(&root.join("missing.dag"));
+        for path in [&missing, &file] {
+            fs::write(
+                &entry,
+                format!(
+                    r#"module qp.consumer
+fn main() -> Bool {{
+  test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [
+    std.operation_argv.OperationRef {{ path: "{path}", service: "LocalReader", operation: "Read" }}
+  ])
+}}
+fn other() -> Bool {{ qp.other_home.available() }}
+"#
+                ),
+            )
+            .unwrap();
+            let session = EntrySession::per_entry(&roots);
+            for functions in [vec![], vec!["main".to_owned()]] {
+                let result = load_program(
+                    &session,
+                    ProgramEntry::Path(entry.to_str().unwrap()),
+                    &functions,
+                    None,
+                    &super::workspace_root(),
+                );
+                if path == &missing && !functions.is_empty() {
+                    let e = result.err().expect("unadmitted path").to_string();
+                    assert!(
+                        e.contains(&missing)
+                            && e.contains("entry.dag:4:")
+                            && e.contains("outside the source layout"),
+                        "{e}"
+                    );
+                    continue;
+                }
+                let (_, ctx) =
+                    enter_loaded_program(result.unwrap(), &roots, ExecutionMode::Hermetic, None);
+                let answer = evaluate_entry(&ctx, "qp.consumer.main", &[]);
+                if path == &missing {
+                    assert!(
+                        matches!(&answer, Err(InterpError::NoSuchFunction { name }) if name.contains(&missing)),
+                        "{functions:?} {answer:?}"
+                    );
+                } else {
+                    assert!(
+                        matches!(answer, Ok(Value::Bool(true))),
+                        "{functions:?} {answer:?}"
+                    );
+                }
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn foreign_and_ancestor_operation_records_are_ordinary_data() {
         let mut failures = vec![];
         for (provider, import) in [("qp.foreign", "import qp.foreign"), ("qp", "")] {
@@ -3841,6 +3948,7 @@ fn main() -> Bool {{
                 "v2.test.claim.effect_plan_bash_materialize.operation_ref",
             ]
         );
+        assert_eq!((constants, paths.len()), (62, 30));
         assert!(paths.contains("dag/extdeps/cloud/gcp/secret_manager.dag"));
     }
 
@@ -3894,25 +4002,32 @@ fn main() -> Bool {{
             ),
             ),
             ("conflict", "fn other() -> qp.z.Event { qp.z.Left }"),
+            ("foreign", "fn other() -> Bool { true }"),
+            ("foreign_present", "fn other() -> qp.z.Event { qp.z.Left }"),
         ] {
             let (dir, root, entry) = qualified_fixture(
             "a",
             &format!("type Event = Arrived {{ count: Int }} | Gone\nfn main() -> Event {{ Arrived {{ count: 1 }} }}\n{extra}\n"),
         );
-            if case == "conflict" {
+            if matches!(case, "conflict" | "foreign_present") {
                 fs::write(
                     dir.join("qp/z.dag"),
                     "module qp.z\ntype Event = Sent { count: Int } | Left\n",
                 )
                 .unwrap();
             }
-            fs::write(dir.join("qp/a_contracts.dag"),r#"module qp.a_contracts
-import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming }
-data event_wire: CoproductWireContract = {
-  coproduct: std.decl_ref.DeclarationRef { module_path: "qp.a", decl_name: "Event", field: std.decl_ref.WholeDeclaration }
-  encoding: InternallyTaggedObject { tag_field: "event", naming: SnakeCase }
-}
-"#).unwrap();
+            let foreign = matches!(case, "foreign" | "foreign_present");
+            let target = if foreign { "qp.z" } else { "qp.a" };
+            let sidecar = format!(
+                r#"module qp.a_contracts
+import std.serialization {{ CoproductWireContract, VariantEncoding, VariantNaming }}
+data event_wire: CoproductWireContract = {{
+  coproduct: std.decl_ref.DeclarationRef {{ module_path: "{target}", decl_name: "Event", field: std.decl_ref.WholeDeclaration }}
+  encoding: InternallyTaggedObject {{ tag_field: "event", naming: SnakeCase }}
+}}
+"#
+            );
+            fs::write(dir.join("qp/a_contracts.dag"), sidecar).unwrap();
             let mut roots = governed_roots();
             roots.push(root);
             let acquisition =
@@ -3945,6 +4060,8 @@ data event_wire: CoproductWireContract = {
                     let matches = if case == "conflict" && names.len() != 1 {
                         wire.as_ref()
                             .is_err_and(|error| error.contains("a.dag") && error.contains("z.dag"))
+                    } else if foreign {
+                        wire.as_ref() == Ok(&serde_json::json!({"_variant":"Arrived","count":1}))
                     } else {
                         wire.as_ref() == Ok(&serde_json::json!({"event":"arrived","count":1}))
                     };

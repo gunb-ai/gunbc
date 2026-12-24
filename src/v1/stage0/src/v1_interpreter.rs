@@ -24860,14 +24860,9 @@ fn resolve_module_encoding(
 pub(crate) fn build_coproduct_wire_contract_index(
     ctx: &InterpContext,
 ) -> CoproductWireContractIndex {
-    // Row admission and target reading are the emitter's predicates, not a second copy:
-    // `is_coproduct_wire_contract_row` (typed CoproductWireContract imported from
-    // std.serialization, not a local homonym, both fields present) and
-    // `coproduct_decl_ref_decl_name`. The DeclarationRef's module_path is the one field the
-    // emitter has no reader for, because it only ever matches rows in the declaring module.
     use crate::v1_compiler_emit_rust::{
-        coproduct_decl_ref_decl_name, coproduct_wire_contract_encoding, field_value_by_name,
-        is_coproduct_wire_contract_row, record_string_field,
+        coproduct_decl_ref_decl_name, coproduct_decl_ref_module_path,
+        coproduct_wire_contract_encoding, is_coproduct_wire_contract_row,
     };
     let si = ctx.si();
     let mut encodings: std::collections::HashMap<(String, String), Vec<Rc<Node>>> =
@@ -24889,9 +24884,7 @@ pub(crate) fn build_coproduct_wire_contract_index(
             let Some(decl_name) = coproduct_decl_ref_decl_name(body.clone(), si.clone()) else {
                 continue;
             };
-            let Some(module_path) = field_value_by_name(body, "coproduct".to_string(), si.clone())
-                .and_then(|r| record_string_field(r, "module_path".to_string(), si.clone()))
-            else {
+            let Some(module_path) = coproduct_decl_ref_module_path(body, si.clone()) else {
                 continue;
             };
             let Some(encoding) = coproduct_wire_contract_encoding(Rc::clone(item), si.clone())

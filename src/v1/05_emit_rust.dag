@@ -1738,6 +1738,13 @@ fn coproduct_decl_ref_decl_name(body: v1.std.core.Node, source_indices: Map<Stri
   }
 }
 
+fn coproduct_decl_ref_module_path(body: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  match field_value_by_name(record: body, field_name: "coproduct", source_indices: source_indices) {
+    Present { value: decl_ref_node } => record_string_field(record: decl_ref_node, field_name: "module_path", source_indices: source_indices)
+    Absent => none
+  }
+}
+
 fn optional_string_record_field(record: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
   match field_value_by_name(record: record, field_name: field_name, source_indices: source_indices) {
     Present { value: n } => literal_string_value(n: n)
@@ -2018,13 +2025,11 @@ fn variant_encoding_is_string_variant(encoding: v1.std.core.Node, source_indices
   v1.std.core.authored_name_at(source_indices: source_indices, node: encoding) == "StringVariant"
 }
 
-fn coproduct_wire_contract_targets(contract_item: v1.std.core.Node, coproduct_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn coproduct_wire_contract_targets(contract_item: v1.std.core.Node, declaring_module: String, coproduct_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match contract_item.body {
     Present { value: body } =>
-      match coproduct_decl_ref_decl_name(body: body, source_indices: source_indices) {
-        Present { value: target_name } => target_name == coproduct_name
-        Absent => false
-      }
+      coproduct_decl_ref_decl_name(body: body, source_indices: source_indices) == Present { value: coproduct_name } &&
+      coproduct_decl_ref_module_path(body: body, source_indices: source_indices) == Present { value: declaring_module }
     Absent => false
   }
 }
@@ -2082,12 +2087,12 @@ fn is_coproduct_wire_contract_row(item: v1.std.core.Node, module_items: List<v1.
   }
 }
 
-fn emit_coproduct_wire_contract_target_validation(contract_item: v1.std.core.Node, local_coproduct_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+fn emit_coproduct_wire_contract_target_validation(contract_item: v1.std.core.Node, declaring_module: String, local_coproduct_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   match contract_item.body {
     Present { value: body } =>
       match coproduct_decl_ref_decl_name(body: body, source_indices: source_indices) {
         Present { value: target_name } =>
-          if any(local_coproduct_names, predicate: name => name == target_name) {
+          if any(local_coproduct_names, predicate: name => name == target_name) && coproduct_decl_ref_module_path(body: body, source_indices: source_indices) == Present { value: declaring_module } {
             ""
           } else {
             emit_rust_compile_error_item(message: concat("CoproductWireContract target does not name a local coproduct: ", target_name))
@@ -2104,20 +2109,20 @@ fn typed_coproduct_wire_rows(items: List<v1.std.core.Node>, imports: List<v1.std
   items |> filter(item => is_coproduct_wire_contract_row(item: item, module_items: items, imports: imports, source_indices: source_indices))
 }
 
-fn emit_coproduct_wire_contract_validations(typed_rows: List<v1.std.core.Node>, local_coproduct_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+fn emit_coproduct_wire_contract_validations(wire: CoproductWireContext, local_coproduct_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   if local_coproduct_names |> count == 0 {
     ""
   } else {
-    typed_rows
-      |> map(item => emit_coproduct_wire_contract_target_validation(contract_item: item, local_coproduct_names: local_coproduct_names, source_indices: source_indices))
+    wire.typed_rows
+      |> map(item => emit_coproduct_wire_contract_target_validation(contract_item: item, declaring_module: wire.declaring_module, local_coproduct_names: local_coproduct_names, source_indices: source_indices))
       |> filter(text => text != "")
       |> join(separator: "\n")
   }
 }
 
-fn resolve_local_coproduct_wire_policy(coproduct_name: String, all_unit_variants: Bool, typed_rows: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
-  let contracts = typed_rows
-    |> filter(item => coproduct_wire_contract_targets(contract_item: item, coproduct_name: coproduct_name, source_indices: source_indices))
+fn resolve_local_coproduct_wire_policy(coproduct_name: String, all_unit_variants: Bool, wire: CoproductWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde? {
+  let contracts = wire.typed_rows
+    |> filter(item => coproduct_wire_contract_targets(contract_item: item, declaring_module: wire.declaring_module, coproduct_name: coproduct_name, source_indices: source_indices))
   if contracts |> count == 0 {
     none
   } else if contracts |> count == 1 {
@@ -2142,14 +2147,14 @@ fn resolve_local_coproduct_wire_policy(coproduct_name: String, all_unit_variants
   }
 }
 
-fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, typed_rows: List<v1.std.core.Node>, wire_contract_item: v1.std.core.Node?, scoped_data_items: Map<String, List<v1.std.core.Node>>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
+fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, wire: CoproductWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
   let all_unit_variants = item.children |> all(child => child.children |> count == 0)
-  match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, all_unit_variants: all_unit_variants, typed_rows: typed_rows, source_indices: source_indices) {
+  match resolve_local_coproduct_wire_policy(coproduct_name: coproduct_name, all_unit_variants: all_unit_variants, wire: wire, source_indices: source_indices) {
     Present { value: local_policy } => local_policy
     Absent =>
       if all_unit_variants {
-        match wire_contract_item {
-          Present { value: _ } => resolve_wire_serde_policy_for_coproduct(wire_contract_item: wire_contract_item, source_indices: source_indices, data_items: scoped_data_items)
+        match wire.contract {
+          Present { value: _ } => resolve_wire_serde_policy_for_coproduct(wire_contract_item: wire.contract, source_indices: source_indices, data_items: wire.scoped_data)
           Absent => rust_tagged_object_policy()
         }
       } else {
@@ -2237,6 +2242,7 @@ fn insert_data_variant_spelling(index: Map<String, v1.compiler.infer_emit_info.D
 }
 
 type CoproductWireContext {
+  declaring_module: String
   items: List<v1.std.core.Node>
   typed_rows: List<v1.std.core.Node>
   imports: List<v1.std.core.Node>
@@ -2263,7 +2269,7 @@ fn coproduct_wire_context(tm: v1.compiler.infer_items.TypedModule, modules: List
   let wire_contract_item = wire_items
     |> filter(i => i.module_item_kind == v1.std.core.ModuleItemDataValue && v1.std.core.authored_name_at(source_indices: si, node: i) == "wire_contract")
     |> first
-  CoproductWireContext { items: wire_items, typed_rows: typed_rows, imports: concat(local_imports, contracts_imports), contract: wire_contract_item, scoped_data: scoped_data }
+  CoproductWireContext { declaring_module: module_name, items: wire_items, typed_rows: typed_rows, imports: concat(local_imports, contracts_imports), contract: wire_contract_item, scoped_data: scoped_data }
 }
 
 fn build_data_variant_wire_spellings(modules: List<v1.compiler.infer_items.TypedModule>, data_items: Map<String, v1.std.core.Node>, module_index: ModuleIndex) -> Map<String, v1.compiler.infer_emit_info.DataVariantWireSpelling> {
@@ -2277,9 +2283,7 @@ fn build_data_variant_wire_spellings(modules: List<v1.compiler.infer_items.Typed
         let policy = resolve_emission_coproduct_wire_policy(
           coproduct_name: coproduct_name,
           item: item,
-          typed_rows: wire.typed_rows,
-          wire_contract_item: wire.contract,
-          scoped_data_items: wire.scoped_data,
+          wire: wire,
           source_indices: si
         )
         item.children |> fold(init: item_acc, f: (variant_acc, variant) =>
@@ -4670,7 +4674,7 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, registry:
   let local_coproduct_names = typed_module.items
     |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
     |> map(item => v1.compiler.infer_env.authored_name(env: scope.type_env, node: item))
-  let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(typed_rows: wire.typed_rows, local_coproduct_names: local_coproduct_names, source_indices: scope.type_env.source_indices)
+  let coproduct_wire_contract_validations = emit_coproduct_wire_contract_validations(wire: wire, local_coproduct_names: local_coproduct_names, source_indices: scope.type_env.source_indices)
   let coproduct_wire_contract_validation_section = if coproduct_wire_contract_validations == "" { "" } else { concat(coproduct_wire_contract_validations, "\n\n") }
   let local_uses_str = if local_enum_uses |> count == 0 { "" }
     else { concat("\n", local_enum_uses |> join(separator: "\n")) }
@@ -6382,7 +6386,7 @@ fn emit_typed_item(item: v1.std.core.Node, module_name: String, registry: Map<St
         match rust_kernel_grounded_type_decl(module_name: module_name, item_text: item_text) {
           Present { value: grounded_decl } => grounded_decl
           Absent =>
-            emit_type_def_from_connective(item: item, recursive_types: emit_info.recursive_type_set, shared_types: shared_types, env: env, emit_info: emit_info, wire_contract_item: wire.contract, data_items: wire.scoped_data, typed_rows: wire.typed_rows)
+            emit_type_def_from_connective(item: item, recursive_types: emit_info.recursive_type_set, shared_types: shared_types, env: env, emit_info: emit_info, wire: wire)
         }
       } else if v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: env.source_indices) {
 
@@ -6730,7 +6734,7 @@ fn emit_item_clone_bound_refusal(item: v1.std.core.Node, item_name: String, emit
   }
 }
 
-fn emit_type_def_from_connective(item: v1.std.core.Node, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: v1.compiler.infer_env.TypeEnv, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, wire_contract_item: v1.std.core.Node?, data_items: Map<String, List<v1.std.core.Node>>, typed_rows: List<v1.std.core.Node>) -> String {
+fn emit_type_def_from_connective(item: v1.std.core.Node, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: v1.compiler.infer_env.TypeEnv, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, wire: CoproductWireContext) -> String {
   let item_text = v1.compiler.infer_env.authored_name(env: env, node: item)
   let is_product = v1.compiler.infer_types.is_product_type(n: item)
   if is_product {
@@ -6771,7 +6775,7 @@ fn emit_type_def_from_connective(item: v1.std.core.Node, recursive_types: Set<St
     let type_params = emit_type_params(params: item.params, source_indices: env.source_indices)
     concat(rust_visibility_prefix(), "type ", item_text, type_params, " = ", render_rust_diagnostics_carrier_applied(shared_types: shared_types), ";")
   } else {
-    let serde_policy = resolve_emission_coproduct_wire_policy(coproduct_name: item_text, item: item, typed_rows: typed_rows, wire_contract_item: wire_contract_item, scoped_data_items: data_items, source_indices: env.source_indices)
+    let serde_policy = resolve_emission_coproduct_wire_policy(coproduct_name: item_text, item: item, wire: wire, source_indices: env.source_indices)
     let rename_validations = variant_rename_validations_for_policy(children: item.children, env: env, serde_policy: serde_policy)
     let policy_validation = match serde_policy.error_message {
       Present { value: message } => emit_rust_compile_error_item(message: message)
