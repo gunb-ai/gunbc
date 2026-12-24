@@ -1917,8 +1917,6 @@ type SettleHeadArgumentPair { left: v1.std.core.Node, right: v1.std.core.Node }
 
 type SettleHeadVerdict = SettleHeadsSame { argument_pairs: List<SettleHeadArgumentPair> } | SettleHeadsDifferent {} | SettleHeadsUndecided {}
 
-type SettleArgumentFold { verdict: SettleHeadVerdict, fuel: Int }
-
 fn settled_head_kernel_name_of_declaration(d: std.decl_ref.DeclarationRef) -> String? {
   match std.kernel_spelling.kernel_spelling_rows |> filter(row =>
     row.declarations |> filter(home =>
@@ -2435,16 +2433,13 @@ fn settled_head_verdict_is_undecided(verdict: SettleHeadVerdict) -> Bool {
   }
 }
 
-fn settled_head_fold_combine(step: SettleArgumentFold, next: SettleHeadVerdict) -> SettleArgumentFold {
-  if settled_head_verdict_is_different(next) {
-    SettleArgumentFold { verdict: SettleHeadsDifferent {}, fuel: step.fuel - 1 }
-  } else if settled_head_verdict_is_undecided(next) {
-    match step.verdict {
-      SettleHeadsSame { argument_pairs: _ } => SettleArgumentFold { verdict: SettleHeadsUndecided {}, fuel: step.fuel - 1 }
-      _ => SettleArgumentFold { verdict: step.verdict, fuel: step.fuel - 1 }
-    }
+fn settled_head_verdict_combine(step: SettleHeadVerdict, next: SettleHeadVerdict) -> SettleHeadVerdict {
+  if settled_head_verdict_is_different(step) || settled_head_verdict_is_different(next) {
+    SettleHeadsDifferent {}
+  } else if settled_head_verdict_is_undecided(step) || settled_head_verdict_is_undecided(next) {
+    SettleHeadsUndecided {}
   } else {
-    SettleArgumentFold { verdict: step.verdict, fuel: step.fuel - 1 }
+    step
   }
 }
 
@@ -2452,11 +2447,12 @@ fn settled_head_pair_verdict(left: v1.std.core.Node, right: v1.std.core.Node, so
   if fuel <= 0 {
     SettleHeadsUndecided {}
   } else {
-    settled_head_arguments_verdict(
+    settled_head_argument_verdict(
       verdict: compare_settled_heads(
         left: settled_head_of_use(n: left, source_indices: source_indices, env: env),
         right: settled_head_of_use(n: right, source_indices: source_indices, env: env)
       ),
+      agree: (a, b) => false,
       source_indices: source_indices,
       env: env,
       fuel: fuel - 1
@@ -2464,35 +2460,15 @@ fn settled_head_pair_verdict(left: v1.std.core.Node, right: v1.std.core.Node, so
   }
 }
 
-fn settled_head_arguments_verdict_step(step: SettleArgumentFold, pair: SettleHeadArgumentPair, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> SettleArgumentFold {
-  if settled_head_verdict_is_different(step.verdict) {
-    step
-  } else {
-    settled_head_fold_combine(
-      step: step,
-      next: settled_head_pair_verdict(left: pair.left, right: pair.right, source_indices: source_indices, env: env, fuel: step.fuel)
-    )
-  }
-}
-
-fn settled_head_arguments_verdict(verdict: SettleHeadVerdict, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv, fuel: Int) -> SettleHeadVerdict {
-  match verdict {
-    SettleHeadsSame { argument_pairs: pairs } =>
-      let folded = pairs |> fold(init: SettleArgumentFold { verdict: verdict, fuel: fuel }, f: (step, pair) => settled_head_arguments_verdict_step(step: step, pair: pair, source_indices: source_indices, env: env))
-      folded.verdict
-    _ => verdict
-  }
-}
-
-fn settled_head_agree_verdict_step(step: SettleArgumentFold, pair: SettleHeadArgumentPair, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> SettleArgumentFold {
-  if settled_head_verdict_is_different(step.verdict) {
+fn settled_head_agree_verdict_step(step: SettleHeadVerdict, pair: SettleHeadArgumentPair, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv, fuel: Int) -> SettleHeadVerdict {
+  if settled_head_verdict_is_different(step) {
     step
   } else if agree(pair.left, pair.right) {
-    SettleArgumentFold { verdict: step.verdict, fuel: step.fuel - 1 }
+    step
   } else {
-    settled_head_fold_combine(
+    settled_head_verdict_combine(
       step: step,
-      next: settled_head_pair_verdict(left: pair.left, right: pair.right, source_indices: source_indices, env: env, fuel: step.fuel)
+      next: settled_head_pair_verdict(left: pair.left, right: pair.right, source_indices: source_indices, env: env, fuel: fuel)
     )
   }
 }
@@ -2500,8 +2476,7 @@ fn settled_head_agree_verdict_step(step: SettleArgumentFold, pair: SettleHeadArg
 fn settled_head_argument_verdict(verdict: SettleHeadVerdict, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv, fuel: Int) -> SettleHeadVerdict {
   match verdict {
     SettleHeadsSame { argument_pairs: pairs } =>
-      let folded = pairs |> fold(init: SettleArgumentFold { verdict: verdict, fuel: fuel }, f: (step, pair) => settled_head_agree_verdict_step(step: step, pair: pair, agree: agree, source_indices: source_indices, env: env))
-      folded.verdict
+      pairs |> fold(init: verdict, f: (step, pair) => settled_head_agree_verdict_step(step: step, pair: pair, agree: agree, source_indices: source_indices, env: env, fuel: fuel))
     _ => verdict
   }
 }
