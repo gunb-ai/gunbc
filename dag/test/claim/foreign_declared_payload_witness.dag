@@ -1,0 +1,212 @@
+module test.claim.foreign_declared_payload_witness
+
+# Node node://served-roadmap-surfaces-say-what-they-read, leaf record-field-payload-refusal.
+# Piece: a-payload-of-another-declared-type-refuses.
+# Each red carries the refusal of a value whose settled declaration differs from the
+# declared position's settled declaration; each control keeps a program that must stay accepted.
+
+test fn foreign_product_at_own_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\ntype BoxB { b: std.integer.Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Holder { p: owner.one.BoxA }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.BoxB) -> owner.two.Holder { owner.two.Holder { p: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn own_product_at_own_field_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype BoxA { a: std.integer.Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Holder { p: owner.one.BoxA }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.BoxA) -> owner.two.Holder { owner.two.Holder { p: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn foreign_sum_at_declared_sum_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Col = Left(std.integer.Int) | Right(String)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Col = Up(std.integer.Int) | Down(String)\ntype Holder { c: owner.two.Col }\nfn make(x: std.integer.Int) -> owner.two.Col { Up(x) }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.Col) -> owner.two.Holder { owner.two.Holder { c: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn own_sum_value_at_own_sum_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Col = Up(std.integer.Int) | Down(String)\ntype Holder { c: owner.two.Col }\nfn make(x: std.integer.Int) -> owner.two.Col { Up(x) }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe() -> owner.two.Holder { owner.two.Holder { c: owner.two.make(x: 1) } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn product_at_declared_sum_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Prod { v: std.integer.Int }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/two.dag",
+          content: "module owner.two\ntype Sum = A(std.integer.Int) | B(String)\ntype Holder { s: owner.two.Sum }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.one.Prod) -> owner.two.Holder { owner.two.Holder { s: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn equality_between_foreign_product_and_sum_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Prod { v: std.integer.Int }\ntype Sum = A(std.integer.Int) | B(String)\nfn same(x: owner.one.Prod, y: owner.one.Sum) -> std.types.Bool { x == y }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(x: owner.one.Prod, y: owner.one.Sum) -> std.types.Bool { owner.one.same(x: x, y: y) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn equality_of_the_same_declaration_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/one.dag",
+          content: "module owner.one\ntype Prod { v: std.integer.Int }\nfn same(x: owner.one.Prod, y: owner.one.Prod) -> std.types.Bool { x == y }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(x: owner.one.Prod, y: owner.one.Prod) -> std.types.Bool { owner.one.same(x: x, y: y) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn excluded_leaf_outside_the_known_list_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/gw614_own.dag",
+          content: "module std.gw614_own\ntype Optional = A(std.integer.Int) | B(String)\nfn make_a(x: std.integer.Int) -> std.gw614_own.Optional { A(x) }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/g.dag",
+          content: "module owner.g\ntype Optional = C(std.integer.Int) | D(String)\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: owner.g.Optional) -> std.gw614_own.Optional { b }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
+
+test fn declared_sums_own_constructor_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/gw614_own.dag",
+          content: "module std.gw614_own\ntype Optional = A(std.integer.Int) | B(String)\nfn make_a(x: std.integer.Int) -> std.gw614_own.Optional { A(x) }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe() -> std.gw614_own.Optional { std.gw614_own.make_a(x: 3) }\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
+
+test fn opaque_carrier_refuses_the_underlying_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "owner/s.dag",
+          content: "module owner.s\ntype Wrap { w: std.types.Secret }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn probe(b: String) -> owner.s.Wrap { owner.s.Wrap { w: b } }\n"
+        )
+      ],
+      entry: "reader.dag"
+    ),
+    expected_class: "TypeMismatch" as std.types.NonEmptyStr
+  )
+}
