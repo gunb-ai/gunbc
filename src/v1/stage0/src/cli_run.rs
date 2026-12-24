@@ -12385,6 +12385,7 @@ pub fn load_entry_for_functions(
         .map(|function| function.as_ref().to_owned())
         .collect();
     let load_started = std::time::Instant::now();
+    let entry_path = workspace_relative_entry_path(entry.spelling());
     let loaded = match load_program(
         session,
         entry,
@@ -12400,7 +12401,24 @@ pub fn load_entry_for_functions(
         Err(refusal) => return Err(refusal),
     };
     let subject = loaded.subject.clone();
-    let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
+    let (graph, mut ctx) =
+        enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
+    if requested.iter().any(|name| !name.contains('.')) {
+        let owner = graph
+            .modules
+            .iter()
+            .find(|module| module.module.span.file.as_str() == entry_path)
+            .map(|module| &module.type_env.module_path)
+            .ok_or_else(|| {
+                LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
+                    message: format!("entry {entry_path} has no module in the resolved program"),
+                })
+            })?;
+        for name in requested.into_iter().filter(|name| !name.contains('.')) {
+            let qualified = demand_acquire::entry_function_identity(owner, &name);
+            ctx.entry_functions.insert(name, qualified);
+        }
+    }
     Ok((graph, ctx, subject))
 }
 

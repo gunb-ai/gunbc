@@ -7539,6 +7539,7 @@ impl PreparedScopeIndexes {
 }
 
 pub struct InterpContext {
+    pub(crate) entry_functions: HashMap<String, String>,
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
     /// below are cloned per frame because cloning a handle is free; these three are behind one
     /// handle because BUILDING them is not.
@@ -8065,6 +8066,7 @@ impl InterpContext {
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
     ) -> Self {
         InterpContext {
+            entry_functions: HashMap::new(),
             modules: indexes.modules.clone(),
             item_registry: indexes.item_registry.clone(),
             source_indices: indexes.source_indices.clone(),
@@ -8331,6 +8333,13 @@ impl InterpContext {
         self.si()
     }
 
+    fn entry_function<'a>(&'a self, name: &'a str) -> &'a str {
+        self.entry_functions
+            .get(name)
+            .map(String::as_str)
+            .unwrap_or(name)
+    }
+
     fn lookup_fn(&self, name: &str) -> Option<&Rc<Node>> {
         self.indexes.fn_nodes.get(name)
     }
@@ -8438,6 +8447,7 @@ pub fn evaluate_entry(
     entry_fn: &str,
     args: &[(Option<String>, Value)],
 ) -> InterpResult<Value> {
+    let entry_fn = ctx.entry_function(entry_fn);
     let _root = DemandShareRoot::enter(ctx, entry_fn);
     run_in_context_with_args(ctx, entry_fn, args)
 }
@@ -8463,7 +8473,7 @@ fn run_in_context_with_args(
 /// closure holds no such function. A host seam that calls one entry reads this to supply
 /// arguments from the entry's declaration rather than from a host-side list of names.
 pub fn declared_parameter_names(ctx: &InterpContext, entry_fn: &str) -> Option<Vec<String>> {
-    let fn_node = ctx.lookup_fn(entry_fn)?;
+    let fn_node = ctx.lookup_fn(ctx.entry_function(entry_fn))?;
     Some(
         fn_node
             .params
@@ -8478,7 +8488,7 @@ pub fn declared_parameter_type_exprs(
     ctx: &InterpContext,
     entry_fn: &str,
 ) -> Option<Vec<(String, Rc<Node>)>> {
-    let fn_node = ctx.lookup_fn(entry_fn)?;
+    let fn_node = ctx.lookup_fn(ctx.entry_function(entry_fn))?;
     Some(
         fn_node
             .params
@@ -11277,9 +11287,9 @@ fn admit_modeled_realization(
             // path, but which the run did not realize, is no observation that the binding is
             // invalid: it leaves the frame as the unloaded-declaration error, never as the
             // `WitnessRefused` value a claim can map to false.
-            if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
+            if operation_unloaded_or_undetermined(ctx, &path, &service, &operation) {
                 return Err(InterpError::NoSuchFunction {
-                    name: format!("{service}.{operation} (declared at {path})"),
+                    name: format!("{service}.{operation} (unloaded or undetermined at {path})"),
                 });
             }
             return Err(modeled_refused(
@@ -11318,27 +11328,34 @@ fn admit_modeled_realization(
     }))
 }
 
-fn operation_declared_but_unloaded(
+fn operation_unloaded_or_undetermined(
     ctx: &InterpContext,
     path: &str,
     service: &str,
     operation: &str,
 ) -> bool {
     let si = &ctx.indexes.source_indices;
-    ctx.indexes.modules.iter().any(|module| {
-        module
-            .type_env
-            .symbol_index
-            .services
-            .get(service)
-            .is_some_and(|row| {
-                let item = &row.item;
-                item.span.file.as_ref() as &str == path
-                    && item
-                        .children
-                        .iter()
-                        .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
-            })
+    for module in ctx.indexes.modules.iter() {
+        if let Some(row) = module.type_env.symbol_index.services.get(service) {
+            if row.item.span.file.as_str() == path {
+                return row
+                    .item
+                    .children
+                    .iter()
+                    .any(|op| authored_name_at(si.clone(), op.clone()) == operation);
+            }
+        }
+    }
+    !ctx.indexes.modules.iter().any(|module| {
+        crate::v1_compiler_infer::operation_reference_literals(
+            module.module.clone(), si.clone(), Rc::new(im::Vector::new())
+        ).iter().any(|literal| {
+            crate::v1_compiler_infer::acquisition_operation_read(literal.clone(), si.clone())
+                .iter().any(|read| matches!(read.as_ref(),
+                    crate::v1_compiler_infer::AcquisitionRead::ReadServiceAt { file, service: requested, .. }
+                    if file == path && requested.as_deref().is_none_or(|name| name == service)
+                ))
+        })
     })
 }
 
@@ -24330,6 +24347,39 @@ fn decode_json_by_declared_field_at(
             decode_json_by_declared_type(json, node, path, ctx)
         }
         _ => Ok(json_to_value(json, ctx)),
+    }
+}
+
+#[test]
+fn selected_and_full_graphs_decode_the_same_declared_variant() {
+    let entry =
+        crate::cli_run::workspace_root().join("dag/test/fixture/demanded_scope/wire_decode.dag");
+    for functions in [vec![], vec!["selected".to_owned()]] {
+        let (graph, si) = crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
+            &["dag".into(), "src/v2".into()],
+            &entry.to_string_lossy(),
+            &functions,
+        )
+        .unwrap_or_else(|e| panic!("{functions:?}: {e}"));
+        let ctx = crate::cli_run::make_eval_context(&graph, si, ExecutionMode::Hermetic);
+        let module = ctx
+            .typed_module_for_authored_path("test.fixture.demanded_scope.wire_decode")
+            .unwrap();
+        let ty = module.items.iter().find(|i| i.name == "Status").unwrap();
+        let decoded =
+            decode_json_by_declared_type(&serde_json::json!("in_review"), ty, "status", &ctx)
+                .unwrap();
+        assert!(
+            matches!(decoded,Value::Variant { variant_name, .. } if resolve_sym(variant_name) == "InReview"),
+            "{functions:?}: {decoded:?}"
+        );
+        assert!(matches!(
+            decode_json_by_declared_type(&serde_json::json!("InReview"), ty, "status", &ctx),
+            Err(RestResponseDecodeRefusal {
+                cause: RestResponseDecodeCause::UnknownSpelling { .. },
+                ..
+            })
+        ));
     }
 }
 

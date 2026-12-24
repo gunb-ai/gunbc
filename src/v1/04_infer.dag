@@ -14103,6 +14103,9 @@ type RuntimeKeyReader =
   | DeclaredKeyRow { name: String, reader_module: String, row_name: String }
   | RestCarrier { name: String }
   | OperationReference { name: String }
+  | RoutedEquality { name: String }
+  | PublishedMockCatalog { member: std.decl_ref.DeclarationRef }
+  | InterpreterService { owner: String, service: String }
 
 data runtime_key_readers: List<RuntimeKeyReader> = [
   WireContractShape { name: "wire_contract_index" },
@@ -14114,30 +14117,67 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   DeclaredKeyRow { name: "witness_frame_host_reads", reader_module: "v2.std.witness_evaluation", row_name: "witness_frame_host_reads" },
   RestCarrier { name: "rest_result_carrier" },
   OperationReference { name: "operation_reference_service" },
+  RoutedEquality { name: "routed_equality" },
+  PublishedMockCatalog { member: std.decl_ref.decl_ref(module_path: "std.hermetic_replay", decl_name: "PublishedMockCase") },
+  InterpreterService { owner: "extdeps.filesystem.filesystem_io", service: "Filesystem" },
+  InterpreterService { owner: "extdeps.clock", service: "Clock" },
+  InterpreterService { owner: "extdeps.shell", service: "shell.Env" },
 ]
 
 type AcquisitionRead
   = ReadDeclaration { owner: String, member: String }
-  | ReadServiceAt { file: String, service: String }
+  | ReadServiceAt { file: String, service: String?, position: Int }
   | ReadContractModule { home: String }
   | ReadBinding { spelling: String }
 
+fn published_mock_catalog(item: v1.std.core.Node, member: std.decl_ref.DeclarationRef, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  if item.module_item_kind != v1.std.core.ModuleItemDataValue { false }
+  else {
+    match item.type_annotation {
+      Absent => false
+      Present { value: annotation } => {
+        let names = spelled_names_into(n: annotation, source_indices: source_indices, acc: empty_map(), deep: false)
+        (map_has(m: names, key: "List") || map_has(m: names, key: "std.types.List"))
+          && (map_has(m: names, key: member.decl_name as String) || map_has(m: names, key: concat(member.module_path as String, ".", member.decl_name as String)))
+      }
+    }
+  }
+}
+
+fn interpreter_service_matches(item: v1.std.core.Node, service: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  item.module_item_kind == v1.std.core.ModuleItemService && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == service
+}
+
 fn acquisition_runtime_root(owner: String, item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  item.module_item_kind == v1.std.core.ModuleItemDataValue &&
+  (item.module_item_kind == v1.std.core.ModuleItemDataValue || item.module_item_kind == v1.std.core.ModuleItemService) &&
     fold(runtime_key_readers, init: false, f: (found, reader) => found || match reader {
       WireContractShape { name: _ } => realization_wire_contract_read_row(item: item, source_indices: source_indices)
-      DeclaredKeyRow { name: _, reader_module: m, row_name: n } => m == owner && n == item.name
+      DeclaredKeyRow { name: _, reader_module: m, row_name: n } => item.module_item_kind == v1.std.core.ModuleItemDataValue && m == owner && n == item.name
       RestCarrier { name: _ } => false
       OperationReference { name: _ } => false
+      RoutedEquality { name: _ } => false
+      PublishedMockCatalog { member: member } => published_mock_catalog(item: item, member: member, source_indices: source_indices)
+      InterpreterService { owner: m, service: s } => m == owner && interpreter_service_matches(item: item, service: s, source_indices: source_indices)
     })
 }
 
 fn acquisition_operation_read(literal: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<AcquisitionRead> {
-  match realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices) {
+  match realization_record_string_field(record: literal, field_name: "path", source_indices: source_indices) {
     Absent => []
-    Present { value: service } => match realization_record_string_field(record: literal, field_name: "path", source_indices: source_indices) {
-      Absent => [ReadBinding { spelling: service }]
-      Present { value: file } => [ReadServiceAt { file: file, service: service }]
+    Present { value: file } => [ReadServiceAt {
+      file: file,
+      service: realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices),
+      position: literal.span.start
+    }]
+  }
+}
+
+fn equality_read_for_declaration(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> std.decl_ref.DeclarationRef? {
+  if item.module_item_kind != v1.std.core.ModuleItemTypeDeclaration { none }
+  else {
+    match equality_route_for(identity: v1.compiler.infer_types.node_declaration_identity(n: item, source_indices: source_indices)) {
+      Present { value: route } => Present { value: route.function }
+      Absent => none
     }
   }
 }
@@ -14176,6 +14216,13 @@ fn acquisition_implicit_reads(owner: String, item: v1.std.core.Node, source_indi
       } else { [] }
     OperationReference { name: _ } =>
       flat_map(operation_reference_literals(n: item, source_indices: source_indices, acc: []), literal => acquisition_operation_read(literal: literal, source_indices: source_indices))
+    RoutedEquality { name: _ } =>
+      match equality_read_for_declaration(item: item, source_indices: source_indices) {
+        Present { value: target } => [ReadDeclaration { owner: target.module_path as String, member: target.decl_name as String }]
+        Absent => []
+      }
+    PublishedMockCatalog { member: _ } => []
+    InterpreterService { owner: _, service: _ } => []
   })
 }
 
@@ -14239,6 +14286,21 @@ fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModul
           acc
         }
       OperationReference { name: _ } => acc
+      RoutedEquality { name: _ } => acc
+      InterpreterService { owner: owner, service: service } =>
+        match runtime_key_module_by_name(modules: modules, module_name: owner, source_indices: source_indices) {
+          Absent => acc
+          Present { value: m } =>
+            if any(v1.std.core.module_items(n: m), item => interpreter_service_matches(item: item, service: service, source_indices: source_indices)) {
+              list_push(acc: acc, item: concat(owner, ".", service))
+            } else { acc }
+        }
+      PublishedMockCatalog { member: member } =>
+        fold(modules, init: acc, f: (names, m) =>
+          fold(v1.std.core.module_items(n: m.module), init: names, f: (a, item) =>
+            if published_mock_catalog(item: item, member: member, source_indices: source_indices) {
+              list_push(acc: a, item: concat(v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), ".", v1.std.core.authored_name_at(source_indices: source_indices, node: item)))
+            } else { a }))
     })
 }
 
@@ -14265,6 +14327,13 @@ fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<Stri
             Present { value: service } => list_push(acc: a, item: RealizationEdge { reader: name, name: service, span: literal.span })
             Absent => a
           })
+      RoutedEquality { name: name } =>
+        match equality_read_for_declaration(item: item, source_indices: source_indices) {
+          Present { value: target } => list_push(acc: acc, item: RealizationEdge { reader: name, name: concat(target.module_path as String, ".", target.decl_name as String), span: item.span })
+          Absent => acc
+        }
+      PublishedMockCatalog { member: _ } => acc
+      InterpreterService { owner: _, service: _ } => acc
     })
 }
 
@@ -14280,6 +14349,9 @@ fn operation_reference_literals(n: v1.std.core.Node, source_indices: Map<String,
   let own = fold(n.children, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
   let own = fold(n.params, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
   let own = fold(n.properties, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
+  let own = fold(n.uses, init: own, f: (a, c) => operation_reference_literals(n: c, source_indices: source_indices, acc: a))
+  let own = match n.transport { Present { value: t } => operation_reference_literals(n: t, source_indices: source_indices, acc: own)  Absent => own }
+  let own = match n.type_annotation { Present { value: t } => operation_reference_literals(n: t, source_indices: source_indices, acc: own)  Absent => own }
   match n.body { Present { value: b } => operation_reference_literals(n: b, source_indices: source_indices, acc: own)  Absent => own }
 }
 
@@ -14290,6 +14362,9 @@ fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
        WireContractShape { name: _ } => false
        RestCarrier { name: _ } => false
        OperationReference { name: _ } => false
+       RoutedEquality { name: n } => n == edge.reader
+       PublishedMockCatalog { member: _ } => false
+       InterpreterService { owner: _, service: _ } => false
      })
 }
 

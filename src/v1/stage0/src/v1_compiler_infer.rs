@@ -30604,16 +30604,16 @@ pub enum RuntimeKeyReader {
     OperationReference {
         name: String,
     },
-}
-impl RuntimeKeyReader {
-    pub fn name(&self) -> String {
-        match self {
-            RuntimeKeyReader::WireContractShape { name: __val, .. } => __val.clone(),
-            RuntimeKeyReader::DeclaredKeyRow { name: __val, .. } => __val.clone(),
-            RuntimeKeyReader::RestCarrier { name: __val, .. } => __val.clone(),
-            RuntimeKeyReader::OperationReference { name: __val, .. } => __val.clone(),
-        }
-    }
+    RoutedEquality {
+        name: String,
+    },
+    PublishedMockCatalog {
+        member: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
+    InterpreterService {
+        owner: String,
+        service: String,
+    },
 }
 
 pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
@@ -30649,6 +30649,19 @@ pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
         name: "rest_result_carrier".to_string(),
     }), Rc::new(RuntimeKeyReader::OperationReference {
         name: "operation_reference_service".to_string(),
+    }), Rc::new(RuntimeKeyReader::RoutedEquality {
+        name: "routed_equality".to_string(),
+    }), Rc::new(RuntimeKeyReader::PublishedMockCatalog {
+        member: crate::std_decl_ref::decl_ref("std.hermetic_replay".to_string(), "PublishedMockCase".to_string()),
+    }), Rc::new(RuntimeKeyReader::InterpreterService {
+        owner: "extdeps.filesystem.filesystem_io".to_string(),
+        service: "Filesystem".to_string(),
+    }), Rc::new(RuntimeKeyReader::InterpreterService {
+        owner: "extdeps.clock".to_string(),
+        service: "Clock".to_string(),
+    }), Rc::new(RuntimeKeyReader::InterpreterService {
+        owner: "extdeps.shell".to_string(),
+        service: "shell.Env".to_string(),
     })])
             };
         }
@@ -30658,10 +30671,62 @@ pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum AcquisitionRead {
-    ReadDeclaration { owner: String, member: String },
-    ReadServiceAt { file: String, service: String },
-    ReadContractModule { home: String },
-    ReadBinding { spelling: String },
+    ReadDeclaration {
+        owner: String,
+        member: String,
+    },
+    ReadServiceAt {
+        file: String,
+        service: Option<String>,
+        position: i64,
+    },
+    ReadContractModule {
+        home: String,
+    },
+    ReadBinding {
+        spelling: String,
+    },
+}
+
+pub fn published_mock_catalog(
+    item: Rc<Node>,
+    member: Rc<DeclarationRef>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemDataValue) {
+        false
+    } else {
+        match item.type_annotation.clone() {
+            std::option::Option::None => false,
+            Some(annotation) => {
+                let names = spelled_names_into(
+                    annotation.clone(),
+                    source_indices,
+                    v1_rt::rc_empty_map::<String, bool>(),
+                    false,
+                );
+                ((v1_rt::map_has(&names, "List".to_string())
+                    || v1_rt::map_has(&names, "std.types.List".to_string()))
+                    && (v1_rt::map_has(&names, member.decl_name.clone())
+                        || v1_rt::map_has(
+                            &names,
+                            v1_rt::concat(
+                                v1_rt::concat(member.module_path.clone(), ".".to_string()),
+                                member.decl_name.clone(),
+                            ),
+                        )))
+            }
+        }
+    }
+}
+
+pub fn interpreter_service_matches(
+    item: Rc<Node>,
+    service: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    ((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService)
+        && (crate::v1_std_core::authored_name_at(source_indices, item.clone()) == service.clone()))
 }
 
 pub fn acquisition_runtime_root(
@@ -30669,7 +30734,8 @@ pub fn acquisition_runtime_root(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    ((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
+    (((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
+        || (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService))
         && runtime_key_readers().iter().cloned().fold(
             false,
             |found: bool, reader: Rc<RuntimeKeyReader>| {
@@ -30685,7 +30751,12 @@ pub fn acquisition_runtime_root(
                             reader_module: m,
                             row_name: n,
                             ..
-                        } => ((m.clone() == owner.clone()) && (n.clone() == item.name.clone())),
+                        } => {
+                            (((item.module_item_kind.clone()
+                                == ParsedModuleItemKind::ModuleItemDataValue)
+                                && (m.clone() == owner.clone()))
+                                && (n.clone() == item.name.clone()))
+                        }
                         crate::v1_compiler_infer::RuntimeKeyReader::RestCarrier {
                             name: _, ..
                         } => false,
@@ -30693,6 +30764,30 @@ pub fn acquisition_runtime_root(
                             name: _,
                             ..
                         } => false,
+                        crate::v1_compiler_infer::RuntimeKeyReader::RoutedEquality {
+                            name: _,
+                            ..
+                        } => false,
+                        crate::v1_compiler_infer::RuntimeKeyReader::PublishedMockCatalog {
+                            member: member,
+                            ..
+                        } => published_mock_catalog(
+                            item.clone(),
+                            member.clone(),
+                            source_indices.clone(),
+                        ),
+                        crate::v1_compiler_infer::RuntimeKeyReader::InterpreterService {
+                            owner: m,
+                            service: s,
+                            ..
+                        } => {
+                            ((m.clone() == owner.clone())
+                                && interpreter_service_matches(
+                                    item.clone(),
+                                    s.clone(),
+                                    source_indices.clone(),
+                                ))
+                        }
                     })
             },
         ))
@@ -30704,23 +30799,36 @@ pub fn acquisition_operation_read(
 ) -> Rc<Vec<Rc<AcquisitionRead>>> {
     match realization_record_string_field(
         literal.clone(),
-        "service".to_string(),
+        "path".to_string(),
         source_indices.clone(),
     ) {
         std::option::Option::None => Rc::new(vec![]),
-        Some(service) => match realization_record_string_field(
-            literal.clone(),
-            "path".to_string(),
-            source_indices.clone(),
-        ) {
-            std::option::Option::None => Rc::new(vec![Rc::new(AcquisitionRead::ReadBinding {
-                spelling: service.clone(),
-            })]),
-            Some(file) => Rc::new(vec![Rc::new(AcquisitionRead::ReadServiceAt {
-                file: file.clone(),
-                service: service.clone(),
-            })]),
-        },
+        Some(file) => Rc::new(vec![Rc::new(AcquisitionRead::ReadServiceAt {
+            file: file.clone(),
+            service: realization_record_string_field(
+                literal.clone(),
+                "service".to_string(),
+                source_indices.clone(),
+            ),
+            position: literal.span.start.clone(),
+        })]),
+    }
+}
+
+pub fn equality_read_for_declaration(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<Rc<DeclarationRef>> {
+    if (item.module_item_kind.clone() != ParsedModuleItemKind::ModuleItemTypeDeclaration) {
+        std::option::Option::None
+    } else {
+        match equality_route_for(crate::v1_compiler_infer_types::node_declaration_identity(
+            item.clone(),
+            source_indices,
+        )) {
+            Some(route) => Some(route.function.clone()),
+            std::option::Option::None => std::option::Option::None,
+        }
     }
 }
 
@@ -30841,6 +30949,26 @@ pub fn acquisition_implicit_reads(
                         }
                         __result
                     }),
+                    crate::v1_compiler_infer::RuntimeKeyReader::RoutedEquality {
+                        name: _, ..
+                    } => {
+                        match equality_read_for_declaration(item.clone(), source_indices.clone()) {
+                            Some(target) => {
+                                Rc::new(vec![Rc::new(AcquisitionRead::ReadDeclaration {
+                                    owner: target.module_path.clone(),
+                                    member: target.decl_name.clone(),
+                                })])
+                            }
+                            std::option::Option::None => Rc::new(vec![]),
+                        }
+                    }
+                    crate::v1_compiler_infer::RuntimeKeyReader::PublishedMockCatalog {
+                        member: _,
+                        ..
+                    } => Rc::new(vec![]),
+                    crate::v1_compiler_infer::RuntimeKeyReader::InterpreterService { .. } => {
+                        Rc::new(vec![])
+                    }
                 })
                 .iter()
                 .cloned(),
@@ -31027,6 +31155,83 @@ pub fn runtime_key_reader_seed_names(
             crate::v1_compiler_infer::RuntimeKeyReader::OperationReference { name: _, .. } => {
                 acc.clone()
             }
+            crate::v1_compiler_infer::RuntimeKeyReader::RoutedEquality { name: _, .. } => {
+                acc.clone()
+            }
+            crate::v1_compiler_infer::RuntimeKeyReader::InterpreterService {
+                owner,
+                service,
+                ..
+            } => match runtime_key_module_by_name(
+                modules.clone(),
+                owner.clone(),
+                source_indices.clone(),
+            ) {
+                std::option::Option::None => acc.clone(),
+                Some(m) => {
+                    if {
+                        let mut __found = false;
+                        for item in crate::v1_std_core::module_items(m.clone()).iter().cloned() {
+                            if interpreter_service_matches(
+                                item.clone(),
+                                service.clone(),
+                                source_indices.clone(),
+                            ) {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    } {
+                        v1_rt::rc_list_push(
+                            acc.clone(),
+                            v1_rt::concat(
+                                v1_rt::concat(owner.clone(), ".".to_string()),
+                                service.clone(),
+                            ),
+                        )
+                    } else {
+                        acc.clone()
+                    }
+                }
+            },
+            crate::v1_compiler_infer::RuntimeKeyReader::PublishedMockCatalog {
+                member: member,
+                ..
+            } => modules.iter().cloned().fold(
+                acc.clone(),
+                |names: Rc<Vec<String>>, m: Rc<ResolvedModule>| {
+                    crate::v1_std_core::module_items(m.module.clone())
+                        .iter()
+                        .cloned()
+                        .fold(names, |a: Rc<Vec<String>>, item: Rc<Node>| {
+                            if published_mock_catalog(
+                                item.clone(),
+                                member.clone(),
+                                source_indices.clone(),
+                            ) {
+                                v1_rt::rc_list_push(
+                                    a,
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                m.module.clone(),
+                                            ),
+                                            ".".to_string(),
+                                        ),
+                                        crate::v1_std_core::authored_name_at(
+                                            source_indices.clone(),
+                                            item.clone(),
+                                        ),
+                                    ),
+                                )
+                            } else {
+                                a
+                            }
+                        })
+                },
+            ),
         },
     )
 }
@@ -31113,6 +31318,26 @@ pub fn runtime_key_reader_row_edges(
                         },
                     )
             }
+            crate::v1_compiler_infer::RuntimeKeyReader::RoutedEquality { name: name, .. } => {
+                match equality_read_for_declaration(item.clone(), source_indices.clone()) {
+                    Some(target) => v1_rt::rc_list_push(
+                        acc.clone(),
+                        Rc::new(RealizationEdge {
+                            reader: name.clone(),
+                            name: v1_rt::concat(
+                                v1_rt::concat(target.module_path.clone(), ".".to_string()),
+                                target.decl_name.clone(),
+                            ),
+                            span: item.span.clone(),
+                        }),
+                    ),
+                    std::option::Option::None => acc.clone(),
+                }
+            }
+            crate::v1_compiler_infer::RuntimeKeyReader::PublishedMockCatalog {
+                member: _, ..
+            } => acc.clone(),
+            crate::v1_compiler_infer::RuntimeKeyReader::InterpreterService { .. } => acc.clone(),
         },
     )
 }
@@ -31154,6 +31379,20 @@ pub fn operation_reference_literals(
                 operation_reference_literals(c.clone(), source_indices.clone(), a)
             },
         );
+        let own = n.uses.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<crate::v1_std_core::Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        let own = match n.transport.clone() {
+            Some(t) => operation_reference_literals(t.clone(), source_indices.clone(), own.clone()),
+            std::option::Option::None => own.clone(),
+        };
+        let own = match n.type_annotation.clone() {
+            Some(t) => operation_reference_literals(t.clone(), source_indices.clone(), own.clone()),
+            std::option::Option::None => own.clone(),
+        };
         match n.body.clone() {
             Some(b) => operation_reference_literals(b.clone(), source_indices.clone(), own.clone()),
             std::option::Option::None => own.clone(),
@@ -31185,6 +31424,14 @@ pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
                         name: _,
                         ..
                     } => false,
+                    crate::v1_compiler_infer::RuntimeKeyReader::RoutedEquality {
+                        name: n, ..
+                    } => (n.clone() == edge.reader.clone()),
+                    crate::v1_compiler_infer::RuntimeKeyReader::PublishedMockCatalog {
+                        member: _,
+                        ..
+                    } => false,
+                    crate::v1_compiler_infer::RuntimeKeyReader::InterpreterService { .. } => false,
                 })
             },
         ))
