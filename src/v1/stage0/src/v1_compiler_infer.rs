@@ -30629,10 +30629,6 @@ pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
         reader_module: "gunbc.roadmap.roadmap_ingress".to_string(),
         row_name: "roadmap_ingress_served_handlers".to_string(),
     }), Rc::new(RuntimeKeyReader::DeclaredKeyRow {
-        name: "loaded_index_runtime_named_handler_roadmap_probe".to_string(),
-        reader_module: "gunbc.roadmap.roadmap_probe_ingress".to_string(),
-        row_name: "roadmap_probe_ingress_served_handlers".to_string(),
-    }), Rc::new(RuntimeKeyReader::DeclaredKeyRow {
         name: "loaded_index_runtime_named_handler_fabric_storage".to_string(),
         reader_module: "gunbc.fabric.fabric_storage_ingress".to_string(),
         row_name: "fabric_storage_ingress_served_handlers".to_string(),
