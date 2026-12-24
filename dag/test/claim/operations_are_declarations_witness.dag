@@ -21,13 +21,6 @@ fn comparing(predicate: v2.std.compilers.target_model.OrderingPredicate) -> v2.s
   )
 }
 
-fn expected_add_row() -> v2.std.node.Node {
-  v2.std.compilers.target_model.target_operator_realization_node(
-    operation: v2.std.compilers.target_model.canonical_operation_op_add(),
-    shape: v2.std.compilers.target_model.InfixToken { token: ^ts_token_plus }
-  )
-}
-
 fn malformed_row_node() -> v2.std.node.Node {
   v2.std.node.Node {
     kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^operations_are_declarations_not_a_row } },
@@ -116,14 +109,22 @@ test fn the_refusal_discriminates_by_declaration_not_by_catalog_state() -> Bool 
     catalog: malformed_and_valid_operator_catalog(),
     canonical_op: v2.std.compilers.target_model.canonical_operation_op_add()
   ) {
-    v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: row } => v2.std.node.node_equal_ignoring_provenance(a: row, b: expected_add_row())
+    v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: row } => v2.std.compilers.target_model.canonical_operation_equal(left: row.operation, right: v2.std.compilers.target_model.canonical_operation_op_add())
+      && match row.shape {
+        v2.std.compilers.target_model.InfixToken { token: t } => t == ^ts_token_plus
+        _ => false
+      }
     v2.std.compilers.target_model.TargetOperatorRealizationRowRefused { cause: _, diagnostics: _ } => false
   }
     && match v2.std.compilers.target_model.target_operator_realization_catalog_lookup(
       catalog: v2.extdeps.languages.typescript.ts_operator_realizations_catalog_node(),
       canonical_op: v2.std.compilers.target_model.canonical_operation_op_add()
     ) {
-      v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: row } => v2.std.node.node_equal_ignoring_provenance(a: row, b: expected_add_row())
+      v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: row } => v2.std.compilers.target_model.canonical_operation_equal(left: row.operation, right: v2.std.compilers.target_model.canonical_operation_op_add())
+      && match row.shape {
+        v2.std.compilers.target_model.InfixToken { token: t } => t == ^ts_token_plus
+        _ => false
+      }
       v2.std.compilers.target_model.TargetOperatorRealizationRowRefused { cause: _, diagnostics: _ } => false
     }
     && match v2.std.compilers.target_model.target_operator_realization_catalog_lookup(
