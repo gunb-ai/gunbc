@@ -29,15 +29,23 @@ fn uselines_forbidden_spellings() -> std.types.List<String> {
 }
 
 fn uselines_fullpath_expected() -> std.types.List<String> {
-  ["pub direct: Rc<crate::test_fixture_emitted_use_lines_provider::UselinesDescent>,", "pub boxed: Rc<Vec<Rc<crate::test_fixture_emitted_use_lines_provider::UselinesDescent>>>", "crate::test_fixture_emitted_use_lines_provider::uselines_rank("]
+  ["pub direct: crate::test_fixture_emitted_use_lines_provider::UselinesDescent,", "pub boxed: Rc<Vec<crate::test_fixture_emitted_use_lines_provider::UselinesDescent>>,", "crate::test_fixture_emitted_use_lines_provider::uselines_rank(h.direct.clone())"]
+}
+
+fn uselines_fullpath_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub direct: UselinesDescent,", "pub boxed: Rc<Vec<UselinesDescent>>,", "pub use crate::test_fixture_emitted_use_lines_provider"]
 }
 
 fn uselines_import_form_expected() -> std.types.List<String> {
-  ["pub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent, uselines_rank\};", "pub direct: Rc<UselinesDescent>,", "pub boxed: Rc<Vec<Rc<UselinesDescent>>>,"]
+  ["pub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent, uselines_rank\};", "pub use crate::std_types::\{List\};", "pub direct: UselinesDescent,", "pub boxed: Rc<Vec<UselinesDescent>>,", "crate::test_fixture_emitted_use_lines_provider::uselines_rank(h.direct.clone())"]
 }
 
 fn uselines_import_form_excludes() -> std.types.List<String> {
-  ["test.fixture.emitted_use_lines_provider", "test::fixture", "crate::test_fixture_emitted_use_lines_provider::uselines_rank(", "crate::test_fixture_emitted_use_lines_provider::UselinesDescent"]
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "pub direct: crate::test_fixture_emitted_use_lines_provider::UselinesDescent,", "pub boxed: Rc<Vec<crate::test_fixture_emitted_use_lines_provider::UselinesDescent>>,"]
+}
+
+fn uselines_bare_form_excludes() -> std.types.List<String> {
+  ["test.fixture.emitted_use_lines_provider", "test::fixture", "crate::test_fixture_emitted_use_lines_provider::UselinesDescent"]
 }
 
 test data uselines_fullpath_field_and_call_reach_their_provider: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -58,7 +66,7 @@ fn w_uselines_signature_only_fixture() -> gunbc.instruments.multi_module_compile
 }
 
 test data uselines_signature_only_param_and_return_get_use_lines: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_signature_only_fixture(), "src/uselines_signature_only_consumer.rs", ["pub use crate::test_fixture_emitted_use_lines_provider::UselinesDescent;", "fn uselines_sig_pass(x: UselinesDescent) -> UselinesDescent"], uselines_forbidden_spellings())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_signature_only_fixture(), "src/uselines_signature_only_consumer.rs", ["pub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};", "pub fn uselines_sig_pass(x: UselinesDescent) -> UselinesDescent \{"], uselines_bare_form_excludes())
 
 fn uselines_data_field_only_source() -> String {
   "module uselines_data_field_consumer\n\nimport test.fixture.emitted_use_lines_provider \{ UselinesDescent \}\n\ntype UselinesOutcome = UselinesDone \{ rank_of: Int, payload: UselinesDescent \} | UselinesAbsent\n\nfn uselines_score(o: UselinesOutcome) -> Int \{\n  match o \{\n    UselinesDone \{ payload: v \} => v.rank\n    UselinesAbsent => 0\n  \}\n\}\n"
@@ -69,4 +77,4 @@ fn w_uselines_data_field_only_fixture() -> gunbc.instruments.multi_module_compil
 }
 
 test data uselines_data_value_variant_field_gets_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_data_field_only_fixture(), "src/uselines_data_field_consumer.rs", ["pub use crate::test_fixture_emitted_use_lines_provider::UselinesDescent;", "pub payload: Rc<UselinesDescent>,"], uselines_forbidden_spellings())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_uselines_data_field_only_fixture(), "src/uselines_data_field_consumer.rs", ["pub use crate::test_fixture_emitted_use_lines_provider::\{UselinesDescent\};", "payload: UselinesDescent,", "pub fn payload(&self) -> UselinesDescent \{"], uselines_bare_form_excludes())
