@@ -990,6 +990,7 @@ type AdmissionResult {
 type AdmissionBindings {
   bindings: List<v1.std.core.EstablishedResourceBinding>
   missing: List<String>
+  admitted: Bool
 }
 
 type AdmissionPick {
@@ -1022,11 +1023,26 @@ fn call_admission_pick(scope: InferScope, rr: v1.compiler.infer_items.ResourceRe
   }
 }
 
+fn admission_ordered_identities_match(
+  required: List<std.decl_ref.DeclarationRef?>,
+  bound: List<std.decl_ref.DeclarationRef?>
+) -> Bool {
+  match (required, bound) {
+    ([], []) => true
+    ([], _) => false
+    (_, []) => false
+    ([hr, ...tr], [hb, ...tb]) => (hr == hb) && admission_ordered_identities_match(required: tr, bound: tb)
+  }
+}
+
 fn call_admission_bindings(scope: InferScope, callee_info: v1.compiler.infer_items.ItemInfo, established: List<v1.compiler.infer_items.ResourceRequirement>) -> AdmissionBindings {
   let picks = callee_info.resource_requirements |> map(rr => call_admission_pick(scope: scope, rr: rr, established: established))
   let ok = picks |> filter(p => p.established) |> map(p => v1.std.core.EstablishedResourceBinding { binding_name: p.binding_name, resource_decl: p.resource_decl })
   let missing = picks |> filter(p => !p.established) |> map(p => p.binding_name)
-  AdmissionBindings { bindings: ok, missing: missing }
+  let required_idents = callee_info.resource_requirements |> map(r => call_admission_pick(scope: scope, rr: r, established: established).resource_decl)
+  let bound_idents = ok |> map(b => b.resource_decl)
+  let admitted = admission_ordered_identities_match(required: required_idents, bound: bound_idents)
+  AdmissionBindings { bindings: ok, missing: missing, admitted: admitted }
 }
 
 fn admission_rebuild_node(
@@ -1065,12 +1081,21 @@ fn admission_rebuild_node(
   }
 }
 
+fn callee_defaults_would_be_filled(callee_name: String, args: List<v1.std.core.Node>, scope: InferScope) -> Bool {
+  match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: callee_name) {
+    Present { value: d } =>
+      ((args |> count) < (d.params |> count)) && (d.params |> any(p => v1.std.core.param_node_default_value(n: p) != none))
+    Absent => false
+  }
+}
+
 fn call_admission_judge(
   target: v1.std.core.CallTargetIdentity,
   span: std.types.SourceSpan,
   scope: InferScope,
   registry: Map<String, v1.compiler.infer_items.ItemInfo>,
-  caller_identity: String
+  caller_identity: String,
+  args: List<v1.std.core.Node>
 ) -> AdmissionJudgement {
   match target {
     v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
@@ -1078,7 +1103,7 @@ fn call_admission_judge(
       match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
         Absent => AdmissionJudgement {
           refused: true,
-          admission: v1.std.core.NoAdmissionEvidence,
+          admission: v1.std.core.Refused,
           diagnostics: [v1.std.core.make_error_node(
             diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_name, reason: "the callee declaration is absent from the analyzed registry, so its effectfulness cannot be proven", span: span },
             module_name: scope.module_name
@@ -1086,10 +1111,20 @@ fn call_admission_judge(
         }
         Present { value: callee_info } =>
           if v1.compiler.infer_items.item_is_effectful_callee(info: callee_info) {
+            if callee_defaults_would_be_filled(callee_name: callee_name, args: n.children, scope: scope) {
+              AdmissionJudgement {
+                refused: true,
+                admission: v1.std.core.Refused,
+                diagnostics: [v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_name, reason: "the effectful callee declares default arguments; they would be rendered into the calling scope, where its resource bindings are not the ones admitted here", span: span },
+                  module_name: scope.module_name
+                )]
+              }
+            } else {
             match map_get(registry, caller_identity) {
               Absent => AdmissionJudgement {
                 refused: true,
-                admission: v1.std.core.NoAdmissionEvidence,
+                admission: v1.std.core.Refused,
                 diagnostics: [v1.std.core.make_error_node(
                   diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: callee_name, reason: "the calling declaration is absent from the analyzed registry, so it establishes no bindings", span: span },
                   module_name: scope.module_name
@@ -1097,14 +1132,14 @@ fn call_admission_judge(
               }
               Present { value: caller_info } =>
                 let judged = call_admission_bindings(scope: scope, callee_info: callee_info, established: caller_info.resource_requirements)
-                if (judged.missing |> count) > 0 {
+                if (judged.missing |> count) > 0 || !judged.admitted {
                   let first_missing = match judged.missing |> first {
                     Present { value: b } => b
                     Absent => ""
                   }
                   AdmissionJudgement {
                     refused: true,
-                    admission: v1.std.core.NoAdmissionEvidence,
+                    admission: v1.std.core.Refused,
                     diagnostics: [v1.std.core.make_error_node(
                       diagnostic: v1.std.core.CallerResourceNotEstablished { caller: caller_identity, callee: callee_name, binding_name: first_missing, span: span },
                       module_name: scope.module_name
@@ -1114,11 +1149,29 @@ fn call_admission_judge(
                   AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: judged.bindings } }
                 }
             }
+            }
           } else {
             AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
           }
       }
-    v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: none } => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+    v1.std.core.RuntimePrimitiveCall { primitive_name: p, projected_from: Present { value: pid } } =>
+      match map_get(registry, v1.std.core.callable_identity(id: pid)) {
+        Present { value: info } =>
+          if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+            AdmissionJudgement {
+              refused: true,
+              admission: v1.std.core.Refused,
+              diagnostics: [v1.std.core.make_error_node(
+                diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: concat(pid.owner_module_path, ".", pid.decl_name), reason: concat("the runtime primitive ", p, " projects a source declaration that requires resources; a projection would render it without any established binding"), span: span },
+                module_name: scope.module_name
+              )]
+            }
+          } else {
+            AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+          }
+        Absent => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+      }
     v1.std.core.LocallyBoundCall { name: _ } => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
     v1.std.core.CallableTargetUndetermined => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
   }
@@ -1143,16 +1196,16 @@ fn call_admission_visit(
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: de } =>
       match cs {
         Present { value: v1.std.core.PlainCallSemantics { target: t, admission: _ } } =>
-          let judged = call_admission_judge(target: t, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity)
+          let judged = call_admission_judge(target: t, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, args: n.children)
           if judged.refused {
-            AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: v1.std.core.ExprCall { call_semantics: cs, descent_evidence: de }), diagnostics: concat(child_diags, judged.diagnostics) }
+            AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: t, admission: v1.std.core.Refused } }, descent_evidence: de }), diagnostics: concat(child_diags, judged.diagnostics) }
           } else {
             AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.PlainCallSemantics { target: t, admission: judged.admission } }, descent_evidence: de }), diagnostics: child_diags }
           }
         Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: plan, admission: _ } } =>
-          let judged = call_admission_judge(target: t, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity)
+          let judged = call_admission_judge(target: t, span: n.span, scope: scope, registry: registry, caller_identity: caller_identity, args: n.children)
           if judged.refused {
-            AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: v1.std.core.ExprCall { call_semantics: cs, descent_evidence: de }), diagnostics: concat(child_diags, judged.diagnostics) }
+            AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: plan, admission: v1.std.core.Refused } }, descent_evidence: de }), diagnostics: concat(child_diags, judged.diagnostics) }
           } else {
             AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: plan, admission: judged.admission } }, descent_evidence: de }), diagnostics: child_diags }
           }
@@ -8002,15 +8055,38 @@ fn unresolved_qualified_reference_optional(receiver: v1.std.core.Node, spine: v1
   }
 }
 
-fn qualified_function_value_type(decl: v1.std.core.Node, declared: v1.std.core.Node, expected: v1.std.core.Node?) -> v1.std.core.Node {
+fn qualified_function_value_type(decl: v1.std.core.Node, declared: v1.std.core.Node, expected: v1.std.core.Node?, scope: InferScope, ref_identity: String) -> v1.std.core.Node? {
   match decl.module_item_kind {
     v1.std.core.ModuleItemFunction =>
-      if ((decl.params |> count) == 0) && !expected_type_is_arrow(expected: expected) {
-        declared
-      } else {
-        resolved_callable_type(func_params: decl.params, ret: declared)
+      let owner_module = v1.compiler.infer_env.qualified_all_but_last(name: ref_identity)
+      let decl_name = match v1.std.core.module_path_segments(path: ref_identity) |> last { Present { value: l } => l Absent => ref_identity }
+      match map_get(scope.item_registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner_module, decl_name: decl_name }))) {
+        Present { value: info } =>
+          if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+            none
+          } else if ((decl.params |> count) == 0) && !expected_type_is_arrow(expected: expected) {
+            Present { value: declared }
+          } else {
+            Present { value: resolved_callable_type(func_params: decl.params, ret: declared) }
+          }
+        Absent =>
+          if ((decl.params |> count) == 0) && !expected_type_is_arrow(expected: expected) {
+            Present { value: declared }
+          } else {
+            Present { value: resolved_callable_type(func_params: decl.params, ret: declared) }
+          }
       }
-    _ => declared
+    _ => Present { value: declared }
+  }
+}
+
+fn resource_bearing_function_value_refusal(ref_identity: String, span: std.types.SourceSpan, scope: InferScope) -> InferResult {
+  InferResult {
+    typed: v1.std.core.make_expr_error_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, kind: v1.std.core.SemanticExprError, message: concat("resource-bearing function value '", ref_identity, "' cannot be projected"), span: span),
+    emissions: infer_emissions_of_diagnostics(diagnostics: [v1.std.core.make_error_node(
+      diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: scope.module_name, callee: ref_identity, reason: "the referenced declaration requires resources; projecting it as a function value would strip the obligations that calls to it must admit", span: span },
+      module_name: scope.module_name
+    )])
   }
 }
 
@@ -8055,8 +8131,10 @@ fn qualified_or_service_projection(texpr: v1.std.core.Node, scope: InferScope, e
                 n: raw, owner_module_path: owner_module,
                 env: scope.type_env, excluded: empty_map(), keep_existing_occurrence: false
               )
-              let value_type = qualified_function_value_type(decl: decl, declared: declared, expected: expected)
-              Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: v1.std.core.FunctionValueBinding, value_type: value_type) }
+              match qualified_function_value_type(decl: decl, declared: declared, expected: expected, scope: scope, ref_identity: spine.dotted) {
+                Present { value: value_type } => Present { value: projected_variable(texpr: texpr, name: spine.dotted, binding: v1.std.core.FunctionValueBinding, value_type: value_type) }
+                Absent => Present { value: resource_bearing_function_value_refusal(ref_identity: spine.dotted, span: texpr.span, scope: scope) }
+              }
           }
         Absent =>
           match service_spine_projection(spine: spine, scope: scope) {

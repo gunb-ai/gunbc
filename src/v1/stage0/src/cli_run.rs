@@ -8474,7 +8474,8 @@ pub fn clear_resolved_graph_memo_for_test(index: &MultiEntryIndex) {
 }
 
 /// Control entry for the typed-cache route (PR #18223): cold run, then a run served from the
-/// typed cache (graph memo cleared in between); returns each run's diagnostics verbatim.
+/// typed cache (graph memo cleared in between); returns each run's diagnostics verbatim plus the
+/// all-hits-probe counter read after each run, proving the second run's typed-cache service.
 #[cfg(any(test, feature = "interp_test_witness"))]
 pub fn resolved_graph_from_sources_cold_and_cached_for_test(
     index: &MultiEntryIndex,
@@ -8483,6 +8484,8 @@ pub fn resolved_graph_from_sources_cold_and_cached_for_test(
     (
         Vec<Rc<crate::v1_std_core::ErrorNode>>,
         Vec<Rc<crate::v1_std_core::ErrorNode>>,
+        u64,
+        u64,
     ),
     String,
 > {
@@ -8496,14 +8499,42 @@ pub fn resolved_graph_from_sources_cold_and_cached_for_test(
             .map_err(|failure| failure.into_message())?;
         Ok(diagnostics.iter().cloned().collect())
     };
+    reset_typed_cache_probe_hits_for_test(index);
     clear_resolved_graph_memo_for_test(index);
     let cold = run(ResolvedGraphMemoShare::Memoize)?;
+    let hits_after_cold = typed_cache_probe_hits_served_for_test(index);
     // Clear ONLY the graph memo: the typed-module cache stays warm, so the second run must be
     // served by the all-hits probe (finish_resolved_graph_assembly) -- proven by
     // typed_cache_probe_hits_served, never by the graph memo, never by re-typechecking.
     clear_resolved_graph_memo_for_test(index);
     let cached = run(ResolvedGraphMemoShare::Memoize)?;
-    Ok((cold, cached))
+    let hits_after_cached = typed_cache_probe_hits_served_for_test(index);
+    Ok((cold, cached, hits_after_cold, hits_after_cached))
+}
+
+/// Control entry for the pass's own interface (PR #18223): one ephemeral typed resolve that
+/// hands the assembled graph back, so a test can mutate call evidence on typed nodes and drive
+/// `call_admission_pass_modules` / the emission gate directly.
+#[cfg(any(test, feature = "interp_test_witness"))]
+pub fn resolved_graph_from_sources_for_test(
+    index: &MultiEntryIndex,
+    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+) -> Result<
+    (
+        Rc<crate::v1_compiler_compile::ResolvedGraph>,
+        Rc<std::collections::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        Vec<Rc<crate::v1_std_core::ErrorNode>>,
+    ),
+    String,
+> {
+    let (graph, source_indices, diagnostics) =
+        entry_resolve::resolved_graph_from_sources_with_index_typed(
+            index,
+            sources,
+            ResolvedGraphMemoShare::Ephemeral,
+        )
+        .map_err(|failure| failure.into_message())?;
+    Ok((graph, source_indices, diagnostics.iter().cloned().collect()))
 }
 
 /// Read the all-hits probe's served-from-typed-cache counter (PR #18223 control proof: 0 after a

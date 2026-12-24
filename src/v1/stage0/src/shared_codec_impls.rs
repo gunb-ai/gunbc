@@ -318,8 +318,11 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CallAdmissionEvide
             Self::NoAdmissionEvidence => {
                 enc.byte(0);
             }
-            Self::Admitted { bindings } => {
+            Self::Refused => {
                 enc.byte(1);
+            }
+            Self::Admitted { bindings } => {
+                enc.byte(2);
                 bindings.encode(enc);
             }
         }
@@ -327,9 +330,10 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::CallAdmissionEvide
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
-        match dec.tag(2, "crate::v1_std_core::CallAdmissionEvidence")? {
+        match dec.tag(3, "crate::v1_std_core::CallAdmissionEvidence")? {
             0 => Ok(Self::NoAdmissionEvidence),
-            1 => Ok(Self::Admitted {
+            1 => Ok(Self::Refused),
+            2 => Ok(Self::Admitted {
                 bindings: crate::shared_codec::SharedCodec::decode(dec)?,
             }),
             t => Err(crate::shared_codec::DecodeError::UnknownTag {

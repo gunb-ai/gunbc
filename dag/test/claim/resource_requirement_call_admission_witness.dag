@@ -4,6 +4,36 @@ module test.claim.resource_requirement_call_admission_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data caller_resource_not_established_class: String = "CallerResourceNotEstablished"
+data caller_resource_admission_refused_class: String = "CallerResourceAdmissionRefused"
+
+data caller_resource_emission_invariant_breached_class: String = "CallerResourceEmissionInvariantBreached"
+
+fn no_emission_invariant_breach_single(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([caller_resource_emission_invariant_breached_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn no_emission_invariant_breach_fixture(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([caller_resource_emission_invariant_breached_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn no_admission_rows_single(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([caller_resource_not_established_class, caller_resource_admission_refused_class, caller_resource_emission_invariant_breached_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
 
 fn one_blocking_refusal(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
@@ -49,16 +79,9 @@ test data a_bare_caller_passes_its_binding_to_a_bare_callee: gunbc.instruments.m
 test data a_caller_of_a_different_resource_is_refused_at_inference_for_a_qualified_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   one_blocking_refusal(red_qualified_callee_other_bare_resource_source)
 
-// ---- caller-resource admission at inference: routes that bypassed the per-arm check ----
-// Each route below was reachable without the old per-arm check: the qualified/cross-module
-// lookup resolves through the graph-wide index (so the callee may be typed AFTER the caller),
-// the implicit zero-argument reference synthesizes a PlainCallSemantics call, and the borrowed
-// declaration route types a bare call from the census. The pass in reconcile_scoped /
-// finish_resolved_graph_assembly judges every resolved call occurrence, so each route refuses
-// with the same class. The two-occurrence row pins per-occurrence judgment: a deduplicating
-// pass would count 1 and this row goes red.
 
 data cross_callee_source: String = "module probe.ra_callee\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\n"
+data late_callee_source: String = "module probe.ra_late_callee\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\n"
 
 data cross_red_source: String = "module probe.ra_caller\nimport std.types { String }\nimport probe.ra_callee\nfn go(path: String) -> String {\n  reads(path: path)\n}\n"
 
@@ -85,21 +108,18 @@ test data a_cross_module_caller_without_the_binding_is_refused: gunbc.instrument
 test data a_cross_module_caller_with_the_binding_emits_the_forwards_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(cross_green_fixture, "src/probe_ra_caller.rs", ["reads(path.clone(), &fs).await?", "fs: &Filesystem"], ["compile_error!("])
 
-// Unimported qualified calls resolve through the graph-wide index even when the caller module
-// precedes the callee module in the manifest and carries no import: admission must not depend
-// on module order.
 data unimported_qualified_red_source: String = "module probe.ra_early\nimport std.types { String }\nfn go(path: String) -> String {\n  probe.ra_late_callee.reads(path: path)\n}\n"
 
 data unimported_qualified_green_source: String = "module probe.ra_early\nimport std.types { String }\nimport std.resources { Filesystem }\nfn go(path: String) -> String uses fs: Filesystem {\n  probe.ra_late_callee.reads(path: path)\n}\n"
 
 data unimported_qualified_red_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_early.dag", content: unimported_qualified_red_source),
-     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_late_callee.dag", content: cross_callee_source)],
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_late_callee.dag", content: late_callee_source)],
     entry: "probe/ra_early.dag")
 
 data unimported_qualified_green_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_early.dag", content: unimported_qualified_green_source),
-     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_late_callee.dag", content: cross_callee_source)],
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_late_callee.dag", content: late_callee_source)],
     entry: "probe/ra_early.dag")
 
 test data a_caller_preceding_its_unimported_callee_is_still_admitted_or_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -113,8 +133,6 @@ test data a_caller_preceding_its_unimported_callee_is_still_admitted_or_refused:
 test data a_caller_preceding_its_unimported_callee_with_the_binding_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(unimported_qualified_green_fixture, "src/probe_ra_early.rs", ["reads(path.clone(), &fs).await?", "fs: &Filesystem"], ["compile_error!("])
 
-// The implicit zero-argument route: a bare reference to a zero-parameter effectful function in
-// value position synthesizes a PlainCallSemantics call. The old per-arm check never saw it.
 data nullary_red_source: String = "module probe_resource_nullary_caller\nimport std.types { String }\nimport std.resources { Filesystem }\nfn tick() -> String uses fs: Filesystem {\n  filesystem_read(\"t\")\n}\nfn go() -> String {\n  tick\n}\n"
 
 data nullary_green_source: String = "module probe_resource_nullary_bound\nimport std.types { String }\nimport std.resources { Filesystem }\nfn tick() -> String uses fs: Filesystem {\n  filesystem_read(\"t\")\n}\nfn go() -> String uses tick_fs: Filesystem {\n  tick\n}\n"
@@ -125,8 +143,6 @@ test data an_implicit_zero_argument_call_without_the_binding_is_refused: gunbc.i
 test data an_implicit_zero_argument_call_with_the_binding_emits_the_binding_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nullary_green_source)), "src/probe_resource_nullary_bound.rs", ["tick(&tick_fs)"], ["compile_error!("])
 
-// Per-occurrence judgment: two offending calls to one callee at distinct spans produce two
-// refusals. A deduplicating pass counts 1 and this row goes red.
 data two_occurrences_source: String = "module probe_resource_two_occurrences\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\nfn twice(path: String) -> String {\n  reads(path: reads(path: path))\n}\n"
 
 test data two_offending_calls_to_one_callee_produce_two_refusals: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -136,3 +152,74 @@ test data two_offending_calls_to_one_callee_produce_two_refusals: gunbc.instrume
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 2,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+test data an_ordinary_refusal_raises_no_emission_invariant_breach_plain: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_emission_invariant_breach_single(red_plain_caller_source)
+
+test data an_ordinary_refusal_raises_no_emission_invariant_breach_wrong_resource: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_emission_invariant_breach_single(red_wrong_resource_caller_source)
+
+test data an_ordinary_refusal_raises_no_emission_invariant_breach_qualified: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_emission_invariant_breach_single(red_qualified_callee_other_bare_resource_source)
+
+test data a_cross_module_refusal_raises_no_emission_invariant_breach: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_emission_invariant_breach_fixture(cross_red_fixture)
+
+test data a_preceding_callee_refusal_raises_no_emission_invariant_breach: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_emission_invariant_breach_fixture(unimported_qualified_red_fixture)
+
+test data an_implicit_zero_argument_refusal_raises_no_emission_invariant_breach: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_emission_invariant_breach_single(nullary_red_source)
+
+test data two_refusals_raise_no_emission_invariant_breach: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_emission_invariant_breach_single(two_occurrences_source)
+
+data alias_callee_source: String = "module probe.ra_alias_callee\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\nfn plain_reads(path: String) -> String {\n  path\n}\n"
+
+data alias_refuse_source: String = "module probe.ra_alias_refuse\nimport std.types { String }\nfn go() -> String {\n  let f = probe.ra_alias_callee.reads\n  \"\"\n}\n"
+
+data alias_green_source: String = "module probe.ra_alias_green\nimport std.types { String }\nfn go() -> String {\n  let f = probe.ra_alias_callee.plain_reads\n  \"\"\n}\n"
+
+data alias_refuse_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_alias_callee.dag", content: alias_callee_source),
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_alias_refuse.dag", content: alias_refuse_source)],
+    entry: "probe/ra_alias_refuse.dag")
+
+data alias_green_fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest =
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_alias_callee.dag", content: alias_callee_source),
+     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe/ra_alias_green.dag", content: alias_green_source)],
+    entry: "probe/ra_alias_green.dag")
+
+test data projecting_a_resource_bearing_function_value_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: alias_refuse_fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([caller_resource_admission_refused_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+test data projecting_a_pure_function_value_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: alias_green_fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([caller_resource_not_established_class, caller_resource_admission_refused_class, caller_resource_emission_invariant_breached_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+data default_red_source: String = "module probe.ra_default_refuse\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String, chunk: Int = 4096) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\nfn go(path: String) -> String {\n  reads(path: path)\n}\n"
+
+data default_green_source: String = "module probe.ra_default_bound\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String, chunk: Int = 4096) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\nfn go(path: String) -> String uses fs: Filesystem {\n  reads(path: path, chunk: 4096)\n}\n"
+
+test data an_omitted_default_argument_on_an_effectful_callee_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(default_red_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([caller_resource_admission_refused_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+test data an_omitted_default_argument_refusal_raises_no_emission_invariant_breach: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_emission_invariant_breach_single(default_red_source)
+
+test data a_fully_supplied_call_to_an_effectful_callee_with_defaults_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  no_admission_rows_single(default_green_source)
