@@ -125,7 +125,7 @@ test fn w_test_route_blank_fixture_store_refuses() -> Bool {
 }
 
 test fn w_test_route_local_flag_runs_here() -> Bool {
-  cause_word(
+  route_word(
     route: gunbc.test_route.test_route(
       operands: [claim_operand()],
       local: true,
@@ -138,11 +138,11 @@ test fn w_test_route_local_flag_runs_here() -> Bool {
       env_spells_local: false,
       env_places_here: false
     )
-  ) == "none"
+  ) == "local"
 }
 
 test fn w_test_route_wet_flag_runs_here() -> Bool {
-  cause_word(
+  route_word(
     route: gunbc.test_route.test_route(
       operands: [claim_operand()],
       local: false,
@@ -155,11 +155,11 @@ test fn w_test_route_wet_flag_runs_here() -> Bool {
       env_spells_local: false,
       env_places_here: false
     )
-  ) == "none"
+  ) == "local"
 }
 
 test fn w_test_route_record_flag_runs_here() -> Bool {
-  cause_word(
+  route_word(
     route: gunbc.test_route.test_route(
       operands: [claim_operand()],
       local: false,
@@ -172,11 +172,11 @@ test fn w_test_route_record_flag_runs_here() -> Bool {
       env_spells_local: false,
       env_places_here: false
     )
-  ) == "none"
+  ) == "local"
 }
 
 test fn w_test_route_a_named_store_runs_here() -> Bool {
-  cause_word(
+  route_word(
     route: gunbc.test_route.test_route(
       operands: [claim_operand()],
       local: false,
@@ -189,11 +189,11 @@ test fn w_test_route_a_named_store_runs_here() -> Bool {
       env_spells_local: false,
       env_places_here: false
     )
-  ) == "none"
+  ) == "local"
 }
 
 test fn w_test_route_env_spelling_local_runs_here() -> Bool {
-  cause_word(
+  route_word(
     route: gunbc.test_route.test_route(
       operands: [claim_operand()],
       local: false,
@@ -206,11 +206,11 @@ test fn w_test_route_env_spelling_local_runs_here() -> Bool {
       env_spells_local: true,
       env_places_here: false
     )
-  ) == "none"
+  ) == "local"
 }
 
 test fn w_test_route_a_served_unit_or_ci_runs_here() -> Bool {
-  cause_word(
+  route_word(
     route: gunbc.test_route.test_route(
       operands: [claim_operand()],
       local: false,
@@ -223,7 +223,7 @@ test fn w_test_route_a_served_unit_or_ci_runs_here() -> Bool {
       env_spells_local: false,
       env_places_here: true
     )
-  ) == "none"
+  ) == "local"
 }
 
 test fn w_test_route_mixed_targets_refuses() -> Bool {
@@ -333,7 +333,7 @@ test fn w_test_route_blank_store_beats_the_local_flag() -> Bool {
 }
 
 test fn w_test_route_local_flag_beats_mixed_targets() -> Bool {
-  cause_word(
+  route_word(
     route: gunbc.test_route.test_route(
       operands: [claim_operand(), instrument_operand()],
       local: true,
@@ -346,7 +346,7 @@ test fn w_test_route_local_flag_beats_mixed_targets() -> Bool {
       env_spells_local: false,
       env_places_here: false
     )
-  ) == "none"
+  ) == "local"
 }
 
 test fn w_test_route_mixed_targets_beats_an_unserved_root() -> Bool {
@@ -384,7 +384,7 @@ test fn w_test_route_unserved_root_beats_dry_run() -> Bool {
 }
 
 test fn w_test_route_environment_beats_an_all_remote_batch() -> Bool {
-  cause_word(
+  route_word(
     route: gunbc.test_route.test_route(
       operands: [claim_operand()],
       local: false,
@@ -397,7 +397,7 @@ test fn w_test_route_environment_beats_an_all_remote_batch() -> Bool {
       env_spells_local: false,
       env_places_here: true
     )
-  ) == "none"
+  ) == "local"
 }
 
 test fn w_test_route_renders_the_blank_fixture_store_text() -> Bool {
@@ -475,4 +475,38 @@ test fn w_test_route_renders_the_host_pinned_text_naming_the_pin() -> Bool {
       env_places_here: false
     )
   ) == "--host srv-9 pins a remote-build host, and this request runs here (--local, --wet, --record, --fixture-store, a non-claim target, CI, a served unit or GUNBC_TEST_ROUTE=local); drop --host, or drop what routes it here"
+}
+
+test fn w_test_route_local_flag_beats_dry_run() -> Bool {
+  route_word(
+    route: gunbc.test_route.test_route(
+      operands: [claim_operand()],
+      local: true,
+      wet: false,
+      record: false,
+      dry_run: true,
+      fixture_store: no_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "local"
+}
+
+test fn w_test_route_non_claim_batch_beats_dry_run() -> Bool {
+  route_word(
+    route: gunbc.test_route.test_route(
+      operands: [instrument_operand(), claim(text: "//v2/lang/form/canonical_evaluator:bound_call_deterministic")],
+      local: false,
+      wet: false,
+      record: false,
+      dry_run: true,
+      fixture_store: no_store(),
+      source_roots: served_roots(),
+      host: no_pin(),
+      env_spells_local: false,
+      env_places_here: false
+    )
+  ) == "local"
 }
