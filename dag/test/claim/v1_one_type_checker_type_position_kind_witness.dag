@@ -93,6 +93,8 @@ data tpp_uses_clause_full_source: String = "module tpp.use_mod\nfn pick() -> Int
 
 data tpp_uses_clause_short_source: String = "module tpp.res\nresource Holder {\n  kind: Capability\n  mode: Read\n  acquire {}\n  release {}\n}\n\nfn pick() -> Int uses h: Holder {\n  1\n}\n"
 
+data tpp_declarations_in_own_module_source: String = "module tpp.use_mod\nfn zero() -> Int {\n  0\n}\ndata x: Int = 5\nresource Holder {\n  kind: Capability\n  mode: Read\n  acquire {}\n  release {}\n}\nfn read_x() -> Int {\n  x\n}\nfn call_zero() -> Int {\n  zero()\n}\nfn hold() -> Int uses h: Holder {\n  1\n}\n"
+
 fn tpp_single(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)
@@ -303,4 +305,12 @@ test fn a_resource_named_in_a_uses_clause_by_its_full_path_is_accepted() -> gunb
 
 test fn a_resource_named_in_a_uses_clause_by_its_short_name_in_its_own_module_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   tpp_clean(fixture: tpp_single(tpp_uses_clause_short_source))
+}
+
+test fn a_module_that_declares_a_parameterless_function_a_data_value_and_a_resource_and_uses_each_of_them_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_single(tpp_declarations_in_own_module_source))
+}
+
+test fn a_module_that_declares_a_service_and_never_names_it_where_a_type_is_expected_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_single(tpp_service_owner_source))
 }
