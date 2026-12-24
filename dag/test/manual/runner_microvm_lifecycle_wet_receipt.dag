@@ -10,7 +10,7 @@ fn wet_slice_property() -> extdeps.systemd.systemd_run.SystemdRunProperty {
 }
 
 fn start_payload(unit: std.types.NonEmptyStr, argv: std.types.List<String>) -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(unit: unit, properties: [wet_slice_property()], command_argv: argv) {
     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
@@ -20,14 +20,14 @@ fn start_payload(unit: std.types.NonEmptyStr, argv: std.types.List<String>) -> B
 }
 
 fn clear_slice() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   let _stopped = extdeps.systemd.systemctl.systemd.Systemctl.Stop(unit: wet_slice).success
   slice_is_quiet(polls_remaining: 20)
 }
 
 fn slice_is_quiet(polls_remaining: Int) -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if readback_is_empty(r: gunbc.runner.runner_microvm_lifecycle_realize.observe_cgroup_subtree(slice: wet_slice)) {
     true
@@ -93,7 +93,7 @@ fn readback_is_empty(r: gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadb
 }
 
 test fn a_sigterm_ignoring_child_is_stopped_by_force() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if !clear_slice() {
     false
@@ -112,7 +112,7 @@ test fn a_sigterm_ignoring_child_is_stopped_by_force() -> Bool
 }
 
 test fn a_process_in_a_child_cgroup_is_found_and_the_flat_read_is_empty() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if !clear_slice() {
     false
@@ -129,13 +129,13 @@ test fn a_process_in_a_child_cgroup_is_found_and_the_flat_read_is_empty() -> Boo
 }
 
 test fn a_missing_cgroup_events_is_unobservable_and_never_empty() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   readback_is_read_failure(r: gunbc.runner.runner_microvm_lifecycle_realize.observe_cgroup_subtree(slice: "-.slice" as std.types.NonEmptyStr))
 }
 
 test fn show_property_reads_a_units_active_state() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if !clear_slice() {
     false
@@ -147,7 +147,7 @@ test fn show_property_reads_a_units_active_state() -> Bool
 }
 
 test fn show_property_reads_a_units_environment() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if !clear_slice() {
     false
@@ -159,14 +159,14 @@ test fn show_property_reads_a_units_environment() -> Bool
 }
 
 fn unit_property_text(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> String
-  uses net: Network
+  uses net: std.resources.Network
 {
   let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
   if shown.success == false { "" } else { std.algebra.trim(s: shown.value) }
 }
 
 test fn the_unit_reports_the_attempt_invocation_id_it_was_started_with() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if !clear_slice() {
     false
@@ -194,7 +194,7 @@ fn invocation_text(reading: gunbc.runner.runner_microvm_lifecycle.UnitAttemptBin
 }
 
 test fn a_unit_with_no_attempt_assignment_reads_as_unread() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if !clear_slice() {
     false
@@ -213,7 +213,7 @@ fn incarnation_unit() -> std.types.NonEmptyStr {
 }
 
 fn start_with_invocation(unit: std.types.NonEmptyStr, invocation: String, sleep_for: String) -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   start_retained_payload(
     unit: unit,
@@ -234,7 +234,7 @@ fn start_retained_payload(unit: std.types.NonEmptyStr, properties: std.types.Lis
 }
 
 fn stop_incarnation_unit(after: String) -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if after != "" {
     extdeps.systemd.systemctl.systemd.Systemctl.Stop(unit: incarnation_unit()).success
@@ -244,7 +244,7 @@ fn stop_incarnation_unit(after: String) -> Bool
 }
 
 test fn a_successful_job_can_leave_the_cell_subtree_populated() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if !clear_slice() {
     false
@@ -256,7 +256,7 @@ test fn a_successful_job_can_leave_the_cell_subtree_populated() -> Bool
 }
 
 test fn the_cell_wide_force_ends_a_survivor_in_a_sibling_cgroup() -> Bool
-  uses net: Network, fs: Filesystem
+  uses net: std.resources.Network, fs: std.resources.Filesystem
 {
   if !clear_slice() {
     false
@@ -277,7 +277,7 @@ test fn the_cell_wide_force_ends_a_survivor_in_a_sibling_cgroup() -> Bool
 }
 
 test fn a_clean_slice_reads_empty_and_absent_paths_read_absent() -> Bool
-  uses net: Network
+  uses net: std.resources.Network
 {
   if !clear_slice() {
     false

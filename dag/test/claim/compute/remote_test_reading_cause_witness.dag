@@ -40,7 +40,7 @@ fn w_served_host(cause: gunbc.compute.work_request.WorkInfrastructureRefusal) ->
 }
 
 test fn a_host_unit_without_result_refuses_typed_and_names_the_minted_word_and_cause() -> Bool {
-  let refused = gunbc.compute.work_request.UnitEndedWithoutResult { result: "timeout", process_end: "signal(TERM)" }
+  let refused = gunbc.compute.work_request.UnitEndedWithoutResult { result: "timeout", process_end: "signal(TERM)", reason: std.optional.Absent }
   match w_served_host(cause: refused) {
     std.optional.Absent => false
     std.optional.Present { value: served } => match gunbc.compute.remote_build_client.remote_test_answer_modules(asked: [w_module(functions: ["the_seal_holds"])], text: served) {
