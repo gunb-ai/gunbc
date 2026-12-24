@@ -546,7 +546,11 @@ fn entry_spelling_refusal(source_roots: &[String], entry_file: &str) -> Option<S
     if !anchored_roots.iter().any(|root| spelled.starts_with(root)) {
         return None;
     }
-    if recorded_containment(source_roots, &written) {
+    let judged = located_directory_identity(&written);
+    if source_roots
+        .iter()
+        .any(|root| judged.starts_with(normalize_spelling(&source_root_identity(root))))
+    {
         return None;
     }
     let dir = located_directory_identity(&written);
