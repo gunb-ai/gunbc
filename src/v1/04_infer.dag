@@ -2486,17 +2486,15 @@ fn infer_list_literal_element(element: v1.std.core.Node, expected: v1.std.core.N
   let result = infer_expr(texpr: element, scope: scope, expected: expected)
   match expected {
     Present { value: formal } =>
-      let formal_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: formal)
       match element.expr_data {
         v1.std.core.ExprLiteral { value: _ } =>
           if literal_introduction_type_mismatch(formal: formal, actual_expr: element, scope: scope)
-            || (std.types.is_kernel_type(name: formal_name)
-              && kernel_value_declared_type_mismatch(
+            || kernel_value_declared_type_mismatch(
                 formal: formal,
                 actual: v1.compiler.infer_types.resolved_type(n: result.typed),
                 type_env: scope.type_env,
                 source_indices: scope.type_env.source_indices
-              )) {
+              ) {
             InferResult {
               typed: result.typed,
               emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: [type_mismatch_error(
@@ -2516,7 +2514,7 @@ fn infer_list_literal_element(element: v1.std.core.Node, expected: v1.std.core.N
 fn kernel_value_declared_type_mismatch(formal: v1.std.core.Node, actual: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   kernel_value_declared_type_mismatch_bounded(
     formal: formal, actual: actual, type_env: type_env, source_indices: source_indices,
-    formal_name_override: "", depth: 0)
+    depth: 0)
 }
 
 fn is_minted_caret_symbol(n: v1.std.core.Node) -> Bool {
@@ -2544,10 +2542,12 @@ fn declaration_names_kernel_spelling(declaration: std.decl_ref.DeclarationRef, n
 }
 
 fn declared_head_casts_from_kernel(declaration: std.decl_ref.DeclarationRef, actual_name: String) -> Bool {
-  match (std.kernel_spelling.kernel_spelling_rows |> filter(row => (row.declarations |> filter(x => (x.module_path as String) == (declaration.module_path as String) && (x.decl_name as String) == (declaration.decl_name as String)) |> count) > 0) |> first) {
+  let via_kernel_row = match (std.kernel_spelling.kernel_spelling_rows |> filter(row => (row.declarations |> filter(x => (x.module_path as String) == (declaration.module_path as String) && (x.decl_name as String) == (declaration.decl_name as String)) |> count) > 0) |> first) {
     std.optional.Present { value: row } => std.coercion.dag_can_cast(source_type: actual_name, target_type: row.spelling)
     std.optional.Absent => false
   }
+  let via_grounded_rule = std.coercion.refinement_cast_rules |> any(r => r.from_type == actual_name && (r.to_declaration.module_path as String) == (declaration.module_path as String) && (r.to_declaration.decl_name as String) == (declaration.decl_name as String))
+  via_kernel_row || via_grounded_rule
 }
 
 fn kernel_value_declared_head_is_mismatch(
@@ -2556,37 +2556,30 @@ fn kernel_value_declared_head_is_mismatch(
   actual: v1.std.core.Node,
   actual_name: String,
   type_env: v1.compiler.infer_env.TypeEnv,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  depth: Int
 ) -> Bool {
-  let actual_last = v1.std.core.qualified_last_segment(name: actual_name)
+  let caret_actual = is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: peel_where_refinement_base(ty: actual, type_env: type_env))
+  let actual_last = if caret_actual { "String" } else { v1.std.core.qualified_last_segment(name: actual_name) }
   if declaration_names_kernel_spelling(declaration: declaration, name: actual_last) { false }
   else if declared_head_casts_from_kernel(declaration: declaration, actual_name: actual_last) { false }
   else if v1.compiler.infer_env.text_representations_cross(a: argument_text_representation(value: formal, type_env: type_env), b: argument_text_representation(value: actual, type_env: type_env)) { false }
   else {
     match v1.compiler.infer_env.refinement_rhs_of_declaration(item_ref: declaration, env: type_env) {
-      std.optional.Present { value: rhs } => {
-        let base = peel_where_refinement_base(ty: rhs, type_env: type_env)
-        let base_name = v1.std.core.authored_name_at(source_indices: source_indices, node: base)
-        match base.declaration {
-          std.optional.Present { value: bd } =>
-            if declaration_names_kernel_spelling(declaration: bd, name: actual_last) { false }
-            else if declared_head_casts_from_kernel(declaration: bd, actual_name: actual_last) { false }
-            else { true }
-          std.optional.Absent => if std.types.is_kernel_type(name: base_name) && v1.std.core.qualified_last_segment(name: base_name) == actual_last { false } else { true }
-        }
-      }
+      std.optional.Present { value: rhs } =>
+        kernel_value_declared_type_mismatch_bounded(formal: rhs, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
       std.optional.Absent =>
-        match v1.compiler.infer_env.settled_type(n: formal, source_indices: source_indices, env: type_env, fuel: 16) {
-          std.optional.Present { value: settled } =>
-            if declaration_names_kernel_spelling(declaration: settled.head, name: actual_last) { false }
-            else if declared_head_casts_from_kernel(declaration: settled.head, actual_name: actual_last) { false }
-            else { true }
+        match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: declaration, env: type_env) {
+          std.optional.Present { value: rhs } =>
+            kernel_value_declared_type_mismatch_bounded(formal: rhs, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
           std.optional.Absent =>
-            match v1.compiler.infer_env.alias_rhs_of_declaration(item_ref: declaration, env: type_env) {
-              std.optional.Present { value: rhs } => {
-                let rhs_name = v1.std.core.authored_name_at(source_indices: source_indices, node: rhs)
-                if std.types.is_kernel_type(name: rhs_name) && v1.std.core.qualified_last_segment(name: rhs_name) == actual_last { false } else { true }
-              }
+            match v1.compiler.infer_env.settled_type(n: formal, source_indices: source_indices, env: type_env, fuel: 16) {
+              std.optional.Present { value: settled } =>
+                match settled.args |> first {
+                  std.optional.Present { value: element } =>
+                    kernel_value_declared_type_mismatch_bounded(formal: element, actual: actual, type_env: type_env, source_indices: source_indices, depth: depth + 1)
+                  std.optional.Absent => true
+                }
               std.optional.Absent => true
             }
         }
@@ -2599,32 +2592,25 @@ fn kernel_value_declared_type_mismatch_bounded(
   actual: v1.std.core.Node,
   type_env: v1.compiler.infer_env.TypeEnv,
   source_indices: Map<String, v1.std.core.NewlineIndex>,
-  formal_name_override: String,
   depth: Int
 ) -> Bool {
-  let formal_carries_optional = formal.return_cardinality == v1.std.core.CardOptional
-    || v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: formal)) == "Optional"
-  let actual_base = if formal_carries_optional { actual } else { peel_where_refinement_base(ty: actual, type_env: type_env) }
-  if formal.connective == v1.std.core.Arrow || actual.connective == v1.std.core.Arrow {
-    false
-  } else {
-    let formal_base = peel_where_refinement_base(ty: formal, type_env: type_env)
-    let actual_name = v1.std.core.authored_name_at(source_indices: source_indices, node: actual_base)
-    if (std.types.is_kernel_type(name: actual_name) == false && is_minted_caret_symbol(n: actual_base) == false) || actual_name == "Unit" {
+  if depth >= 16 { true }
+  else {
+    let formal_carries_optional = formal.return_cardinality == v1.std.core.CardOptional
+      || v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: formal)) == "Optional"
+    let actual_base = if formal_carries_optional { actual } else { peel_where_refinement_base(ty: actual, type_env: type_env) }
+    if formal.connective == v1.std.core.Arrow || actual.connective == v1.std.core.Arrow {
       false
     } else {
-      let formal_name = if formal_name_override == "" {
-        v1.std.core.authored_name_at(source_indices: source_indices, node: formal_base)
-      } else { formal_name_override }
-      let symbol_at_text = (is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: actual_base)) && v1.std.core.qualified_last_segment(name: formal_name) == "String"
-      if symbol_at_text {
+      let actual_name = v1.std.core.authored_name_at(source_indices: source_indices, node: actual_base)
+      if (std.types.is_kernel_type(name: actual_name) == false && is_minted_caret_symbol(n: actual_base) == false) || actual_name == "Unit" {
         false
       } else {
         match v1.compiler.infer_env.type_reference_declaration_reading(n: formal, source_indices: source_indices, env: type_env) {
           v1.compiler.infer_env.TypeReferenceNamesDeclaration { declaration: d } =>
-            kernel_value_declared_head_is_mismatch(declaration: d, formal: formal, actual: actual, actual_name: actual_name, type_env: type_env, source_indices: source_indices)
+            kernel_value_declared_head_is_mismatch(declaration: d, formal: formal, actual: actual, actual_name: actual_name, type_env: type_env, source_indices: source_indices, depth: depth)
           v1.compiler.infer_env.TypeReferenceIsKernelType { name: kernel_formal } =>
-            kernel_kernel_formal_is_mismatch(formal_name: kernel_formal, actual_name: actual_name, formal_base: formal_base, actual_base: actual_base, source_indices: source_indices)
+            kernel_kernel_formal_is_mismatch(formal_name: kernel_formal, actual_name: actual_name, formal_base: peel_where_refinement_base(ty: formal, type_env: type_env), actual_base: actual_base, source_indices: source_indices)
           v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: _ } => false
           v1.compiler.infer_env.TypeReferenceUnidentified { authored: _, resolved: _ } => true
         }
