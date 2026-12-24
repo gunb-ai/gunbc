@@ -1885,6 +1885,24 @@ mod closure_parse_once_controls {
                 .collect::<Vec<String>>()
         );
         assert_each_source_parsed_once("row text route");
+    }
+
+    #[test]
+    fn the_row_route_renders_the_same_text_as_a_fresh_front_end() {
+        let _serial = super::fixture_closure_union_tests::INDEX_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let pool = fixture_acquisition().expect("fixture acquisition");
+        let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, CLEAN_MEMBER, &pool)
+            .expect("fixture closure");
+        let read_path =
+            crate::v1_compiler_emit_rust::rust_module_emit_path("efr_member".to_string());
+        let rendered = compile_fixture_rendering_only_what_is_read(
+            sources.clone(),
+            Some(read_path.as_str()),
+            &pool,
+        )
+        .expect("row route compile");
         let fresh_pool = HashMap::<String, String>::new();
         let fresh_rendered = compile_fixture_rendering_only_what_is_read(
             sources,
