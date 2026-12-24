@@ -44,7 +44,7 @@ fn irc2_absent_symbol() -> std.optional.Optional<v2.std.node.Symbol> {
 
 fn irc2_correction_names_exactly(
   c: v2.std.diagnostic.Correction,
-  site: std.optional.Optional<v2.std.node.Symbol>,
+  site: v2.std.node.Symbol,
   cause: std.optional.Optional<v2.std.node.Symbol>,
   binder: std.optional.Optional<v2.std.node.Symbol>
 ) -> Bool {
@@ -85,7 +85,7 @@ test fn irc2_site_without_a_cause_names_the_site_and_nothing_else() -> Bool {
   d.reason == ^infer_grounding_not_derived
     && irc2_correction_names_exactly(
       c: d.correction,
-      site: std.optional.optional_present(value: ^grounding_site_comparison_not_derived),
+      site: ^grounding_site_comparison_not_derived,
       cause: irc2_absent_symbol(),
       binder: irc2_absent_symbol()
     )
@@ -100,7 +100,7 @@ test fn irc2_undecided_cause_is_named_with_its_site() -> Bool {
   d.reason == ^infer_grounding_not_derived
     && irc2_correction_names_exactly(
       c: d.correction,
-      site: std.optional.optional_present(value: ^grounding_site_construct_type_absent),
+      site: ^grounding_site_construct_type_absent,
       cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided),
       binder: irc2_absent_symbol()
     )
@@ -115,7 +115,7 @@ test fn irc2_instance_missing_carries_its_binder() -> Bool {
   d.reason == ^infer_grounding_not_derived
     && irc2_correction_names_exactly(
       c: d.correction,
-      site: std.optional.optional_present(value: ^grounding_site_construct_type_absent),
+      site: ^grounding_site_construct_type_absent,
       cause: std.optional.optional_present(value: ^grounding_cause_instance_missing),
       binder: std.optional.optional_present(value: ^t)
     )
@@ -144,8 +144,8 @@ fn irc2_correction_names_some_site_without_cause_or_binder(c: v2.std.diagnostic.
     v2.std.diagnostic.Suggested { node: _ } => false
     v2.std.diagnostic.Unavailable { reason: r } =>
       match r {
-        v2.std.diagnostic.GroundingSiteUnruled { site: s, cause: e, binder: b } =>
-          s != irc2_absent_symbol() && e == irc2_absent_symbol() && b == irc2_absent_symbol()
+        v2.std.diagnostic.GroundingSiteUnruled { site: _, cause: e, binder: b } =>
+          e == irc2_absent_symbol() && b == irc2_absent_symbol()
         _ => false
       }
   }
