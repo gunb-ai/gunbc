@@ -28,6 +28,14 @@ data trim_declared_marker_source: String = fixture_lines(lines: [
   "}"
 ])
 
+data trim_bottom_seam_match_with_arms_source: String = fixture_lines(lines: [
+  "fn trim(s: String) -> String {",
+  "  match (pure_dag_seam_unreachable()) {",
+  "    _ => s",
+  "  }",
+  "}"
+])
+
 data string_contains_forwarded_self_call_source: String = fixture_lines(lines: [
   "fn string_contains(s: String, pattern: String) -> Bool {",
   "  string_contains(s: s, pattern: pattern)",
@@ -153,6 +161,10 @@ test fn every_classified_fixture_declares_the_function_it_is_classified_for() ->
       source: string_contains_field_access_argument_source
     )
     && fixture_declares_the_function(name: "trim", source: trim_foreign_seam_marker_source)
+    && fixture_declares_the_function(
+      name: "trim",
+      source: trim_bottom_seam_match_with_arms_source
+    )
 }
 
 test fn an_authored_body_that_calls_another_function_refuses_at_its_declaration() -> std.types.Bool {
@@ -566,6 +578,29 @@ test fn a_zero_arm_match_over_another_module_s_seam_spelling_refuses() -> std.ty
     )
   )
   fixture_declares_the_function(name: "trim", source: trim_foreign_seam_marker_source)
+    && std.algebra.string_contains(
+      s: extdeps.languages.rust.emit.native_emitter_route_refusal(output: output),
+      pattern: "This is a refusal, not a realization.")
+    && extdeps.languages.rust.emit.native_emitter_route_literal_text(output: output) == ""
+}
+
+test fn a_match_with_arms_over_the_bottom_seam_call_refuses() -> std.types.Bool {
+  let item = fixture_item(source: trim_bottom_seam_match_with_arms_source)
+  let body = match_with_resolved_scrutinee(
+    body: fixture_body(source: trim_bottom_seam_match_with_arms_source),
+    owner: resolved_bottom_seam_owner,
+    decl_name: "pure_dag_seam_unreachable"
+  )
+  let output = route_for_kind(
+    declaration: refusal_probe_declaration,
+    kind: kind_for_body(
+      declaration: refusal_probe_declaration,
+      params: item.params,
+      body: body,
+      source: trim_bottom_seam_match_with_arms_source
+    )
+  )
+  fixture_declares_the_function(name: "trim", source: trim_bottom_seam_match_with_arms_source)
     && std.algebra.string_contains(
       s: extdeps.languages.rust.emit.native_emitter_route_refusal(output: output),
       pattern: "This is a refusal, not a realization.")
