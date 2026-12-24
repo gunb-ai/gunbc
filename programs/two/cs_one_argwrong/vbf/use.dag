@@ -1,0 +1,34 @@
+module vbf.use
+
+type Row<K, Sel> {
+  key: K
+  selection: Sel
+}
+
+type Graph<K, Sel> {
+  key: K
+  selection: Sel
+}
+
+type Lookup<K, Sel>
+  = Missing { key: K }
+  | Unique { node: Row<K, Sel> }
+
+type Choice
+  = Picked { artifact: Int }
+  | Rooted { name: String }
+
+fn look<K, Sel>(graph: Graph<K, Sel>) -> Lookup<K, Sel> {
+  Unique { node: Row { key: graph.key, selection: graph.selection } }
+}
+
+fn row_of<K, Sel>(graph: Graph<K, Sel>) -> Row<K, Sel> {
+  Row { key: graph.key, selection: graph.selection }
+}
+
+fn bare<K, Sel>(key: K, selection: Sel) -> Lookup<K, Sel> {
+  Unique { node: Row { key: key, selection: selection } }
+}
+
+fn want(l: Lookup<String, Int>) -> Int { 0 }
+fn f(g: Graph<String, Choice>) -> Int { want(l: look(graph: g)) }
