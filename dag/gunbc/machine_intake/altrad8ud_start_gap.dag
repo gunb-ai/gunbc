@@ -1,0 +1,104 @@
+module gunbc.machine_intake.altrad8ud_start_gap
+
+
+type ProcessorContactGroup = HostFlashContacts | MemoryChannelContacts | ConsoleContacts
+
+type Altrad8udStartStep
+  = ControllerBooted
+  | HostFlashHoldsFirmware
+  | ContactsMade { group: ProcessorContactGroup }
+  | ModulesTrainable
+  | ModulesHoldData
+  | FirstBootLoaderStarted
+  | ConsoleTextReceived
+  | MemoryTrained
+  | MemoryAccepted
+  | UefiStarted
+
+fn same_step(a: Altrad8udStartStep, b: Altrad8udStartStep) -> Bool { a == b }
+
+data altrad8ud_start_steps: std.types.List<gunbc.machine_intake.recorded_start_gap.StartStep<Altrad8udStartStep>> = [
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: ControllerBooted, needs: [] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: HostFlashHoldsFirmware, needs: [] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: ContactsMade { group: HostFlashContacts }, needs: [] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: ContactsMade { group: MemoryChannelContacts }, needs: [] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: ContactsMade { group: ConsoleContacts }, needs: [] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: ModulesTrainable, needs: [] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: ModulesHoldData, needs: [] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: FirstBootLoaderStarted, needs: [ControllerBooted, HostFlashHoldsFirmware, ContactsMade { group: HostFlashContacts }] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: ConsoleTextReceived, needs: [FirstBootLoaderStarted, ContactsMade { group: ConsoleContacts }] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: MemoryTrained, needs: [FirstBootLoaderStarted, ContactsMade { group: MemoryChannelContacts }, ModulesTrainable] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: MemoryAccepted, needs: [MemoryTrained, ModulesHoldData] },
+  gunbc.machine_intake.recorded_start_gap.StartStep { step: UefiStarted, needs: [MemoryAccepted] },
+]
+
+fn reading(step: Altrad8udStartStep, signal: gunbc.machine_intake.recorded_start_gap.StepSignal) -> gunbc.machine_intake.recorded_start_gap.StepReading<Altrad8udStartStep> {
+  gunbc.machine_intake.recorded_start_gap.StepReading { step: step, signal: signal }
+}
+
+fn seen(step: Altrad8udStartStep) -> gunbc.machine_intake.recorded_start_gap.StepReading<Altrad8udStartStep> {
+  reading(step: step, signal: gunbc.machine_intake.recorded_start_gap.SignalSeen)
+}
+
+fn watched_and_absent(step: Altrad8udStartStep) -> gunbc.machine_intake.recorded_start_gap.StepReading<Altrad8udStartStep> {
+  reading(step: step, signal: gunbc.machine_intake.recorded_start_gap.SignalWatchedAndAbsent)
+}
+
+fn reported(words: std.types.List<Int>, stage: extdeps.ampere.scp_diagnostic.AmpereBootStage, status: extdeps.ampere.scp_diagnostic.AmpereBootStatus) -> Bool {
+  any(words, w => extdeps.ampere.smpro_register.smpro_bootstage_of(word: w) == extdeps.ampere.smpro_register.SmproBootStage {
+    stage: extdeps.ampere.smpro_register.SmproStageDefined { stage: stage },
+    status: extdeps.ampere.smpro_register.SmproStatusDefined { status: status },
+  })
+}
+
+fn boot_loader_readings(words: std.types.List<Int>) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<Altrad8udStartStep>> {
+  if reported(words: words, stage: extdeps.ampere.scp_diagnostic.AtfBl1, status: extdeps.ampere.scp_diagnostic.Started) {
+    [seen(step: FirstBootLoaderStarted)]
+  } else if reported(words: words, stage: extdeps.ampere.scp_diagnostic.AtfBl1, status: extdeps.ampere.scp_diagnostic.NotStarted) {
+    [seen(step: ControllerBooted), watched_and_absent(step: FirstBootLoaderStarted)]
+  } else {
+    []
+  }
+}
+
+fn memory_readings(words: std.types.List<Int>) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<Altrad8udStartStep>> {
+  if reported(words: words, stage: extdeps.ampere.scp_diagnostic.DdrInitialization, status: extdeps.ampere.scp_diagnostic.Failed) { [watched_and_absent(step: MemoryTrained)] } else { [] }
+}
+
+type RecordedAltrad8udStart {
+  captures: std.types.List<gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence>
+  controller_words: std.types.List<Int>
+  other_readings: std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<Altrad8udStartStep>>
+}
+
+fn altrad8ud_start_gap(start: RecordedAltrad8udStart) -> gunbc.machine_intake.recorded_start_gap.StartGap<Altrad8udStartStep> {
+  gunbc.machine_intake.recorded_start_gap.recorded_start_gap(start: gunbc.machine_intake.recorded_start_gap.RecordedStart {
+    steps: altrad8ud_start_steps,
+    readings: concat(concat(boot_loader_readings(words: start.controller_words), memory_readings(words: start.controller_words)), start.other_readings),
+    same: same_step,
+  })
+}
+
+data john_tok_first_start: RecordedAltrad8udStart = RecordedAltrad8udStart {
+  captures: [gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence { label: "SMpro state read from the BMC, 2026-12-16T19:45:21Z", sha256: "abc7cf25dd05db2f8503e27e084a749db47a2e5fcf4109d7860ec992a822f28e" as std.content_hash.Sha256DigestHex }],
+  controller_words: [512],
+  other_readings: [seen(step: HostFlashHoldsFirmware), watched_and_absent(step: ConsoleTextReceived)],
+}
+
+data john_tok_newer_firmware_start: RecordedAltrad8udStart = RecordedAltrad8udStart {
+  captures: [gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence { label: "SMpro boot progress through one start on firmware 4.01, 2026-12-16T20:01Z", sha256: "704bc5222daab4388ab94b2258461331835d20e4d56c68acac921faba0f18656" as std.content_hash.Sha256DigestHex }],
+  controller_words: [512, 513, 770, 771, 772],
+  other_readings: [watched_and_absent(step: ConsoleTextReceived)],
+}
+
+data john_tok_reseated_start: RecordedAltrad8udStart = RecordedAltrad8udStart {
+  captures: [gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence { label: "host console after the processor was reseated, 2026-12-16", sha256: "5c013bba1da0514826aee4a0817074bd260aa253f6e7392dc3235fec99243ff3" as std.content_hash.Sha256DigestHex }],
+  controller_words: [],
+  other_readings: [seen(step: ConsoleTextReceived), seen(step: UefiStarted)],
+}
+
+data sam_first_start: RecordedAltrad8udStart = RecordedAltrad8udStart {
+  captures: [gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence { label: "host console through one start with four modules, 2026-12-16T10:38Z", sha256: "642dee030f68ce72e75fbc8ce321419e80ed409e56489db5973a5c6c2c433492" as std.content_hash.Sha256DigestHex }],
+  controller_words: [],
+  other_readings: [seen(step: ConsoleTextReceived), seen(step: MemoryTrained), watched_and_absent(step: MemoryAccepted)],
+}
