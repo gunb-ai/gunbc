@@ -1854,7 +1854,8 @@ mod closure_parse_once_controls {
         let pool = fixture_acquisition().expect("fixture acquisition");
         let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, CLEAN_MEMBER, &pool)
             .expect("fixture closure");
-        let read_path = crate::v1_compiler_emit_rust::rust_module_emit_path("efr_member");
+        let read_path =
+            crate::v1_compiler_emit_rust::rust_module_emit_path("efr_member".to_string());
         let rendered =
             compile_fixture_rendering_only_what_is_read(sources, Some(read_path.as_str()), &pool)
                 .expect("row route compile");
