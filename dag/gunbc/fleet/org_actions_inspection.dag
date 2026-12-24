@@ -107,7 +107,7 @@ fn runner_groups_of_rest_read(outcome: extdeps.transports.rest.RestResult<extdep
   }
 }
 
-fn read_runner_groups(token: Secret, organization: std.types.NonEmptyStr) -> RunnerGroupListDecode uses net: Network {
+fn read_runner_groups(token: Secret, organization: std.types.NonEmptyStr) -> RunnerGroupListDecode uses net: std.resources.Network {
   let listed = extdeps.github.org_actions.github.OrgRunnerGroupsRest.ListOrganizationRunnerGroups(installation_token: token, org: organization)
   runner_groups_of_rest_read(outcome: match listed {
     extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.result }
@@ -115,7 +115,7 @@ fn read_runner_groups(token: Secret, organization: std.types.NonEmptyStr) -> Run
   })
 }
 
-fn read_org_runner_groups(organization: std.types.NonEmptyStr) -> RunnerGroupListDecode uses net: Network {
+fn read_org_runner_groups(organization: std.types.NonEmptyStr) -> RunnerGroupListDecode uses net: std.resources.Network {
   match extdeps.shell.credentials.env_credential(env_var: org_admin_token_env_name).token {
     std.optional.Absent => RunnerGroupListDecodeRefused { reason: "GUNBC_ORG_ADMIN_TOKEN is absent; no bearer token to read the runner groups with" }
     std.optional.Present { value: token } => read_runner_groups(token: token, organization: organization)
