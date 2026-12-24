@@ -1,0 +1,42 @@
+module test.claim.sw63_seed_set_member_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn sw63_set_program(read: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      content: concat(
+        concat(
+          "module sw63.seed_member\n\ndata sw63_set: std.types.Set<String> = set_insert(empty_set(), \"a\")\n\nfn reads() -> Bool {\n  ",
+          read
+        ),
+        "\n}\n"
+      )
+    )
+  )
+}
+
+test fn sw63_free_function_read_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: sw63_set_program(read: "set_contains(sw63_set, \"a\")")
+  )
+}
+
+test fn sw63_method_contains_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: sw63_set_program(read: "sw63_set.contains(\"a\")")
+  )
+}
+
+test fn sw63_method_member_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: sw63_set_program(read: "sw63_set.member(\"a\")")
+  )
+}
+
+test fn sw63_method_member_wrong_element_type_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused(
+    fixture: sw63_set_program(read: "sw63_set.member(1)"),
+    rendered_path: "test.dag"
+  )
+}
