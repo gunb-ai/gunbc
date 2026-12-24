@@ -886,14 +886,7 @@ pub fn qualified_record_destructure_subject(
     scrut_node: Rc<Node>,
     env: Rc<TypeEnv>,
 ) -> Rc<NodeLookupResult> {
-    {
-        let expanded = expand_scrut_type_for_variant_lookup(scrut_node, env);
-        if (expanded.connective.clone() == Connective::Conj) {
-            node_lookup_resolved(expanded.clone())
-        } else {
-            node_lookup_resolved(resolved)
-        }
-    }
+    { let _ = expand_scrut_type_for_variant_lookup(scrut_node, env); node_lookup_resolved(resolved) }
 }
 
 pub fn lookup_variant_in_type(
