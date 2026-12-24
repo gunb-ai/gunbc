@@ -4659,34 +4659,55 @@ mod tests {
             "the file opened through A/away/../x.dag is the one under the far fixture, outside every root"
         );
         let mut mismatches: Vec<String> = Vec::new();
-        let cases: [(&str, &str, bool); 6] = [
-            ("an entry plainly under a root", plain.as_str(), true),
+        let far_name = far
+            .file_name()
+            .expect("a far fixture directory name")
+            .to_string_lossy()
+            .into_owned();
+        let cases: [(&str, &str, bool, &str, &str); 6] = [
+            (
+                "an entry plainly under a root",
+                plain.as_str(),
+                true,
+                "",
+                "",
+            ),
             (
                 "an entry inside the workspace under no root",
                 unrooted.as_str(),
                 true,
+                "",
+                "",
             ),
             (
                 "an entry spelled under one root whose real directory is another root",
                 through_b_spelled.as_str(),
                 true,
+                "",
+                "",
             ),
             (
                 "an entry spelled under a root whose real directory is under no root",
                 escaping_spelled.as_str(),
                 false,
+                "escaping.dag",
+                escaped_name.as_str(),
             ),
             (
                 "an entry whose spelling leaves the root it hangs under with a .. , landing in a \
                  directory under no root",
                 dotted.as_str(),
                 true,
+                "",
+                "",
             ),
             (
                 "an entry spelled under a root, through a directory link, that a .. walks back out of \
                  into a directory no root holds",
                 link_dot.as_str(),
                 false,
+                "x.dag",
+                far_name.as_str(),
             ),
         ];
         for (route, settle) in [
@@ -4699,7 +4720,7 @@ mod tests {
                 &settle_path as &dyn Fn(&str) -> Result<(), String>,
             ),
         ] {
-            for (what, path, accepted_by_the_rule) in cases {
+            for (what, path, accepted_by_the_rule, must_name_file, must_name_dir) in cases {
                 match (settle(path), accepted_by_the_rule) {
                 (Ok(()), true) => {}
                 (Err(refusal), true) => mismatches.push(format!(
@@ -4711,15 +4732,16 @@ mod tests {
                      directory lies under no root)"
                 )),
                 (Err(refusal), false) => {
-                    if !refusal.contains("escaping.dag") {
+                    if !refusal.contains(must_name_file) {
                         mismatches.push(format!(
-                            "[{route}] {what}: the refusal must name the file it refused, got {refusal}"
+                            "[{route}] {what}: the refusal must name the file it refused \
+                             ({must_name_file}), got {refusal}"
                         ));
                     }
-                    if !refusal.contains(&escaped_name) {
+                    if !refusal.contains(must_name_dir) {
                         mismatches.push(format!(
                             "[{route}] {what}: the refusal must say where the file's directory really \
-                             is ({escaped_name}), got {refusal}"
+                             is ({must_name_dir}), got {refusal}"
                         ));
                     }
                 }

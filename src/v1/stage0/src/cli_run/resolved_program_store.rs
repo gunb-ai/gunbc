@@ -666,11 +666,34 @@ pub(super) fn observe_read_set(
                     .iter()
                     .filter_map(|c| char::from_u32(*c as u32))
                     .collect();
-                if observation != format!("sha256:{}", hex(read.as_bytes())) {
-                    return Err(format!(
-                        "{path} changed while it was being resolved; this resolve's program is not \
-                         keyed by what is on disk now"
-                    ));
+                let read_observation = format!("sha256:{}", hex(read.as_bytes()));
+                if observation != read_observation {
+                    // A path the resolve read through a link is observed as its link, never as
+                    // bytes: `observe` reports `link:` for a symlink and the bytes live at the
+                    // referent. The record chain writes the referent's own content fact under the
+                    // referent's path, so the bytes this resolve read are accounted for there.
+                    // Accept only when that fact is recorded and observes exactly those bytes;
+                    // anything else is the tree moving under the resolve.
+                    let accounted: Option<String> =
+                        std::fs::canonicalize(workspace_root.join(path))
+                            .ok()
+                            .and_then(|referent| {
+                                let at = super::module_index_path_key(&referent);
+                                recorded
+                                    .facts
+                                    .iter()
+                                    .any(|(fact_kind, fact_path)| {
+                                        fact_kind == "file" && fact_path == &at
+                                    })
+                                    .then(|| observe(workspace_root, "file", &at).ok())
+                                    .flatten()
+                            });
+                    if accounted.as_deref() != Some(read_observation.as_str()) {
+                        return Err(format!(
+                            "{path} changed while it was being resolved; this resolve's program is \
+                             not keyed by what is on disk now"
+                        ));
+                    }
                 }
             }
         }
