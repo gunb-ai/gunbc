@@ -1078,6 +1078,26 @@ fn admission_ordered_identities_match(
   }
 }
 
+fn admission_string_lists_at(required: List<String>, bound: List<String>, index: Int, total: Int) -> Bool {
+  match index == total {
+    true => true
+    false =>
+      match std.algebra.list_at_optional(xs: required, index: index) == std.algebra.list_at_optional(xs: bound, index: index) {
+        true => admission_string_lists_at(required: required, bound: bound, index: index + 1, total: total)
+        false => false
+      }
+  }
+}
+
+fn admission_string_lists_match(required: List<String>, bound: List<String>) -> Bool {
+  let required_count = required |> count
+  let bound_count = bound |> count
+  match required_count == bound_count {
+    true => admission_string_lists_at(required: required, bound: bound, index: 0, total: required_count)
+    false => false
+  }
+}
+
 fn call_admission_bindings(scope: InferScope, callee_info: v1.compiler.infer_items.ItemInfo, established: List<v1.compiler.infer_items.ResourceRequirement>) -> AdmissionBindings {
   let picks = callee_info.resource_requirements |> map(rr => call_admission_pick(scope: scope, rr: rr, established: established))
   let ok = picks |> filter(p => p.established) |> map(p => v1.std.core.EstablishedResourceBinding { binding_name: p.binding_name, resource_decl: p.resource_decl })
@@ -1127,8 +1147,9 @@ fn admission_rebuild_node(
 fn callee_defaults_would_be_filled(callee_name: String, args: List<v1.std.core.Node>, scope: InferScope) -> Bool {
   match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: callee_name) {
     Present { value: d } =>
-      ((args |> count) < (d.params |> count)) && (d.params |> any(p => v1.std.core.param_node_default_value(n: p) != none))
-    Absent => false
+      let correspondence = build_call_argument_formal_correspondence(arguments: args, value_params: d.params, source_indices: scope.type_env.source_indices)
+      (d.params |> enumerate) |> any(pair => call_argument_first_index_for_formal(correspondence: correspondence, formal_index: pair.first) == none && v1.std.core.param_node_default_value(n: pair.second) != none)
+    Absent => true
   }
 }
 
@@ -1213,7 +1234,14 @@ fn call_admission_judge(
           } else {
             AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
           }
-        Absent => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.Admitted { bindings: [] } }
+        Absent => AdmissionJudgement {
+          refused: true,
+          admission: v1.std.core.Refused,
+          diagnostics: [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: concat(pid.owner_module_path, ".", pid.decl_name), reason: "the projected declaration is absent from the analyzed registry; a projection may be admitted only when its purity is established, never by absence", span: span },
+            module_name: scope.module_name
+          )]
+        }
       }
     v1.std.core.LocallyBoundCall { name: _ } => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
     v1.std.core.CallableTargetUndetermined => AdmissionJudgement { refused: false, diagnostics: [], admission: v1.std.core.NoAdmissionEvidence }
@@ -1253,6 +1281,31 @@ fn call_admission_visit(
             AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: v1.std.core.ExprCall { call_semantics: Present { value: v1.std.core.ResolvedDirectCallSemantics { target: t, application_plan: plan, admission: judged.admission } }, descent_evidence: de }), diagnostics: child_diags }
           }
         _ => AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: child_diags }
+      }
+    v1.std.core.ExprVar { binding_kind: std.optional.Present { value: v1.std.core.FunctionValueBinding } } =>
+      let declared_identity = if (v1.std.core.module_path_segments(path: n.name) |> count) > 1 { n.name } else { concat(scope.module_name, ".", n.name) }
+      let owner = v1.compiler.infer_env.qualified_all_but_last(name: declared_identity)
+      let decl = match v1.std.core.module_path_segments(path: declared_identity) |> last { std.optional.Present { value: l } => l std.optional.Absent => declared_identity }
+      match map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl }))) {
+        std.optional.Present { value: info } =>
+          if v1.compiler.infer_items.item_is_effectful_callee(info: info) {
+            AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+              diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: declared_identity, reason: "the referenced declaration requires resources; projecting it as a function value would strip the obligations that calls to it must admit", span: n.span },
+              module_name: scope.module_name
+            )]) }
+          } else {
+            AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: child_diags }
+          }
+        std.optional.Absent =>
+          match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: declared_identity) {
+            std.optional.Present { value: _ } =>
+              AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: concat(child_diags, [v1.std.core.make_error_node(
+                diagnostic: v1.std.core.CallerResourceAdmissionRefused { caller: caller_identity, callee: declared_identity, reason: "the projected declaration is absent from the analyzed registry; a function value may be admitted only when its purity is established, never by absence", span: n.span },
+                module_name: scope.module_name
+              )]) }
+            std.optional.Absent =>
+              AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: child_diags }
+          }
       }
     _ => AdmissionResult { node: admission_rebuild_node(n: n, children: children, params: n.params, properties: n.properties, body: n.body, type_annotation: n.type_annotation, transport: n.transport, expr_data: n.expr_data), diagnostics: child_diags }
   }

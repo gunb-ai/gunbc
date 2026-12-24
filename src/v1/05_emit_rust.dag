@@ -2995,7 +2995,9 @@ fn admission_evidence_breach(
               v1.std.core.Admitted { bindings: bindings } =>
                 let required_idents = info.resource_requirements |> map(r => v1.compiler.infer.resource_declaration_identity(scope: scope, resource: r.resource))
                 let bound_idents = bindings |> map(b => b.resource_decl)
-                if v1.compiler.infer.admission_ordered_identities_match(required: required_idents, bound: bound_idents) {
+                let required_names = info.resource_requirements |> map(r => r.binding_name)
+                let bound_names = bindings |> map(b => b.binding_name)
+                if v1.compiler.infer.admission_ordered_identities_match(required: required_idents, bound: bound_idents) && v1.compiler.infer.admission_string_lists_match(required: required_names, bound: bound_names) {
                   []
                 } else {
                   [v1.std.core.make_error_node(
@@ -3017,6 +3019,27 @@ fn admission_evidence_breach(
       }
     _ => []
   }
+}
+
+fn call_node_orphan_refused(n: v1.std.core.Node) -> Bool {
+  match n.expr_data {
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match cs {
+        std.optional.Present { value: v1.std.core.PlainCallSemantics { target: _, admission: v1.std.core.Refused } } => true
+        std.optional.Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: _, admission: v1.std.core.Refused } } => true
+        _ => n.children |> any(c => call_node_orphan_refused(n: c))
+      }
+    _ => n.children |> any(c => call_node_orphan_refused(n: c))
+  }
+}
+
+fn has_orphan_refused_admission(typed: v1.compiler.infer_items.ResolvedGraph) -> Bool {
+  typed.modules |> any(m => m.items |> any(item =>
+    call_node_orphan_refused(n: item)
+      || (match item.body { std.optional.Present { value: b } => call_node_orphan_refused(n: b) std.optional.Absent => false })
+      || (item.params |> any(p => call_node_orphan_refused(n: p)))
+      || (item.properties |> any(p => call_node_orphan_refused(n: p)))
+  ))
 }
 
 fn admission_evidence_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph) -> List<v1.std.core.ErrorNode> {
@@ -12630,14 +12653,11 @@ fn callee_typed_params(callee: v1.compiler.infer_items.ItemInfo, emit_info: v1.c
 fn fill_default_args(ordered: List<v1.std.core.Node>, callee: v1.compiler.infer_items.ItemInfo?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<v1.std.core.Node> {
   match callee {
     Present { value: info } =>
-      let provided_names = ordered |> map(a => match v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices) { Present { value: n } => n  Absent => "" })
-      let missing_with_defaults = callee_typed_params(callee: info, emit_info: emit_info) |> filter(p =>
-        let is_provided = provided_names |> any(n => n == v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
-        if is_provided { false }
-        else { v1.std.core.param_node_default_value(n: p) != none }
-      )
-      let default_args = missing_with_defaults |> map(p =>
-        v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices) }, value: v1.std.core.param_node_default_value(n: p).value, span: p.span, name_span: p.span)
+      let params = callee_typed_params(callee: info, emit_info: emit_info)
+      let correspondence = v1.compiler.infer.build_call_argument_formal_correspondence(arguments: ordered, value_params: params, source_indices: scope.type_env.source_indices)
+      let missing_with_defaults = params |> enumerate |> filter(pair => v1.compiler.infer.call_argument_first_index_for_formal(correspondence: correspondence, formal_index: pair.first) == none && v1.std.core.param_node_default_value(n: pair.second) != none)
+      let default_args = missing_with_defaults |> map(pair =>
+        v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: pair.second, source_indices: scope.type_env.source_indices) }, value: v1.std.core.param_node_default_value(n: pair.second).value, span: pair.second.span, name_span: pair.second.span)
       )
       concat(ordered, default_args)
     Absent => ordered

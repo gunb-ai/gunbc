@@ -1066,6 +1066,14 @@ fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: v1.compiler
 }
 
 fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.compiler.emit_core_support.EmitResult {
+  if v1.compiler.emit_rust.has_orphan_refused_admission(typed: emittable.graph) {
+    return v1.compiler.emit_core_support.EmitResult {
+      files: [],
+      diagnostics: [compile_bundle_error(message: "refused call-admission evidence reached emission: a refused call must be stopped by its blocking diagnostic before any file is produced")],
+      emitted_edges: [],
+      rust_crates: []
+    }
+  }
   if artifact_plan.artifacts |> count == 0 {
     return v1.compiler.emit_core_support.EmitResult {
       files: [],
