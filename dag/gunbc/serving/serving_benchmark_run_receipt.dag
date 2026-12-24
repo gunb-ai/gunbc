@@ -144,9 +144,23 @@ fn micros_of_seconds(d: std.decimal.ExactDecimal) -> std.measure.Microsecond? {
   if d.units < 0 {
     none
   } else if d.fraction_digits <= 6 {
-    std.optional.Present { value: std.measure.microsecond(count: d.units * micro_scale(fraction_digits: 6 - d.fraction_digits)) }
+    match std.checked_arithmetic.checked_int_to_nat(n: 6 - d.fraction_digits) {
+      std.optional.Absent => none
+      std.optional.Present { value: scale_pow } =>
+        match std.checked_arithmetic.checked_int_to_nat(n: d.units * micro_scale(fraction_digits: scale_pow)) {
+          std.optional.Absent => none
+          std.optional.Present { value: count } => std.optional.Present { value: std.measure.microsecond(count: count) }
+        }
+    }
   } else {
-    std.optional.Present { value: std.measure.microsecond(count: d.units / micro_scale(fraction_digits: d.fraction_digits - 6)) }
+    match std.checked_arithmetic.checked_int_to_nat(n: d.fraction_digits - 6) {
+      std.optional.Absent => none
+      std.optional.Present { value: scale_pow } =>
+        match std.checked_arithmetic.checked_int_to_nat(n: d.units / micro_scale(fraction_digits: scale_pow)) {
+          std.optional.Absent => none
+          std.optional.Present { value: count } => std.optional.Present { value: std.measure.microsecond(count: count) }
+        }
+    }
   }
 }
 
