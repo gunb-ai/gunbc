@@ -242,6 +242,7 @@ fn read_set_record_chain_from(
             other => (other, consumed),
         };
         read_set_record_to(out, referent_kind, &referent, referent_consumed, None);
+        read_set_record_to(out, "contain", &referent, None, None);
     }
 }
 
