@@ -155,12 +155,20 @@ fn typed_refusals_exact_production() -> v2.std.grammar.FormalProduction {
   )
 }
 
-fn tagged_atom_node() -> v2.std.node.Node {
-  v2.std.node.Node {
-    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_atom_tag } },
-    children: [],
-    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+fn typed_refusals_positional_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
+
+fn typed_refusals_emitted_conj() -> v2.std.node.Node {
+  conj_node([
+    typed_refusals_positional_edge(
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^typed_refusals_atom_tag } },
+        children: [],
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+      }
+    )
+  ])
 }
 
 fn typed_refusals_rules_with_productions_only() -> v2.std.node.Node {
@@ -175,7 +183,7 @@ fn typed_refusals_rules_with_productions_only() -> v2.std.node.Node {
 test fn rules_with_no_rows_still_get_the_row_derived_from_their_productions() -> Bool {
   match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
     rules: typed_refusals_rules_with_productions_only(),
-    emitted: tagged_atom_node()
+    emitted: typed_refusals_emitted_conj()
   ) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
