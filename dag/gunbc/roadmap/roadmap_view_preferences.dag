@@ -42,9 +42,10 @@ fn issue_view_preferences_of_value(doc: extdeps.languages.json.emit.JsonValue) -
   match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: doc, key: "schema")) {
     Absent => none
     Present { value: schema } => if schema != "issue-view/v1" { none } else {
-      match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string_list(obj: doc, key: "sorts")) {
-        Absent => none
-        Present { value: raw } => {
+      match extdeps.languages.json.parse.json_field_string_list(obj: doc, key: "sorts") {
+        extdeps.languages.json.parse.FieldAbsent => none
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
+        extdeps.languages.json.parse.FieldRead { value: raw } => {
           let terms = view_sort_terms_of(raw: raw)
           if count(raw) != count(terms) || count(terms) > count(extdeps.google.issue_tracker.issue_results_columns) || any(terms, t => count(filter(terms, other => t.key == other.key)) != 1) { none }
           else { issue_view_preferences_fields(doc: doc, terms: terms) }
