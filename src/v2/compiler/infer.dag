@@ -47,9 +47,9 @@ fn infer_grounding_correction(
         std.optional.Absent =>
           v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_absent(), binder: std.optional.optional_absent() } }
         std.optional.Present { value: v2.compiler.inferred_tree.ObligationsUndecided } =>
-          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided), binder: std.optional.optional_absent() } }
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: ^grounding_cause_instance_missing), binder: std.optional.optional_absent() } }
         std.optional.Present { value: v2.compiler.inferred_tree.InstanceMissing { binder: b } } =>
-          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: ^grounding_cause_instance_missing), binder: std.optional.optional_present(value: b) } }
+          v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.GroundingSiteUnruled { site: infer_grounding_site_symbol(site: s), cause: std.optional.optional_present(value: ^grounding_cause_obligations_undecided), binder: std.optional.optional_present(value: b) } }
       }
   }
 }
@@ -4083,7 +4083,7 @@ fn infer_operands_disagreement_from_judgments(
     InferLiteralElaborationRefused { cause: right_cause } =>
       match left_into_right {
         InferLiteralElaboratesTo { destination_type: _ } =>
-          OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: left_node) }
+          OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: right_node) }
         InferLiteralElaborationRefused { cause: _ } =>
           OperandsDisagree { diagnostic: infer_operand_literal_refused_diagnostic(literal_node: right_node, cause: right_cause) }
         InferLiteralNotElaborated =>
@@ -4092,7 +4092,7 @@ fn infer_operands_disagreement_from_judgments(
     InferLiteralNotElaborated =>
       match left_into_right {
         InferLiteralElaboratesTo { destination_type: _ } =>
-          OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: left_node) }
+          OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: right_node) }
         InferLiteralElaborationRefused { cause: left_cause } =>
           OperandsDisagree { diagnostic: infer_operand_literal_refused_diagnostic(literal_node: left_node, cause: left_cause) }
         InferLiteralNotElaborated =>
@@ -5358,14 +5358,10 @@ fn infer_judge_generic_formal(
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
         v2.std.diagnostic.Accepted { value: _, diagnostics: dd } => v2.std.diagnostic.Accepted { value: instances, diagnostics: dd }
       }
-    InferGenericFormalArgumentNoValue { diagnostic: d } =>
+    InferGenericFormalArgumentNoValue { diagnostic: _ } =>
       match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
-        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
-          v2.std.diagnostic.Accepted {
-            value: instances,
-            diagnostics: v2.std.diagnostic.diagnostics_merge(outer: dd, inner: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) })
-          }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } => v2.std.diagnostic.Accepted { value: instances, diagnostics: dd }
       }
     InferGenericFormalArgumentDerived { produced: produced } =>
       match infer_match_generic_formal_or_carrier(formal: formal.declared, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings) {
