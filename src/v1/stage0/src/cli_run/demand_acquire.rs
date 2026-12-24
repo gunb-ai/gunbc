@@ -2626,6 +2626,9 @@ mod tests {
                 "{owner}.{name}"
             );
             assert_eq!(actual.inferred, expected.inferred, "{owner}.{name}");
+            let full_body = expected.body.as_ref().expect("full typed body");
+            let selected_body = actual.body.as_ref().expect("selected typed body");
+            assert_eq!(selected_body, full_body, "{owner}.{name}");
         }
         assert!(item(&full, "qp.consumer", "unused").is_some());
         assert!(item(&selected, "qp.consumer", "unused").is_none());
