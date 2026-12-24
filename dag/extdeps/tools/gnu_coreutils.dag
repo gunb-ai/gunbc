@@ -339,6 +339,16 @@ fn dd_bytes_from_arguments(input: String, output: String, skip_bytes: Int) -> st
   [concat("if=", input), concat("of=", output), "bs=1M", "iflag=skip_bytes", concat("skip=", to_string(value: skip_bytes)), "status=none"]
 }
 
+data coreutils_sync_binary_name: std.types.NonEmptyStr = "sync"
+
+data coreutils_sync_operand_separator: std.types.NonEmptyStr = "--"
+
+fn sync_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: coreutils_sync_binary_name)
+
+fn sync_paths_command(paths: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: sync_program(), arguments: concat([coreutils_sync_operand_separator as String], paths))
+}
+
 fn mktemp_file_command(template: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: mktemp_program(), arguments: ["--", template as String])
 }
