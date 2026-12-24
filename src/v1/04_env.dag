@@ -1911,6 +1911,184 @@ fn settled_type(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.New
   }
 }
 
+type SettledHead = SettledHeadDeclared { head: std.decl_ref.DeclarationRef, args: List<v1.std.core.Node> } | SettledHeadKernel { name: String } | SettledHeadUndecided {}
+
+type SettleHeadArgumentPair { left: v1.std.core.Node, right: v1.std.core.Node }
+
+type SettleHeadVerdict = SettleHeadsSame { argument_pairs: List<SettleHeadArgumentPair> } | SettleHeadsDifferent {} | SettleHeadsUndecided {}
+
+fn settled_head_declaration_is_alias(d: std.decl_ref.DeclarationRef, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> Bool {
+  match alias_rhs_of_declaration(item_ref: d, env: env) {
+    Present { value: _ } => true
+    Absent => match parameterized_alias_of_declaration(item_ref: d, source_indices: source_indices, env: env) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn settled_head_kernel_name_of_declaration(d: std.decl_ref.DeclarationRef) -> String? {
+  match std.kernel_spelling.kernel_spelling_rows |> filter(row =>
+    row.declarations |> filter(home =>
+      (home.module_path as String) == (d.module_path as String) && (home.decl_name as String) == (d.decl_name as String)) |> count > 0) |> first {
+    Absent => none
+    Present { value: row } =>
+      if std.types.is_kernel_type(name: row.spelling as String) { Present { value: row.spelling as String } } else { none }
+  }
+}
+
+fn settled_head_is_declaration_body(n: v1.std.core.Node) -> Bool {
+  n.connective == v1.std.core.Disj || n.connective == v1.std.core.Conj
+}
+
+fn settled_head_is_parameterized_body(n: v1.std.core.Node, env: TypeEnv) -> Bool {
+  if !settled_head_is_declaration_body(n) {
+    false
+  } else {
+    match n.declaration {
+      Absent => (n.params |> count) > 0
+      Present { value: d } =>
+        match declaration_node_of_ref(d: d, env: env) {
+          Absent => (n.params |> count) > 0
+          Present { value: decl } => (decl.params |> count) > 0
+        }
+    }
+  }
+}
+
+fn settled_head_declared_within_arity(d: std.decl_ref.DeclarationRef, args: List<v1.std.core.Node>, env: TypeEnv) -> SettledHead {
+  match declaration_node_of_ref(d: d, env: env) {
+    Absent => SettledHeadUndecided {}
+    Present { value: decl } =>
+      if (decl.params |> count) == 0 {
+        SettledHeadDeclared { head: d, args: [] }
+      } else if (args |> count) == (decl.params |> count) {
+        SettledHeadDeclared { head: d, args: args }
+      } else {
+        SettledHeadUndecided {}
+      }
+  }
+}
+
+fn settled_head_of_non_alias_use(d: std.decl_ref.DeclarationRef, n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> SettledHead {
+  match declaration_node_of_ref(d: d, env: env) {
+    Absent => SettledHeadUndecided {}
+    Present { value: decl } =>
+      if (decl.params |> count) == 0 {
+        settled_head_finish(d: d, args: [], source_indices: source_indices, env: env)
+      } else if settled_head_is_parameterized_body(n: n, env: env) {
+        SettledHeadUndecided {}
+      } else {
+        settled_head_finish(d: d, args: n.children |> map(ch => generic_actual_position_type(slot: ch)), source_indices: source_indices, env: env)
+      }
+  }
+}
+
+fn settled_head_finish(d: std.decl_ref.DeclarationRef, args: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> SettledHead {
+  match settled_head_kernel_name_of_declaration(d) {
+    Present { value: kernel } => SettledHeadKernel { name: kernel }
+    Absent =>
+      if settled_head_declaration_is_alias(d, source_indices: source_indices, env: env) {
+        SettledHeadUndecided {}
+      } else {
+        settled_head_declared_within_arity(d: d, args: args, env: env)
+      }
+  }
+}
+
+fn settled_head_of_declaration_ref(d: std.decl_ref.DeclarationRef, n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> SettledHead {
+  match settled_head_kernel_name_of_declaration(d) {
+    Present { value: kernel } => SettledHeadKernel { name: kernel }
+    Absent => match kernel_settled_name(n: n, source_indices: source_indices, env: env, fuel: 12) {
+      Present { value: kernel } => SettledHeadKernel { name: kernel }
+      Absent =>
+        if settled_head_declaration_is_alias(d, source_indices: source_indices, env: env) {
+          match settled_type(n: n, source_indices: source_indices, env: env, fuel: 12) {
+            Absent => SettledHeadUndecided {}
+            Present { value: st } => settled_head_finish(d: st.head, args: st.args, source_indices: source_indices, env: env)
+          }
+        } else {
+          settled_head_of_non_alias_use(d: d, n: n, source_indices: source_indices, env: env)
+        }
+    }
+  }
+}
+
+fn settled_head(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> SettledHead? {
+  let reading = match n.declaration {
+    Present { value: dn } => TypeReferenceNamesDeclaration { declaration: dn }
+    Absent => type_reference_declaration_reading(n: n, source_indices: source_indices, env: env)
+  }
+  match reading {
+    TypeReferenceNamesDeclaration { declaration: d } =>
+      if std.decl_ref.declaration_ref_is_type_parameter(ref: d) {
+        none
+      } else {
+        Present { value: settled_head_of_declaration_ref(d: d, n: n, source_indices: source_indices, env: env) }
+      }
+    TypeReferenceIsKernelType { name: kernel } => Present { value: SettledHeadKernel { name: kernel } }
+    TypeReferenceIsTypeVariable { id: _ } => none
+    TypeReferenceUnidentified { authored: _, resolved: _ } =>
+      match map_get(env.symbol_index.file_modules, n.span.file) {
+        Present { value: authoring } =>
+          match declaration_named_in_module(name: v1.std.core.authored_name_at(source_indices: source_indices, node: n), module_path: authoring, env: env) {
+            Present { value: d } =>
+              if std.decl_ref.declaration_ref_is_type_parameter(ref: d) {
+                none
+              } else {
+                Present { value: settled_head_of_declaration_ref(d: d, n: n, source_indices: source_indices, env: env) }
+              }
+            Absent => Present { value: SettledHeadUndecided {} }
+          }
+        Absent => Present { value: SettledHeadUndecided {} }
+      }
+  }
+}
+
+fn settled_head_of_settled_type(st: SettledType, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> SettledHead? {
+  if std.decl_ref.declaration_ref_is_type_parameter(ref: st.head) {
+    none
+  } else {
+    Present { value: settled_head_finish(d: st.head, args: st.args, source_indices: source_indices, env: env) }
+  }
+}
+
+fn settled_head_argument_pairs(lefts: List<v1.std.core.Node>, rights: List<v1.std.core.Node>) -> List<SettleHeadArgumentPair> {
+  match lefts |> first {
+    Absent => []
+    Present { value: l } => match rights |> first {
+      Absent => []
+      Present { value: r } => concat([SettleHeadArgumentPair { left: l, right: r }], settled_head_argument_pairs(lefts: lefts |> skip(1), rights: rights |> skip(1)))
+    }
+  }
+}
+
+fn compare_settled_heads(left: SettledHead?, right: SettledHead?, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv) -> SettleHeadVerdict {
+  match left {
+    Present { value: SettledHeadDeclared { head: lh, args: la } } => match right {
+      Present { value: SettledHeadDeclared { head: rh, args: ra } } =>
+        if !std.decl_ref.declaration_ref_eq(a: lh, b: rh) {
+          SettleHeadsDifferent {}
+        } else if (la |> count) != (ra |> count) {
+          SettleHeadsDifferent {}
+        } else {
+          SettleHeadsSame { argument_pairs: settled_head_argument_pairs(lefts: la, rights: ra) }
+        }
+      Present { value: SettledHeadKernel { name: _ } } => SettleHeadsDifferent {}
+      Present { value: SettledHeadUndecided {} } => SettleHeadsUndecided {}
+      Absent => SettleHeadsUndecided {}
+    }
+    Present { value: SettledHeadKernel { name: ln } } => match right {
+      Present { value: SettledHeadKernel { name: rn } } => if ln == rn { SettleHeadsSame { argument_pairs: [] } } else { SettleHeadsDifferent {} }
+      Present { value: SettledHeadDeclared { head: _, args: _ } } => SettleHeadsDifferent {}
+      Present { value: SettledHeadUndecided {} } => SettleHeadsUndecided {}
+      Absent => SettleHeadsUndecided {}
+    }
+    Present { value: SettledHeadUndecided {} } => SettleHeadsUndecided {}
+    Absent => SettleHeadsUndecided {}
+  }
+}
+
 type ParameterizedAlias {
   params: List<String>
   rhs: v1.std.core.Node
@@ -2187,28 +2365,6 @@ fn declaration_named_in_module(name: String, module_path: String, env: TypeEnv) 
   }
 }
 
-fn settled_args_agree(left: List<v1.std.core.Node>, right: List<v1.std.core.Node>, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
-  left |> enumerate |> all(pair =>
-    match right |> skip(pair.first) |> first {
-      Present { value: r } => agree(pair.second, r)
-      Absent => false
-    }
-  )
-}
-
-fn settled_arity_agrees(head: std.decl_ref.DeclarationRef, l: SettledType, r: SettledType, env: TypeEnv, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
-  match declaration_node_of_ref(d: head, env: env) {
-    Absent => false
-    Present { value: decl } =>
-      let arity = decl.params |> count
-      if arity == 0 { true }
-      else {
-        (l.args |> count) == arity && (r.args |> count) == arity
-          && settled_args_agree(left: l.args, right: r.args, agree: agree)
-      }
-  }
-}
-
 fn kernel_settled_name(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv, fuel: Int) -> String? {
   let reading = match n.declaration {
     Present { value: dn } => TypeReferenceNamesDeclaration { declaration: dn }
@@ -2230,18 +2386,26 @@ fn kernel_settled_name(n: v1.std.core.Node, source_indices: Map<String, v1.std.c
 }
 
 fn alias_settled_agree(left: v1.std.core.Node, right: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
-  match settled_type(n: left, source_indices: source_indices, env: env, fuel: 16) {
-    Absent => kernel_settled_agree(left: left, right: right, source_indices: source_indices, env: env)
-    Present { value: l } =>
-      match settled_type(n: right, source_indices: source_indices, env: env, fuel: 16) {
-        Absent => kernel_settled_agree(left: left, right: right, source_indices: source_indices, env: env)
-        Present { value: r } => settled_types_agree(l: l, r: r, env: env, agree: agree)
-      }
+  if settled_head_is_parameterized_body(n: left, env: env) || settled_head_is_parameterized_body(n: right, env: env) {
+    false
+  } else {
+    match settled_type(n: left, source_indices: source_indices, env: env, fuel: 16) {
+      Absent => kernel_settled_agree(left: left, right: right, source_indices: source_indices, env: env)
+      Present { value: l } =>
+        match settled_type(n: right, source_indices: source_indices, env: env, fuel: 16) {
+          Absent => kernel_settled_agree(left: left, right: right, source_indices: source_indices, env: env)
+          Present { value: r } => settled_types_agree(l: l, r: r, source_indices: source_indices, env: env, agree: agree)
+        }
+    }
   }
 }
 
-fn settled_types_agree(l: SettledType, r: SettledType, env: TypeEnv, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
-  std.decl_ref.declaration_ref_eq(a: l.head, b: r.head) && settled_arity_agrees(head: l.head, l: l, r: r, env: env, agree: agree)
+fn settled_types_agree(l: SettledType, r: SettledType, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
+  match compare_settled_heads(left: settled_head_of_settled_type(st: l, source_indices: source_indices, env: env), right: settled_head_of_settled_type(st: r, source_indices: source_indices, env: env), source_indices: source_indices, env: env) {
+    SettleHeadsSame { argument_pairs: pairs } => pairs |> all(pair => agree(pair.left, pair.right))
+    SettleHeadsDifferent => false
+    SettleHeadsUndecided => false
+  }
 }
 
 fn alias_names_settled_agree(left: String, right: String, source_indices: Map<String, v1.std.core.NewlineIndex>, env: TypeEnv, agree: fn(v1.std.core.Node, v1.std.core.Node) -> Bool) -> Bool {
@@ -2256,7 +2420,7 @@ fn alias_names_settled_agree(left: String, right: String, source_indices: Map<St
             Present { value: l } =>
               match settled_type_of_declaration(d: rd, source_indices: source_indices, env: env, fuel: 16) {
                 Absent => false
-                Present { value: r } => settled_types_agree(l: l, r: r, env: env, agree: agree)
+                Present { value: r } => settled_types_agree(l: l, r: r, source_indices: source_indices, env: env, agree: agree)
               }
           }
       }
