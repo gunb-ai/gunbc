@@ -18,9 +18,7 @@ data trim_program_bearing_source: String = fixture_lines(lines: [
 
 data trim_scrutinee_match_source: String = fixture_lines(lines: [
   "fn trim(s: String) -> String {",
-  "  match s {",
-  "    _ => s",
-  "  }",
+  "  match (not_a_seam_call()) {}",
   "}"
 ])
 
@@ -108,30 +106,20 @@ fn fixture_declares_the_function(name: String, source: String) -> std.types.Bool
 
 fn route_for_authored_body(
   declaration: std.decl_ref.DeclarationRef,
-  name: String,
   source: String
 ) -> extdeps.languages.rust.emit.NativeEmitterRouteOutput {
   extdeps.languages.rust.emit.native_emitter_route_output(
     declaration: declaration,
     decision: extdeps.languages.rust.emit.native_emitter_definition_decision(
       declaration: declaration,
-      kind: authored_body_kind(name: name, source: source)
+      kind: kind_for_body(
+        declaration: declaration,
+        params: fixture_item(source: source).params,
+        body: fixture_body(source: source),
+        source: source
+      )
     )
   )
-}
-
-fn authored_body_kind(name: String, source: String) -> extdeps.languages.rust.emit.NativeEmitterBodyKind {
-  let item = fixture_item(source: source)
-  match item.body {
-    Present { value: body_node } =>
-      v1.compiler.emit_rust.rust_body_kind(
-        name: name,
-        params: item.params,
-        body: body_node,
-        source_indices: fixture_indices(source: source)
-      )
-    Absent => extdeps.languages.rust.emit.CarriesProgram
-  }
 }
 
 fn route_rendered_literal(output: extdeps.languages.rust.emit.NativeEmitterRouteOutput) -> String? {
@@ -170,7 +158,6 @@ test fn every_classified_fixture_declares_the_function_it_is_classified_for() ->
 test fn an_authored_body_that_calls_another_function_refuses_at_its_declaration() -> std.types.Bool {
   let output = route_for_authored_body(
     declaration: refusal_probe_declaration,
-    name: "trim",
     source: trim_program_bearing_source
   )
   let refusal = extdeps.languages.rust.emit.native_emitter_route_refusal(output: output)
@@ -184,7 +171,6 @@ test fn an_authored_body_that_calls_another_function_refuses_at_its_declaration(
 test fn an_authored_match_over_a_scrutinee_that_is_not_a_bottom_seam_call_refuses() -> std.types.Bool {
   let output = route_for_authored_body(
     declaration: refusal_probe_declaration,
-    name: "trim",
     source: trim_scrutinee_match_source
   )
   fixture_declares_the_function(name: "trim", source: trim_scrutinee_match_source)
@@ -195,10 +181,22 @@ test fn an_authored_match_over_a_scrutinee_that_is_not_a_bottom_seam_call_refuse
 }
 
 test fn an_authored_self_call_with_reordered_arguments_refuses() -> std.types.Bool {
-  let output = route_for_authored_body(
+  let item = fixture_item(source: string_contains_reordered_self_call_source)
+  let body = body_with_resolved_call(
+    body: fixture_body(source: string_contains_reordered_self_call_source),
+    owner: resolved_call_owner_algebra,
+    decl_name: "string_contains",
+    first_argument_data: Present { value: parameter_binding_data() },
+    second_argument_data: Present { value: parameter_binding_data() }
+  )
+  let output = route_for_kind(
     declaration: string_contains_probe_declaration,
-    name: "string_contains",
-    source: string_contains_reordered_self_call_source
+    kind: kind_for_body(
+      declaration: string_contains_probe_declaration,
+      params: item.params,
+      body: body,
+      source: string_contains_reordered_self_call_source
+    )
   )
   fixture_declares_the_function(
     name: "string_contains",
@@ -211,10 +209,22 @@ test fn an_authored_self_call_with_reordered_arguments_refuses() -> std.types.Bo
 }
 
 test fn an_authored_self_call_that_drops_a_declared_argument_refuses() -> std.types.Bool {
-  let output = route_for_authored_body(
+  let item = fixture_item(source: string_contains_dropped_argument_source)
+  let body = body_with_resolved_call(
+    body: fixture_body(source: string_contains_dropped_argument_source),
+    owner: resolved_call_owner_algebra,
+    decl_name: "string_contains",
+    first_argument_data: Present { value: parameter_binding_data() },
+    second_argument_data: Absent
+  )
+  let output = route_for_kind(
     declaration: string_contains_probe_declaration,
-    name: "string_contains",
-    source: string_contains_dropped_argument_source
+    kind: kind_for_body(
+      declaration: string_contains_probe_declaration,
+      params: item.params,
+      body: body,
+      source: string_contains_dropped_argument_source
+    )
   )
   fixture_declares_the_function(
     name: "string_contains",
@@ -231,7 +241,6 @@ test fn an_authored_self_call_that_drops_a_declared_argument_refuses() -> std.ty
 test fn an_authored_body_on_a_declaration_without_a_literal_is_authored() -> std.types.Bool {
   let output = route_for_authored_body(
     declaration: body_only_probe_declaration,
-    name: "fold_list",
     source: fold_list_program_bearing_source
   )
   fixture_declares_the_function(name: "fold_list", source: fold_list_program_bearing_source)
