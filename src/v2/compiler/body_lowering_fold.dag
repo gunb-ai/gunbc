@@ -2156,10 +2156,10 @@ fn body_lower_field_decl_head_optional(capture: v2.std.node.Node) -> std.optiona
 
 fn body_lower_default_value_read(default_shell: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: default_shell) {
-    std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_value_unlowered_reworded, n: default_shell))
+    std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_value_unlowered, n: default_shell))
     std.optional.Present { value: captured } =>
       match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: captured) {
-        std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_value_unlowered_reworded, n: default_shell))
+        std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_value_unlowered, n: default_shell))
         std.optional.Present { value: eq_and_expr } => body_lower_value_read(value: eq_and_expr.right)
       }
   }
@@ -4418,7 +4418,7 @@ fn body_lower_value_read(value: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v
     v2.std.diagnostic.Accepted { value: std.optional.Present { value: lowered }, diagnostics: d } =>
       v2.std.diagnostic.outcome_with_diagnostics(value: lowered, diagnostics: d)
     v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } =>
-      v2.std.diagnostic.outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_value_unlowered_reworded, n: value))
+      v2.std.diagnostic.outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_value_unlowered, n: value))
   }
 }
 
