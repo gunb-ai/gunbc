@@ -1560,32 +1560,41 @@ pub fn settle_projected_reference(
                     std::option::Option::None => t.clone(),
                     Some(decl) => match transparent_alias_rhs(decl.clone()) {
                         Some(rhs) => {
-                            let owner_env = census_declaration_type_env(
-                                env.symbol_index.clone(),
-                                owner.clone(),
-                                Rc::new(vec![]),
-                                env.source_indices.clone(),
-                            );
-                            let rhs_qualified = qualify_borrowed_type_names(
-                                rhs.clone(),
-                                owner.clone(),
-                                owner_env.clone(),
-                                v1_rt::rc_empty_map::<String, bool>(),
-                                true,
-                            );
-                            let through = settle_projected_reference(
-                                rhs_qualified,
-                                owner_env.clone(),
-                                v1_rt::rc_empty_map::<String, bool>(),
-                                v1_rt::int_sub(fuel.clone(), 1),
-                            );
-                            if projected_reference_is_kernel_leaf(
-                                through.clone(),
-                                env.source_indices.clone(),
-                            ) {
-                                projected_reference_with_cardinality(through.clone(), t.clone())
-                            } else {
+                            if declaration_is_nominal_opaque(decl.clone()) {
                                 t.clone()
+                            } else {
+                                {
+                                    let owner_env = census_declaration_type_env(
+                                        env.symbol_index.clone(),
+                                        owner.clone(),
+                                        Rc::new(vec![]),
+                                        env.source_indices.clone(),
+                                    );
+                                    let rhs_qualified = qualify_borrowed_type_names(
+                                        rhs.clone(),
+                                        owner.clone(),
+                                        owner_env.clone(),
+                                        v1_rt::rc_empty_map::<String, bool>(),
+                                        true,
+                                    );
+                                    let through = settle_projected_reference(
+                                        rhs_qualified,
+                                        owner_env.clone(),
+                                        v1_rt::rc_empty_map::<String, bool>(),
+                                        v1_rt::int_sub(fuel.clone(), 1),
+                                    );
+                                    if projected_reference_is_kernel_leaf(
+                                        through.clone(),
+                                        env.source_indices.clone(),
+                                    ) {
+                                        projected_reference_with_cardinality(
+                                            through.clone(),
+                                            t.clone(),
+                                        )
+                                    } else {
+                                        t.clone()
+                                    }
+                                }
                             }
                         }
                         std::option::Option::None => match census_refinement_rhs(decl.clone()) {
@@ -4677,6 +4686,19 @@ pub fn settled_rhs(
                 },
             }
         }
+    }
+}
+
+pub fn declaration_is_nominal_opaque(decl: Rc<Node>) -> bool {
+    {
+        let mut __found = false;
+        for p in decl.properties.clone().iter().cloned() {
+            if (p.name.clone() == "nominal_opaque".to_string()) {
+                __found = true;
+                break;
+            }
+        }
+        __found
     }
 }
 

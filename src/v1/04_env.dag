@@ -768,12 +768,14 @@ fn settle_projected_reference(t: v1.std.core.Node, env: TypeEnv, excluded: Map<S
       Present { value: decl } =>
         match transparent_alias_rhs(pre: decl) {
           Present { value: rhs } =>
-            let owner_env = census_declaration_type_env(census: env.symbol_index, module_path: owner, tp_names: [], source_indices: env.source_indices)
-            let rhs_qualified = qualify_borrowed_type_names(n: rhs, owner_module_path: owner, env: owner_env, excluded: empty_map(), keep_existing_occurrence: true)
-            let through = settle_projected_reference(t: rhs_qualified, env: owner_env, excluded: empty_map(), fuel: fuel - 1)
-            if projected_reference_is_kernel_leaf(n: through, source_indices: env.source_indices) {
-              projected_reference_with_cardinality(settled: through, reference: t)
-            } else { t }
+            if declaration_is_nominal_opaque(decl: decl) { t } else {
+              let owner_env = census_declaration_type_env(census: env.symbol_index, module_path: owner, tp_names: [], source_indices: env.source_indices)
+              let rhs_qualified = qualify_borrowed_type_names(n: rhs, owner_module_path: owner, env: owner_env, excluded: empty_map(), keep_existing_occurrence: true)
+              let through = settle_projected_reference(t: rhs_qualified, env: owner_env, excluded: empty_map(), fuel: fuel - 1)
+              if projected_reference_is_kernel_leaf(n: through, source_indices: env.source_indices) {
+                projected_reference_with_cardinality(settled: through, reference: t)
+              } else { t }
+            }
           Absent =>
             match census_refinement_rhs(decl: decl) {
               Present { value: rhs } =>
@@ -2205,6 +2207,10 @@ fn settled_rhs(rhs: v1.std.core.Node, head: std.decl_ref.DeclarationRef, source_
         Absent => none
       }
   }
+}
+
+fn declaration_is_nominal_opaque(decl: v1.std.core.Node) -> Bool {
+  decl.properties |> any(p => p.name == "nominal_opaque")
 }
 
 fn transparent_alias_rhs(pre: v1.std.core.Node) -> v1.std.core.Node? {
