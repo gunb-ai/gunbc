@@ -70,7 +70,7 @@ fn service_slot_unit_start_of(unit: std.types.NonEmptyStr, started: Bool, start_
 }
 
 fn service_slot_start_unit(unit: std.types.NonEmptyStr, revision: std.types.CommitSha, transport: gunbc.host.host_effect.HostEffectTransport) -> ServiceSlotUnitStart
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_over")]
 {
   match service_slot_unit_start_command(unit: unit, revision: revision) {
@@ -130,7 +130,7 @@ fn service_slot_start_admitted(revision: ServiceSlotRevision, start: fn(std.type
 }
 
 fn service_slot_revision_observed(revision_text: String, wif: Secret, key_path: std.types.NonEmptyStr) -> ServiceSlotRevision
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_wet")]
 {
   match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
@@ -149,7 +149,7 @@ fn service_slot_revision_observed(revision_text: String, wif: Secret, key_path: 
 }
 
 fn service_slot_start_over(host: String, revision: std.types.CommitSha, token: Secret) -> ServiceSlotStartRun
-  uses net: Network
+  uses net: std.resources.Network
   admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_wet")]
 {
   match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: host as std.types.NonEmptyStr) {
@@ -177,7 +177,7 @@ data service_slot_start_github_token_env_name: std.types.NonEmptyStr = "GITHUB_T
 data service_slot_start_key_file_name: String = "service-slot-start-app-key"
 
 fn service_slot_start_wet() -> std.process.ProcessExit
-  uses net: Network
+  uses net: std.resources.Network
 {
   let host = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name)
   let revision = gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_SHA")
