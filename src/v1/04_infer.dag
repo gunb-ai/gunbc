@@ -14130,16 +14130,20 @@ type AcquisitionRead
   | ReadContractModule { home: String }
   | ReadBinding { spelling: String }
 
+fn service_mock_binding(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  item.module_item_kind == v1.std.core.ModuleItemDataValue && match item.type_annotation {
+    Absent => false
+    Present { value: annotation } => v1.std.core.authored_name_at(source_indices: source_indices, node: annotation) == "std.hermetic_replay.ServiceMockCatalog"
+  }
+}
+
 fn published_mock_catalog(item: v1.std.core.Node, member: std.decl_ref.DeclarationRef, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  if item.module_item_kind != v1.std.core.ModuleItemDataValue { false }
-  else {
-    match item.type_annotation {
-      Absent => false
-      Present { value: annotation } => {
-        let names = spelled_names_into(n: annotation, source_indices: source_indices, acc: empty_map(), deep: false)
-        (map_has(m: names, key: "List") || map_has(m: names, key: "std.types.List"))
-          && (map_has(m: names, key: member.decl_name as String) || map_has(m: names, key: concat(member.module_path as String, ".", member.decl_name as String)))
-      }
+  item.module_item_kind == v1.std.core.ModuleItemDataValue && match item.type_annotation {
+    Absent => false
+    Present { value: annotation } => {
+      let outer = v1.std.core.authored_name_at(source_indices: source_indices, node: annotation)
+      (outer == "List" || outer == "std.types.List") && count(annotation.children) == 1
+        && any(annotation.children, element => v1.std.core.authored_name_at(source_indices: source_indices, node: element) == concat(member.module_path as String, ".", member.decl_name as String))
     }
   }
 }
@@ -14298,7 +14302,7 @@ fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModul
       PublishedMockCatalog { member: member } =>
         fold(modules, init: acc, f: (names, m) =>
           fold(v1.std.core.module_items(n: m.module), init: names, f: (a, item) =>
-            if published_mock_catalog(item: item, member: member, source_indices: source_indices) {
+            if service_mock_binding(item: item, source_indices: source_indices) || published_mock_catalog(item: item, member: member, source_indices: source_indices) {
               list_push(acc: a, item: concat(v1.std.core.authored_name_at(source_indices: source_indices, node: m.module), ".", v1.std.core.authored_name_at(source_indices: source_indices, node: item)))
             } else { a }))
     })

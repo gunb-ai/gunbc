@@ -580,6 +580,15 @@ impl DeclarationSelection {
                     selected.extend(indices.iter().copied());
                 }
             }
+            if selected.iter().any(|idx| {
+                tree.children[*idx].module_item_kind
+                    == crate::v1_std_core::ParsedModuleItemKind::ModuleItemService
+            }) {
+                let si = Rc::new(im::hashmap! {parsed.lines.file.clone() => parsed.lines.clone()});
+                selected.extend(tree.children.iter().enumerate().filter_map(|(idx, item)| {
+                    v1_compiler_infer::service_mock_binding(item.clone(), si.clone()).then_some(idx)
+                }));
+            }
         }
         let items = selected
             .into_iter()
@@ -3358,6 +3367,179 @@ mod tests {
     }
 
     #[test]
+    fn an_unrelated_case_type_cannot_create_a_mock_catalog() {
+        let (dir, root, entry) = qualified_fixture("consumer",
+            "type PublishedMockCase { operation_key: String }\ndata catalog: List<PublishedMockCase> = [PublishedMockCase { operation_key: \"unrelated\" }]\nfn main() -> Bool { true }\n");
+        let session = DemandAcquisition::for_entry(&[root], CustomRootDuplicate::Refuse).unwrap();
+        let resolved = session
+            .resolve_path(&entry, &["main"])
+            .unwrap_or_else(|e| panic!("{}", e.message()));
+        assert!(!resolved
+            .graph
+            .modules
+            .iter()
+            .flat_map(|m| m.items.iter())
+            .any(|n| n.name == "catalog"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_governed_service_reaches_its_catalog_without_a_sibling() {
+        let (dir, root, entry) = qualified_fixture("consumer",
+            "fn main() -> Bool { test.fixture.m4_universal_governed_probe.GovernedUniversalProbe.Allowed().ok != \"\" }\nfn sibling() -> Bool { count(test.fixture.m4_universal_governed_corpus.m4_universal_governed_probe_corpus) == 1 }\n");
+        let mut roots = governed_roots();
+        roots.push(root);
+        let session = DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        for functions in [&[][..], &["main", "sibling"][..], &["main"][..]] {
+            let resolved = session
+                .resolve_path(&entry, functions)
+                .unwrap_or_else(|e| panic!("{functions:?}: {}", e.message()));
+            assert!(
+                resolved.graph.modules.iter().any(|m| m.type_env.module_path
+                    == "test.fixture.m4_universal_governed_corpus"
+                    && m.items
+                        .iter()
+                        .any(|i| i.name == "m4_universal_governed_probe_corpus")),
+                "{functions:?}"
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_published_case_is_bound_by_its_service_owner() {
+        use crate::v1_compiler_infer::{
+            realization_record_field_value, realization_record_string_field,
+        };
+        use crate::v1_std_core::{authored_name_at, field_access_spine, ParsedModuleItemKind::*};
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut files = vec![];
+        for root in governed_roots() {
+            crate::cli_run::collect_dag_files_result(Path::new(&root), &mut files).unwrap();
+        }
+        let mut operations = BTreeMap::new();
+        let mut cases = BTreeMap::new();
+        let mut catalogs = BTreeMap::new();
+        let mut bindings = BTreeSet::new();
+        for file in files {
+            let content = file.read().unwrap();
+            if !(content.contains("PublishedMockCase")
+                || content.contains("ServiceMockCatalog")
+                || content
+                    .lines()
+                    .any(|line| line.trim_start().starts_with("service ")))
+            {
+                continue;
+            }
+            let (owner, source) = super::read_entry(file.path().to_str().unwrap()).unwrap();
+            let parsed = super::BatchFrontend::default().parse(&source);
+            let tree = parsed.tree().unwrap();
+            let si = Rc::new(im::hashmap! {parsed.lines.file.clone()=>parsed.lines.clone()});
+            let name = |n: &Rc<crate::v1_std_core::Node>| authored_name_at(si.clone(), n.clone());
+            let reference = |n: &Rc<crate::v1_std_core::Node>| {
+                let path = field_access_spine(n.clone(), si.clone())
+                    .unwrap_or_else(|| panic!("{owner}: expected a declaration at {:?}", n.span))
+                    .dotted
+                    .clone();
+                super::entry_function_identity(&owner, &path)
+            };
+            for item in tree.children.iter() {
+                if item.module_item_kind == ModuleItemService {
+                    for operation in item.children.iter() {
+                        let key = format!("{}.{}", name(item), name(operation));
+                        operations
+                            .entry(key)
+                            .or_insert_with(BTreeSet::new)
+                            .insert(owner.clone());
+                    }
+                }
+                if item.module_item_kind != ModuleItemDataValue {
+                    continue;
+                }
+                let (Some(ty), Some(body)) = (&item.type_annotation, &item.body) else {
+                    continue;
+                };
+                let identity = format!("{owner}.{}", name(item));
+                match name(ty).as_str() {
+                    "std.hermetic_replay.PublishedMockCase" => {
+                        let field = |key: &str| {
+                            realization_record_string_field(
+                                body.clone(),
+                                key.to_string(),
+                                si.clone(),
+                            )
+                            .unwrap_or_else(|| panic!("{identity}.{key}"))
+                        };
+                        cases.insert(
+                            identity.clone(),
+                            format!("{}.{}", field("service"), field("operation")),
+                        );
+                    }
+                    "List" | "std.types.List"
+                        if ty
+                            .children
+                            .iter()
+                            .any(|elem| name(elem) == "std.hermetic_replay.PublishedMockCase") =>
+                    {
+                        catalogs.insert(
+                            identity,
+                            body.children.iter().map(reference).collect::<BTreeSet<_>>(),
+                        );
+                    }
+                    "std.hermetic_replay.ServiceMockCatalog" => {
+                        let target = realization_record_field_value(
+                            body.clone(),
+                            "cases".to_string(),
+                            si.clone(),
+                        )
+                        .unwrap();
+                        bindings.insert((owner.clone(), reference(&target)));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(
+            !cases.is_empty() && !catalogs.is_empty(),
+            "cases {cases:?}, catalogs {catalogs:?}"
+        );
+        let mut missing = vec![];
+        for (case, key) in &cases {
+            let owners = operations.get(key);
+            let lists: Vec<_> = catalogs
+                .iter()
+                .filter(|(_, entries)| entries.contains(case))
+                .map(|(name, _)| name)
+                .collect();
+            if !owners.is_some_and(|owners| {
+                owners.len() == 1
+                    && owners.iter().all(|owner| {
+                        lists
+                            .iter()
+                            .any(|catalog| bindings.contains(&(owner.clone(), (*catalog).clone())))
+                    })
+            }) {
+                missing.push(format!(
+                    "{case} -> {key} owner {owners:?} lacks binding to {lists:?}"
+                ));
+            }
+        }
+        for (catalog, entries) in &catalogs {
+            for case in entries {
+                if !cases.contains_key(case) {
+                    missing.push(format!("{catalog} references unknown case {case}"));
+                }
+            }
+        }
+        for (owner, target) in bindings {
+            if !catalogs.contains_key(&target) {
+                missing.push(format!("{owner} binds unknown catalog {target}"));
+            }
+        }
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    #[test]
     fn an_admitted_catalog_keeps_its_qualified_member_type() {
         let (dir, root, entry) = qualified_fixture("consumer",
             "fn main() -> Bool { extdeps.filesystem.mock_corpus.filesystem_mock_case_write_committed.case_id == 0 }\n");
@@ -3454,7 +3636,7 @@ mod tests {
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
             let keys = crate::v1_interpreter::resolve_published_mock_keys(&ctx).unwrap();
-            assert!(keys.contains("Probe.Allowed"), "{functions:?}: {keys:?}");
+            assert!(keys.is_empty(), "{functions:?}: {keys:?}");
         }
         fs::remove_dir_all(dir).unwrap();
     }

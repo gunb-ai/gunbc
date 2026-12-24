@@ -24802,33 +24802,65 @@ pub(crate) fn resolve_published_mock_keys(
     ctx: &InterpContext,
 ) -> InterpResult<std::collections::HashSet<String>> {
     let mut keys = std::collections::HashSet::new();
-    // Classify the node evaluated, not the bare-name registry entry (see `eval_var`'s slow path);
-    // selection is still the shared bare slot, as in `eval_data_item_value`.
-    for name in ctx.item_registry.keys() {
-        let Some(node) = ctx.lookup_fn(name) else {
-            continue;
-        };
-        if item_kind(node.clone()) != ItemKind::DataItem {
+    for module in ctx.modules.iter() {
+        if !module.items.iter().any(|item| {
+            item.module_item_kind == crate::v1_std_core::ParsedModuleItemKind::ModuleItemService
+        }) {
             continue;
         }
-        let Some(ty) = node.type_annotation.as_ref() else {
-            continue;
-        };
-        if !type_annotation_names(ctx, ty, "PublishedMockCase") {
-            continue;
-        }
-        let Some(body) = node.body.as_ref() else {
-            continue;
-        };
-        let val = eval_expr(body, &Env::empty(), ctx)?;
-        let Value::List(items) = &val else {
-            continue;
-        };
-        for item in items.iter() {
-            if let Value::Record { type_name, fields } = item {
-                if ctx.sym_eq(*type_name, "PublishedMockCase") {
-                    if let Some(op_key) = published_case_operation_key(ctx, fields) {
-                        keys.insert(op_key);
+        for binding in module.items.iter().filter(|item| {
+            crate::v1_compiler_infer::service_mock_binding((*item).clone(), ctx.si())
+        }) {
+            let reference = binding
+                .body
+                .as_ref()
+                .and_then(|body| {
+                    crate::v1_compiler_infer::realization_record_field_value(
+                        body.clone(),
+                        "cases".into(),
+                        ctx.si(),
+                    )
+                })
+                .and_then(|value| crate::v1_std_core::field_access_spine(value, ctx.si()))
+                .ok_or_else(|| InterpError::TypeError {
+                    msg: format!(
+                        "{}.{} must reference a published mock catalog",
+                        module.type_env.module_path, binding.name
+                    ),
+                })?;
+            let name = if reference.dotted.contains('.') {
+                reference.dotted.clone()
+            } else {
+                format!("{}.{}", module.type_env.module_path, reference.dotted)
+            };
+            let node = ctx
+                .lookup_fn_node(&name)
+                .ok_or_else(|| InterpError::NoSuchFunction { name: name.clone() })?;
+            let Some(ty) = node.type_annotation.as_ref() else {
+                continue;
+            };
+            if !type_annotation_names(ctx, ty, "PublishedMockCase") {
+                continue;
+            }
+            let body = node
+                .body
+                .as_ref()
+                .ok_or_else(|| InterpError::NoSuchFunction { name: name.clone() })?;
+            let val = eval_expr(body, &Env::empty(), ctx)?;
+            let Value::List(items) = &val else { continue };
+            for item in items.iter() {
+                if let Value::Record { type_name, fields } = item {
+                    if ctx.sym_eq(*type_name, "PublishedMockCase") {
+                        if let Some(op_key) = published_case_operation_key(ctx, fields) {
+                            if ctx
+                                .indexes
+                                .service_ops
+                                .get(&op_key)
+                                .is_some_and(|(service, _)| service.span.file == binding.span.file)
+                            {
+                                keys.insert(op_key);
+                            }
+                        }
                     }
                 }
             }
