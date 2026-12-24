@@ -1,0 +1,93 @@
+module test.claim.kernel_value_opaque_settled_direct_cell
+
+
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
+
+fn opaque_leaf(name: String) -> v1.std.core.Node {
+  v1.std.core.Node {
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, ident: std.optional.Absent,
+    span: v1.std.core.kernel_span(name: name), ident_span: std.optional.Present { value: v1.std.core.kernel_span(name: name) },
+    children: [], connective: v1.std.core.NoConnective, params: [], inferred: std.optional.Absent,
+    return_cardinality: v1.std.core.Required, uses: [], body: std.optional.Absent, transport: std.optional.Absent,
+    properties: [], type_annotation: std.optional.Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: std.optional.Absent, module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked, declaration: std.optional.Absent, expr_data: v1.std.core.NoExprData
+  }
+}
+
+fn opaque_decl(name: String) -> v1.std.core.Node {
+  let leaf = opaque_leaf(name: name)
+  v1.std.core.Node {
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, ident: std.optional.Absent,
+    span: leaf.span, ident_span: leaf.ident_span,
+    children: [], connective: v1.std.core.NoConnective, params: [],
+    inferred: std.optional.Present { value: v1.std.core.Resolved { node: leaf } },
+    return_cardinality: v1.std.core.Required, uses: [], body: std.optional.Absent, transport: std.optional.Absent,
+    properties: [], type_annotation: std.optional.Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: std.optional.Absent, module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: std.optional.Present { value: std.decl_ref.decl_ref(module_path: "test.opaque", decl_name: name) },
+    expr_data: v1.std.core.NoExprData
+  }
+}
+
+fn opaque_ref(name: String) -> v1.std.core.Node {
+  v1.std.core.Node {
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, ident: std.optional.Absent,
+    span: v1.std.core.kernel_span(name: name), ident_span: std.optional.Present { value: v1.std.core.kernel_span(name: name) },
+    children: [], connective: v1.std.core.NoConnective, params: [], inferred: std.optional.Absent,
+    return_cardinality: v1.std.core.Required, uses: [], body: std.optional.Absent, transport: std.optional.Absent,
+    properties: [], type_annotation: std.optional.Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: std.optional.Absent, module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: std.optional.Present { value: std.decl_ref.decl_ref(module_path: "test.opaque", decl_name: name) },
+    expr_data: v1.std.core.NoExprData
+  }
+}
+
+fn opaque_env(name: String) -> v1.compiler.infer_env.TypeEnv {
+  let e = v1.compiler.infer_env.empty_type_env()
+  let binding = v1.compiler.infer_env.TypeBinding {
+    name: name,
+    resolved: opaque_decl(name: name),
+    provenance: std.induction.SubValueUnknown,
+    alias_rhs: std.optional.Absent
+  }
+  v1.compiler.infer_env.TypeEnv {
+    module_path: "test.opaque", bindings: e.bindings,
+    str_bindings: map_insert(e.str_bindings, name, binding),
+    ancestry_str_bindings: e.ancestry_str_bindings, parents: e.parents,
+    recursive_types: e.recursive_types, recursive_type_set: e.recursive_type_set,
+    inductive_fields: e.inductive_fields, source_indices: e.source_indices,
+    intern_table: e.intern_table, source_visible_names: e.source_visible_names,
+    authored_import_names: e.authored_import_names,
+    symbol_index: v1.compiler.infer_env.symbol_index_insert_decl(index: e.symbol_index, module_path: "test.opaque", binding: binding),
+    unit_variant_index: e.unit_variant_index, unit_variant_index_observed: e.unit_variant_index_observed,
+    equality_by_target: e.equality_by_target
+  }
+}
+
+fn opaque_settles_to_own_head(name: String) -> Bool {
+  let env = opaque_env(name: name)
+  match v1.compiler.infer_env.settled_type(n: opaque_ref(name: name), source_indices: env.source_indices, env: env, fuel: 16) {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => s.head == std.decl_ref.decl_ref(module_path: "test.opaque", decl_name: name)
+  }
+}
+
+fn opaque_direct_cell_report() -> std.compiler_entry.NativeClaimReport {
+  let cases = [("plain", opaque_settles_to_own_head(name: "Token")), ("named_string", opaque_settles_to_own_head(name: "String"))]
+  let failed = filter(cases, c => !(c.1))
+  std.compiler_entry.NativeClaimReport {
+    stdout: join(map(cases, c => concat("case ", c.0, if c.1 { " held\n" } else { " not_held\n" })), ""),
+    terminal: if count(failed) == 0 { std.compiler_entry.NativeClaimHeld } else { std.compiler_entry.NativeClaimNotHeld { reason: "an opaque declaration does not settle to its own head" } }
+  }
+}
+
+test fn kernel_value_opaque_token_settles_to_own_head() -> Bool {
+  opaque_settles_to_own_head(name: "Token")
+}
+
+test fn kernel_value_opaque_named_string_settles_to_own_head() -> Bool {
+  opaque_settles_to_own_head(name: "String")
+}
