@@ -336,11 +336,11 @@ data a16_blower_duct_design: BlowerDuctDesign = blower_duct_design(slot_pitch: e
 fn larger_um(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 fn smaller_um(a: Int, b: Int) -> Int { if a < b { a } else { b } }
 
-fn blower_cavity_edge(b: BlowerDuctDesign) -> Int {
+fn blower_cavity_edge(b: BlowerDuctDesign) -> std.nat.Nat {
   match b.outlet_edge {
-    std.optional.Present { value: BlowerLengthEdge } => um(m: b.blower.housing_length)
-    std.optional.Present { value: BlowerDepthEdge } => um(m: b.blower.housing_depth)
-    std.optional.Absent => larger_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
+    std.optional.Present { value: BlowerLengthEdge } => std.measure.micrometer_count(m: b.blower.housing_length)
+    std.optional.Present { value: BlowerDepthEdge } => std.measure.micrometer_count(m: b.blower.housing_depth)
+    std.optional.Absent => std.nat.nat_max(a: std.measure.micrometer_count(m: b.blower.housing_length), b: std.measure.micrometer_count(m: b.blower.housing_depth))
   }
 }
 
@@ -352,11 +352,11 @@ fn blower_shortest_entering_edge(b: BlowerDuctDesign) -> Int {
   }
 }
 
-fn blower_reach_behind(b: BlowerDuctDesign) -> Int {
+fn blower_reach_behind(b: BlowerDuctDesign) -> std.nat.Nat {
   match b.outlet_edge {
-    std.optional.Present { value: BlowerLengthEdge } => um(m: b.blower.housing_depth)
-    std.optional.Present { value: BlowerDepthEdge } => um(m: b.blower.housing_length)
-    std.optional.Absent => larger_um(a: um(m: b.blower.housing_length), b: um(m: b.blower.housing_depth))
+    std.optional.Present { value: BlowerLengthEdge } => std.measure.micrometer_count(m: b.blower.housing_depth)
+    std.optional.Present { value: BlowerDepthEdge } => std.measure.micrometer_count(m: b.blower.housing_length)
+    std.optional.Absent => std.nat.nat_max(a: std.measure.micrometer_count(m: b.blower.housing_length), b: std.measure.micrometer_count(m: b.blower.housing_depth))
   }
 }
 

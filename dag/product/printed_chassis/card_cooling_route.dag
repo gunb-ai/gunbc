@@ -18,24 +18,24 @@ fn blower_home_display(h: BlowerHome) -> String {
   }
 }
 
-fn longest_face_edge(b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { larger_i(a: product.printed_chassis.gpu_duct.um(m: b.housing_length), b: product.printed_chassis.gpu_duct.um(m: b.housing_depth)) }
-fn shortest_face_edge(b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { smaller_i(a: product.printed_chassis.gpu_duct.um(m: b.housing_length), b: product.printed_chassis.gpu_duct.um(m: b.housing_depth)) }
-fn thickness_extent(b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { product.printed_chassis.gpu_duct.um(m: b.thickness) + product.printed_chassis.gpu_duct.um(m: b.thickness_tolerance) }
+fn longest_face_edge(b: extdeps.fans.types.RadialBlowerEnvelope) -> std.nat.Nat { std.nat.nat_max(a: std.measure.micrometer_count(m: b.housing_length), b: std.measure.micrometer_count(m: b.housing_depth)) }
+fn shortest_face_edge(b: extdeps.fans.types.RadialBlowerEnvelope) -> std.nat.Nat { std.nat.nat_min(a: std.measure.micrometer_count(m: b.housing_length), b: std.measure.micrometer_count(m: b.housing_depth)) }
+fn thickness_extent(b: extdeps.fans.types.RadialBlowerEnvelope) -> std.nat.Nat { std.measure.micrometer_count(m: b.thickness) + std.measure.micrometer_count(m: b.thickness_tolerance) }
 
-fn plane_on_end_run_back(fan: product.printed_chassis.gpu_duct.BlowerDuctDesign, d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> Int { product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: fan, d: d)) }
-fn plane_on_end_slot_demand(b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { longest_face_edge(b: b) }
-fn plane_across_row_run_back(fan: product.printed_chassis.gpu_duct.BlowerDuctDesign, d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> Int {
-  product.printed_chassis.gpu_duct.blower_reach_behind(b: fan) + product.printed_chassis.gpu_duct.um(m: fan.socket_depth) + product.printed_chassis.gpu_duct.um(m: d.wall)
+fn plane_on_end_run_back(fan: product.printed_chassis.gpu_duct.BlowerDuctDesign, d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> std.nat.Nat { std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.plane_on_end_duct_run_back(b: fan, d: d)) }
+fn plane_on_end_slot_demand(b: extdeps.fans.types.RadialBlowerEnvelope) -> std.nat.Nat { longest_face_edge(b: b) }
+fn plane_across_row_run_back(fan: product.printed_chassis.gpu_duct.BlowerDuctDesign, d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> std.nat.Nat {
+  product.printed_chassis.gpu_duct.blower_reach_behind(b: fan) + std.measure.micrometer_count(m: fan.socket_depth) + std.measure.micrometer_count(m: d.wall)
 }
-fn plane_across_row_slot_demand(b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { thickness_extent(b: b) }
+fn plane_across_row_slot_demand(b: extdeps.fans.types.RadialBlowerEnvelope) -> std.nat.Nat { thickness_extent(b: b) }
 
 fn over_the_row_height(f: product.printed_chassis.gpu_duct.EndFaceMeasurement, d: product.printed_chassis.gpu_duct.GpuDuctDesign, b: extdeps.fans.types.RadialBlowerEnvelope, riser: std.measure.Micrometer) -> std.measure.Micrometer {
-  std.measure.micrometer(count: product.printed_chassis.gpu_duct.um(m: f.face_length) + product.printed_chassis.gpu_duct.um(m: riser) + thickness_extent(b: b) + 3 * product.printed_chassis.gpu_duct.um(m: d.wall))
+  std.measure.micrometer(count: std.measure.micrometer_count(m: f.face_length) + std.measure.micrometer_count(m: riser) + thickness_extent(b: b) + 3 * std.measure.micrometer_count(m: d.wall))
 }
-fn over_the_row_run_back(d: product.printed_chassis.gpu_duct.GpuDuctDesign, b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { thickness_extent(b: b) + 2 * product.printed_chassis.gpu_duct.um(m: d.wall) }
-fn over_the_row_span(b: extdeps.fans.types.RadialBlowerEnvelope) -> Int { longest_face_edge(b: b) }
+fn over_the_row_run_back(d: product.printed_chassis.gpu_duct.GpuDuctDesign, b: extdeps.fans.types.RadialBlowerEnvelope) -> std.nat.Nat { thickness_extent(b: b) + 2 * std.measure.micrometer_count(m: d.wall) }
+fn over_the_row_span(b: extdeps.fans.types.RadialBlowerEnvelope) -> std.nat.Nat { longest_face_edge(b: b) }
 
-fn beside_the_row_demand(b: extdeps.fans.types.RadialBlowerEnvelope, d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> Int { shortest_face_edge(b: b) + 2 * product.printed_chassis.gpu_duct.um(m: d.wall) + 2 * product.printed_chassis.gpu_duct.um(m: d.band_clearance) }
+fn beside_the_row_demand(b: extdeps.fans.types.RadialBlowerEnvelope, d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> std.nat.Nat { shortest_face_edge(b: b) + 2 * std.measure.micrometer_count(m: d.wall) + 2 * std.measure.micrometer_count(m: d.band_clearance) }
 
 fn larger_i(a: Int, b: Int) -> Int { if a > b { a } else { b } }
 fn smaller_i(a: Int, b: Int) -> Int { if a < b { a } else { b } }
@@ -373,8 +373,11 @@ fn shape_max_for_home(home: BlowerHome, s: RouteSubject, riser: std.measure.Micr
 }
 
 fn plane_on_end_overhang_per_side(fan: product.printed_chassis.gpu_duct.BlowerDuctDesign) -> std.measure.Micrometer {
-  let excess = longest_face_edge(b: fan.blower) - product.printed_chassis.gpu_duct.um(m: fan.slot_pitch)
-  if excess <= 0 { std.measure.micrometer(count: 0) } else { std.measure.micrometer(count: excess / 2) }
+  let half = ((longest_face_edge(b: fan.blower) as Int) - product.printed_chassis.gpu_duct.um(m: fan.slot_pitch)) / 2
+  match std.checked_arithmetic.checked_int_to_nat(n: half) {
+    std.optional.Absent => std.measure.micrometer(count: 0)
+    std.optional.Present { value: overhang } => std.measure.micrometer(count: overhang)
+  }
 }
 
 fn flat_on_end_pair_need(fan: product.printed_chassis.gpu_duct.BlowerDuctDesign) -> std.measure.Micrometer {
@@ -834,11 +837,14 @@ fn plane_on_end_head_vs_blower_overlap_without_the_seat(s: RouteSubject) -> std.
   let head = plugged_head_reach()
   let seat_before = plane_on_end_original_seat_ceiling(s.wall)
   let over = product.printed_chassis.gpu_duct.um(m: head) - product.printed_chassis.gpu_duct.um(m: seat_before)
-  std.measure.micrometer(count: if over > 0 { over } else { 0 })
+  match std.checked_arithmetic.checked_int_to_nat(n: over) {
+    std.optional.Absent => std.measure.micrometer(count: 0)
+    std.optional.Present { value: overlap } => std.measure.micrometer(count: overlap)
+  }
 }
 
 fn plane_on_end_original_seat_ceiling(d: product.printed_chassis.gpu_duct.GpuDuctDesign) -> std.measure.Micrometer {
-  std.measure.micrometer(count: 2 * product.printed_chassis.gpu_duct.um(m: d.wall) - product.printed_chassis.gpu_duct.um(m: d.wall))
+  d.wall
 }
 
 fn plane_on_end_head_clearance(s: RouteSubject) -> std.measure.Micrometer {
