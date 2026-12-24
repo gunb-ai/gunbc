@@ -41,32 +41,3 @@ test fn witness_mixed_subject_through_the_emitters() -> Bool {
     && pattern_const.contains("\\x00") && !pattern_const.contains("\x00")
     && pattern_const.contains("\{h\}i/...\";")
 }
-
-data rename_key_with_quote_and_backslash: String = "a\"b\\c"
-
-test fn witness_serde_rename_template_slot_takes_a_finished_literal() -> Bool {
-  extdeps.languages.rust.emit.rust_serde_rename_template == "#[serde(rename = \{0\})]"
-}
-
-test fn witness_rename_attribute_spelling_from_the_entry() -> Bool {
-  v1.compiler.emit_core_support.apply_type_template1(
-    template: v1.compiler.emit_rust.rust_serde_rename_template_text(),
-    arg0: v1.compiler.emit.emit_string_literal(s: rename_key_with_quote_and_backslash, suffix: ""))
-    == "#[serde(rename = \"a\\\"b\\\\c\")]"
-}
-
-test fn witness_wire_path_extraction_escapes_the_decoded_path() -> Bool {
-  v1.compiler.emit_rust.emit_json_value_extract(
-    var_name: "f", from_path: rename_key_with_quote_and_backslash, dag_type_name: "String", source_indices: empty_map())
-    .contains(".ok_or(\"missing field: a\\\"b\\\\c\")")
-}
-
-test fn witness_json_pointer_literal_escapes_the_decoded_path() -> Bool {
-  v1.compiler.emit_rust.emit_json_value_extract(
-    var_name: "f", from_path: rename_key_with_quote_and_backslash, dag_type_name: "String", source_indices: empty_map())
-    .contains("pointer(\"/a\\\"b\\\\c\")")
-}
-
-test fn witness_mock_hash_quote_stays_escaped_by_the_cooked_rule() -> Bool {
-  v1.compiler.emit.emit_string_literal(s: "a\"#b", suffix: "") == "\"a\\\"#b\""
-}

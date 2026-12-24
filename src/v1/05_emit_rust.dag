@@ -1656,6 +1656,8 @@ type RustEnumWireSerde {
   rename_prefix: String?
   rename_suffix: String?
   rename_style: String?
+  tag: String?
+  untagged: Bool
   error_message: String?
 }
 
@@ -1665,7 +1667,32 @@ fn rust_serde_policy(enum_attr: String, rename_prefix: String?, rename_suffix: S
     rename_prefix: rename_prefix,
     rename_suffix: rename_suffix,
     rename_style: rename_style,
+    tag: none,
+    untagged: false,
     error_message: none
+  }
+}
+fn rust_serde_policy_with_tag(enum_attr: String, tag: String, rename_prefix: String?, rename_suffix: String?, rename_style: String?) -> RustEnumWireSerde {
+  RustEnumWireSerde {
+    enum_attr: enum_attr,
+    rename_prefix: rename_prefix,
+    rename_suffix: rename_suffix,
+    rename_style: rename_style,
+    error_message: none,
+    tag: Present { value: tag },
+    untagged: false
+  }
+}
+
+fn rust_serde_policy_untagged(enum_attr: String, rename_prefix: String?, rename_suffix: String?, rename_style: String?) -> RustEnumWireSerde {
+  RustEnumWireSerde {
+    enum_attr: enum_attr,
+    rename_prefix: rename_prefix,
+    rename_suffix: rename_suffix,
+    rename_style: rename_style,
+    error_message: none,
+    tag: none,
+    untagged: true
   }
 }
 
@@ -1675,16 +1702,18 @@ fn rust_serde_policy_error(message: String) -> RustEnumWireSerde {
     rename_prefix: none,
     rename_suffix: none,
     rename_style: none,
-    error_message: Present { value: message }
+    error_message: Present { value: message },
+    tag: none,
+    untagged: false
   }
 }
 
 fn rust_tagged_object_policy() -> RustEnumWireSerde {
-  rust_serde_policy(enum_attr: rust_serde_tag_attr(), rename_prefix: none, rename_suffix: none, rename_style: none)
+  rust_serde_policy_with_tag(enum_attr: rust_serde_tag_attr(), tag: extdeps.languages.rust.emit.rust_serde_tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
 }
 
 fn rust_untagged_policy() -> RustEnumWireSerde {
-  rust_serde_policy(enum_attr: "#[serde(untagged)]", rename_prefix: none, rename_suffix: none, rename_style: none)
+  rust_serde_policy_untagged(enum_attr: "#[serde(untagged)]", rename_prefix: none, rename_suffix: none, rename_style: none)
 }
 
 fn rust_serde_error_policy(message: String) -> RustEnumWireSerde {
@@ -1805,16 +1834,17 @@ fn rust_string_policy_for_naming(naming: v1.std.core.Node, source_indices: Map<S
 fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
   let naming_name = v1.std.core.authored_name_at(source_indices: source_indices, node: naming)
   if naming_name == "AsAuthored" {
-    rust_serde_policy(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy_with_tag(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "SnakeCase" {
-    rust_serde_policy(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ", rename_all = \"snake_case\")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy_with_tag(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ", rename_all = \"snake_case\")]"), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "ScreamingSnakeCase" {
-    rust_serde_policy(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ", rename_all = \"SCREAMING_SNAKE_CASE\")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy_with_tag(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ", rename_all = \"SCREAMING_SNAKE_CASE\")]"), tag: tag_field, rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "StripPrefixAndSnakeCase" {
     match required_literal_string_policy_field(record: naming, field_name: "prefix", source_indices: source_indices) {
       Present { value: prefix } =>
-        rust_serde_policy(
+        rust_serde_policy_with_tag(
           enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
+          tag: tag_field,
           rename_prefix: Present { value: prefix },
           rename_suffix: none,
           rename_style: Present { value: "StripAffixAndSnakeCase" }
@@ -1824,8 +1854,9 @@ fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, 
   } else if naming_name == "StripSuffixAndSnakeCase" {
     match required_literal_string_policy_field(record: naming, field_name: "suffix", source_indices: source_indices) {
       Present { value: suffix } =>
-        rust_serde_policy(
+        rust_serde_policy_with_tag(
           enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
+          tag: tag_field,
           rename_prefix: none,
           rename_suffix: Present { value: suffix },
           rename_style: Present { value: "StripAffixAndSnakeCase" }
@@ -1837,8 +1868,9 @@ fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, 
       Present { value: prefix } =>
         match required_literal_string_policy_field(record: naming, field_name: "suffix", source_indices: source_indices) {
           Present { value: suffix } =>
-            rust_serde_policy(
+            rust_serde_policy_with_tag(
               enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
+              tag: tag_field,
               rename_prefix: Present { value: prefix },
               rename_suffix: Present { value: suffix },
               rename_style: Present { value: "StripAffixAndSnakeCase" }
@@ -2177,7 +2209,7 @@ fn project_data_variant_spelling(authored_variant: String, policy: RustEnumWireS
   match policy.error_message {
     Present { value: message } => v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: message }
     Absent =>
-      if policy_is_untagged(policy: policy) {
+      if policy.untagged {
         v1.compiler.infer_emit_info.DataVariantUntagged
       } else {
         match data_path_wire_variant_tag(authored: authored_variant, policy: policy) {
@@ -2186,7 +2218,7 @@ fn project_data_variant_spelling(authored_variant: String, policy: RustEnumWireS
             if policy_is_string_variant(policy: policy) {
               v1.compiler.infer_emit_info.DataVariantBareString { tag: tag }
             } else {
-              match policy_serde_tag_field(policy: policy) {
+              match policy.tag {
                 Present { value: tag_field } => v1.compiler.infer_emit_info.DataVariantInternalTagged { tag_field: tag_field, tag: tag }
                 Absent => v1.compiler.infer_emit_info.DataVariantSpellingRefused { reason: concat("wire policy for variant ", authored_variant, " carries no tag field and is neither untagged nor string-variant") }
               }
@@ -7210,30 +7242,15 @@ fn wire_variant_tag_for_policy(authored: String, policy: RustEnumWireSerde) -> S
   }
 }
 
-fn policy_serde_tag_field(policy: RustEnumWireSerde) -> String? {
-  let needle = "tag = \""
-  match string_index_of(haystack: policy.enum_attr, needle: needle) {
-    Present { value: start } =>
-      let after = start + string_length(s: needle)
-      match string_index_of_from(haystack: policy.enum_attr, needle: "\"", pos: after) {
-        Present { value: end } =>
-          Present { value: substring(s: policy.enum_attr, start: after, end: end) }
-        Absent => none
-      }
-    Absent => none
-  }
-}
-
-fn policy_is_untagged(policy: RustEnumWireSerde) -> Bool {
-  contains(policy.enum_attr, "untagged")
-}
 
 fn policy_is_string_variant(policy: RustEnumWireSerde) -> Bool {
-  !contains(policy.enum_attr, "tag =")
+  policy.tag == none
+    && !policy.untagged
     && policy.rename_prefix == none
     && policy.rename_suffix == none
     && policy.rename_style == none
 }
+
 
 fn wire_variant_rename_attr_for_policy(authored: String, policy: RustEnumWireSerde) -> String {
   match wire_variant_tag_for_policy(authored: authored, policy: policy) {
@@ -7328,7 +7345,7 @@ fn emit_variant_from_child(child: v1.std.core.Node, enum_name: String, generic_p
     concat(rename_attr, "    ", child_text, ",")
   } else if child.children |> count == 1 {
     let positional_payload = variant_is_synthetic_positional_payload(fields: child.children, source_indices: env.source_indices)
-    let tuple_style = positional_payload || (serde_policy.enum_attr == "#[serde(untagged)]")
+    let tuple_style = positional_payload || serde_policy.untagged
     if tuple_style {
       match child.children |> first {
         Present { value: f } =>
@@ -16307,12 +16324,12 @@ fn emit_rest_auth_line(transport: v1.std.core.Node, service_item: v1.std.core.No
       }
       match auth.expr_data {
         v1.std.core.ExprVar { binding_kind: _ } =>
-          concat("let request = client.", http_method, "(&url)\n    .header(", v1.compiler.emit.emit_string_literal(s: "Authorization", suffix: ""), ", ", v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [v1.compiler.emit.FormatText { text: "Bearer " }, v1.compiler.emit.FormatArg { arg_expr: token_param }]), "));")
+          concat("let request = client.", http_method, "(&url)\n    .header(", v1.compiler.emit.emit_string_literal(s: "Authorization", suffix: ""), ", ", v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [v1.compiler.emit.FormatText { text: "Bearer " }, v1.compiler.emit.FormatArg { arg_expr: token_param }]), ");")
         v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
           let header_name = match auth.children |> first {
             Present { value: arg_node } => match v1.std.core.arg_value(n: arg_node).expr_data {
               v1.std.core.ExprLiteral { value: LitStr { value: s } } => s
-              _ => v1.compiler.emit.emit_simple_expr(expr: v1.std.core.arg_value(n: arg_node), target: v1.compiler.artifact.Rust, source_indices: source_indices)
+              _ => emit_rust_item_refusal(item_text: v1.std.core.authored_name_at(source_indices: source_indices, node: auth), reason: "service auth header name must be a string literal; refusing to use generated code as a header name")
             }
             Absent => "x-api-key"
           }
@@ -16460,7 +16477,7 @@ fn advance_wire_path_projection(state: WirePathProjection, seg: String, full_pat
       Absent => none
     }
     WirePathProjection {
-      expr: concat("(", state.expr, ").get(", seg, ").ok_or_else(|| ", v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [v1.compiler.emit.FormatText { text: concat("REST path missing index ", seg, " at ", full_path) }]), "))?")
+      expr: concat("(", state.expr, ").get(", seg, ").ok_or_else(|| ", v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [v1.compiler.emit.FormatText { text: concat("REST path missing index ", seg, " at ", full_path) }]), ")?"),
       node: next_node
       ok: true
     }

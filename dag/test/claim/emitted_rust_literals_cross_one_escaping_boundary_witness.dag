@@ -1,0 +1,389 @@
+module test.claim.emitted_rust_literals_cross_one_escaping_boundary_witness
+
+test fn witness_format_entry_escapes_text_and_adds_one_placeholder_per_arg() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "/a{}/" },
+    v1.compiler.emit.FormatArg { arg_expr: "id" }
+  ]) == "format!(\"/a\{\{\}\}\{\}\", id)"
+}
+
+test fn witness_format_entry_treats_a_numbered_brace_as_text() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "a{1}b" },
+    v1.compiler.emit.FormatArg { arg_expr: "v" }
+  ]) == "format!(\"a\{\{1\}\}b\{\}\", v)"
+}
+
+test fn witness_format_entry_plain_form_without_arguments_is_a_to_string_literal() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "keep {} raw" }
+  ]) == "\"keep \{\} raw\".to_string()"
+}
+
+test fn witness_format_entry_preserves_ordinary_text_bytes() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "/items" },
+    v1.compiler.emit.FormatArg { arg_expr: "base" }
+  ]) == "format!(\"/items{}\", base)"
+}
+
+fn d2_span(marker: Int) -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "fixture.dag", start: marker, end: marker + 1 }
+}
+
+fn d2_index() -> Map<String, v1.std.core.NewlineIndex> {
+  map_insert(empty_map(), "fixture.dag", v1.std.core.build_newline_index(file: "fixture.dag", source: "AsAuthored svc_auth path base_url name value"))
+}
+
+fn d2_named_node(start: Int, end: Int) -> v1.std.core.Node {
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: "d2_naming",
+    span: d2_span(start),
+    ident_span: Present { value: std.types.SourceSpan { file: "fixture.dag", start: start, end: end } },
+    children: [],
+    connective: v1.std.core.NoConnective,
+    params: [],
+    inferred: none,
+    return_cardinality: v1.std.core.Required,
+    uses: [],
+    body: none,
+    transport: none,
+    properties: [],
+    type_annotation: none,
+    is_self_recursive: false,
+    has_non_tail_self_call: false,
+    match_pattern: none,
+    module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: none,
+    expr_data: v1.std.core.NoExprData
+  }
+}
+
+fn d2_literal(text: String, start: Int) -> v1.std.core.Node {
+  v1.std.core.make_expr_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: text } },
+    children: [],
+    inferred: none,
+    span: d2_span(start))
+}
+
+fn d2_name_span(name: String) -> std.types.SourceSpan {
+  if name == "svc_auth" { std.types.SourceSpan { file: "fixture.dag", start: 11, end: 19 } }
+  else if name == "path" { std.types.SourceSpan { file: "fixture.dag", start: 20, end: 24 } }
+  else if name == "base_url" { std.types.SourceSpan { file: "fixture.dag", start: 25, end: 33 } }
+  else if name == "name" { std.types.SourceSpan { file: "fixture.dag", start: 34, end: 38 } }
+  else if name == "value" { std.types.SourceSpan { file: "fixture.dag", start: 39, end: 44 } }
+  else { std.types.SourceSpan { file: "fixture.dag", start: 0, end: 0 } }
+}
+
+fn d2_field_init(name: String, value: v1.std.core.Node, start: Int) -> v1.std.core.Node {
+  v1.std.core.make_field_init_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: name,
+    value: value,
+    span: d2_span(start),
+    name_span: d2_name_span(name))
+}
+
+fn d2_literal_path_transport(path_value: String) -> v1.std.core.Node {
+  let path_init = d2_field_init(v1.std.core.transport_path_template_key, d2_literal(path_value, 1), 2)
+  let url_init = d2_field_init(v1.std.core.transport_url_key, d2_literal("https://example.test", 3), 4)
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: "d2_transport",
+    span: d2_span(5),
+    ident_span: Absent,
+    children: [],
+    connective: v1.std.core.NoConnective,
+    params: [],
+    inferred: none,
+    return_cardinality: v1.std.core.Required,
+    uses: [],
+    body: none,
+    transport: none,
+    properties: [path_init, url_init],
+    type_annotation: none,
+    is_self_recursive: false,
+    has_non_tail_self_call: false,
+    match_pattern: none,
+    module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: none,
+    expr_data: v1.std.core.NoExprData
+  }
+}
+
+test fn witness_d2_literal_rest_path_braces_escaped_by_compiled_emission() -> Bool {
+  v1.compiler.emit_rust.emit_rest_url_line(
+    transport: d2_literal_path_transport("/items/{}"),
+    op_name: "list_items",
+    base: "BASE",
+    source_indices: d2_index())
+    .contains("let url = format!(\"{}/items/{{}}\", BASE);")
+}
+
+test fn witness_d2_literal_rest_path_ordinary_unchanged_by_compiled_emission() -> Bool {
+  v1.compiler.emit_rust.emit_rest_url_line(
+    transport: d2_literal_path_transport("/items/list"),
+    op_name: "list_items",
+    base: "BASE",
+    source_indices: d2_index())
+    == "let url = format!(\"{}/items/list\", BASE);"
+}
+
+test fn witness_serde_tag_attribute_quotes_tag_field_by_compiled_emission() -> Bool {
+  v1.compiler.emit_rust.rust_internal_policy_for_naming(
+    tag_field: "a\"b",
+    naming: d2_named_node(0, 10),
+    source_indices: d2_index()).enum_attr
+    == "#[serde(tag = \"a\\\"b\")]"
+}
+
+test fn witness_serde_tag_attribute_ordinary_tag_unchanged_by_compiled_emission() -> Bool {
+  v1.compiler.emit_rust.rust_internal_policy_for_naming(
+    tag_field: "kind",
+    naming: d2_named_node(0, 10),
+    source_indices: d2_index()).enum_attr
+    == "#[serde(tag = \"kind\")]"
+}
+
+fn d2_env_source_expr(env_name: String) -> v1.std.core.Node {
+  let name_init = d2_field_init("name", d2_literal(env_name, 1), 2)
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: "EnvVar",
+    span: d2_span(4),
+    ident_span: Present { value: std.types.SourceSpan { file: "fixture.dag", start: 10, end: 16 } },
+    children: [name_init],
+    connective: v1.std.core.NoConnective,
+    params: [],
+    inferred: none,
+    return_cardinality: v1.std.core.Required,
+    uses: [],
+    body: none,
+    transport: none,
+    properties: [],
+    type_annotation: none,
+    is_self_recursive: false,
+    has_non_tail_self_call: false,
+    match_pattern: none,
+    module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: none,
+    expr_data: v1.std.core.ExprRecordLit { parent_enum: Absent }
+  }
+}
+
+test fn witness_env_var_name_quotes_name_by_compiled_emission() -> Bool {
+  v1.compiler.emit_rust.emit_auth_source_ctor(
+    source_expr: d2_env_source_expr("A\"B"),
+    source_indices: d2_index())
+    .contains("std::env::var(\"A\\\"B\")")
+}
+
+test fn witness_env_var_name_ordinary_name_unchanged_by_compiled_emission() -> Bool {
+  v1.compiler.emit_rust.emit_auth_source_ctor(
+    source_expr: d2_env_source_expr("MY_TOKEN"),
+    source_indices: d2_index())
+    .contains("std::env::var(\"MY_TOKEN\")")
+}
+
+fn d2_mk(name: String, children: List<v1.std.core.Node>, properties: List<v1.std.core.Node>, expr_data: v1.std.core.ExprData) -> v1.std.core.Node {
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: name,
+    span: d2_span(20),
+    ident_span: Absent,
+    children: children,
+    connective: v1.std.core.NoConnective,
+    params: [],
+    inferred: none,
+    return_cardinality: v1.std.core.Required,
+    uses: [],
+    body: none,
+    transport: none,
+    properties: properties,
+    type_annotation: none,
+    is_self_recursive: false,
+    has_non_tail_self_call: false,
+    match_pattern: none,
+    module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: none,
+    expr_data: expr_data
+  }
+}
+
+fn d2_transport_no_path() -> v1.std.core.Node {
+  d2_mk(name: "d2_transport", children: [], properties: [], expr_data: v1.std.core.NoExprData)
+}
+
+fn d2_var_node() -> v1.std.core.Node {
+  d2_mk(name: "token", children: [], properties: [], expr_data: v1.std.core.ExprVar { binding_kind: none })
+}
+
+fn d2_auth_call_service(header: v1.std.core.Node) -> v1.std.core.Node {
+  let arg_node = d2_mk(name: "arg", children: [header], properties: [], expr_data: v1.std.core.NoExprData)
+  let call_node = d2_mk(name: "api_key", children: [arg_node], properties: [], expr_data: v1.std.core.ExprCall { call_semantics: none, descent_evidence: none })
+  let auth_init = d2_field_init("svc_auth", call_node, 6)
+  d2_mk(name: "d2_service", children: [], properties: [auth_init], expr_data: v1.std.core.NoExprData)
+}
+
+test fn witness_d2_absent_path_falls_back_to_operation_name() -> Bool {
+  v1.compiler.emit_rust.emit_rest_url_line(
+    transport: d2_transport_no_path(),
+    op_name: "list_items",
+    base: "BASE",
+    source_indices: d2_index())
+    == "let url = format!(\"{}/{}\", BASE, \"list_items\");"
+}
+
+test fn witness_indexed_wire_path_emits_get_with_exact_closer() -> Bool {
+  v1.compiler.emit_rust.emit_typed_wire_field_assign(
+    field_name: "out",
+    from_path: "/0",
+    wire_node: d2_named_node(0, 10),
+    source_indices: d2_index())
+    == "let out = (__rest_wire).get(0).ok_or_else(|| \"REST path missing index 0 at /0\".to_string())?.clone();\n"
+}
+
+test fn witness_nonliteral_auth_header_name_refuses_by_compiled_emission() -> Bool {
+  v1.compiler.emit_rust.emit_rest_auth_line(
+    transport: d2_transport_no_path(),
+    service_item: d2_auth_call_service(header: d2_var_node()),
+    http_method: "get",
+    source_indices: d2_index())
+    .contains("EMIT REFUSED: service auth header name must be a string literal; refusing to use generated code as a header name")
+}
+
+test fn witness_literal_auth_header_name_accepted_by_compiled_emission() -> Bool {
+  v1.compiler.emit_rust.emit_rest_auth_line(
+    transport: d2_transport_no_path(),
+    service_item: d2_auth_call_service(header: d2_literal("x-api-key", 7)),
+    http_method: "get",
+    source_indices: d2_index())
+    .contains(".header(\"x-api-key\", ")
+}
+
+test fn witness_serde_tag_quote_tag_stored_verbatim_and_spelled_once() -> Bool {
+  let policy = v1.compiler.emit_rust.rust_internal_policy_for_naming(
+    tag_field: "a\"b",
+    naming: d2_named_node(0, 10),
+    source_indices: d2_index())
+  policy.tag == Present { value: "a\"b" }
+    && policy.enum_attr == "#[serde(tag = \"a\\\"b\")]"
+}
+
+test fn witness_serde_tag_backslash_tag_stored_verbatim_and_spelled_once() -> Bool {
+  let policy = v1.compiler.emit_rust.rust_internal_policy_for_naming(
+    tag_field: "a\\b",
+    naming: d2_named_node(0, 10),
+    source_indices: d2_index())
+  policy.tag == Present { value: "a\\b" }
+    && policy.enum_attr == "#[serde(tag = \"a\\\\b\")]"
+}
+
+test fn witness_serde_untagged_policy_is_a_case_not_text() -> Bool {
+  let policy = v1.compiler.emit_rust.rust_untagged_policy()
+  policy.untagged && policy.tag == none
+}
+
+test fn witness_format_entry_empty_middle_argument_position_survives() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "/a" },
+    v1.compiler.emit.FormatArg { arg_expr: "" },
+    v1.compiler.emit.FormatText { text: "/b" }
+  ]) == "format!(\"/a{}/b\", )"
+}
+
+test fn witness_format_entry_argument_braces_are_left_untouched() -> Bool {
+  v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatArg { arg_expr: "x" }
+  ]) == "format!(\"{}\", x)"
+}
+
+fn d2_placeholder_count(expr: String) -> Int {
+  if expr == "" { 0 }
+  else {
+    let bare = replace(replace(expr, "{{", ""), "}}", "")
+    std.algebra.count(xs: split(delimiter: "{}", s: bare)) - 1
+  }
+}
+
+test fn witness_format_entry_placeholder_count_matches_argument_count() -> Bool {
+  let with_args = v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "/a{}/" },
+    v1.compiler.emit.FormatArg { arg_expr: "id" },
+    v1.compiler.emit.FormatText { text: "%{p}" },
+    v1.compiler.emit.FormatArg { arg_expr: "q" }
+  ])
+  let no_args = v1.compiler.emit.emit_format_expression(target: v1.compiler.artifact.Rust, parts: [
+    v1.compiler.emit.FormatText { text: "keep {} and {z} literal" }
+  ])
+  with_args == "format!(\"/a\{\{\}\}/\%\{\}/{}\", id, q)"
+    && d2_placeholder_count(with_args) == 2
+    && d2_placeholder_count(no_args) == 0
+}
+
+test fn witness_mock_quote_escaped_by_dry_run_emission_itself() -> Bool {
+  let mock_init = v1.std.core.make_field_init_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: "body",
+    value: m2_literal("a\"#b"),
+    span: v1.std.core.no_span(),
+    name_span: v1.std.core.no_span())
+  v1.compiler.emit_rust.emit_dry_run_branch_from_props(
+    op_name: "op",
+    inferred: m2_plain_node(),
+    mock_props: [mock_init],
+    registry: empty_map(),
+    source_indices: empty_map(),
+    op_node: m2_plain_node(),
+    env: v1.compiler.infer_env.empty_type_env(),
+    shared_types: v1.compiler.infer_emit_info.empty_shared_types(),
+    emit_info: v1.compiler.infer_emit_info.empty_emit_graph_info())
+    .contains("from_str(\"\\\"a\\\\\\\"#b\\\"\")")
+}
+
+fn m2_literal(text: String) -> v1.std.core.Node {
+  v1.std.core.make_expr_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: text } },
+    children: [],
+    inferred: none,
+    span: v1.std.core.no_span())
+}
+
+fn m2_plain_node() -> v1.std.core.Node {
+  v1.std.core.Node {
+    ident: Absent,
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: "m2",
+    span: v1.std.core.no_span(),
+    ident_span: Absent,
+    children: [],
+    connective: v1.std.core.NoConnective,
+    params: [],
+    inferred: none,
+    return_cardinality: v1.std.core.Required,
+    uses: [],
+    body: none,
+    transport: none,
+    properties: [],
+    type_annotation: none,
+    is_self_recursive: false,
+    has_non_tail_self_call: false,
+    match_pattern: none,
+    module_item_kind: v1.std.core.NotAModuleItem,
+    declaration_marker: v1.std.core.Unmarked,
+    declaration: none,
+    expr_data: v1.std.core.NoExprData
+  }
+}
