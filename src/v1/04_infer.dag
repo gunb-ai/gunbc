@@ -2523,6 +2523,51 @@ fn is_minted_caret_symbol(n: v1.std.core.Node) -> Bool {
   n == v1.std.core.symbol_type
 }
 
+fn kernel_kernel_formal_is_mismatch(
+  formal_name: String,
+  actual_name: String,
+  formal_base: v1.std.core.Node,
+  actual_base: v1.std.core.Node,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  if std.coercion.dag_can_cast(source_type: actual_name, target_type: formal_name) { false }
+  else if v1.compiler.infer_types.structural_carrier_template_name(n: formal_base, source_indices: source_indices) == v1.compiler.infer_types.structural_carrier_template_name(n: actual_base, source_indices: source_indices) { false }
+  else if v1.std.core.qualified_last_segment(name: formal_name) == v1.std.core.qualified_last_segment(name: actual_name) { false }
+  else { true }
+}
+
+fn kernel_value_declared_head_is_mismatch(
+  declaration: std.decl_ref.DeclarationRef,
+  formal: v1.std.core.Node,
+  actual: v1.std.core.Node,
+  actual_name: String,
+  type_env: v1.compiler.infer_env.TypeEnv,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> Bool {
+  let is_home = match std.kernel_spelling.kernel_spelling_admission_optional(name: v1.std.core.qualified_last_segment(name: actual_name)) {
+    std.optional.Present { value: row } => (row.declarations |> filter(x => (x.module_path as String) == (declaration.module_path as String) && (x.decl_name as String) == (declaration.decl_name as String)) |> count) > 0
+    std.optional.Absent => false
+  }
+  if is_home { false }
+  else if v1.compiler.infer_env.text_representations_cross(a: argument_text_representation(value: formal, type_env: type_env), b: argument_text_representation(value: actual, type_env: type_env)) { false }
+  else {
+    match v1.compiler.infer_env.settled_type(n: formal, source_indices: source_indices, env: type_env, fuel: 16) {
+      std.optional.Absent => true
+      std.optional.Present { value: settled } =>
+        match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: type_env) {
+          std.optional.Absent => true
+          std.optional.Present { value: decl } =>
+            let base = peel_where_refinement_base(ty: decl, type_env: type_env)
+            let base_name = v1.std.core.authored_name_at(source_indices: source_indices, node: base)
+            if std.types.is_kernel_type(name: base_name) {
+              v1.std.core.qualified_last_segment(name: base_name) != v1.std.core.qualified_last_segment(name: actual_name)
+            } else if (decl.connective == v1.std.core.Conj || decl.connective == v1.std.core.Disj) && (decl.children |> count) > 0 { true }
+            else { true }
+        }
+    }
+  }
+}
+
 fn kernel_value_declared_type_mismatch_bounded(
   formal: v1.std.core.Node,
   actual: v1.std.core.Node,
@@ -2546,43 +2591,21 @@ fn kernel_value_declared_type_mismatch_bounded(
         v1.std.core.authored_name_at(source_indices: source_indices, node: formal_base)
       } else { formal_name_override }
       let symbol_at_text = (is_minted_caret_symbol(n: actual) || is_minted_caret_symbol(n: actual_base)) && v1.std.core.qualified_last_segment(name: formal_name) == "String"
-      if formal_name == "" || symbol_at_text || v1.std.core.qualified_last_segment(name: formal_name) == v1.std.core.qualified_last_segment(name: actual_name) || std.coercion.dag_can_cast(source_type: actual_name, target_type: formal_name) {
-        false
-      } else if v1.compiler.infer_types.structural_carrier_template_name(n: formal_base, source_indices: source_indices) == v1.compiler.infer_types.structural_carrier_template_name(n: actual_base, source_indices: source_indices) {
+      if symbol_at_text {
         false
       } else {
-        if std.types.is_kernel_type(name: formal_name) {
-          true
-        } else {
-          match v1.compiler.infer_env.lookup_type_by_name(env: type_env, name: formal_name) {
-            Present { value: decl } =>
-              let decl_is_refinement_over_actual = decl.connective == v1.std.core.Conj && (decl.children |> count) == 1
-                && (decl.type_annotation != none
-                  || (match decl.children |> first {
-                    Present { value: refinement_child } => v1.std.core.authored_name_at(source_indices: source_indices, node: refinement_child) == actual_name
-                    Absent => false
-                  }))
-              if (decl.connective == v1.std.core.Conj || decl.connective == v1.std.core.Disj) && (decl.children |> count) > 0 {
-                decl_is_refinement_over_actual == false
-              } else if depth >= 16 || decl.name == "" || v1.std.core.qualified_last_segment(name: decl.name) == v1.std.core.qualified_last_segment(name: formal_name) {
-                false
-              } else {
-                kernel_value_declared_type_mismatch_bounded(
-                  formal: decl,
-                  actual: actual,
-                  type_env: type_env,
-                  source_indices: source_indices,
-                  formal_name_override: decl.name,
-                  depth: depth + 1)
-              }
-            Absent => false
-          }
+        match v1.compiler.infer_env.type_reference_declaration_reading(n: formal, source_indices: source_indices, env: type_env) {
+          v1.compiler.infer_env.TypeReferenceNamesDeclaration { declaration: d } =>
+            kernel_value_declared_head_is_mismatch(declaration: d, formal: formal, actual: actual, actual_name: actual_name, type_env: type_env, source_indices: source_indices)
+          v1.compiler.infer_env.TypeReferenceIsKernelType { name: kernel_formal } =>
+            kernel_kernel_formal_is_mismatch(formal_name: kernel_formal, actual_name: actual_name, formal_base: formal_base, actual_base: actual_base, source_indices: source_indices)
+          v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: _ } => false
+          v1.compiler.infer_env.TypeReferenceUnidentified { authored: _, resolved: _ } => true
         }
       }
     }
   }
 }
-
 fn expected_type_head_exposure(formal: v1.std.core.Node, scope: InferScope) -> v1.compiler.type_head_exposure.TypeHeadExposure {
   let source_indices = scope.type_env.source_indices
   let direct = exposure_view_for_node(n: formal, source_indices: source_indices)
