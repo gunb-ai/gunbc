@@ -2014,6 +2014,19 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: std.decl_ref.Dec
   }
 }
 
+fn collection_roster_row_unavailable_diagnostic(
+  n: v2.std.node.Node,
+  row: std.decl_ref.DeclarationRef
+) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^resolve_reason_collection_roster_row_unavailable,
+    at: v2.std.diagnostic.node_locus(node: n),
+    correction: v2.std.diagnostic.Unavailable {
+      reason: v2.std.diagnostic.DeclarationNotVisible { declaration: declaration_ref_path(r: row) }
+    }
+  }
+}
+
 fn collection_roster_rung_row_is_seven(row: std.decl_ref.DeclarationRef) -> Bool {
   if row.module_path != "std.algebra" {
     false
@@ -2164,13 +2177,16 @@ fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: v2.std.node.Node, ident
           if collection_roster_template_visible(ctx: ctx, row: r.row) {
             resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), pending: pending)
           } else {
-            resolve_atom_with_primitive_authority(
-              ctx: ctx,
-              n: n,
-              identity: identity,
-              pending: pending,
-              no_row: fn() { resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending) }
-            )
+            // The roster owns this head, so primitive authority is never asked about it: an
+            // owned head must not bind to a contract row of the same spelling. When the
+            // declaration the roster itself names is not in the program, the refusal carries
+            // that path as data.
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.rejected_with_pending(
+                pending: pending,
+                rejected: v2.std.diagnostic.diagnostics_singleton(d: collection_roster_row_unavailable_diagnostic(n: n, row: r.row))
+              )
+            }
           }
         std.optional.Absent =>
           resolve_atom_with_primitive_authority(
