@@ -25,6 +25,12 @@ data wpb_x_ctl_five_source: String = "module v2.test.wpb.ctlfive\n\nfn wpb_ge_th
 
 data wpb_x_ctl_one_source: String = "module v2.test.wpb.ctlfiveone\n\nfn wpb_ge_three(value: Int) -> Bool {\n  value >= 3\n}\n\ntype WpbT = Int where wpb_ge_three\n\nfn wpb_take(v: WpbT) -> Bool {\n  true\n}\n\ndata wpb_arg: Bool = wpb_take(1)\n"
 
+data wpb_x_c7_five_source: String = "module v2.test.wpb.c7five\n\nfn wpb_range(value: Int, min: Int?, max: Int?) -> Bool {\n  let at_least_min = match min {\n    std.optional.Present { value: lo } => value >= lo\n    std.optional.Absent => true\n  }\n  let at_most_max = match max {\n    std.optional.Present { value: hi } => value <= hi\n    std.optional.Absent => true\n  }\n  at_least_min && at_most_max\n}\n\ntype WpbT = Int where wpb_range(min: 1)\n\nfn wpb_take(v: WpbT) -> Bool {\n  true\n}\n\ndata wpb_arg: Bool = wpb_take(5)\n"
+
+data wpb_x_c7_minus_source: String = "module v2.test.wpb.c7minus\n\nfn wpb_range(value: Int, min: Int?, max: Int?) -> Bool {\n  let at_least_min = match min {\n    std.optional.Present { value: lo } => value >= lo\n    std.optional.Absent => true\n  }\n  let at_most_max = match max {\n    std.optional.Present { value: hi } => value <= hi\n    std.optional.Absent => true\n  }\n  at_least_min && at_most_max\n}\n\ntype WpbT = Int where wpb_range(min: 1)\n\nfn wpb_take(v: WpbT) -> Bool {\n  true\n}\n\ndata wpb_arg: Bool = wpb_take(0)\n"
+
+data wpb_x_c8_source: String = "module v2.test.wpb.c8\n\ntype WpbT = Int where wpb_q_ok, wpb_no_such_word\n\nfn wpb_f() -> Int {\n  1\n}\n"
+
 fn wpb_x_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
   v2.compiler.source_authority.DagSourceReadWitness {
     source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
@@ -45,7 +51,10 @@ data wpb_x_ingest: v2.compiler.source_authority.SourceRootIngest = [
   wpb_x_read(source: wpb_x_c6_five_source, id: ^wpb_x_c6_five_read, unit: ^wpb_x_c6_five_cu, path: "src/v2/test/fixture/wpb/c6five.dag"),
   wpb_x_read(source: wpb_x_c6_one_source, id: ^wpb_x_c6_one_read, unit: ^wpb_x_c6_one_cu, path: "src/v2/test/fixture/wpb/c6one.dag"),
   wpb_x_read(source: wpb_x_ctl_five_source, id: ^wpb_x_ctl_five_read, unit: ^wpb_x_ctl_five_cu, path: "src/v2/test/fixture/wpb/ctlfive.dag"),
-  wpb_x_read(source: wpb_x_ctl_one_source, id: ^wpb_x_ctl_one_read, unit: ^wpb_x_ctl_one_cu, path: "src/v2/test/fixture/wpb/ctlone.dag")
+  wpb_x_read(source: wpb_x_ctl_one_source, id: ^wpb_x_ctl_one_read, unit: ^wpb_x_ctl_one_cu, path: "src/v2/test/fixture/wpb/ctlone.dag"),
+  wpb_x_read(source: wpb_x_c7_five_source, id: ^wpb_x_c7_five_read, unit: ^wpb_x_c7_five_cu, path: "src/v2/test/fixture/wpb/c7five.dag"),
+  wpb_x_read(source: wpb_x_c7_minus_source, id: ^wpb_x_c7_minus_read, unit: ^wpb_x_c7_minus_cu, path: "src/v2/test/fixture/wpb/c7minus.dag"),
+  wpb_x_read(source: wpb_x_c8_source, id: ^wpb_x_c8_read, unit: ^wpb_x_c8_cu, path: "src/v2/test/fixture/wpb/c8.dag")
 ]
 
 fn wpb_x_resolve(subject: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
@@ -189,6 +198,25 @@ fn wpb_answer_control_five() -> String {
 
 fn wpb_answer_control_one() -> String {
   wpb_x_discharge_verdict(subject: "v2.test.wpb.ctlfiveone")
+}
+
+fn wpb_answer_case_seven_five() -> String {
+  wpb_x_discharge_verdict(subject: "v2.test.wpb.c7five")
+}
+
+fn wpb_answer_case_seven_minus() -> String {
+  wpb_x_discharge_verdict(subject: "v2.test.wpb.c7minus")
+}
+
+fn wpb_x_resolve_all_reasons(subject: String) -> String {
+  match wpb_x_resolve(subject: subject) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "admitted"
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)
+  }
+}
+
+fn wpb_answer_case_eight() -> String {
+  wpb_x_resolve_all_reasons(subject: "v2.test.wpb.c8")
 }
 
 test fn wpb_cross_module_bare_predicate_refuses() -> Bool {
