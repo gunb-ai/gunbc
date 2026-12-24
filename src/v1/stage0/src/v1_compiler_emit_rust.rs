@@ -50567,10 +50567,10 @@ pub fn identity_verb_derivation_path(method: String) -> Option<String> {
 
 pub fn identity_verb_print_form(method: String) -> Option<String> {
     if (method.clone() == "compiler_identity_verb".to_string()) {
-        Some("println!".to_string())
+        std::option::Option::None
     } else {
         if (method.clone() == "build_slice_identity_verb".to_string()) {
-            Some("print!".to_string())
+            std::option::Option::None
         } else {
             std::option::Option::None
         }
