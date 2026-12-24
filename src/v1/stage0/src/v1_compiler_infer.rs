@@ -4839,9 +4839,10 @@ pub fn kernel_value_declared_type_mismatch_bounded(
                             if crate::std_types::is_kernel_type(formal_name.clone()) {
                                 break true;
                             } else {
-                                match crate::v1_compiler_infer_env::lookup_type_by_name(
-                                    type_env.clone(),
+                                match formal_declared_structure(
+                                    formal_base.clone(),
                                     formal_name.clone(),
+                                    type_env.clone(),
                                 ) {
                                     Some(decl) => {
                                         let decl_is_refinement_over_actual =
@@ -4900,6 +4901,67 @@ pub fn kernel_value_declared_type_mismatch_bounded(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn formal_declared_structure(
+    formal_base: Rc<Node>,
+    formal_name: String,
+    type_env: Rc<TypeEnv>,
+) -> Option<Rc<Node>> {
+    match resolved_structure_of(formal_base, 0) {
+        Some(structure) => Some(structure.clone()),
+        std::option::Option::None => {
+            crate::v1_compiler_infer_env::lookup_type_by_name(type_env, formal_name)
+        }
+    }
+}
+
+pub fn resolved_structure_of(
+    mut __tco_loop_n: Rc<Node>,
+    mut __tco_loop_depth: i64,
+) -> Option<Rc<Node>> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut n = __tco_loop_n;
+            #[allow(unused_mut)]
+            let mut depth = __tco_loop_depth;
+            if (depth.clone() >= 16) {
+                break std::option::Option::None;
+            } else {
+                if is_where_refinement_type(n.clone()) {
+                    break std::option::Option::None;
+                } else {
+                    if (((n.connective.clone() == Connective::Conj)
+                        || (n.connective.clone() == Connective::Disj))
+                        && ((n.children.clone().len() as i64) > 0))
+                    {
+                        break Some(n.clone());
+                    } else {
+                        if (n.connective.clone() == Connective::NoConnective) {
+                            match n.inferred.clone().as_deref().cloned() {
+                                Some(crate::v1_std_core::InferredNode::Resolved {
+                                    node: target,
+                                    ..
+                                }) => {
+                                    let __tco_0 = target.clone();
+                                    let __tco_1 = v1_rt::int_add(depth, 1);
+                                    __tco_loop_n = __tco_0;
+                                    __tco_loop_depth = __tco_1;
+                                    continue;
+                                }
+                                _ => {
+                                    break std::option::Option::None;
+                                }
+                            }
+                        } else {
+                            break std::option::Option::None;
                         }
                     }
                 }
@@ -9344,7 +9406,10 @@ pub fn structured_value_at_kernel_scalar_declared_type(
                                         if (crate::v1_compiler_type_head_exposure::type_head_exposure_is_product(produced_exposure.clone()) || crate::v1_compiler_type_head_exposure::type_head_exposure_is_coproduct(produced_exposure.clone())) {
                                             true
                                         } else {
-                                            ((nominal_product_head_name(produced.clone(), scope.clone()) != "".to_string()) || (nominal_coproduct_head_name(produced.clone(), scope.clone()) != "".to_string()))
+                                            (((nominal_product_head_name(produced.clone(), scope.clone()) != "".to_string()) || (nominal_coproduct_head_name(produced.clone(), scope.clone()) != "".to_string())) || ((!nominal_head_excluded(produced.clone(), source_indices.clone()) && !text_representations_unjudged(crate::v1_compiler_infer_env::text_representation_by_identity(declared.clone(), scope.type_env.clone()), crate::v1_compiler_infer_env::text_representation_by_identity(produced.clone(), scope.type_env.clone()))) && match resolved_structure_of(produced.clone(), 0) {
+    Some(structure) => !nominal_head_excluded(structure.clone(), source_indices.clone()),
+    std::option::Option::None => false,
+}))
                                         }
                                     }
                                 }
@@ -9717,11 +9782,13 @@ pub fn nominal_product_head_name_if_declared_product(
     }
 }
 
-pub fn nominal_coproduct_head_name(n: Rc<Node>, scope: Rc<InferScope>) -> String {
+pub fn nominal_head_excluded(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
     {
-        let source_indices = scope.type_env.source_indices.clone();
         let name = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
-        if (((((((name.clone() == "".to_string())
+        (((((((name.clone() == "".to_string())
             || (n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional))
             || crate::v1_compiler_infer_types::type_node_is_callable(n.clone()))
             || crate::std_types::is_kernel_type(name.clone()))
@@ -9735,7 +9802,14 @@ pub fn nominal_coproduct_head_name(n: Rc<Node>, scope: Rc<InferScope>) -> String
                 n.clone(),
                 source_indices.clone(),
             ))
-        {
+    }
+}
+
+pub fn nominal_coproduct_head_name(n: Rc<Node>, scope: Rc<InferScope>) -> String {
+    {
+        let source_indices = scope.type_env.source_indices.clone();
+        let name = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        if nominal_head_excluded(n.clone(), source_indices.clone()) {
             "".to_string()
         } else {
             match (*expected_type_head_exposure(n.clone(), scope.clone())).clone() {
@@ -12743,6 +12817,13 @@ pub fn argument_text_representation(value: Rc<Node>, type_env: Rc<TypeEnv>) -> T
     )
 }
 
+pub fn text_representations_unjudged(a: TextRepresentation, b: TextRepresentation) -> bool {
+    ((crate::v1_compiler_infer_env::text_representation_is_text_arm(a.clone())
+        && crate::v1_compiler_infer_env::text_representation_is_unidentified(b.clone()))
+        || (crate::v1_compiler_infer_env::text_representation_is_text_arm(b.clone())
+            && crate::v1_compiler_infer_env::text_representation_is_unidentified(a.clone())))
+}
+
 pub fn text_unjudged_advisories(
     a: TextRepresentation,
     b: TextRepresentation,
@@ -12750,11 +12831,7 @@ pub fn text_unjudged_advisories(
     span: Rc<SourceSpan>,
     module_name: String,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    if ((crate::v1_compiler_infer_env::text_representation_is_text_arm(a.clone())
-        && crate::v1_compiler_infer_env::text_representation_is_unidentified(b.clone()))
-        || (crate::v1_compiler_infer_env::text_representation_is_text_arm(b.clone())
-            && crate::v1_compiler_infer_env::text_representation_is_unidentified(a.clone())))
-    {
+    if text_representations_unjudged(a, b) {
         Rc::new(vec![crate::v1_std_core::make_error_node(
             Rc::new(
                 CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary {
