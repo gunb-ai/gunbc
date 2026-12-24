@@ -1029,15 +1029,15 @@ fn admission_decl_eq(left: std.decl_ref.DeclarationRef, right: std.decl_ref.Decl
 
 fn admission_option_decl_eq(left: std.decl_ref.DeclarationRef?, right: std.decl_ref.DeclarationRef?) -> Bool {
   match left {
-    v1.std.core.Absent =>
+    std.optional.Absent =>
       match right {
-        v1.std.core.Absent => true
+        std.optional.Absent => true
         _ => false
       }
-    v1.std.core.Present { value: l } =>
+    std.optional.Present { value: l } =>
       match right {
-        v1.std.core.Absent => false
-        v1.std.core.Present { value: r } => admission_decl_eq(left: l, right: r)
+        std.optional.Absent => false
+        std.optional.Present { value: r } => admission_decl_eq(left: l, right: r)
       }
   }
 }
@@ -1051,16 +1051,16 @@ fn admission_ordered_identities_at(
   match index == total {
     true => true
     false =>
-      match std.algebra.list_at_optional(list: required, index: index) {
-        v1.std.core.Absent =>
-          match std.algebra.list_at_optional(list: bound, index: index) {
-            v1.std.core.Absent => admission_ordered_identities_at(required: required, bound: bound, index: index + 1, total: total)
+      match std.algebra.list_at_optional(xs: required, index: index) {
+        std.optional.Absent =>
+          match std.algebra.list_at_optional(xs: bound, index: index) {
+            std.optional.Absent => admission_ordered_identities_at(required: required, bound: bound, index: index + 1, total: total)
             _ => false
           }
-        v1.std.core.Present { value: l } =>
-          match std.algebra.list_at_optional(list: bound, index: index) {
-            v1.std.core.Absent => false
-            v1.std.core.Present { value: r } => admission_option_decl_eq(left: l, right: r) && admission_ordered_identities_at(required: required, bound: bound, index: index + 1, total: total)
+        std.optional.Present { value: l } =>
+          match std.algebra.list_at_optional(xs: bound, index: index) {
+            std.optional.Absent => false
+            std.optional.Present { value: r } => admission_option_decl_eq(left: l, right: r) && admission_ordered_identities_at(required: required, bound: bound, index: index + 1, total: total)
           }
       }
   }
@@ -1070,8 +1070,8 @@ fn admission_ordered_identities_match(
   required: List<std.decl_ref.DeclarationRef?>,
   bound: List<std.decl_ref.DeclarationRef?>
 ) -> Bool {
-  let required_count = std.algebra.count(list: required)
-  let bound_count = std.algebra.count(list: bound)
+  let required_count = required |> count
+  let bound_count = bound |> count
   match required_count == bound_count {
     true => admission_ordered_identities_at(required: required, bound: bound, index: 0, total: required_count)
     false => false
@@ -1154,7 +1154,7 @@ fn call_admission_judge(
         }
         Present { value: callee_info } =>
           if v1.compiler.infer_items.item_is_effectful_callee(info: callee_info) {
-            if callee_defaults_would_be_filled(callee_name: callee_name, args: n.children, scope: scope) {
+            if callee_defaults_would_be_filled(callee_name: callee_name, args: args, scope: scope) {
               AdmissionJudgement {
                 refused: true,
                 admission: v1.std.core.Refused,
