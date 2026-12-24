@@ -20287,6 +20287,7 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                 crate::v1_std_core::node_name_span(texpr.clone()),
                 scope.clone(),
                 expected.clone(),
+                std::option::Option::None,
             )
         }
         crate::v1_std_core::ExprData::ExprListLit => {
@@ -21433,7 +21434,7 @@ pub fn infer_positional_variant_payload(
         let si = scope.type_env.source_indices.clone();
         let parent_node = owner.parent.clone();
         let variant_node = owner.variant.clone();
-        if variant_has_positional_payload_shape(variant_node, si.clone()) {
+        if variant_has_positional_payload_shape(variant_node.clone(), si.clone()) {
             if ((call_args.clone().len() as i64) == 1) {
                 match call_args.clone().first().cloned() {
                     Some(arg) => match crate::v1_std_core::arg_name_at(arg.clone(), si.clone()) {
@@ -21485,6 +21486,7 @@ pub fn infer_positional_variant_payload(
                                 } else {
                                     expected.clone()
                                 },
+                                Some(variant_node.clone()),
                             ))
                         }
                     },
@@ -22753,6 +22755,7 @@ pub fn infer_record_lit(
     name_span: Rc<SourceSpan>,
     scope: Rc<InferScope>,
     expected: Option<Rc<Node>>,
+    selected_variant: Option<Rc<Node>>,
 ) -> Rc<InferResult> {
     {
         let unrecovered_optional = match expected.clone() {
@@ -22776,7 +22779,7 @@ pub fn infer_record_lit(
 }),
     std::option::Option::None => match map_literal_expected_keyed_node(type_name.clone(), expected.clone(), scope.clone()) {
     Some(map_node) => infer_map_literal(occurrence_identity.clone(), map_node.clone(), field_inits.clone(), span.clone(), scope.clone()),
-    std::option::Option::None => infer_record_lit_structural(occurrence_identity.clone(), type_name.clone(), field_inits.clone(), span.clone(), name_span, scope.clone(), record_lit_expected_through_generic_alias(expected.clone(), scope.clone(), 8)),
+    std::option::Option::None => infer_record_lit_structural(occurrence_identity.clone(), type_name.clone(), field_inits.clone(), span.clone(), name_span, scope.clone(), record_lit_expected_through_generic_alias(expected.clone(), scope.clone(), 8), selected_variant),
 },
 }
     }
@@ -24012,6 +24015,7 @@ pub fn infer_record_lit_structural(
     name_span: Rc<SourceSpan>,
     scope: Rc<InferScope>,
     expected: Option<Rc<Node>>,
+    selected_variant: Option<Rc<Node>>,
 ) -> Rc<InferResult> {
     {
         let caller_instantiation =
@@ -24045,13 +24049,20 @@ pub fn infer_record_lit_structural(
             == std::option::Option::None)
             && (expected_struct_fields.clone() == std::option::Option::None))
         {
-            match type_name.clone() {
-                Some(_) => record_lit_variant_from_expected(
-                    type_name.clone(),
-                    expected.clone(),
-                    scope.clone(),
-                ),
-                std::option::Option::None => std::option::Option::None,
+            {
+                let from_expected = match type_name.clone() {
+                    Some(_) => record_lit_variant_from_expected(
+                        type_name.clone(),
+                        expected.clone(),
+                        scope.clone(),
+                    ),
+                    std::option::Option::None => std::option::Option::None,
+                };
+                if (from_expected.clone() == std::option::Option::None) {
+                    selected_variant.clone()
+                } else {
+                    from_expected.clone()
+                }
             }
         } else {
             std::option::Option::None
@@ -37647,18 +37658,7 @@ pub fn refresh_one_item_service_names(
                     if (item.body.clone() == std::option::Option::None) {
                         acc.clone()
                     } else {
-                        v1_rt::rc_map_insert(
-                            acc.clone(),
-                            key.clone(),
-                            Rc::new(ItemInfo {
-                                service_names:
-                                    crate::v1_compiler_infer_service::collect_typed_service_calls_of_declaration(
-                                        item.clone(),
-                                        source_indices.clone(),
-                                    ),
-                                ..(*info.clone()).clone()
-                            }),
-                        )
+                        v1_rt::rc_map_insert(acc.clone(), key.clone(), Rc::new(ItemInfo { service_names: crate::v1_compiler_infer_service::collect_typed_service_calls_of_declaration(item.clone(), source_indices.clone()), ..(*info.clone()).clone() }))
                     }
                 }
             }
