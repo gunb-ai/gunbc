@@ -207,9 +207,9 @@ pub(crate) fn parses_of(file: &str) -> usize {
 #[cfg(test)]
 pub(crate) fn parsed_spellings() -> Vec<String> {
     let mut files: Vec<String> = FRONTEND_PARSES
-        .with(|c| c.borrow().keys().cloned().collect())
+        .with(|c| c.borrow().keys().cloned().collect::<Vec<String>>())
         .into_iter()
-        .chain(FRESH_FRONTEND_PARSES.with(|c| c.borrow().keys().cloned().collect()))
+        .chain(FRESH_FRONTEND_PARSES.with(|c| c.borrow().keys().cloned().collect::<Vec<String>>()))
         .collect();
     files.sort();
     files.dedup();
