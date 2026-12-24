@@ -5512,6 +5512,9 @@ fn roster_qualify_binding_refusal(edits: std.types.List<RosterLabelEdit>, row: R
   match text {
     std.optional.Absent => std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: "no-home-text" } }
     std.optional.Present { value: base } =>
+      if std.algebra.is_empty(xs: edits) {
+        std.optional.Absent
+      } else {
       match roster_label_splices(before: base, edits: edits) {
         RosterApplyRefused { reason: reason } => std.optional.Present { value: reason }
         RosterApplyWritten { content: applied } =>
