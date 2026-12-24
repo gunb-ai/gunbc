@@ -43,6 +43,18 @@ fn kcs_classes_variant() -> std.types.List<String> {
   ["VariantNotFound"]
 }
 
+fn kcs_classes_arity() -> std.types.List<String> {
+  ["ArityMismatch"]
+}
+
+fn kcs_classes_field_not_found() -> std.types.List<String> {
+  ["FieldNotFound"]
+}
+
+fn kcs_classes_carrier() -> std.types.List<String> {
+  ["ArithmeticWithoutCarrier"]
+}
+
 fn kcs_empty_classes() -> std.types.List<String> {
   []
 }
@@ -148,7 +160,24 @@ data kcs_arms: std.types.List<KcsArm> = [
   KcsArm { name: "ground_own_bl_right", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Bl = List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Bl }\ntype Row { b: Int }\nfn want(xs: Bl) -> Int { 1 }\nfn flow(vs: List<r.a.Row>) -> Int { want(xs: vs) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
   KcsArm { name: "ground_own_bl_wrong", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Bl = List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Bl }\ntype Row { b: Int }\nfn want(xs: Bl) -> Int { 1 }\nfn flow(ws: List<Row>) -> Int { want(xs: ws) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
   KcsArm { name: "ground_plain_bl_right", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Bl = List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Bl }\nfn want(xs: Bl) -> Int { 1 }\nfn flow(vs: List<r.a.Row>) -> Int { want(xs: vs) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
-]data kcs_no_arm_probe_source: String = "module kcs_probe_unmatched_lookup\nfn kcs_identity(x: String) -> String { x }\n"
+  KcsArm { name: "pos_plus", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Pos = Int where brand(\"Pos\")\nfn add1(p: Pos) -> Int { p + 1 }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "pos_at_int", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Pos = Int where brand(\"Pos\")\nfn takes(n: Int) -> Int { n }\nfn f(p: Pos) -> Int { takes(n: p) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "pos_at_string", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Pos = Int where brand(\"Pos\")\nfn s(t: String) -> Int { 1 }\nfn f(p: Pos) -> Int { s(t: p) }\n")], expect_blocking: true, expect_classes: kcs_classes_type_and_inhabit(), expect_count: 2 }
+  KcsArm { name: "fn_alias_call_arity", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype F = fn(Int) -> Int\nfn call(g: F) -> Int { g(1) }\n")], expect_blocking: true, expect_classes: kcs_classes_arity(), expect_count: 1 }
+  KcsArm { name: "fn_alias_result_string", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype F = fn(Int) -> Int\nfn callr(g: F) -> String { g(1) }\n")], expect_blocking: true, expect_classes: kcs_classes_arity(), expect_count: 1 }
+  KcsArm { name: "opt_alias_field", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Row { a: Int }\ntype O = Row?\nfn f(v: O) -> Int { v.a }\n")], expect_blocking: true, expect_classes: kcs_classes_declared_type_not_inhabited(), expect_count: 1 }
+  KcsArm { name: "opt_alias_badfield", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Row { a: Int }\ntype O = Row?\nfn f(v: O) -> Int { v.zzz }\n")], expect_blocking: true, expect_classes: kcs_classes_field_not_found(), expect_count: 1 }
+  KcsArm { name: "pos_over_alias", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype A = Int\ntype Pos = A where brand(\"Pos\")\nfn add1(p: Pos) -> Int { p + 1 }\n")], expect_blocking: true, expect_classes: kcs_classes_carrier(), expect_count: 1 }
+  KcsArm { name: "nonemptystr_eq", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Nn = std.types.NonEmptyStr where brand(\"Nn\")\nfn cmp(s: Nn) -> Bool { s == \"x\" }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "sealed_sealed_ok", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Sealed nominal_opaque = Int\nfn want(x: Sealed) -> Int { 1 }\nfn f(s: Sealed) -> Int { want(x: s) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "sealed_list_same_short", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Sealed nominal_opaque = Int\nfn want(xs: List<Sealed>) -> Int { 1 }\nfn f(ys: List<Sealed>) -> Int { want(xs: ys) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "sealed_list_same_full", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Sealed nominal_opaque = Int\nfn want(xs: std.types.List<Sealed>) -> Int { 1 }\nfn f(ys: std.types.List<Sealed>) -> Int { want(xs: ys) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "sealed_index_ok", entry: "w.dag", sources: [kcs_src(path: "w.dag", content: "module w.m\ntype Sealed nominal_opaque = Int\nfn f(xs: List<Sealed>, i: Int) -> Int { let v = get(xs: xs, index: i)\n 1 }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "ground_own_cd_right", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Cd = std.types.List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Cd }\ntype Row { b: Int }\nfn want(xs: Cd) -> Int { 1 }\nfn flow(vs: std.types.List<r.a.Row>) -> Int { want(xs: vs) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+  KcsArm { name: "ground_own_cd_wrong", entry: "r/b.dag", sources: [kcs_src(path: "r/a.dag", content: "module r.a\ntype Row { a: Int }\ntype Cd = std.types.List<Row>\n"), kcs_src(path: "r/b.dag", content: "module r.b\nimport r.a { Cd }\ntype Row { b: Int }\nfn want(xs: Cd) -> Int { 1 }\nfn flow(ws: std.types.List<Row>) -> Int { want(xs: ws) }\n")], expect_blocking: false, expect_classes: kcs_empty_classes(), expect_count: 0 }
+]
+
+data kcs_no_arm_probe_source: String = "module kcs_probe_unmatched_lookup\nfn kcs_identity(x: String) -> String { x }\n"
 
 fn kcs_unmatched_rows() -> std.types.List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow> {
   [gunbc.instruments.multi_module_compile_fixture.row_count(
@@ -289,9 +318,12 @@ test fn kcs_all_arms_are_enrolled() -> Bool {
     "reexported_wrong", "reexported_wrong_direct", "cross_hardalias_reject", "cross_hard_twin_direct",
     "galias_al_at_int", "galias_al_at_row", "galias_al_at_list", "galias_ab_at_int", "galias_bx_at_int", "galias_ab_at_bx",
     "ground_own_al_right", "ground_own_al_wrong", "ground_plain_al_right",
-    "ground_own_bl_right", "ground_own_bl_wrong", "ground_plain_bl_right"
+    "ground_own_bl_right", "ground_own_bl_wrong", "ground_plain_bl_right",
+    "pos_plus", "pos_at_int", "pos_at_string", "fn_alias_call_arity", "fn_alias_result_string", "opt_alias_field", "opt_alias_badfield", "pos_over_alias", "nonemptystr_eq",
+    "sealed_sealed_ok", "sealed_list_same_short", "sealed_list_same_full", "sealed_index_ok",
+    "ground_own_cd_right", "ground_own_cd_wrong"
   ]
-  total == 100 && refusing == 33 && accepting == 67 && refusing + accepting == total
+  total == 115 && refusing == 39 && accepting == 76 && refusing + accepting == total
     && std.algebra.for_all(xs: required, predicate: fn(n) { kcs_count_occurrences(xs: names, wanted: n) == 1 })
 }
 
