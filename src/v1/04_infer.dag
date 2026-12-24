@@ -7065,8 +7065,10 @@ fn rest_carrier_demand(site_span: std.types.SourceSpan) -> std.generated_provide
 }
 
 fn provider_demand_has_rest_carrier_cause(demand: std.generated_provider.GeneratedProviderDemand) -> Bool {
-  demand.sites |> fold(init: false, f: (hit, site) =>
-    hit || match site.cause {
+  std.algebra.fold_list(
+    xs: std.algebra.non_empty_to_list(xs: demand.sites),
+    empty: false,
+    cons: (hit, site) => hit || match site.cause {
       std.generated_provider.GeneratedRestCarrier => true
       _ => false
     })
