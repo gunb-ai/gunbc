@@ -1,8 +1,4 @@
-module v2.test.claim.compiler.builtin_call_demands_its_module
-
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
-
-
+module test.claim.builtin_call_demands_its_module_witness
 
 data bcd_replace_call: String =
   "module v2.test.subject\n\nfn substitute(s: String, from: String, to: String) -> String {\n  replace(s, from, to)\n}\n"
@@ -62,23 +58,37 @@ data bcd_primitives_declared: String =
   "module std.primitives\n\ntype PrimitiveContract {\n  name: String\n  work: String\n  output_size: String\n}\n\ndata replace_contract: PrimitiveContract = {\n  name: \"replace\"\n  work: \"none\"\n  output_size: \"1\"\n}\n"
 
 
+data bcd_subject_module: String = "v2.test.subject"
+
+fn bcd_refused(cause: String) -> std.types.List<v2.compiler.builtin_call_demand.BuiltinDemand> {
+  [v2.compiler.builtin_call_demand.BuiltinDemand { module: "refused", declaration: cause }]
+}
+
+
 fn bcd_demands(content: String) -> std.types.List<v2.compiler.builtin_call_demand.BuiltinDemand> {
   match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Rejected { diagnostics: _ } => bcd_refused(cause: "grammar_preparation")
     v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      match v2.compiler.module_acquisition.acquisition_member_requests(
-        env: v2.compiler.module_acquisition.acquisition_env_over(
-          layout: v2.cli.repository_layout.repository_storage_layout(),
-          bindings: [],
-          lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
-          grammar: prepared
-        ),
-        module: "v2.test.subject",
-        file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: "test/subject.dag" }),
-        content: content
+      match v2.compiler.source_authority.module_file(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
+        name: bcd_subject_module
       ) {
-        v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } => requests.builtin_demands
-        v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: _ } => []
+        v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => bcd_refused(cause: "module_file")
+        v2.compiler.source_authority.ModuleFileDerived { file: file } =>
+          match v2.compiler.module_acquisition.acquisition_member_requests(
+            env: v2.compiler.module_acquisition.acquisition_env_over(
+              layout: v2.cli.repository_layout.repository_storage_layout(),
+              bindings: [],
+              lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
+              grammar: prepared
+            ),
+            module: bcd_subject_module,
+            file: file,
+            content: content
+          ) {
+            v2.compiler.module_acquisition.AcquisitionMemberReadOk { requests: requests, test_markers: _ } => requests.builtin_demands
+            v2.compiler.module_acquisition.AcquisitionMemberReadRefused { refusal: _ } => bcd_refused(cause: "member_read")
+          }
       }
   }
 }
