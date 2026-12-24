@@ -7,20 +7,6 @@ fn nodes() -> List<gunbc.roadmap.roadmap_model.RoadmapNode> { gunbc.roadmap.road
 
 fn edges() -> List<gunbc.roadmap.roadmap_model.RoadmapEdge> { gunbc.roadmap.roadmap_authority.declared_roadmap_edges() }
 
-fn active_nodes() -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
-  match gunbc.roadmap.roadmap_authority.active_roadmap_nodes_projection(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()) {
-    gunbc.roadmap.roadmap_authority.ActiveRoadmapNodesProjectionRefused { detail: _ } => []
-    gunbc.roadmap.roadmap_authority.ActiveRoadmapNodesProjected { nodes: nodes } => nodes
-  }
-}
-
-fn active_edges() -> List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
-  match gunbc.roadmap.roadmap_authority.active_roadmap_edges_projection(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()) {
-    gunbc.roadmap.roadmap_authority.ActiveRoadmapEdgesProjectionRefused { detail: _ } => []
-    gunbc.roadmap.roadmap_authority.ActiveRoadmapEdgesProjected { edges: edges } => edges
-  }
-}
-
 fn live_accepted_node_ids() -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId>? {
   let render = gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render()
   match gunbc.roadmap.roadmap_authority.frontier_sets_projection(
@@ -258,10 +244,6 @@ fn id_exists(id: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> Bool {
 
 fn id_count(id: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> Int {
   nodes() |> filter(n => n.node == id) |> count
-}
-
-fn active_id_exists(id: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> Bool {
-  active_nodes() |> any(n => n.node == id)
 }
 
 fn edge_exists(child: String, parent: String) -> Bool {

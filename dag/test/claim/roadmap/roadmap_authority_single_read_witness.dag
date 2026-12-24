@@ -5,13 +5,31 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 
 data authority_module_source: std.types.FilePath = "dag/gunbc/roadmap/roadmap_authority.dag"
 
-data roadmap_spawner_module_source: std.types.FilePath = "dag/gunbc/roadmap/roadmap_spawner.dag"
+data carrier_read_call: std.types.NonEmptyStr = "roadmap_events_read_all("
 
-data subject_node_id: std.types.NonEmptyStr = "namespace-occurrence-transport"
+data history_load_call: std.types.NonEmptyStr = "roadmap_acceptance_event_history_load("
 
-data retired_node_id: std.types.NonEmptyStr = "roadmap-authority-reads-its-carrier-once"
+data retired_load_call: std.types.NonEmptyStr = "roadmap_retired_identities_load("
+
+data replay_call: std.types.NonEmptyStr = "replay_acceptance_history("
+
+data subject_node_id: std.types.NonEmptyStr = "witness-single-read-subject"
+
+data retired_node_id: std.types.NonEmptyStr = "witness-single-read-retired"
+
+data subject_identity_text: std.types.NonEmptyStr = "rnfx_SINGLEREADSUBJECT000000A"
+
+data retired_identity_text: std.types.NonEmptyStr = "rnfx_SINGLEREADRETIRED00000A"
+
+data undeclared_identity_text: std.types.NonEmptyStr = "rnfx_SINGLEREADUNDECLARED0A"
 
 data unreadable_retired_detail: std.types.NonEmptyStr = "the witness's retired lane cannot be ordered"
+
+data unreplayable_history_detail: std.types.NonEmptyStr = "acceptance history does not replay"
+
+data read_refused_step: std.types.NonEmptyStr = "list"
+
+data read_refused_reason: std.types.NonEmptyStr = "the single-read witness never opened a log directory"
 
 fn source_text(path: std.types.FilePath) -> String {
   extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).content
@@ -21,42 +39,36 @@ fn occurrences(haystack: String, needle: String) -> Int {
   count(split(s: haystack, delimiter: needle)) - 1
 }
 
+fn identity_of(text: String) -> gunbc.planning.piece.MintedIdentity {
+  text as gunbc.planning.piece.MintedIdentity
+}
+
 fn node_id(id: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
   gunbc.roadmap.roadmap_authority.nid(s: id)
 }
 
-fn declared_node(id: String) -> gunbc.roadmap.roadmap_model.RoadmapNode? {
-  first(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes() |> filter(n => n.node == node_id(id: id)))
+fn fixture_node(id: String, identity: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(
+    identity: identity, id: id, owner: "", carriers: [],
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [1], title: "**witness node**", description: "" },
+  )
+}
+
+fn fixture_nodes() -> List<gunbc.roadmap.roadmap_model.RoadmapNode> {
+  [fixture_node(id: subject_node_id, identity: subject_identity_text), fixture_node(id: retired_node_id, identity: retired_identity_text)]
 }
 
 fn zero_digest() -> std.content_hash.Fnv1a64Structural {
   std.content_hash.content_hash_atom(value: "0000000000000000" as std.types.NonEmptyStr)
 }
 
-fn identity_of(id: String) -> gunbc.planning.piece.MintedIdentity {
-  match declared_node(id: id) {
-    Absent => id as gunbc.planning.piece.MintedIdentity
-    Present { value: n } => n.identity
-  }
-}
-
-fn digest_of(id: String) -> std.content_hash.Fnv1a64Structural {
-  match declared_node(id: id) {
-    Absent => zero_digest()
-    Present { value: n } => match gunbc.roadmap.roadmap_model.node_criteria_digest(rn: n) {
-      Absent => zero_digest()
-      Present { value: d } => d
-    }
-  }
-}
-
-fn receipt_for(id: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+fn receipt_for(identity: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
   gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
-    identity: identity_of(id: id),
-    criteria_digest: digest_of(id: id),
+    identity: identity_of(text: identity),
+    criteria_digest: zero_digest(),
     red_control: gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded {
       witness_module: "test.claim.roadmap.roadmap_authority_single_read_witness" as std.types.NonEmptyStr,
-      witness_fn: "witness_the_frontier_projects_the_replay_the_history_carries" as std.types.NonEmptyStr,
+      witness_fn: "witness_the_carried_replay_is_what_the_live_receipt_join_sees" as std.types.NonEmptyStr,
       executed_on: "2026-12-24" as std.types.NonEmptyStr,
     },
     handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
@@ -92,18 +104,7 @@ fn retired_refused() -> gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities
   gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: unreadable_retired_detail }
 }
 
-fn frontier(history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad, retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities) -> gunbc.roadmap.roadmap_authority.FrontierSetsProjection {
-  gunbc.roadmap.roadmap_authority.frontier_sets_projection(history: history, retired: retired)
-}
-
-fn frontier_detail(history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad, retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities) -> String {
-  match frontier(history: history, retired: retired) {
-    gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail } => detail
-    gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: _, withheld: _, receipt_mismatched: _ } => ""
-  }
-}
-
-fn witness_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated {
+fn principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated {
   gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
     authority: "google-oidc" as std.types.NonEmptyStr,
     namespace: "accounts" as std.types.NonEmptyStr,
@@ -111,19 +112,19 @@ fn witness_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenti
   } }
 }
 
-fn fixture_event(identity: gunbc.planning.piece.MintedIdentity, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+fn envelope(identity: String, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
   gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
-    identity: identity,
-    author: witness_principal(),
+    identity: identity_of(text: identity),
+    author: principal(),
     parent: none,
     kind: kind,
     recorded_at: "2026-12-24T00:00:00Z",
   })
 }
 
-fn acceptance_kind(id: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+fn acceptance_kind(identity: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
   gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent {
-    receipt: receipt_for(id: id),
+    receipt: receipt_for(identity: identity),
     evidence: gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
       pr_url: "https://github.com/gunb-ai/gunbc/pull/0" as std.types.NonEmptyStr,
       merged_at: "2026-12-24T00:00:00Z" as std.types.NonEmptyStr,
@@ -133,36 +134,47 @@ fn acceptance_kind(id: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKi
 }
 
 fn retirement_kind() -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
-  gunbc.roadmap.roadmap_event_log.Retired { reason: "the single-read witness closes this declared node in its own fixture log" as std.types.NonEmptyStr }
+  gunbc.roadmap.roadmap_event_log.Retired { reason: "the single-read witness retires this node in its own fixture log" as std.types.NonEmptyStr }
 }
 
 fn one_read() -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
   gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [
-    fixture_event(identity: identity_of(id: subject_node_id), kind: acceptance_kind(id: subject_node_id)),
-    fixture_event(identity: identity_of(id: retired_node_id), kind: retirement_kind()),
+    envelope(identity: subject_identity_text, kind: acceptance_kind(identity: subject_identity_text)),
+    envelope(identity: retired_identity_text, kind: retirement_kind()),
   ] }
 }
 
-fn refused_read_step() -> String { "list" }
-
-fn refused_read_reason() -> String { "the single-read witness never opened a log directory" }
-
 fn refused_read_detail() -> String {
-  join(["event log read refused at ", refused_read_step(), ": ", refused_read_reason()], "")
+  join(["event log read refused at ", read_refused_step, ": ", read_refused_reason], "")
 }
 
 fn refused_read() -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
   gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused {
-    step: refused_read_step(),
-    reason: refused_read_reason(),
+    step: read_refused_step,
+    reason: read_refused_reason,
+  }
+}
+
+fn render_of(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender {
+  gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: read)
+}
+
+fn frontier_of(history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad, retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities) -> gunbc.roadmap.roadmap_authority.FrontierSetsProjection {
+  gunbc.roadmap.roadmap_authority.frontier_sets_projection(history: history, retired: retired)
+}
+
+fn frontier_detail(history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad, retired: gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentities) -> String {
+  match frontier_of(history: history, retired: retired) {
+    gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: detail } => detail
+    gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: _, withheld: _, receipt_mismatched: _ } => ""
   }
 }
 
 fn superseded_revocation_pair() -> List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> {
   [
-    gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: receipt_for(id: subject_node_id) },
+    gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: receipt_for(identity: subject_identity_text) },
     gunbc.roadmap.roadmap_model.AcceptanceRevoked {
-      exact_prior_receipt: receipt_for(id: subject_node_id),
+      exact_prior_receipt: receipt_for(identity: subject_identity_text),
       disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded {},
       reason: "the witness took the acceptance back and left the node closed" as std.types.NonEmptyStr,
       revoked_by: "operator" as std.types.NonEmptyStr,
@@ -171,165 +183,144 @@ fn superseded_revocation_pair() -> List<gunbc.roadmap.roadmap_model.RoadmapAccep
   ]
 }
 
-fn one_witness_doc() -> gunbc.roadmap.roadmap_document.RoadmapDocument {
-  match declared_node(id: subject_node_id) {
-    Present { value: node } => gunbc.roadmap.roadmap_document.RoadmapDocument {
-      preamble: [],
-      lead_lanes: [],
-      sections: [gunbc.roadmap.roadmap_document.RoadmapSection { title: "witness section", elements: [gunbc.roadmap.roadmap_model.section_group(label: "witness group", nodes: [node, gunbc.roadmap.roadmap_spawner.roadmap_ghost_probe_node()], edges: [])] }]
-    }
-    Absent => gunbc.roadmap.roadmap_document.RoadmapDocument {
-      preamble: [],
-      lead_lanes: [],
-      sections: [gunbc.roadmap.roadmap_document.RoadmapSection { title: "witness section", elements: [gunbc.roadmap.roadmap_model.section_group(label: "witness group", nodes: [gunbc.roadmap.roadmap_spawner.roadmap_ghost_probe_node()], edges: [])] }]
+fn revoked_without_record() -> List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> {
+  [gunbc.roadmap.roadmap_model.AcceptanceRevoked {
+    exact_prior_receipt: receipt_for(identity: subject_identity_text),
+    disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier {},
+    reason: "the witness revoked an acceptance it never recorded" as std.types.NonEmptyStr,
+    revoked_by: "operator" as std.types.NonEmptyStr,
+    revoked_on: "2026-12-24" as std.types.NonEmptyStr,
+  }]
+}
+
+test fn witness_the_first_read_answers_both_halves_of_the_render() -> Bool {
+  match render_of(read: one_read()) {
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender { history: history, retired: retired } => match history {
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: replayed } => match retired {
+        gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: identities } =>
+          count(events) == 1
+            && count(replayed.live) == 1
+            && count(identities) == 1
+            && all(identities, id => id == identity_of(text: retired_identity_text))
+        gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: _ } => false
+      }
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => false
     }
   }
 }
 
-test fn witness_a_spawner_operation_answers_from_the_render_it_is_given() -> Bool {
-  gunbc.roadmap.roadmap_spawner.roadmap_rendered_ghost_count_from_render(
-    render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: one_read()),
-    doc: one_witness_doc()) == 1
+test fn witness_a_refused_read_refuses_both_halves_of_the_render() -> Bool {
+  match render_of(read: refused_read()) {
+    gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender { history: history, retired: retired } => match history {
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } => match retired {
+        gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: retired_detail } =>
+          detail == refused_read_detail() && (retired_detail as String) == refused_read_detail()
+        gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: _ } => false
+      }
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: _ } => false
+    }
+  }
 }
 
-test fn witness_the_authority_projection_answers_from_the_render_it_is_given() -> Bool {
-  match gunbc.roadmap.roadmap_authority.roadmap_authority_projection(render: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: one_read())) {
-    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: _ } => false
-    gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
-      count(accepted) == 1
-        && all(accepted, a => a == node_id(id: subject_node_id))
-        && count(withheld) == 1
-        && all(withheld, w => w == node_id(id: retired_node_id))
-        && any(gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc), n => n.node == node_id(id: subject_node_id))
-  }
+test fn witness_a_refused_read_still_refuses_the_frontier() -> Bool {
+  frontier_detail(history: roadmap_history_of(read: refused_read()), retired: no_retired()) == refused_read_detail()
+}
+
+fn roadmap_history_of(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
+  gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: read)
+}
+
+test fn witness_unreadable_retired_ids_still_refuse_the_frontier() -> Bool {
+  frontier_detail(history: loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>, replayed: replay_state_holding([])), retired: retired_refused())
+    == concat("retired-node-ids-unreadable:", unreadable_retired_detail as String)
 }
 
 test fn witness_a_history_constructor_refuses_events_it_cannot_replay() -> Bool {
-  match gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: [
-    gunbc.roadmap.roadmap_model.AcceptanceRevoked {
-      exact_prior_receipt: receipt_for(id: subject_node_id),
-      disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier {},
-      reason: "the witness revoked an acceptance it never recorded" as std.types.NonEmptyStr,
-      revoked_by: "operator" as std.types.NonEmptyStr,
-      revoked_on: "2026-12-24" as std.types.NonEmptyStr,
-    },
-  ]) {
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: _ } => false
+  match gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: revoked_without_record()) {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail } =>
-      detail == gunbc.roadmap.roadmap_acceptance_history_carrier.acceptance_history_replay_refused_detail
+      detail == unreplayable_history_detail
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: _ } => false
   }
 }
 
-test fn witness_the_frontier_projects_the_replay_the_history_carries() -> Bool {
-  match frontier(
-    history: loaded(events: [], replayed: replay_state_holding(live: [receipt_for(id: subject_node_id)])),
-    retired: no_retired(),
-  ) {
-    gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: _ } => false
-    gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
-      count(accepted) == 1
-        && all(accepted, a => a == node_id(id: subject_node_id))
-        && count(withheld) == 0
-  }
-}
-
-test fn witness_the_receipts_projection_answers_the_carried_replay() -> Bool {
-  match gunbc.roadmap.roadmap_authority.roadmap_acceptance_receipts(
-    history: loaded(events: [], replayed: replay_state_holding(live: [receipt_for(id: subject_node_id)])),
-  ) {
-    gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjectionRefused { detail: _ } => false
-    gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjected { receipts: receipts } =>
-      count(receipts) == 1 && any(receipts, r => std.content_hash.content_hash_eq_structural(left: r.criteria_digest, right: digest_of(id: subject_node_id)))
-  }
-}
-
-test fn witness_one_read_answers_both_halves_of_the_render() -> Bool {
-  match gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: one_read()) {
-    gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender { history: history, retired: retired } =>
-      match history {
-        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => false
-        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events, replayed: replayed } =>
-          match retired {
-            gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: _ } => false
-            gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: identities } =>
-              count(events) == 1
-                && count(replayed.live) == 1
-                && count(identities) == 1
-                && any(identities, id => id == identity_of(id: retired_node_id))
-          }
+test fn witness_the_carried_replay_is_what_the_live_receipt_join_sees() -> Bool {
+  match loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>, replayed: replay_state_holding([receipt_for(identity: retired_identity_text)])) {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: replayed } =>
+      match gunbc.roadmap.roadmap_model.live_receipts_join_declared_nodes(
+        receipts: replayed.live,
+        nodes: fixture_nodes(),
+        retired: [identity_of(text: retired_identity_text)]) {
+        gunbc.roadmap.roadmap_model.LiveReceiptJoinsRetiredNode { identity: identity } => identity == identity_of(text: retired_identity_text)
+        gunbc.roadmap.roadmap_model.LiveReceiptJoinsUndeclaredNode { identity: _ } => false
+        gunbc.roadmap.roadmap_model.LiveReceiptJoinsAmbiguousDeclaredNode { identity: _ } => false
+        gunbc.roadmap.roadmap_model.LiveReceiptsJoinDeclared { mismatched: _ } => false
       }
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => false
   }
 }
 
-test fn witness_one_render_feeds_the_frontier_from_both_halves() -> Bool {
-  match gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: one_read()) {
-    gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender { history: history, retired: retired } =>
-      match frontier(history: history, retired: retired) {
-        gunbc.roadmap.roadmap_authority.FrontierSetsProjectionRefused { detail: _ } => false
-        gunbc.roadmap.roadmap_authority.FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
-          count(accepted) == 1
-            && all(accepted, a => a == node_id(id: subject_node_id))
-            && any(withheld, w => w == node_id(id: retired_node_id))
-      }
+test fn witness_the_operator_close_answers_the_carried_replay() -> Bool {
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_node_closed(
+    identity: identity_of(text: retired_identity_text),
+    history: loaded(events: [] as List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>, replayed: replay_state_holding([receipt_for(identity: retired_identity_text)]))) {
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceFound => true
+    gunbc.roadmap.roadmap_operator_acceptance.AcceptanceAbsent => false
+    gunbc.roadmap.roadmap_operator_acceptance.ClosedStatusUnreadable { reason: _ } => false
   }
 }
 
-test fn witness_a_refused_read_refuses_both_halves_and_the_frontier() -> Bool {
-  match gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_render_of_read(read: refused_read()) {
-    gunbc.roadmap.roadmap_authority.RoadmapAuthorityCarrierRender { history: history, retired: retired } =>
-      match history {
-        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: _, replayed: _ } => false
-        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: history_detail } =>
-          (history_detail as String) == refused_read_detail()
-            && match retired {
-              gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: _ } => false
-              gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: retired_detail } =>
-                (retired_detail as String) == refused_read_detail()
-                  && match gunbc.roadmap.roadmap_authority.roadmap_acceptance_receipts(history: history) {
-                    gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjectionRefused { detail: receipts_detail } =>
-                      receipts_detail == refused_read_detail()
-                        && frontier_detail(history: history, retired: retired) == refused_read_detail()
-                    gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjected { receipts: _ } => false
-                  }
-            }
-      }
+test fn witness_a_live_receipt_on_an_undeclared_node_still_refuses_the_join() -> Bool {
+  match gunbc.roadmap.roadmap_model.live_receipts_join_declared_nodes(
+    receipts: [receipt_for(identity: undeclared_identity_text)],
+    nodes: fixture_nodes(),
+    retired: [] as List<gunbc.planning.piece.MintedIdentity>) {
+    gunbc.roadmap.roadmap_model.LiveReceiptJoinsUndeclaredNode { identity: identity } => identity == identity_of(text: undeclared_identity_text)
+    gunbc.roadmap.roadmap_model.LiveReceiptJoinsRetiredNode { identity: _ } => false
+    gunbc.roadmap.roadmap_model.LiveReceiptJoinsAmbiguousDeclaredNode { identity: _ } => false
+    gunbc.roadmap.roadmap_model.LiveReceiptsJoinDeclared { mismatched: _ } => false
   }
 }
 
-test fn witness_a_live_receipt_on_a_retired_node_refuses_the_frontier() -> Bool {
-  frontier_detail(
-    history: loaded(events: [], replayed: replay_state_holding(live: [receipt_for(id: subject_node_id)])),
-    retired: retired_as(identities: [identity_of(id: subject_node_id)]),
-  ) == concat("live-receipt-on-retired-node:", identity_of(id: subject_node_id) as String)
+test fn witness_a_superseded_revocation_of_an_unretired_node_still_refuses_the_join() -> Bool {
+  match gunbc.roadmap.roadmap_model.remains_superseded_revocations_join(
+    history: superseded_revocation_pair(),
+    nodes: fixture_nodes(),
+    retired: [] as List<gunbc.planning.piece.MintedIdentity>) {
+    gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnUnretiredNode { identity: identity } => identity == identity_of(text: subject_identity_text)
+    gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnUndeclaredNode { identity: _ } => false
+    gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: _ } => false
+    gunbc.roadmap.roadmap_model.RemainsSupersededRevocationsJoined => false
+  }
 }
 
-test fn witness_unreadable_retired_identities_refuse_the_frontier() -> Bool {
-  frontier_detail(
-    history: loaded(events: [], replayed: replay_state_holding(live: [])),
-    retired: retired_refused(),
-  ) == concat("retired-node-ids-unreadable:", unreadable_retired_detail as String)
+test fn witness_a_superseded_revocation_of_an_undeclared_node_still_refuses_the_join() -> Bool {
+  match gunbc.roadmap.roadmap_model.remains_superseded_revocations_join(
+    history: superseded_revocation_pair(),
+    nodes: [] as List<gunbc.roadmap.roadmap_model.RoadmapNode>,
+    retired: [] as List<gunbc.planning.piece.MintedIdentity>) {
+    gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnUndeclaredNode { identity: identity } => identity == identity_of(text: subject_identity_text)
+    gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnUnretiredNode { identity: _ } => false
+    gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: _ } => false
+    gunbc.roadmap.roadmap_model.RemainsSupersededRevocationsJoined => false
+  }
 }
 
-test fn witness_a_superseded_revocation_of_an_unretired_node_refuses_the_frontier() -> Bool {
-  frontier_detail(
-    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: superseded_revocation_pair()),
-    retired: no_retired(),
-  ) == concat("remains-superseded-revocation-on-unretired-node:", identity_of(id: subject_node_id) as String)
+test fn witness_a_retired_identity_is_held_off_the_active_frontier() -> Bool {
+  let held = gunbc.roadmap.roadmap_model.identities_held_off_active_frontier(
+    history: superseded_revocation_pair(),
+    retired: [] as List<gunbc.planning.piece.MintedIdentity>)
+  count(roadmap_node_ids_held(held: held)) == 1
+    && all(roadmap_node_ids_held(held: held), id => id == node_id(id: subject_node_id))
+}
+
+fn roadmap_node_ids_held(held: List<gunbc.planning.piece.MintedIdentity>) -> List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
+  gunbc.roadmap.roadmap_model.roadmap_node_ids_of_identities(nodes: fixture_nodes(), identities: held)
 }
 
 test fn witness_the_authority_reads_the_carrier_once_per_render() -> Bool {
   let source = source_text(path: authority_module_source)
-  occurrences(haystack: source, needle: "roadmap_events_read_all(") == 1
-    && occurrences(haystack: source, needle: "roadmap_all_events_after_snapshot_close(") == 1
-    && occurrences(haystack: source, needle: "roadmap_retired_identities_load(") == 0
-    && occurrences(haystack: source, needle: "roadmap_acceptance_event_history_load(") == 0
-    && occurrences(haystack: source, needle: "replay_acceptance_history(") == 0
-    && occurrences(haystack: source, needle: "project_live_acceptance_receipts(") == 0
-}
-
-test fn witness_a_consumer_never_pairs_two_carrier_reads() -> Bool {
-  let spawner = source_text(path: roadmap_spawner_module_source)
-  occurrences(haystack: spawner, needle: "carrier_render()), base: gunbc.roadmap.roadmap_authority.roadmap_authority()") == 0
-    && occurrences(haystack: spawner, needle: "roadmap_authority_document_over(render: render)") == 2
-    && occurrences(haystack: source_text(path: authority_module_source), needle: "render: roadmap_authority_carrier_render()") == 2
+  occurrences(haystack: source, needle: carrier_read_call) == 1
+    && occurrences(haystack: source, needle: history_load_call) == 0
+    && occurrences(haystack: source, needle: retired_load_call) == 0
+    && occurrences(haystack: source, needle: replay_call) == 0
 }
