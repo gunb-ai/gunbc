@@ -24,3 +24,42 @@ test fn two_independent_empty_accumulators_take_their_own_elements() -> gunbc.in
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: beflw_two_independent_wires_source)))
 }
 
+data beflw_stamped_empty_grow_source: String = "module beflw_stamped_empty_grow\nimport std.types { Int }\nimport std.algebra { Cons, Empty, FreeMonoid, fold_list }\ntype Item { v: Int }\nfn probe(xs: FreeMonoid<Item>) -> Int {\n  let kept = fold_list(xs: xs, empty: Empty as FreeMonoid<Item>, cons: fn(acc, x) { Cons { head: x, tail: acc } })\n  match kept {\n    Empty => 0\n    Cons { head: h, tail: _ } => h.v\n  }\n}"
+
+test fn a_stamped_empty_accumulator_takes_its_element_from_the_cons_step() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: beflw_stamped_empty_grow_source)))
+}
+
+data order_decl_a_source: String = "module aaa_decl\n\ntype Box<A> = std.algebra.FreeMonoid<A>\ntype BoxStrings = std.algebra.FreeMonoid<String>\n"
+
+data order_decl_z_source: String = "module zzz_decl\n\ntype Box<A> = std.algebra.FreeMonoid<A>\ntype BoxStrings = std.algebra.FreeMonoid<String>\n"
+
+data order_use_z_ok_source: String = "module zzz_use\n\nfn probe(xs: aaa_decl.Box<Int>) -> aaa_decl.Box<Int> {\n  std.algebra.fold_list(xs: xs, empty: std.algebra.Empty, cons: fn(acc, x) { std.algebra.Cons { head: x, tail: acc } })\n}"
+
+data order_use_a_ok_source: String = "module aaa_use\n\nfn probe(xs: zzz_decl.Box<Int>) -> zzz_decl.Box<Int> {\n  std.algebra.fold_list(xs: xs, empty: std.algebra.Empty, cons: fn(acc, x) { std.algebra.Cons { head: x, tail: acc } })\n}"
+
+data order_use_z_bad_source: String = "module zzz_use_bad\n\nfn probe(xs: aaa_decl.Box<Int>) -> aaa_decl.BoxStrings {\n  std.algebra.fold_list(xs: xs, empty: std.algebra.Empty, cons: fn(acc, x) { std.algebra.Cons { head: x, tail: acc } })\n}"
+
+data order_use_a_bad_source: String = "module aaa_use_bad\n\nfn probe(xs: zzz_decl.Box<Int>) -> zzz_decl.BoxStrings {\n  std.algebra.fold_list(xs: xs, empty: std.algebra.Empty, cons: fn(acc, x) { std.algebra.Cons { head: x, tail: acc } })\n}"
+
+fn order_pair(decl_path: String, decl_source: String, use_path: String, use_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: decl_path, content: decl_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: use_path, content: use_source)
+    ],
+    entry: use_path
+  )
+}
+
+test data w_fold_from_empty_over_an_alias_in_another_module_declaring_first_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(order_pair(decl_path: "aaa_decl.dag", decl_source: order_decl_a_source, use_path: "zzz_use.dag", use_source: order_use_z_ok_source))
+
+test data w_fold_from_empty_over_an_alias_in_another_module_declaring_last_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(order_pair(decl_path: "zzz_decl.dag", decl_source: order_decl_z_source, use_path: "aaa_use.dag", use_source: order_use_a_ok_source))
+
+test data w_fold_from_empty_over_an_alias_in_another_module_declaring_first_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(order_pair(decl_path: "aaa_decl.dag", decl_source: order_decl_a_source, use_path: "zzz_use_bad.dag", use_source: order_use_z_bad_source))
+
+test data w_fold_from_empty_over_an_alias_in_another_module_declaring_last_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(order_pair(decl_path: "zzz_decl.dag", decl_source: order_decl_z_source, use_path: "aaa_use_bad.dag", use_source: order_use_a_bad_source))

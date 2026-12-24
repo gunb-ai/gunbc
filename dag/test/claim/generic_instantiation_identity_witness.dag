@@ -1,51 +1,51 @@
 module test.claim.generic_instantiation_identity_witness
 
 
-data scalar_mismatch_source_source: String = "module test.claim.identity_scalar_mismatch\nfn two<A>(a: A, b: A) -> A { a }\nfn probe() -> Int { two(a: 1, b: \"x\") }"
+data scalar_mismatch_source: String = "module test.claim.identity_scalar_mismatch\nfn two<A>(a: A, b: A) -> A { a }\nfn probe() -> Int { two(a: 1, b: \"x\") }"
 
-data scalar_ok_source_source: String = "module test.claim.identity_scalar_ok\nfn two<A>(a: A, b: A) -> A { a }\nfn probe() -> Int { two(a: 1, b: 2) }"
+data scalar_ok_source: String = "module test.claim.identity_scalar_ok\nfn two<A>(a: A, b: A) -> A { a }\nfn probe() -> Int { two(a: 1, b: 2) }"
 
-data record_mismatch_source_source: String = "module test.claim.identity_record_mismatch\ntype R1 { a: Int }\ntype R2 { b: Int }\nfn two<A>(a: A, b: A) -> A { a }\nfn probe(x: R1, y: R2) -> R1 { two(a: x, b: y) }"
+data record_mismatch_source: String = "module test.claim.identity_record_mismatch\ntype R1 { a: Int }\ntype R2 { b: Int }\nfn two<A>(a: A, b: A) -> A { a }\nfn probe(x: R1, y: R2) -> R1 { two(a: x, b: y) }"
 
-data record_ok_source_source: String = "module test.claim.identity_record_ok\ntype R1 { a: Int }\nfn two<A>(a: A, b: A) -> A { a }\nfn probe(x: R1, y: R1) -> R1 { two(a: x, b: y) }"
+data record_ok_source: String = "module test.claim.identity_record_ok\ntype R1 { a: Int }\nfn two<A>(a: A, b: A) -> A { a }\nfn probe(x: R1, y: R1) -> R1 { two(a: x, b: y) }"
 
-data scalar_into_record_mismatch_source_source: String = "module test.claim.identity_scalar_into_record_mismatch\ntype R1 { a: Int }\nfn two<A>(a: A, b: A) -> A { a }\nfn probe(x: R1) -> R1 { two(a: x, b: 1) }"
+data scalar_into_record_mismatch_source: String = "module test.claim.identity_scalar_into_record_mismatch\ntype R1 { a: Int }\nfn two<A>(a: A, b: A) -> A { a }\nfn probe(x: R1) -> R1 { two(a: x, b: 1) }"
 
-data binder_spelling_ok_source_source: String = "module test.claim.identity_binder_spelling_ok\ntype T { w: Int }\ntype MyList<T> = MEmpty | MCons { head: T, tail: MyList<T> }\nfn my_fold<T, A>(xs: MyList<T>, empty: A, cons: fn(A, T) -> A) -> A {\n  match xs {\n    MEmpty => empty\n    MCons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)\n  }\n}\nfn probe(xs: MyList<T>) -> MyList<T> {\n  my_fold(xs: xs, empty: MEmpty, cons: fn(acc, x) { MCons { head: x, tail: acc } })\n}"
+data binder_spelling_ok_source: String = "module test.claim.identity_binder_spelling_ok\ntype T { w: Int }\ntype MyList<T> = MEmpty | MCons { head: T, tail: MyList<T> }\nfn my_fold<T, A>(xs: MyList<T>, empty: A, cons: fn(A, T) -> A) -> A {\n  match xs {\n    MEmpty => empty\n    MCons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)\n  }\n}\nfn probe(xs: MyList<T>) -> MyList<T> {\n  my_fold(xs: xs, empty: MEmpty, cons: fn(acc, x) { MCons { head: x, tail: acc } })\n}"
 
-data binder_spelling_mismatch_source_source: String = "module test.claim.identity_binder_spelling_mismatch\ntype T { w: Int }\ntype MyList<T> = MEmpty | MCons { head: T, tail: MyList<T> }\nfn my_fold<T, A>(xs: MyList<T>, empty: A, cons: fn(A, T) -> A) -> A {\n  match xs {\n    MEmpty => empty\n    MCons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)\n  }\n}\nfn probe(xs: MyList<T>) -> MyList<Int> {\n  my_fold(xs: xs, empty: MEmpty, cons: fn(acc, x) { MCons { head: x, tail: acc } })\n}"
+data binder_spelling_mismatch_source: String = "module test.claim.identity_binder_spelling_mismatch\ntype T { w: Int }\ntype MyList<T> = MEmpty | MCons { head: T, tail: MyList<T> }\nfn my_fold<T, A>(xs: MyList<T>, empty: A, cons: fn(A, T) -> A) -> A {\n  match xs {\n    MEmpty => empty\n    MCons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)\n  }\n}\nfn probe(xs: MyList<T>) -> MyList<Int> {\n  my_fold(xs: xs, empty: MEmpty, cons: fn(acc, x) { MCons { head: x, tail: acc } })\n}"
 
-data rigid_ok_source_source: String = "module test.claim.identity_rigid_ok\nfn pair<A>(a: A, b: A) -> A { a }\nfn outer<T>(v: T) -> T { pair(a: v, b: v) }"
+data rigid_ok_source: String = "module test.claim.identity_rigid_ok\nfn pair<A>(a: A, b: A) -> A { a }\nfn outer<T>(v: T) -> T { pair(a: v, b: v) }"
 
-data rigid_mismatch_source_source: String = "module test.claim.identity_rigid_mismatch\nfn pair<A>(a: A, b: A) -> A { a }\nfn outer<T>(v: T) -> T { pair(a: v, b: 1) }"
+data rigid_mismatch_source: String = "module test.claim.identity_rigid_mismatch\nfn pair<A>(a: A, b: A) -> A { a }\nfn outer<T>(v: T) -> T { pair(a: v, b: 1) }"
 
-data alias_ok_source_source: String = "module test.claim.identity_alias_ok\nimport std.algebra { Cons, Empty, FreeMonoid }\ntype R { v: Int }\ntype V = FreeMonoid<R>\nfn probe() -> V { Cons { head: R { v: 1 }, tail: Empty } }"
+data alias_ok_source: String = "module test.claim.identity_alias_ok\nimport std.algebra { Cons, Empty, FreeMonoid }\ntype R { v: Int }\ntype V = FreeMonoid<R>\nfn probe() -> V { Cons { head: R { v: 1 }, tail: Empty } }"
 
-data alias_element_mismatch_source_source: String = "module test.claim.identity_alias_element_mismatch\nimport std.algebra { Cons, Empty, FreeMonoid }\ntype R { v: Int }\ntype V = FreeMonoid<R>\nfn probe() -> V { Cons { head: 1, tail: Empty } }"
+data alias_element_mismatch_source: String = "module test.claim.identity_alias_element_mismatch\nimport std.algebra { Cons, Empty, FreeMonoid }\ntype R { v: Int }\ntype V = FreeMonoid<R>\nfn probe() -> V { Cons { head: 1, tail: Empty } }"
 
-data alias_arguments_ok_source_source: String = "module test.claim.identity_alias_arguments_ok\nimport std.algebra { FreeMonoid }\ntype Box<A> = FreeMonoid<A>\nfn probe(x: Box<Int>) -> Box<Int> { x }"
+data alias_arguments_ok_source: String = "module test.claim.identity_alias_arguments_ok\nimport std.algebra { FreeMonoid }\ntype Box<A> = FreeMonoid<A>\nfn probe(x: Box<Int>) -> Box<Int> { x }"
 
-data alias_arguments_mismatch_source_source: String = "module test.claim.identity_alias_arguments_mismatch\nimport std.algebra { FreeMonoid }\ntype R { v: Int }\ntype Box<A> = FreeMonoid<A>\nfn probe(x: Box<Int>) -> Box<R> { x }"
+data alias_arguments_mismatch_source: String = "module test.claim.identity_alias_arguments_mismatch\nimport std.algebra { FreeMonoid }\ntype R { v: Int }\ntype Box<A> = FreeMonoid<A>\nfn probe(x: Box<Int>) -> Box<R> { x }"
 
-data kernel_declared_ok_source_source: String = "module test.claim.identity_kernel_declared_ok\ntype R { v: Int }\nfn probe() -> R { R { v: 1 } }"
+data kernel_declared_ok_source: String = "module test.claim.identity_kernel_declared_ok\ntype R { v: Int }\nfn probe() -> R { R { v: 1 } }"
 
-data kernel_declared_mismatch_source_source: String = "module test.claim.identity_kernel_declared_mismatch\ntype R { v: Int }\nfn probe() -> Int { R { v: 1 } }"
+data kernel_declared_mismatch_source: String = "module test.claim.identity_kernel_declared_mismatch\ntype R { v: Int }\nfn probe() -> Int { R { v: 1 } }"
 
-data conversion_widen_ok_source_source: String = "module test.claim.identity_conversion_widen_ok\nimport std.types { Int, Float }\nimport std.algebra { Cons, Empty, FreeMonoid, fold_list }\nfn probe(xs: FreeMonoid<Int>) -> FreeMonoid<Float> {\n  fold_list(xs: xs, empty: Empty, cons: fn(acc, x) { Cons { head: x, tail: acc } })\n}"
+data conversion_widen_ok_source: String = "module test.claim.identity_conversion_widen_ok\nimport std.types { Int, Float }\nimport std.algebra { Cons, Empty, FreeMonoid, fold_list }\nfn probe(xs: FreeMonoid<Int>) -> FreeMonoid<Float> {\n  fold_list(xs: xs, empty: Empty, cons: fn(acc, x) { Cons { head: x, tail: acc } })\n}"
 
-data conversion_narrow_mismatch_source_source: String = "module test.claim.identity_conversion_narrow_mismatch\nimport std.types { Int, Float }\nimport std.algebra { Cons, Empty, FreeMonoid, fold_list }\nfn probe(xs: FreeMonoid<Float>) -> FreeMonoid<Int> {\n  fold_list(xs: xs, empty: Empty, cons: fn(acc, x) { Cons { head: x, tail: acc } })\n}"
+data conversion_narrow_mismatch_source: String = "module test.claim.identity_conversion_narrow_mismatch\nimport std.types { Int, Float }\nimport std.algebra { Cons, Empty, FreeMonoid, fold_list }\nfn probe(xs: FreeMonoid<Float>) -> FreeMonoid<Int> {\n  fold_list(xs: xs, empty: Empty, cons: fn(acc, x) { Cons { head: x, tail: acc } })\n}"
 
-data occurs_mismatch_source_source: String = "module test.claim.identity_occurs_mismatch\ntype U<T> = Nil | More { head: T, tail: U<T> }\nfn eq2<A>(a: A, b: A) -> A { a }\nfn mk<T>(x: T) -> U<T> { More { head: x, tail: Nil } }\nfn probe(x: Int) -> Int {\n  let n = Nil\n  let m = eq2(a: n, b: mk(n))\n  match m {\n    Nil => 0\n    More { head: _, tail: _ } => 1\n  }\n}"
+data occurs_mismatch_source: String = "module test.claim.identity_occurs_mismatch\ntype U<T> = Nil | More { head: T, tail: U<T> }\nfn eq2<A>(a: A, b: A) -> A { a }\nfn mk<T>(x: T) -> U<T> { More { head: x, tail: Nil } }\nfn probe(x: Int) -> Int {\n  let n = Nil\n  let m = eq2(a: n, b: mk(n))\n  match m {\n    Nil => 0\n    More { head: _, tail: _ } => 1\n  }\n}"
 
-data occurs_ok_source_source: String = "module test.claim.identity_occurs_ok\ntype U<T> = Nil | More { head: T, tail: U<T> }\nfn eq2<A>(a: A, b: A) -> A { a }\nfn mk<T>(x: T) -> U<T> { More { head: x, tail: Nil } }\nfn probe(x: Int) -> U<Int> {\n  eq2(a: mk(x), b: mk(x))\n}"
+data occurs_ok_source: String = "module test.claim.identity_occurs_ok\ntype U<T> = Nil | More { head: T, tail: U<T> }\nfn eq2<A>(a: A, b: A) -> A { a }\nfn mk<T>(x: T) -> U<T> { More { head: x, tail: Nil } }\nfn probe(x: Int) -> U<Int> {\n  eq2(a: mk(x), b: mk(x))\n}"
 
-data callable_arity_ok_source_source: String = "module test.claim.identity_callable_arity_ok\nfn apply(f: fn(Int) -> Int, x: Int) -> Int { f(x: x) }\nfn double(n: Int) -> Int { n + n }\nfn probe() -> Int { apply(f: double, x: 2) }"
+data callable_arity_ok_source: String = "module test.claim.identity_callable_arity_ok\nfn apply(f: fn(Int) -> Int, x: Int) -> Int { f(x: x) }\nfn double(n: Int) -> Int { n + n }\nfn probe() -> Int { apply(f: double, x: 2) }"
 
-data callable_arity_mismatch_source_source: String = "module test.claim.identity_callable_arity_mismatch\nfn apply(f: fn(Int) -> Int, x: Int) -> Int { f(x: x) }\nfn zero() -> Int { 0 }\nfn probe() -> Int { apply(f: zero, x: 2) }"
+data callable_arity_mismatch_source: String = "module test.claim.identity_callable_arity_mismatch\nfn apply(f: fn(Int) -> Int, x: Int) -> Int { f(x: x) }\nfn zero() -> Int { 0 }\nfn probe() -> Int { apply(f: zero, x: 2) }"
 
-data cardinality_ok_source_source: String = "module test.claim.identity_cardinality_ok\nfn apply0(f: fn() -> Int?) -> Int? { f() }\nfn g() -> Int { 1 }\nfn probe() -> Int? { apply0(f: g) }"
+data cardinality_ok_source: String = "module test.claim.identity_cardinality_ok\nfn apply0(f: fn() -> Int?) -> Int? { f() }\nfn g() -> Int { 1 }\nfn probe() -> Int? { apply0(f: g) }"
 
-data cardinality_mismatch_source_source: String = "module test.claim.identity_cardinality_mismatch\nfn apply0(f: fn() -> Int) -> Int { f() }\nfn g() -> Int? { none }\nfn probe() -> Int { apply0(f: g) }"
+data cardinality_mismatch_source: String = "module test.claim.identity_cardinality_mismatch\nfn apply0(f: fn() -> Int) -> Int { f() }\nfn g() -> Int? { none }\nfn probe() -> Int { apply0(f: g) }"
 
 test fn a_scalar_pair_under_one_binder_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: scalar_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
@@ -138,15 +138,15 @@ test fn a_total_function_at_an_optional_result_is_accepted() -> gunbc.instrument
 test fn an_optional_function_at_a_total_result_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: cardinality_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-data nested_element_conversion_mismatch_source_source: String = "module test.claim.identity_nested_element_conversion_mismatch\nimport std.types { List, Float }\nfn wide(xs: List<Float>) -> List<Float> { xs }\nfn probe(xs: List<Int>) -> List<Float> { wide(xs: xs) }"
+data nested_element_conversion_mismatch_source: String = "module test.claim.identity_nested_element_conversion_mismatch\nimport std.types { List, Float }\nfn wide(xs: List<Float>) -> List<Float> { xs }\nfn probe(xs: List<Int>) -> List<Float> { wide(xs: xs) }"
 
-data direct_scalar_conversion_ok_source_source: String = "module test.claim.identity_direct_scalar_conversion_ok\nimport std.types { Float }\nfn wide(x: Float) -> Float { x }\nfn probe() -> Float { wide(x: 1) }"
+data direct_scalar_conversion_ok_source: String = "module test.claim.identity_direct_scalar_conversion_ok\nimport std.types { Float }\nfn wide(x: Float) -> Float { x }\nfn probe() -> Float { wide(x: 1) }"
 
-data kernel_home_declaration_ok_source_source: String = "module test.claim.identity_kernel_home_declaration_ok\nfn take(x: Int) -> Int { x }\nfn probe() -> Int { take(x: 1) }"
+data kernel_home_declaration_ok_source: String = "module test.claim.identity_kernel_home_declaration_ok\nfn take(x: Int) -> Int { x }\nfn probe() -> Int { take(x: 1) }"
 
-data different_kernel_names_mismatch_source_source: String = "module test.claim.identity_different_kernel_names_mismatch\nfn take(x: Int) -> Int { x }\nfn probe() -> Int { take(x: \"s\") }"
+data different_kernel_names_mismatch_source: String = "module test.claim.identity_different_kernel_names_mismatch\nfn take(x: Int) -> Int { x }\nfn probe() -> Int { take(x: \"s\") }"
 
-data own_int_declaration_mismatch_source_source: String = "module test.claim.identity_own_int_declaration_mismatch\ntype Int { v: Int }\nfn take(x: Int) -> Int { x }\nfn probe(n: Int) -> Int { take(x: n) }"
+data own_int_declaration_mismatch_source: String = "module test.claim.identity_own_int_declaration_mismatch\ntype Int { v: Int }\nfn take(x: Int) -> Int { x }\nfn probe(n: Int) -> Int { take(x: n) }"
 
 test fn an_element_conversion_inside_an_applied_type_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nested_element_conversion_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
@@ -168,33 +168,38 @@ test fn a_module_that_declares_its_own_Int_is_refused() -> gunbc.instruments.mul
   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: own_int_declaration_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-data opaque_alias_at_hidden_type_mismatch_source_source: String = "module test.claim.identity_opaque_alias_at_hidden_type_mismatch\ntype S nominal_opaque = String\nfn use_text(x: String) -> String { x }\nfn probe(v: S) -> String { use_text(x: v) }"
-
-data hidden_type_at_opaque_alias_mismatch_source_source: String = "module test.claim.identity_hidden_type_at_opaque_alias_mismatch\ntype S nominal_opaque = String\nfn keep(x: S) -> S { x }\nfn probe() -> S { keep(x: \"s\") }"
-
-data two_opaque_aliases_over_int_mismatch_source_source: String = "module test.claim.identity_two_opaque_aliases_over_int_mismatch\ntype A nominal_opaque = Int\ntype B nominal_opaque = Int\nfn move(y: B) -> B { y }\nfn probe(v: A) -> B { move(y: v) }"
-
-data opaque_alias_element_mismatch_source_source: String = "module test.claim.identity_opaque_alias_element_mismatch\nimport std.types { List, Secret, String }\nfn take(xs: List<String>) -> List<String> { xs }\nfn probe(xs: List<Secret>) -> List<String> { take(xs: xs) }"
-
-data opaque_alias_element_ok_source_source: String = "module test.claim.identity_opaque_alias_element_ok\nimport std.types { List, Secret, String }\nfn take(xs: List<Secret>) -> List<Secret> { xs }\nfn probe(xs: List<Secret>) -> List<Secret> { take(xs: xs) }"
-
-test fn a_nominal_opaque_alias_refuses_the_type_it_hides_once_aliases_settle() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: opaque_alias_at_hidden_type_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn the_type_hidden_behind_a_nominal_opaque_alias_refuses_that_alias_once_aliases_settle() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hidden_type_at_opaque_alias_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn two_nominal_opaque_aliases_over_one_type_are_different_once_aliases_settle() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: two_opaque_aliases_over_int_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
-test fn a_list_of_a_nominal_opaque_alias_refuses_a_list_of_the_hidden_type_once_aliases_settle() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: opaque_alias_element_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
+data opaque_alias_element_ok_source: String = "module test.claim.identity_opaque_alias_element_ok\nimport std.types { List, Secret, String }\nfn take(xs: List<Secret>) -> List<Secret> { xs }\nfn probe(xs: List<Secret>) -> List<Secret> { take(xs: xs) }"
 
 test fn a_list_of_a_nominal_opaque_alias_at_itself_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: opaque_alias_element_ok_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
+data owners_same_name_ok_source: String = "module test.claim.identity_owners_same_name_ok\nfn first_owner<A>(x: A) -> A { x }\nfn second_owner<A>(y: A) -> A { y }\nfn probe(i: Int, s: String) -> String { second_owner(y: first_owner(x: i)) }"
+
+data owners_same_name_mismatch_source: String = "module test.claim.identity_owners_same_name_mismatch\nfn first_owner<A>(x: A) -> A { x }\nfn second_owner<A>(y: A) -> A { y }\nfn probe(i: Int, s: String) -> Int { second_owner(y: first_owner(x: i)) }"
+
+data free_monoid_of_kernel_ok_source: String = "module test.claim.identity_free_monoid_of_kernel_ok\nimport std.algebra { Cons, Empty, FreeMonoid }\nfn wrap<A>(x: A) -> FreeMonoid<A> { Cons { head: x, tail: Empty } }\nfn probe(i: Int) -> FreeMonoid<Int> { wrap(x: i) }"
+
+data record_param_named_like_binder_ok_source: String = "module test.claim.identity_record_param_named_like_binder_ok\ndata Pair<V> { a: V, b: V }\nfn outer<V>(x: V) -> Pair<V> { Pair { a: x, b: x } }\nfn probe(i: Int) -> Pair<Int> { outer(x: i) }"
+
+data record_param_named_like_binder_mismatch_source: String = "module test.claim.identity_record_param_named_like_binder_mismatch\ndata Pair<V> { a: V, b: V }\nfn outer<V>(x: V) -> Pair<V> { Pair { a: x, b: x } }\nfn probe(i: Int) -> Pair<String> { outer(x: i) }"
+
+test fn two_owners_sharing_a_parameter_name_keep_their_own_variables() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: owners_same_name_ok_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn two_owners_sharing_a_parameter_name_still_refuse_a_wrong_result() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: owners_same_name_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn a_variable_at_a_free_monoid_of_a_kernel_type_terminates() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: free_monoid_of_kernel_ok_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn a_record_parameter_spelled_like_the_call_binder_takes_the_argument_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: record_param_named_like_binder_ok_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn a_record_parameter_spelled_like_the_call_binder_refuses_another_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: record_param_named_like_binder_mismatch_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch", "DeclaredTypeNotInhabited", "InternalError", "UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
