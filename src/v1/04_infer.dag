@@ -2650,12 +2650,15 @@ fn equality_route_at_reference(n: v1.std.core.Node, identity: String, scope: Inf
   equality_route_for(identity: route_identity)
 }
 
-data equality_root_refused_leaf_names: List<String> = equality_route_declarations |> filter(d => !d.admitted_at_root) |> map(d => d.declared_name)
-
 fn equality_operand_root_is_refused_route(n: v1.std.core.Node, scope: InferScope) -> Bool {
+  if equality_operand_is_type_variable(n: n, scope: scope) || equality_operand_is_type_variable(n: v1.compiler.infer_types.normalize_access_type_node(n: n), scope: scope) {
+    return false
+  }
   let peeled = v1.compiler.infer_types.normalize_access_type_node(n: n)
-  let leaf = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: peeled))
-  equality_root_refused_leaf_names |> any(l => l == leaf)
+  match equality_route_at_reference(n: peeled, identity: type_reference_identity(n: peeled, source_indices: scope.type_env.source_indices), scope: scope) {
+    Present { value: route } => !route.admitted_at_root
+    Absent => false
+  }
 }
 
 data equality_inadmissible_member: String = "declared equality-inadmissible"
@@ -2828,8 +2831,9 @@ fn equality_container_walk(name: String, arguments: List<v1.std.core.Node>, scop
       Present { value: _ } => acc
       Absent =>
         let member = v1.compiler.infer_types.child_type_node(ch: ch)
-        if equality_operand_is_type_variable(n: member, scope: scope) {
-          EqualityArmWalk { refusal: none, fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: "", step: std.operator_realization.EqualityByTarget }), plans: acc.plans, unjudged_parameter: equality_unjudged_first(current: acc.unjudged_parameter, next: Present { value: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: member) }) }
+        if equality_operand_is_type_variable(n: ch, scope: scope) || equality_operand_is_type_variable(n: member, scope: scope) {
+          let variable_node = if equality_operand_is_type_variable(n: ch, scope: scope) { ch } else { member }
+          EqualityArmWalk { refusal: none, fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: "", step: std.operator_realization.EqualityByTarget }), plans: acc.plans, unjudged_parameter: equality_unjudged_first(current: acc.unjudged_parameter, next: Present { value: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: variable_node) }) }
         } else {
           let w = equality_operand_walk(n: member, scope: scope, visited: visited, depth: depth + 1, at_root: false)
           EqualityArmWalk { refusal: w.refusal, fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: "", step: w.step }), plans: concat(acc.plans, w.plans), unjudged_parameter: equality_unjudged_first(current: acc.unjudged_parameter, next: w.unjudged_parameter) }
@@ -2916,6 +2920,22 @@ fn equality_container_route_at_reference(n: v1.std.core.Node, scope: InferScope)
   }
 }
 
+fn equality_bare_kernel_container_extensional(n: v1.std.core.Node, scope: InferScope) -> Bool? {
+  let leaf = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: n))
+  match map_get(equality_extensional_container_rows, leaf) {
+    Absent => none
+    Present { value: extensional } =>
+      if !v1.std.core.resolved_reference_is_kernel_name(node: n, name: leaf) {
+        none
+      } else {
+        match v1.compiler.infer_env.settled_type(n: n, source_indices: scope.type_env.source_indices, env: scope.type_env, fuel: 16) {
+          Present { value: _ } => none
+          Absent => Present { value: extensional }
+        }
+      }
+  }
+}
+
 fn equality_settled_reference(n: v1.std.core.Node) -> v1.std.core.Node {
   match n.inferred {
     Present { value: v1.std.core.Resolved { node: rt } } => rt
@@ -2962,7 +2982,11 @@ fn equality_operand_walk(n: v1.std.core.Node, scope: InferScope, visited: Map<St
                   } else {
                     equality_walk_refused(r: equality_refused(carrier: name, member: "open-support carrier: extensional equality is not enumerable", member_judged: true))
                   }
-                Absent => equality_leaf_walk(peeled: peeled, name: name, ident_key: identity, scope: scope, visited: visited2, depth: depth, at_root: at_root)
+                Absent => match equality_bare_kernel_container_extensional(n: peeled, scope: scope) {
+                  Present { value: true } => equality_container_walk(name: leaf, arguments: peeled.children, scope: scope, visited: visited, depth: depth)
+                  Present { value: false } => equality_walk_refused(r: equality_refused(carrier: name, member: "open-support carrier: extensional equality is not enumerable", member_judged: true))
+                  Absent => equality_leaf_walk(peeled: peeled, name: name, ident_key: identity, scope: scope, visited: visited2, depth: depth, at_root: at_root)
+                }
               }
             }
         }
