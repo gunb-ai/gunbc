@@ -1,0 +1,66 @@
+module test.claim.fleet.fleet_incident_roster_labels_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn incident_labels_of(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
+  gunbc.fleet.fleet_runner_connectivity.incident_runner_labels(host: host)
+}
+
+fn label_is(labels: std.types.List<std.types.NonEmptyStr>, wanted: String) -> Bool {
+  any(labels, l => (l as String) == wanted)
+}
+
+fn incident_class_labels_hold(labels: std.types.List<std.types.NonEmptyStr>) -> Bool {
+  label_is(labels: labels, wanted: "self-hosted")
+    && label_is(labels: labels, wanted: "linux")
+    && label_is(labels: labels, wanted: "arm64")
+    && label_is(labels: labels, wanted: "gunbc-heavy")
+}
+
+fn no_host_handle(labels: std.types.List<std.types.NonEmptyStr>) -> Bool {
+  !label_is(labels: labels, wanted: (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
+    && !label_is(labels: labels, wanted: (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String))
+    && !label_is(labels: labels, wanted: (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String))
+    && !label_is(labels: labels, wanted: (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String))
+}
+
+test fn srv1_incident_labels_carry_srv1_and_no_name_of_another_host() -> Bool {
+  let labels = incident_labels_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  label_is(labels: labels, wanted: "srv1")
+    && !label_is(labels: labels, wanted: "srv2")
+    && !label_is(labels: labels, wanted: "srv3")
+    && !label_is(labels: labels, wanted: "srv4")
+    && no_host_handle(labels: labels)
+    && incident_class_labels_hold(labels: labels)
+}
+
+test fn srv2_incident_labels_carry_srv2_and_no_name_of_another_host() -> Bool {
+  let labels = incident_labels_of(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+  label_is(labels: labels, wanted: "srv2")
+    && !label_is(labels: labels, wanted: "srv1")
+    && !label_is(labels: labels, wanted: "srv3")
+    && !label_is(labels: labels, wanted: "srv4")
+    && no_host_handle(labels: labels)
+    && incident_class_labels_hold(labels: labels)
+}
+
+test fn srv3_incident_labels_carry_srv3_and_no_name_of_another_host() -> Bool {
+  let labels = incident_labels_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  label_is(labels: labels, wanted: "srv3")
+    && !label_is(labels: labels, wanted: "srv1")
+    && !label_is(labels: labels, wanted: "srv2")
+    && !label_is(labels: labels, wanted: "srv4")
+    && no_host_handle(labels: labels)
+    && incident_class_labels_hold(labels: labels)
+}
+
+test fn srv4_incident_labels_carry_srv4_and_no_name_of_another_host() -> Bool {
+  let labels = incident_labels_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  label_is(labels: labels, wanted: "srv4")
+    && !label_is(labels: labels, wanted: "srv1")
+    && !label_is(labels: labels, wanted: "srv2")
+    && !label_is(labels: labels, wanted: "srv3")
+    && no_host_handle(labels: labels)
+    && incident_class_labels_hold(labels: labels)
+}

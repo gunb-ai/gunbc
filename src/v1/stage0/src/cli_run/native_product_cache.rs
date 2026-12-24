@@ -183,25 +183,36 @@ pub(super) fn derive_key(
     sources: &[std::rc::Rc<crate::v1_compiler_compile::SourceFile>],
     entry: &str,
     workspace: &Path,
+    build_location: &Path,
 ) -> Result<ProductKey, String> {
-    derive_key_for_closure(sources_axis(sources), entry, workspace)
+    derive_key_for_closure(sources_axis(sources), entry, workspace, build_location)
 }
 
 fn derive_key_for_closure(
     source_closure: String,
     entry: &str,
     workspace: &Path,
+    build_location: &Path,
 ) -> Result<ProductKey, String> {
-    let toolchain = super::emitted_closure_compile_host::probe_toolchain_identity_for_key()?;
-    let build_configuration =
-        hex(super::emitted_closure_compile_host::probe_build_configuration_for_key().as_bytes());
+    // ONE rustc OBSERVATION feeds BOTH axes: the producer axis and the toolchain axis carry the
+    // same `rustc -vV` text this derivation took, and the derivation spawns the probe once.
+    let rustc_identity =
+        super::emitted_closure_compile_host::probe_toolchain_identity_for_key(build_location)?;
+    let toolchain = super::emitted_closure_compile_host::toolchain_axis_for_key_observed(
+        build_location,
+        &rustc_identity,
+    )?;
+    let build_configuration = hex(
+        super::emitted_closure_compile_host::probe_build_configuration_for_key(build_location)?
+            .as_bytes(),
+    );
     // THE ONE FOLD (remote-compile-reuses-the-compiler-build L2, ruling A'; side-chat P1-1): the fast
     // lane CONSUMES the shared derivation directly -- it does not recompose the observation and the
     // compiler-identity fold itself. One composition, one home (`derive_producer_identity_for_subject`),
     // which is what makes the cross-lane control a real control: a mutation to only the fast lane's
     // producer derivation now moves `derive_key`'s producer axis and flips that control. The fast-lane
     // key moves (a one-time cold miss per committed artifact, authorized); it stays the same KEY LAW.
-    let producer_compiler = derive_producer_identity_for_subject(workspace, &toolchain)?;
+    let producer_compiler = derive_producer_identity_for_subject(workspace, &rustc_identity)?;
     Ok(assemble_key(AxisInputs {
         producer_compiler,
         source_closure,
@@ -406,6 +417,7 @@ pub(super) fn capture_entry_inputs(
 
 fn validate_entry_inputs(
     workspace: &Path,
+    build_location: &Path,
     scope: &super::resolved_program_store::ProgramScope,
     entry: &str,
     manifest: &Manifest,
@@ -437,7 +449,13 @@ fn validate_entry_inputs(
     }
     // Recompute every other axis, including the producer and current toolchain.
     // The ordinary lookup still verifies the executable and host compatibility.
-    let key = derive_key_for_closure(inputs.source_closure.clone(), entry, workspace).ok()?;
+    let key = derive_key_for_closure(
+        inputs.source_closure.clone(),
+        entry,
+        workspace,
+        build_location,
+    )
+    .ok()?;
     if key.digest != manifest.key {
         return None;
     }
@@ -447,6 +465,7 @@ fn validate_entry_inputs(
 pub(super) fn probe_entry(
     root: &Path,
     workspace: &Path,
+    build_location: &Path,
     roots: &[String],
     entry: &str,
 ) -> Option<EntryProbe> {
@@ -479,7 +498,9 @@ pub(super) fn probe_entry(
         if manifest.key != key {
             continue;
         }
-        let Some((key, reads)) = validate_entry_inputs(workspace, &scope, entry, &manifest) else {
+        let Some((key, reads)) =
+            validate_entry_inputs(workspace, build_location, &scope, entry, &manifest)
+        else {
             continue;
         };
         let Ok(payload) = std::fs::read(emission_path) else {
@@ -972,7 +993,9 @@ mod tests {
             "first root should own std.coercion: {}",
             provider.path
         );
-        let key = |sources: &[_]| derive_key(sources, entry, &workspace).unwrap();
+        let key = |sources: &[_]| {
+            derive_key(sources, entry, &workspace, &build_at("keys-build")).unwrap()
+        };
         let before = key(&first.sources);
         let store = scratch("provider-reads");
         let scope = entry_scope(&store, &workspace, &roots, entry).unwrap();
@@ -981,7 +1004,14 @@ mod tests {
             capture_entry_inputs(&store, &workspace, &roots, entry, &before, &first, &reads)
                 .expect("the generated provider is part of discovery"),
         );
-        assert!(validate_entry_inputs(&workspace, &scope, entry, &manifest).is_some());
+        assert!(validate_entry_inputs(
+            &workspace,
+            &build_at("keys-build"),
+            &scope,
+            entry,
+            &manifest
+        )
+        .is_some());
 
         fs::write(
             fixture.join("elsewhere.dag"),
@@ -990,9 +1020,23 @@ mod tests {
         .unwrap();
         assert_eq!(before.digest, key(&prepare().sources).digest);
         fs::remove_file(fixture.join("elsewhere.dag")).unwrap();
-        assert!(validate_entry_inputs(&workspace, &scope, entry, &manifest).is_some());
+        assert!(validate_entry_inputs(
+            &workspace,
+            &build_at("keys-build"),
+            &scope,
+            entry,
+            &manifest
+        )
+        .is_some());
         fs::write(&override_file, format!("{original}\n")).unwrap();
-        assert!(validate_entry_inputs(&workspace, &scope, entry, &manifest).is_none());
+        assert!(validate_entry_inputs(
+            &workspace,
+            &build_at("keys-build"),
+            &scope,
+            entry,
+            &manifest
+        )
+        .is_none());
         fs::remove_dir_all(store).unwrap();
         let after = key(&prepare().sources);
         assert_eq!(before.digest, key(&first.sources).digest);
@@ -1141,6 +1185,104 @@ mod tests {
         assert_eq!(assemble_key(base()).axes.len(), 6);
     }
 
+    // The toolchain axis names the compiler that judges the emitted text AND the cargo that drives
+    // it: the build spawns the resolved `cargo`, so an identity that missed a changed cargo could
+    // serve a product built by a cargo that judged no part of this run. The axis and the spawn
+    // share one cargo resolution, so the control also pins that the bound spawn's argv names the
+    // same binary the axis names.
+    #[test]
+    fn the_toolchain_axis_carries_the_resolved_cargo_identity() {
+        use std::os::unix::fs::PermissionsExt;
+        let baseline =
+            crate::cli_run::emitted_closure_compile_host::toolchain_axis_for_key_with_cargo(
+                "cargo",
+                &build_at("axis-baseline"),
+            )
+            .expect("probe the toolchain axis");
+        assert!(
+            baseline.contains("rustc") && baseline.contains("cargo"),
+            "the toolchain axis must name both the bound rustc and the resolved cargo: {baseline}"
+        );
+        let dir = scratch("cargo-stub");
+        let stub = dir.join("cargo");
+        std::fs::write(
+            &stub,
+            "#!/bin/sh\nprintf 'cargo 9.9.9-faultkey (aaaaaaaa 2026-12-17)\\nrelease: 9.9.9\\nhost: testhost\\n'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stubbed =
+            crate::cli_run::emitted_closure_compile_host::toolchain_axis_for_key_with_cargo(
+                &stub.display().to_string(),
+                &dir,
+            )
+            .expect("probe the toolchain axis with the stub cargo");
+        assert!(
+            stubbed.contains("9.9.9-faultkey") && stubbed != baseline,
+            "the resolved cargo's identity must reach the toolchain axis: {stubbed}"
+        );
+        let (_, invocation) =
+            crate::cli_run::emitted_closure_compile_host::probe_cargo_command_bound(
+                &dir,
+                &dir,
+                std::path::Path::new("/toolchain/bin/rustc"),
+                "rustc",
+            );
+        assert_eq!(
+            invocation.argv.first().map(String::as_str),
+            Some(
+                crate::cli_run::emitted_closure_compile_host::probe_resolved_cargo_binary()
+                    .as_str()
+            ),
+            "the axis and the spawn must name the same resolved cargo"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The build-configuration axis names the cargo config the build's cargo discovers: a discovered
+    // `[profile.release]` changes the product bytes, so an axis that missed it could serve a
+    // product built under a configuration this run never observed. The discovery roots are
+    // injected, so this control mutates no environment the concurrent controls measure under.
+    #[test]
+    fn the_build_configuration_axis_names_the_discovered_cargo_config() {
+        let home = scratch("cargo-home");
+        let probe_root = scratch("cargo-config-probe-root");
+        let before =
+            crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with(
+                &probe_root,
+                Some(&home),
+            )
+            .expect("probe the build-configuration axis");
+        std::fs::write(
+            home.join("config.toml"),
+            "[profile.release]\nopt-level = 1\n",
+        )
+        .unwrap();
+        let after =
+            crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with(
+                &probe_root,
+                Some(&home),
+            )
+            .expect("probe the build-configuration axis with the discovered config");
+        assert_ne!(
+            before, after,
+            "a discovered cargo config must move the build-configuration axis"
+        );
+        std::fs::remove_file(home.join("config.toml")).unwrap();
+        let restored =
+            crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with(
+                &probe_root,
+                Some(&home),
+            )
+            .expect("probe the build-configuration axis after removing the config");
+        assert_eq!(
+            before, restored,
+            "removing the discovered config must restore the baseline axis"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&probe_root);
+    }
+
     // A subject tree on disk, for the whole-source-subject observation controls.
     fn write_subject_tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
         let root = scratch(name);
@@ -1150,6 +1292,456 @@ mod tests {
             std::fs::write(&p, body).unwrap();
         }
         root
+    }
+
+    fn build_at(name: &str) -> PathBuf {
+        let p = scratch(name);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    // SPLIT CONTROLS (review P2): each cargo-home rule is its own test, so each has its own red.
+    // The empty-CARGO_HOME row is a DISCRIMINATOR: reverting the empty filter to the plain map
+    // resolves the home to the empty path and the fold reads no config the real cargo would.
+    #[test]
+    fn an_empty_cargo_home_behaves_as_unset() {
+        use std::ffi::OsString;
+        assert_eq!(
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                Some(&OsString::from("")),
+                Some(&OsString::from("/h")),
+                std::path::Path::new("/build"),
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::NoPasswdEntry,
+            ),
+            Ok(Some(PathBuf::from("/h/.cargo"))),
+            "an empty CARGO_HOME behaves as unset: the home is the HOME directory's .cargo"
+        );
+    }
+
+    #[test]
+    fn a_relative_cargo_home_resolves_against_the_build_directory() {
+        use std::ffi::OsString;
+        assert_eq!(
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                Some(&OsString::from("rel")),
+                Some(&OsString::from("/h")),
+                std::path::Path::new("/build"),
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::NoPasswdEntry,
+            ),
+            Ok(Some(PathBuf::from("/build/rel"))),
+            "cargo resolves a relative CARGO_HOME against the process working directory, which \
+             for this build is the crate directory"
+        );
+    }
+
+    // PIN (not a discriminator): the absolute-CARGO_HOME rule is the pre-existing cargo behavior
+    // this change had to preserve; its red would require breaking the rule itself.
+    #[test]
+    fn an_absolute_cargo_home_is_used_as_given() {
+        use std::ffi::OsString;
+        assert_eq!(
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                Some(&OsString::from("/abs")),
+                None,
+                std::path::Path::new("/build"),
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::NoPasswdEntry,
+            ),
+            Ok(Some(PathBuf::from("/abs"))),
+            "an absolute CARGO_HOME is used as given"
+        );
+    }
+
+    // ROUND-3 CONTROL (review P1-2): with NEITHER environment variable set, cargo's home is the
+    // EFFECTIVE account's home -- the passwd (getpwuid_r) directory -- not the absence of a home.
+    // The observation is injected, so the control measures the rule, not this machine's passwd.
+    #[test]
+    fn the_effective_account_home_replaces_an_absent_environment_home() {
+        assert_eq!(
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                None,
+                None,
+                std::path::Path::new("/build"),
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::Observed(
+                    PathBuf::from("/account")
+                ),
+            ),
+            Ok(Some(PathBuf::from("/account/.cargo"))),
+            "no CARGO_HOME, no HOME: the account home from the passwd entry is cargo's home"
+        );
+    }
+
+    // ROUND-3 CONTROL (review P1-2 fail-closed): a failed passwd observation is ignorance,
+    // not evidence that no account-home config exists; minting a key over it could serve a
+    // stale product, so the fallback must refuse with a typed cause.
+    #[test]
+    fn an_unobservable_account_home_refuses_the_key() {
+        let refusal = crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+            None,
+            None,
+            std::path::Path::new("/build"),
+            &crate::cli_run::emitted_closure_compile_host::AccountHome::Unobservable {
+                errno: 5,
+                detail: "NSS backend down".to_string(),
+            },
+        )
+        .expect_err("an unobservable account home must refuse, not mint");
+        assert!(
+            refusal.contains("CargoAccountHomeUnobservable"),
+            "refusal must name the typed cause, got {refusal}"
+        );
+    }
+
+    // ROUND-3 CONTROL: the passwd database positively has no entry and no environment home
+    // is set; cargo's own home resolution fails there (home_dir None, config load refuses),
+    // so the key must refuse rather than mint a no-home identity cargo could not build.
+    #[test]
+    fn a_passwd_entry_absence_refuses_the_key_like_cargo_does() {
+        let refusal = crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+            None,
+            None,
+            std::path::Path::new("/build"),
+            &crate::cli_run::emitted_closure_compile_host::AccountHome::NoPasswdEntry,
+        )
+        .expect_err("a missing passwd entry must refuse, not mint");
+        assert!(
+            refusal.contains("CargoAccountHomeAbsent"),
+            "refusal must name the typed cause, got {refusal}"
+        );
+    }
+
+    // ROUND-3 CONTROL (review P1-2, discovery level): an account-home config moves the axis with
+    // both environment variables absent. Hermetic: the fully injected entry passes the env pair
+    // (None, None) and the account directory, exactly what production's resolve yields then.
+    #[test]
+    fn an_account_home_config_moves_the_axis_with_both_environment_vars_absent() {
+        let account = scratch("account-home");
+        let empty_account = scratch("account-home-empty");
+        let probe_root = scratch("account-home-probe");
+        // COMPOSED CONTROL (review P2-c): the injected observation goes through the PRODUCTION
+        // resolution (`account_home_fallback`) and then the digest path, so the control measures
+        // resolve+fold together, not a pre-resolved directory handed to the fold.
+        let resolve = |home: &std::path::Path| {
+            crate::cli_run::emitted_closure_compile_host::account_home_fallback(
+                None,
+                None,
+                &probe_root,
+                &crate::cli_run::emitted_closure_compile_host::AccountHome::Observed(
+                    home.to_path_buf(),
+                ),
+            )
+            .expect("the observed account home resolves")
+        };
+        let before = crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with_roots(
+            &probe_root,
+            resolve(&empty_account).as_deref(),
+        )
+        .expect("baseline axis with an account home carrying no config");
+        std::fs::create_dir_all(account.join(".cargo")).unwrap();
+        std::fs::write(
+            account.join(".cargo/config.toml"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .unwrap();
+        let after = crate::cli_run::emitted_closure_compile_host::probe_build_configuration_for_key_with_roots(
+            &probe_root,
+            resolve(&account).as_deref(),
+        )
+        .expect("axis with the account home as cargo's home");
+        assert_ne!(
+            before, after,
+            "an account-home config must move the axis when CARGO_HOME and HOME are both absent"
+        );
+        let _ = std::fs::remove_dir_all(&account);
+        let _ = std::fs::remove_dir_all(&empty_account);
+        let _ = std::fs::remove_dir_all(&probe_root);
+    }
+
+    // ROUND-2 CONTROL (review P1-1): cargo discovers config through the BUILD directory's ancestors,
+    // so a config on the build location's chain must move the build-configuration axis even when the
+    // workspace chain is empty. Workspace and build location are disjoint scratch trees.
+    #[test]
+    fn the_config_discovery_follows_the_build_location_not_the_workspace() {
+        let workspace = write_subject_tree(
+            "p11-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("p11-build");
+        let baseline = derive_key(&[], "dag/e", &workspace, &build).expect("baseline key");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(
+            build.join(".cargo/config.toml"),
+            "[profile.release]\nopt-level = 1\n",
+        )
+        .unwrap();
+        let with_config =
+            derive_key(&[], "dag/e", &workspace, &build).expect("key with build config");
+        let config_axis = |k: &ProductKey| {
+            k.axes
+                .iter()
+                .find(|(n, _)| *n == "build_configuration")
+                .map(|(_, v)| v.clone())
+                .expect("build_configuration axis")
+        };
+        assert_ne!(
+            config_axis(&baseline),
+            config_axis(&with_config),
+            "a .cargo/config.toml on the BUILD directory's chain must move the build-configuration axis"
+        );
+    }
+
+    // ROUND-3 CONTROL (review P1-1): cargo discovers config from its process's ACTUAL working
+    // directory, so the walk must run over the PHYSICAL ancestors of the build directory. The
+    // build path here routes through a symlink: the physical ancestor carries the config, the
+    // lexical chain never sees it, and only a physical walk moves the axis.
+    #[test]
+    fn the_config_discovery_follows_the_physical_build_directory() {
+        // The config must sit on an ancestor the LEXICAL path never names: `base/alias` resolves
+        // through the symlink, so a config under the link target is still reachable lexically.
+        // Only a config ABOVE the physical target (in `x`, the target's real parent) separates
+        // the physical walk from a lexical walk of `base/alias/runner`.
+        let base = scratch("p1-physical");
+        let x = scratch("p1-physical-x");
+        let phys = x.join("physroot/runner");
+        std::fs::create_dir_all(&phys).unwrap();
+        std::os::unix::fs::symlink(x.join("physroot"), base.join("alias")).unwrap();
+        let build = base.join("alias/runner");
+        let workspace = write_subject_tree(
+            "p1-physical-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let baseline = derive_key(&[], "dag/e", &workspace, &build).expect("baseline key");
+        let config_axis = |k: &ProductKey| {
+            k.axes
+                .iter()
+                .find(|(n, _)| *n == "build_configuration")
+                .map(|(_, v)| v.clone())
+                .expect("build_configuration axis")
+        };
+        std::fs::create_dir_all(x.join(".cargo")).unwrap();
+        std::fs::write(
+            x.join(".cargo/config.toml"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .unwrap();
+        let with_config = derive_key(&[], "dag/e", &workspace, &build).expect("key with config");
+        assert_ne!(
+            config_axis(&baseline),
+            config_axis(&with_config),
+            "a config on the PHYSICAL ancestors of the build directory must move the axis"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&x);
+    }
+
+    // ROUND-2 CONTROL (review P1-2): the cargo identity must be observed where the build runs.
+    // The stub answers differently depending on its working directory; the axis must carry the
+    // BUILD-directory answer, not the answer from whatever cwd the observing process has.
+    #[test]
+    fn the_cargo_identity_is_observed_where_the_build_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        let build = build_at("p12-build");
+        let stub = build.join("cargo-stub");
+        std::fs::write(
+            &stub,
+            format!(
+                "#!/bin/sh\nif [ \"$(pwd)\" = \"{}\" ]; then printf 'cargo 2.2.0-inbuild\\n'; \
+                 else printf 'cargo 1.1.0-outside\\n'; fi\n",
+                build.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let axis = crate::cli_run::emitted_closure_compile_host::toolchain_axis_for_key_with_cargo(
+            &stub.display().to_string(),
+            &build,
+        )
+        .expect("probe the toolchain axis at the build location");
+        assert!(
+            axis.contains("2.2.0-inbuild"),
+            "the cargo identity must be observed in the build directory's context: {axis}"
+        );
+    }
+
+    // ROUND-4 CONTROL (review P1-1, fail-closed): a discovered config carrying a top-level
+    // `include` key makes cargo merge a file this lane must read; this fixture names the shape
+    // production refuses on - a required include whose target is absent - and demands the
+    // refusal before any mint, with the collector's own typed cause (side-chat round 5: the
+    // expectation once named a classification only the red stub produced).
+    #[test]
+    fn a_discovered_config_with_a_top_level_include_refuses_the_key() {
+        let workspace = write_subject_tree(
+            "p31-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("p31-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(
+            build.join(".cargo/config.toml"),
+            "include = \"profile.toml\"\n[profile.release]\nopt-level = 1\n",
+        )
+        .unwrap();
+        let cause = derive_key(&[], "dag/e", &workspace, &build)
+            .expect_err("an included file the lane cannot read must refuse the key");
+        assert!(
+            cause.contains("CargoConfigUnreadable") && cause.contains("requires include"),
+            "the refusal must name the missing-required-include cause the production collector \
+             returns for a top-level include whose target is absent: {cause}"
+        );
+    }
+
+    // ROUND-2 CONTROL (review P1-3): a discovered config whose metadata fails for any reason other
+    // than absence (here: a symlink that points at itself) is a typed refusal, never an absence.
+    #[test]
+    fn an_unreadable_discovered_config_refuses_the_key() {
+        let workspace = write_subject_tree(
+            "p13-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("p13-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        let looped = build.join(".cargo/config.toml");
+        std::os::unix::fs::symlink(&looped, &looped).expect("self-referential symlink fixture");
+        let cause = derive_key(&[], "dag/e", &workspace, &build)
+            .expect_err("a config that exists but cannot be named must refuse the key");
+        assert!(
+            cause.contains("CargoConfigUnreadable"),
+            "the refusal must name the classification: {cause}"
+        );
+    }
+
+    // ROUND-7 CONTROL (side-chat P1, refusal of unmodelled 1.93 include shapes at key level):
+    // an include chain that re-enters a file it already read (here through a symlink back to
+    // a.toml) refuses the key; pre-change code skipped the repeat silently and minted.
+    #[test]
+    fn a_chain_repeating_include_refuses_the_key() {
+        let workspace = write_subject_tree(
+            "r7rep-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("r7rep-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(build.join(".cargo/config.toml"), "include = [\"a.toml\"]\n").unwrap();
+        std::fs::write(build.join(".cargo/a.toml"), "include = [\"b.toml\"]\n").unwrap();
+        std::fs::write(build.join(".cargo/b.toml"), "include = [\"last.toml\"]\n").unwrap();
+        std::os::unix::fs::symlink(build.join(".cargo/a.toml"), build.join(".cargo/last.toml"))
+            .expect("repeat link");
+        let cause = derive_key(&[], "dag/e", &workspace, &build)
+            .expect_err("a chain that re-enters a config file it already read must refuse the key");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("occurrence's include graph"),
+            "the refusal must name the chain repeat: {cause}"
+        );
+        let _ = std::fs::remove_dir_all(&build);
+    }
+
+    // ROUND-7 CONTROL (side-chat P2, cargo's selection): cargo reads at most one config per
+    // directory, the extensionless `config` winning when both spellings exist; a malformed
+    // config.toml shadowed beside it is never opened and cannot refuse or move the key.
+    #[test]
+    fn an_extensionless_config_shadows_the_toml_spelling_in_the_key() {
+        let workspace = write_subject_tree(
+            "r7sel-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("r7sel-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(build.join(".cargo/config.toml"), "[[ malformed\n").unwrap();
+        std::fs::write(
+            build.join(".cargo/config"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .unwrap();
+        let shadowed = derive_key(&[], "dag/e", &workspace, &build)
+            .expect("the shadowed config.toml is never opened; the key must mint");
+        std::fs::remove_file(build.join(".cargo/config.toml")).expect("drop shadowed file");
+        let alone = derive_key(&[], "dag/e", &workspace, &build)
+            .expect("the extensionless config alone mints");
+        assert_eq!(
+            shadowed.digest, alone.digest,
+            "a file cargo never opens must not move the key"
+        );
+        let _ = std::fs::remove_dir_all(&build);
+    }
+
+    // ROUND-8 CONTROL (side-chat P1, key level): the whole-graph repeat refusal must reach the
+    // product key, not just the probe - the manager's sibling counterexample (root includes
+    // a.toml, b.toml, optional last.toml symlinked to a.toml) mints pre-change at key level too.
+    #[test]
+    fn a_sibling_graph_repeat_refuses_the_key() {
+        let workspace = write_subject_tree(
+            "r8sib-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let build = build_at("r8sib-build");
+        std::fs::create_dir_all(build.join(".cargo")).unwrap();
+        std::fs::write(
+            build.join(".cargo/config.toml"),
+            "include = [\"a.toml\", \"b.toml\", { path = \"last.toml\", optional = true }]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            build.join(".cargo/a.toml"),
+            "[profile.release]\nopt-level = 0\n",
+        )
+        .unwrap();
+        std::fs::write(
+            build.join(".cargo/b.toml"),
+            "[profile.release]\nopt-level = 3\n",
+        )
+        .unwrap();
+        let _ = derive_key(&[], "dag/e", &workspace, &build)
+            .expect("the optional include absent mints at key level");
+        std::os::unix::fs::symlink(build.join(".cargo/a.toml"), build.join(".cargo/last.toml"))
+            .expect("sibling link back to a.toml");
+        let cause = derive_key(&[], "dag/e", &workspace, &build)
+            .expect_err("a sibling reappearing through the optional include must refuse the key");
+        assert!(
+            cause.contains("CargoConfigIncludeRepeatUnsupported")
+                && cause.contains("occurrence's include graph"),
+            "the refusal must name the whole-graph repeat: {cause}"
+        );
+        let _ = std::fs::remove_dir_all(&build);
+    }
+
+    // ROUND-10 CONTROL (side-chat P1, cargo's home skip, key level): with CARGO_HOME naming the
+    // ancestor's own `.cargo` directory the build's cargo reads one config; naming a different
+    // directory with identical bytes it reads two. The key must tell the two runs apart.
+    // Pre-change both minted the same digest. Runs under --test-threads=1, like this module's
+    // other environment-sensitive controls.
+    #[test]
+    fn a_home_equal_to_a_met_ancestor_cargo_dir_changes_the_key() {
+        let workspace = write_subject_tree(
+            "r9inj-subject",
+            &[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")],
+        );
+        let base = build_at("r9inj-base");
+        let ancestor_cargo = base.join(".cargo");
+        std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
+        std::fs::write(
+            ancestor_cargo.join("config"),
+            "paths = [\"vendor/mycrate\"]\n",
+        )
+        .expect("ancestor config");
+        let build = base.join("build");
+        std::fs::create_dir_all(&build).expect("build dir");
+        let other_home = build_at("r9inj-home");
+        std::fs::write(other_home.join("config"), "paths = [\"vendor/mycrate\"]\n")
+            .expect("home config");
+        std::env::set_var("CARGO_HOME", &ancestor_cargo);
+        let met = derive_key(&[], "dag/e", &workspace, &build)
+            .expect("a home the ancestor walk met mints at key level");
+        std::env::set_var("CARGO_HOME", &other_home);
+        let separate = derive_key(&[], "dag/e", &workspace, &build)
+            .expect("a separate home mints at key level");
+        std::env::remove_var("CARGO_HOME");
+        assert_ne!(
+            met.digest, separate.digest,
+            "one override root and two override roots must not share a product key"
+        );
+        let _ = std::fs::remove_dir_all(&build);
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&other_home);
     }
 
     // CROSS-LANE CONTROL (ruling A'): both lanes observe the same KIND of whole-source-subject cause
@@ -1163,9 +1755,12 @@ mod tests {
         // axis is produced only by the shared `derive_producer_identity_for_subject` (side-chat P1-1),
         // so this control fails if the fast lane ever diverges from the one composition.
         let toolchain =
-            crate::cli_run::emitted_closure_compile_host::probe_toolchain_identity_for_key()
-                .expect("probe the observed toolchain the fast lane folds on");
-        let fast_key = derive_key(&[], "dag/e", &tree).expect("derive the fast-lane key");
+            crate::cli_run::emitted_closure_compile_host::probe_toolchain_identity_for_key(
+                &build_at("lanes-build"),
+            )
+            .expect("probe the observed toolchain the fast lane folds on");
+        let fast_key = derive_key(&[], "dag/e", &tree, &build_at("lanes-build"))
+            .expect("derive the fast-lane key");
         let fast_producer = &fast_key.axes[0];
         assert_eq!(
             fast_producer.0, "producer_compiler",
@@ -1181,7 +1776,8 @@ mod tests {
         );
         // A changed whole source subject must rekey the FAST lane too, through the real derive_key.
         std::fs::write(tree.join("src/v1/a.rs"), "fn a(){/*changed*/}").unwrap();
-        let changed_key = derive_key(&[], "dag/e", &tree).expect("rederive after change");
+        let changed_key = derive_key(&[], "dag/e", &tree, &build_at("lanes-build"))
+            .expect("rederive after change");
         assert_ne!(
             fast_key.axes[0].1, changed_key.axes[0].1,
             "a changed whole source subject must rekey the fast lane"
@@ -1368,7 +1964,13 @@ mod tests {
             emission::prepare(&request, IndexResidency::SharedProcessPool)
                 .unwrap_or_else(|failure| panic!("{}: {}", failure.phase, failure.cause))
         });
-        let k = derive_key(&prepared.sources, entry, &workspace).unwrap();
+        let k = derive_key(
+            &prepared.sources,
+            entry,
+            &workspace,
+            &build_at("probe-build"),
+        )
+        .unwrap();
         let mut manifest = manifest_for(&k, b"exe");
         manifest.inputs = Some(
             capture_entry_inputs(&store, &workspace, &roots, entry, &k, &prepared, &reads)
@@ -1383,7 +1985,7 @@ mod tests {
         let write = |m: &Manifest| {
             std::fs::write(product.join(MANIFEST), serde_json::to_vec(m).unwrap()).unwrap()
         };
-        let probe = || probe_entry(&store, &workspace, &roots, entry);
+        let probe = || probe_entry(&store, &workspace, &build_at("probe-build"), &roots, entry);
         let hit = probe().expect("unchanged entry");
         assert_eq!(hit.key.digest, k.digest);
         assert_eq!(hit.reads.facts, reads.facts);
@@ -1419,8 +2021,15 @@ mod tests {
         std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), saved).unwrap();
-        assert!(probe_entry(&store, &workspace, &roots, "another.dag").is_none());
-        assert!(probe_entry(&store, &workspace, &[], entry).is_none());
+        assert!(probe_entry(
+            &store,
+            &workspace,
+            &build_at("probe-build"),
+            &roots,
+            "another.dag"
+        )
+        .is_none());
+        assert!(probe_entry(&store, &workspace, &build_at("probe-build"), &[], entry).is_none());
         std::fs::write(fixture.join("unrelated.txt"), "still current").unwrap();
         assert!(probe().is_some());
         std::fs::write(&provider, definition.replace("42", "43")).unwrap();
