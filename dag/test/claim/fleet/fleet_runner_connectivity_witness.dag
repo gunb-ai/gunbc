@@ -320,6 +320,14 @@ test fn dead_incarnations_never_stand_in_for_the_current_one() -> Bool {
     && gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: srv4_01_verdict(main: gunbc.fleet.fleet_runner_connectivity.committed_incarnation_main_process_unread, roster: jit_complete_roster(rows: concat(jit_other_slot_rows, jit_ghost_rows))))
 }
 
+test fn an_ungrounded_main_pid_leaves_the_incarnation_unknown_not_a_lucky_single_row() -> Bool {
+  gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_unknown(v: srv4_01_verdict(main: gunbc.runner.runner_local_state.MainProcessUngrounded { pid: 444, cause: "the start time read failed" as std.types.NonEmptyStr }, roster: jit_complete_roster(rows: concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)]))))
+    && match srv4_01_verdict(main: gunbc.runner.runner_local_state.MainProcessUnread { cause: "the start time read failed" as std.types.NonEmptyStr }, roster: jit_complete_roster(rows: concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)]))) {
+      gunbc.fleet.fleet_runner_connectivity.SlotConnectivityHealthy { slot: _, registration_id: _ } => true
+      _ => false
+    }
+}
+
 test fn with_no_pid_the_single_online_jit_row_is_the_current_incarnation() -> Bool {
   gunbc.fleet.fleet_runner_connectivity.connectivity_verdict_is_healthy(v: srv4_01_verdict(main: gunbc.fleet.fleet_runner_connectivity.committed_incarnation_main_process_unread, roster: jit_complete_roster(rows: concat(jit_ghost_rows, [jit_row(id: 8103, name: "srv4-01-1793701320-333", online: true)]))))
 }

@@ -164,7 +164,7 @@ fn verify_toolchain_index(dir: String, keyring: String) -> ToolchainIndexChain {
     extdeps.shell.exec.ProcessOutputPresent { text: status } =>
       if count(filter(extdeps.gnupg.gpgv.gpgv_valid_primary_fingerprints(status: status), f => f == gunbc.runner.revision_job_toolchain_pins.toolchain_archive_signing_key_fingerprint as String)) == 0 {
         ToolchainIndexRefused { step: "signer", detail: concat("no VALIDSIG from the pinned primary key in: ", status) }
-      } else if !signed_text_lists_index(verified: std.resources.Filesystem.Read(path: verified_path).content) {
+      } else if !signed_text_lists_index(verified: extdeps.filesystem.filesystem_io.Filesystem.Read(path: verified_path).content) {
         ToolchainIndexRefused { step: "index-listed", detail: "the signed InRelease does not list Packages.xz at its pinned SHA-256" }
       } else if !gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.curl.curl_download_command(url: join([base, "/", gunbc.runner.revision_job_toolchain_pins.toolchain_packages_index_path as String], ""), destination: packages_xz), transport: extdeps.exec.command.LocalExec)) {
         ToolchainIndexRefused { step: "fetch-packages", detail: gunbc.runner.revision_job_toolchain_pins.toolchain_packages_index_path as String }
@@ -184,7 +184,7 @@ fn prove_toolchain_rows(store: String, dir: String, keyring: String) -> Toolchai
   match verify_toolchain_index(dir: dir, keyring: keyring) {
     ToolchainIndexRefused { step: s, detail: d } => ToolchainRowsRefused { reasons: [join([s as String, ": ", d], "")] }
     ToolchainIndexVerified { packages: p } => {
-      let stanzas = filter(std.resources.Filesystem.Read(path: p).content.split(delimiter: "\n\n"), st => std.algebra.trim(s: st) != "")
+      let stanzas = filter(extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).content.split(delimiter: "\n\n"), st => std.algebra.trim(s: st) != "")
       let pinned_names = map(gunbc.runner.revision_job_toolchain_pins.toolchain_pinned_debs, r => r.deb.package as String)
       let relevant = filter(stanzas, st => count(filter(pinned_names, n => field_or_empty(stanza: st, name: "Package") == n)) > 0)
       let row_reasons = flat_map(gunbc.runner.revision_job_toolchain_pins.toolchain_pinned_debs, r => {
@@ -203,8 +203,8 @@ fn prove_toolchain_rows(store: String, dir: String, keyring: String) -> Toolchai
         ToolchainRowsDigested { hex: h } => {
           let path = toolchain_closure_receipt_path(store: store, rows_digest: h as String)
           let made = gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.mkdir.mkdir_parents_command(path: concat(store, "/toolchain-closure")), transport: extdeps.exec.command.LocalExec))
-          let written = made && (std.resources.Filesystem.WriteCreateNew(path: path, content: toolchain_closure_receipt_body(rows_digest: h as String)).success
-            || std.resources.Filesystem.Read(path: path).content == toolchain_closure_receipt_body(rows_digest: h as String))
+          let written = made && (extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: toolchain_closure_receipt_body(rows_digest: h as String)).success
+            || extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).content == toolchain_closure_receipt_body(rows_digest: h as String))
           if written { ToolchainRowsProven { receipt: path } } else { ToolchainRowsRefused { reasons: [concat("writing the receipt failed: ", path)] } }
         }
       } }
@@ -245,7 +245,7 @@ fn prepare_toolchain_closure(store: String, debs_dir: String) -> ToolchainClosur
     ToolchainRowsDigestUnavailable { reason: r } => ToolchainClosureRefused { reasons: [r] }
     ToolchainRowsDigested { hex: h } => {
       let receipt = toolchain_closure_receipt_path(store: store, rows_digest: h as String)
-      if std.resources.Filesystem.Read(path: receipt).content != toolchain_closure_receipt_body(rows_digest: h as String) {
+      if extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).content != toolchain_closure_receipt_body(rows_digest: h as String) {
         PinnedRowsUnproven { rows_digest: h as String, expected_receipt: receipt }
       } else if !gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.mkdir.mkdir_parents_command(path: debs_dir), transport: extdeps.exec.command.LocalExec)) {
         ToolchainClosureRefused { reasons: [concat("mkdir ", debs_dir)] }

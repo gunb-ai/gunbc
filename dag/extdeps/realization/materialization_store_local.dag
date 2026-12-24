@@ -1339,7 +1339,7 @@ fn local_store_reserve(held: LocalStoreFamilyHeld, name: String, bytes: std.meas
   }
 }
 
-fn local_store_part_name(record: String, id: ArtifactOutputId) -> String {
+fn local_store_part_name(record: String, id: std.judgment_contract.ArtifactOutputId) -> String {
   concat(concat(record, ".part."), id as String)
 }
 
@@ -1936,7 +1936,7 @@ fn local_store_commit_reserved(
 }
 
 type LocalStoreStagedPart {
-  id: ArtifactOutputId
+  id: std.judgment_contract.ArtifactOutputId
   staged: std.types.NonEmptyStr
 }
 
@@ -1944,11 +1944,11 @@ type LocalStoreStagedReading
   = LocalStoreStagedRead { part: std.materialization_object.ArtifactBlobPart }
   | LocalStoreStagedUnreadable { cause: String }
 
-fn local_store_blob_part_of(id: ArtifactOutputId, r: std.fabric_blob.FabricBlobReading) -> std.materialization_object.ArtifactBlobPart {
+fn local_store_blob_part_of(id: std.judgment_contract.ArtifactOutputId, r: std.fabric_blob.FabricBlobReading) -> std.materialization_object.ArtifactBlobPart {
   std.materialization_object.ArtifactBlobPart { id: id, digest: std.fabric_blob.fabric_blob_reading_digest(reading: r), size: std.fabric_blob.fabric_blob_reading_size(reading: r) }
 }
 
-fn local_store_read_part(id: ArtifactOutputId, path: std.types.NonEmptyStr) -> LocalStoreStagedReading
+fn local_store_read_part(id: std.judgment_contract.ArtifactOutputId, path: std.types.NonEmptyStr) -> LocalStoreStagedReading
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_copy_and_link"),
     std.decl_ref.decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
@@ -1971,7 +1971,7 @@ fn local_store_read_parts(readings: std.types.List<LocalStoreStagedReading>) -> 
   readings |> flat_map(r => match r { LocalStoreStagedRead { part: p } => [p] LocalStoreStagedUnreadable { cause: _ } => [] })
 }
 
-fn local_store_copy_name(record: String, id: ArtifactOutputId) -> String {
+fn local_store_copy_name(record: String, id: std.judgment_contract.ArtifactOutputId) -> String {
   concat(local_store_part_name(record: record, id: id), ".copy")
 }
 

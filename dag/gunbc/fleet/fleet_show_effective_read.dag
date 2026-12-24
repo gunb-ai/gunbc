@@ -3,39 +3,39 @@ module gunbc.fleet.fleet_show_effective_read
 
 
 type RunnerSliceCapLiveReadRow {
-  slice_unit: NonEmptyStr
+  slice_unit: std.types.NonEmptyStr
   memory_max_raw: String
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type RunnerSliceCapLiveRead {
-  slice_unit: NonEmptyStr
+  slice_unit: std.types.NonEmptyStr
   memory_max: extdeps.systemd.SystemdCgroupMemoryLimit
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type RunnerWidthLiveReadRow {
-  instance_glob: NonEmptyStr
+  instance_glob: std.types.NonEmptyStr
   active_count_raw: String
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type RunnerWidthLiveRead {
-  instance_glob: NonEmptyStr
+  instance_glob: std.types.NonEmptyStr
   active_count: Int
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type OomPressureLimitLiveReadRow {
-  slice_unit: NonEmptyStr
+  slice_unit: std.types.NonEmptyStr
   pressure_limit_raw: String
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type OomPressureLimitLiveRead {
-  slice_unit: NonEmptyStr
+  slice_unit: std.types.NonEmptyStr
   pressure_limit: Percent
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type FleetRunnerUnitsLiveRead {
@@ -56,7 +56,7 @@ type FleetHostEffectiveReadGroundedReceipt {
   runner_slice_cap_read: std.realization_reconcile.ShowEffectiveRead<gunbc.ci.ci_floor_measurement.RunnerSliceCapEffectiveness>
   runner_units_read: std.realization_reconcile.ShowEffectiveRead<FleetRunnerUnitsLiveRead>
   runner_width_read: std.realization_reconcile.ShowEffectiveRead<RunnerWidthLiveRead>
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 data gunbc_fleet_show_effective_read_scope_disposition: std.disposition.Disposition = std.disposition.Terminal {
@@ -66,8 +66,8 @@ data gunbc_fleet_show_effective_read_scope_disposition: std.disposition.Disposit
 
 fn fleet_runner_unit_memory_live_read(
   host: HostIdentity,
-  unit: NonEmptyStr,
-  probed_at: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
+  probed_at: std.types.NonEmptyStr,
 ) -> gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead? {
   match fleet_host_ssh_transport(host: host) {
     Present { value: transport } =>
@@ -104,7 +104,7 @@ fn fleet_runner_unit_memory_live_read(
 
 fn fleet_runner_slice_cap_memory_max_raw(
   host: HostIdentity,
-  slice_unit: NonEmptyStr,
+  slice_unit: std.types.NonEmptyStr,
 ) -> String? {
   match fleet_host_ssh_transport(host: host) {
     Present { value: transport } =>
@@ -118,9 +118,9 @@ fn fleet_runner_slice_cap_memory_max_raw(
 }
 
 fn runner_unit_live_read_row_from_stdout(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   stdout: String,
-  probed_at: NonEmptyStr,
+  probed_at: std.types.NonEmptyStr,
 ) -> gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow? {
   let parts = split(s: stdout, delimiter: "\n")
   match parts.first() {
@@ -148,9 +148,9 @@ fn runner_unit_live_read_row_from_stdout(
 }
 
 fn runner_unit_memory_live_read_from_stdout(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   stdout: String,
-  probed_at: NonEmptyStr,
+  probed_at: std.types.NonEmptyStr,
 ) -> gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead? {
   match runner_unit_live_read_row_from_stdout(unit: unit, stdout: stdout, probed_at: probed_at) {
     Present { value: row } => Present { value: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: row) }
@@ -444,7 +444,7 @@ fn fleet_host_effective_read_grounded_from_fixture(
   slice_row: RunnerSliceCapLiveReadRow,
   unit_rows: List<gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow>,
   width_row: RunnerWidthLiveReadRow,
-  probed_at: NonEmptyStr,
+  probed_at: std.types.NonEmptyStr,
 ) -> FleetHostEffectiveReadGroundedReceipt? {
   match fleet_host_effective_read_receipt(
     host: host,
@@ -499,7 +499,7 @@ fn fleet_receipt_unit_count(receipt: FleetHostEffectiveReadReceipt) -> Int {
   receipt.runner_units.units.length()
 }
 
-fn fleet_receipt_lists_unit(receipt: FleetHostEffectiveReadReceipt, unit: NonEmptyStr) -> Bool {
+fn fleet_receipt_lists_unit(receipt: FleetHostEffectiveReadReceipt, unit: std.types.NonEmptyStr) -> Bool {
   any(receipt.runner_units.units, u => u.unit == unit)
 }
 

@@ -362,3 +362,26 @@ test fn retirement_closes_a_dependency_but_a_receipt_mismatch_blocks_it() -> Boo
   count(retired) == 1 && all(retired, row => map(row.ready, p => p.id as String) == ["top"])
     && count(mismatch) == 1 && all(mismatch, row => count(row.ready) == 0 && row.accepted == 0)
 }
+
+test fn a_goal_lists_each_piece_by_state_with_what_it_holds() -> Bool {
+  let given = gunbc.planning.piece.Plan { pieces: [
+    small(id: "top", name: "Top", needs: ["side", "base"]),
+    small(id: "side", name: "Side", needs: []),
+    small(id: "base", name: "Base", needs: []),
+  ] }
+  let rows = gunbc.planning.ledger.goal_ledger(given: given, results: [], done: set_insert(empty_set(), "base"), withheld: empty_set(), mismatched: empty_set(), working: set_insert(empty_set(), "side"))
+  count(rows) == 1 && all(rows, row =>
+    row.accepted == 1 && row.working == 1 && row.waiting == 1 && count(row.ready) == 0
+      && map(row.pieces, s => s.piece.id as String) == ["side", "top", "base"]
+      && all(row.pieces, s => match s.state {
+        gunbc.planning.ledger.PieceWorking => (s.piece.id as String) == "side" && s.holds == 1
+        gunbc.planning.ledger.PieceWaiting { on } => (s.piece.id as String) == "top" && map(on, id => id as String) == ["side"]
+        gunbc.planning.ledger.PieceAccepted => (s.piece.id as String) == "base"
+        _ => false
+      }))
+}
+
+test fn a_goals_pace_counts_the_last_30_days_and_eight_weeks_ending_today() -> Bool {
+  let pace = gunbc.planning.ledger.goal_pace(days: [999, 990, 960, 900], today: 1000)
+  pace.last_30 == 2 && pace.weeks == [0, 0, 1, 0, 0, 0, 1, 1] && match pace.last { Present { value: d } => d == 999  Absent => false }
+}

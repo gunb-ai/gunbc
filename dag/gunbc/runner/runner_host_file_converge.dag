@@ -994,7 +994,7 @@ type RunnerSlotPopulation
   = SlotPopulationObserved { units: std.types.List<RunnerSlotUnitResult> }
   | SlotPopulationUnobservable { reason: String }
 
-data runner_slot_show_properties: std.types.List<SystemdUnitProperty> = [extdeps.systemd.IdProperty, extdeps.systemd.LoadState, extdeps.systemd.NeedDaemonReload, extdeps.systemd.KillModeProperty, extdeps.systemd.ExitTypeProperty, extdeps.systemd.UnitFileState, extdeps.systemd.ActiveState, extdeps.systemd.ControlGroup, extdeps.systemd.CPUQuotaPerSecUSec, extdeps.systemd.EnvironmentProperty]
+data runner_slot_show_properties: std.types.List<extdeps.systemd.SystemdUnitProperty> = [extdeps.systemd.IdProperty, extdeps.systemd.LoadState, extdeps.systemd.NeedDaemonReload, extdeps.systemd.KillModeProperty, extdeps.systemd.ExitTypeProperty, extdeps.systemd.UnitFileState, extdeps.systemd.ActiveState, extdeps.systemd.ControlGroup, extdeps.systemd.CPUQuotaPerSecUSec, extdeps.systemd.EnvironmentProperty]
 
 fn runner_unit_name_is_slot(name: String) -> Bool {
   starts_with(s: name, prefix: gunbc.runner.runner_unit.runner_unit_prefix) && ends_with(s: name, suffix: gunbc.runner.runner_unit.runner_unit_suffix)
@@ -1012,7 +1012,7 @@ fn runner_slot_population_units(desired: std.types.List<std.types.NonEmptyStr>, 
   concat(declared, map(filter(loaded, l => !any(declared, d => (d as String) == l)), l => l as std.types.NonEmptyStr))
 }
 
-fn show_block_value(lines: std.types.List<String>, property: SystemdUnitProperty) -> String? {
+fn show_block_value(lines: std.types.List<String>, property: extdeps.systemd.SystemdUnitProperty) -> String? {
   let key = concat(extdeps.systemd.systemd_unit_property_wire(property: property) as String, "=")
   fold(lines, init: none, f: (acc, l) =>
     if starts_with(s: l, prefix: key) {
@@ -1737,7 +1737,7 @@ type RunnerSpecAccountRead
 
 type RunnerSpecAccountRole {
   login: std.types.NonEmptyStr
-  op: ExecutorPrivilegedOperation
+  op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation
 }
 
 fn runner_spec_account_roles(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<RunnerSpecAccountRole> {
@@ -2276,26 +2276,26 @@ fn converge_runner_slot_tree(
         gunbc.runner.runner_slot_actuation.SlotDrainPending { unit: _, cause: c } => RunnerSlotTreePending { unit: unit, cause: join(["not drained: ", gunbc.runner.runner_slot_actuation.slot_drain_pending_cause_wire(c: c), "; the rebuild waits for a later run"], "") as std.types.NonEmptyStr }
         gunbc.runner.runner_slot_actuation.SlotActuationRefused { unit: _, step: st, reason: why } => RunnerSlotTreeRefused { unit: unit, cause: join(["the drain refused at ", st, ": ", why], "") as std.types.NonEmptyStr }
         gunbc.runner.runner_slot_actuation.SlotActivated { unit: _ } => RunnerSlotTreeRefused { unit: unit, cause: "the drain answered activated" as std.types.NonEmptyStr }
-        SlotActivationHeldByWithdrawal { unit: _, cause: _ } => RunnerSlotTreeRefused { unit: unit, cause: "the activation leg is held by the withdrawn record" as std.types.NonEmptyStr }
+        gunbc.runner.runner_slot_actuation.SlotActivationHeldByWithdrawal { unit: _, cause: _ } => RunnerSlotTreeRefused { unit: unit, cause: "the activation leg is held by the withdrawn record" as std.types.NonEmptyStr }
         SlotNotInstalled { unit: _ } => RunnerSlotTreeRefused { unit: unit, cause: "the slot's unit is not installed, so there is no drained slot whose tree this run may remove" as std.types.NonEmptyStr }
         SlotActuationNoop { unit: _, state: _ } => rebuild_runner_slot_tree(subject: subject, context: context, target: target)
         SlotDrainedAndMasked { unit: _ } => rebuild_runner_slot_tree(subject: subject, context: context, target: target)
-        SlotRetirementWithheld { unit: _, cause: cause } =>
+        gunbc.runner.runner_slot_actuation.SlotRetirementWithheld { unit: _, cause: cause } =>
           RunnerSlotTreeRefused {
             unit: unit,
             cause: join(["the drain was withheld: ", gunbc.runner.runner_retirement_causes.retire_pending_cause_wire(cause: cause), "; the tree is left as it is"], "") as std.types.NonEmptyStr,
           }
-        SlotRetirementRefused { unit: _, cause: cause } =>
+        gunbc.runner.runner_slot_actuation.SlotRetirementRefused { unit: _, cause: cause } =>
           RunnerSlotTreeRefused {
             unit: unit,
             cause: join(["the drain was refused on the unit's standing: ", gunbc.runner.runner_retirement_causes.retire_refusal_cause_wire(cause: cause), "; the tree is left as it is"], "") as std.types.NonEmptyStr,
           }
-        SlotRetirementUndecided { unit: _, cause: cause } =>
+        gunbc.runner.runner_slot_actuation.SlotRetirementUndecided { unit: _, cause: cause } =>
           RunnerSlotTreeRefused {
             unit: unit,
             cause: join(["the drain was never classified: ", gunbc.runner.runner_retirement_causes.retire_undecided_cause_wire(cause: cause), "; the tree is left as it is"], "") as std.types.NonEmptyStr,
           }
-        SlotHandCapacityHeld { unit: _, notice: notice } =>
+        gunbc.runner.runner_slot_actuation.SlotHandCapacityHeld { unit: _, notice: notice } =>
           RunnerSlotTreeRefused {
             unit: unit,
             cause: join(["the drain answered a hand-capacity notice: ", notice, "; the tree is left as it is"], "") as std.types.NonEmptyStr,
@@ -3059,7 +3059,7 @@ fn runner_host_slot_actuations(
         AdministratorPrivilegeAvailable =>
           concat(
             match gunbc.runner.runner_host_withdraw_record.activation_held_by_withdrawal(standing: withdrawal) {
-              std.optional.Present { value: why } => map(subject.desired_units, u => SlotActivationHeldByWithdrawal { unit: u, cause: why })
+              std.optional.Present { value: why } => map(subject.desired_units, u => gunbc.runner.runner_slot_actuation.SlotActivationHeldByWithdrawal { unit: u, cause: why })
               std.optional.Absent => map(subject.desired_units, u =>
               match first(filter(trees, t => (runner_slot_tree_unit(standing: t) as String) == (u as String))) {
                 std.optional.Present { value: t } =>
@@ -3089,9 +3089,9 @@ fn runner_host_slot_actuations(
               step =>
                 match step {
                   gunbc.runner.runner_retirement_causes.DrainNow { unit: u } => runner_host_drain_leg_actuate(target: subject.target, context: context, unit: u)
-                  gunbc.runner.runner_retirement_causes.DrainHeld { unit: u, cause: why } => SlotRetirementWithheld { unit: u, cause: why }
-                  gunbc.runner.runner_retirement_causes.DrainRefusedByStanding { unit: u, cause: why } => SlotRetirementRefused { unit: u, cause: why }
-                  gunbc.runner.runner_retirement_causes.DrainUndecided { unit: u, cause: why } => SlotRetirementUndecided { unit: u, cause: why }
+                  gunbc.runner.runner_retirement_causes.DrainHeld { unit: u, cause: why } => gunbc.runner.runner_slot_actuation.SlotRetirementWithheld { unit: u, cause: why }
+                  gunbc.runner.runner_retirement_causes.DrainRefusedByStanding { unit: u, cause: why } => gunbc.runner.runner_slot_actuation.SlotRetirementRefused { unit: u, cause: why }
+                  gunbc.runner.runner_retirement_causes.DrainUndecided { unit: u, cause: why } => gunbc.runner.runner_slot_actuation.SlotRetirementUndecided { unit: u, cause: why }
                 },
             ),
           )
@@ -3201,7 +3201,7 @@ fn runner_host_hand_capacity_notices(
   map(
     runner_host_hand_started_units(subject: subject, population: population),
         u =>
-      SlotHandCapacityHeld {
+      gunbc.runner.runner_slot_actuation.SlotHandCapacityHeld {
         unit: u,
         notice: gunbc.runner.runner_replacement_readback.hand_retirement_notice(
           unit: u,
@@ -3694,7 +3694,7 @@ fn cap_phase_after_drain_over(
 ) -> RunnerHostCapPhase
 {
   let gated = cap_bracket_set(subject: subject, holder: holder, trees: trees)
-  match gunbc.runner.runner_host_cap_bracket.cap_write_gate_of(closure: runner_host_cap_admission_closure, observed: gated, owned: owned, readings: gunbc.runner.runner_host_cap_bracket.read_slot_drain_pass_over(target: subject.target, context: context, units: gated)) {
+  match gunbc.runner.runner_host_cap_bracket.cap_write_gate_of(closure: gunbc.runner.runner_host_cap_bracket.runner_host_cap_admission_closure, observed: gated, owned: owned, readings: gunbc.runner.runner_host_cap_bracket.read_slot_drain_pass_over(target: subject.target, context: context, units: gated)) {
     gunbc.runner.runner_host_cap_bracket.CapWriteRefused { causes: cs } => withheld_after_readmit(subject: subject, context: context, owned: owned, head: concat("no cap was written, reloaded, stopped or started: the admission was read again immediately before the first cap-applying effect and no longer holds: ", join(cs, "; ")))
     gunbc.runner.runner_host_cap_bracket.CapWriteAdmitted => write_reload_and_restart_admitted_over(subject: subject, context: context, mode: mode, privilege: privilege, desired: desired, owned: owned, certified: certified, holder: holder, trees: trees)
   }
