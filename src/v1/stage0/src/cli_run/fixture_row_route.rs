@@ -4035,6 +4035,119 @@ mod tests {
         }
     }
 
+    /// A REFUSED hermetic compile is reported as the typed `CompileRefused` carrying the compiler's own
+    /// blocking diagnostics, on BOTH result-reading arms (emitted text and projection) -- not as the arm's
+    /// own "read path not emitted" / "declaration absent" harness error that blames the author's read path
+    /// or declaration name for a compile that refused. The refusal names each blocking row's class, subject
+    /// and count, omits the non-blocking row, and never says "clean". This is the check that is RED on the
+    /// unfixed route, where both arms read the refused compile's empty result as the author's misspelling.
+    #[test]
+    fn a_refused_hermetic_compile_reports_compile_refused_with_the_blocking_diagnostics() {
+        let refused_obs = || Observation {
+            census: super::CompileDiagnosticCensus::Observed(vec![
+                super::CompileDiagnosticCensusRow {
+                    diagnostic_class: "SomeBlockingClass".to_string(),
+                    subject_name: "some/blocking_subject".to_string(),
+                    blocking: true,
+                    count: 2,
+                    rendered_pair: None,
+                },
+                super::CompileDiagnosticCensusRow {
+                    diagnostic_class: "LoudNonBlocking".to_string(),
+                    subject_name: "non/blocking_subject".to_string(),
+                    blocking: false,
+                    count: 9,
+                    rendered_pair: None,
+                },
+            ]),
+            emission: Some(EmissionFacts {
+                completed: false,
+                module_count: 1,
+                emitted_files: 0,
+                emitted: Vec::new(),
+                resolved_rust_functions: Vec::new(),
+            }),
+        };
+        match run_readout_hermetic_check("m/a.rs", &["x".to_string()], &[], &refused_obs()) {
+            CheckVerdict::Refused(refusal @ FixtureCheckRefusal::CompileRefused { .. }) => {
+                let text = refusal.to_string();
+                assert!(
+                    text.contains("SomeBlockingClass")
+                        && text.contains("some/blocking_subject")
+                        && text.contains("2"),
+                    "the refusal must name the blocking class, subject and count: {text}"
+                );
+                assert!(
+                    !text.contains("LoudNonBlocking") && !text.contains("non/blocking_subject"),
+                    "the refusal must omit the non-blocking row: {text}"
+                );
+                assert!(
+                    !text.contains("clean"),
+                    "a refused compile must never be reported as clean: {text}"
+                );
+            }
+            other => panic!("a refused hermetic compile must be CompileRefused, got {other:?}"),
+        }
+        match run_projection_check(
+            "m",
+            "f",
+            &ProjectionCompare::Contains("x".to_string()),
+            &refused_obs(),
+        ) {
+            CheckVerdict::Refused(refusal @ FixtureCheckRefusal::CompileRefused { .. }) => {
+                let text = refusal.to_string();
+                assert!(
+                    text.contains("SomeBlockingClass") && text.contains("some/blocking_subject"),
+                    "the projection arm must report the refusal with its blocking diagnostics: {text}"
+                );
+                assert!(
+                    !text.contains("clean"),
+                    "a refused compile must never be reported as clean: {text}"
+                );
+            }
+            other => panic!(
+                "a refused compile must be CompileRefused on the projection arm, got {other:?}"
+            ),
+        }
+    }
+
+    /// A COMPLETED hermetic compile still reports each arm's OWN harness error for the author's misspelling:
+    /// the refusal guard fires only on a refused compile, never on a clean one. An unemitted read path stays
+    /// `ReadPathNotEmitted`; an absent declaration stays `ProjectionDeclarationAbsent`.
+    #[test]
+    fn a_completed_hermetic_compile_still_reports_its_own_harness_error() {
+        let completed_obs = Observation {
+            census: super::CompileDiagnosticCensus::Observed(Vec::new()),
+            emission: Some(EmissionFacts {
+                completed: true,
+                module_count: 1,
+                emitted_files: 1,
+                emitted: vec![(
+                    "m/a.rs".to_string(),
+                    "fn answer() -> i64 { 42 }".to_string(),
+                )],
+                resolved_rust_functions: Vec::new(),
+            }),
+        };
+        match run_readout_hermetic_check("m/absent.rs", &["x".to_string()], &[], &completed_obs) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted { .. }) => {}
+            other => panic!(
+                "a clean compile with an unemitted read path must stay ReadPathNotEmitted, got {other:?}"
+            ),
+        }
+        match run_projection_check(
+            "m",
+            "missing_fn",
+            &ProjectionCompare::Contains("x".to_string()),
+            &completed_obs,
+        ) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => panic!(
+                "a clean compile with an absent declaration must stay ProjectionDeclarationAbsent, got {other:?}"
+            ),
+        }
+    }
+
     /// THE PROJECTION PINS ORDERED PARAMETER NAMES AND REFUSES AN ABSENT DECLARATION (P1 discriminator,
     /// executing the real comparator). This is the check inexpressible as emitted text: ordered
     /// EXACTITY of the registry-grain parameter names. An exact ordered match HELD; a WRONG ORDER is
