@@ -22,6 +22,7 @@ fn gha_format_prefix(prefix: String, arg: extdeps.github.expressions.Expression)
 }
 
 fn github_sha_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["sha"] } }
+fn github_ref_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["ref"] } }
 fn github_run_id_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["run_id"] } }
 fn github_pr_number_expr() -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "number"] } }
 fn github_dispatch_input_expr(name: String) -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "inputs", name] } }
@@ -30,6 +31,7 @@ type WitnessFloorGroupBranch
   = ShaAfterEvent { event: String, prefix: String }
   | NonemptyInputAfterEvent { event: String, input: String, prefix: String }
   | PrNumberAfterEvent { event: String, prefix: String }
+  | RefAfterEvent { event: String, prefix: String }
   | RunIdFallback { prefix: String }
 
 fn nonempty_input_after_event_expr(event: String, input: String, prefix: String) -> extdeps.github.expressions.Expression {
@@ -50,6 +52,8 @@ fn group_branch_expr(branch: WitnessFloorGroupBranch) -> extdeps.github.expressi
       nonempty_input_after_event_expr(event: e, input: i, prefix: p)
     PrNumberAfterEvent { event: e, prefix: p } =>
       extdeps.github.expressions.LogicalAnd { left: github_event_name_equals(event: e), right: gha_format_prefix(prefix: p, arg: github_pr_number_expr()) }
+    RefAfterEvent { event: e, prefix: p } =>
+      extdeps.github.expressions.LogicalAnd { left: github_event_name_equals(event: e), right: gha_format_prefix(prefix: p, arg: github_ref_expr()) }
     RunIdFallback { prefix: p } =>
       gha_format_prefix(prefix: p, arg: github_run_id_expr())
   }
@@ -80,6 +84,7 @@ fn witness_floor_group_branches() -> std.types.List<WitnessFloorGroupBranch> {
       prefix: "heal-"
     },
     PrNumberAfterEvent { event: extdeps.github.actions.github_event_name_pull_request, prefix: "pr-" },
+    RefAfterEvent { event: extdeps.github.actions.github_event_name_push, prefix: "ref-" },
     RunIdFallback { prefix: "run-" }
   ]
 }

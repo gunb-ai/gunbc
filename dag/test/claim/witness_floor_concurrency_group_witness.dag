@@ -1,0 +1,34 @@
+module test.claim.witness_floor_concurrency_group_witness
+
+
+fn group_resolved_as(fx: gunbc.witness.witness_floor_workflow.WitnessFloorGroupFixture, expected: String) -> Bool {
+  match gunbc.witness.witness_floor_workflow.resolve_witness_floor_concurrency_group(fx: fx) {
+    gunbc.witness.witness_floor_workflow.WitnessFloorGroupResolved { group: g } => g == expected
+    gunbc.witness.witness_floor_workflow.WitnessFloorGroupRefused { cause: _ } => false
+  }
+}
+
+fn group_fx(event: String, inputs: std.types.List<gunbc.witness.witness_floor_workflow.DispatchInputBinding>) -> gunbc.witness.witness_floor_workflow.WitnessFloorGroupFixture {
+  gunbc.witness.witness_floor_workflow.WitnessFloorGroupFixture {
+    event: event,
+    sha: "mgsha",
+    run_id: "rid",
+    pull_request_number: "7",
+    github_ref: "refs/heads/main",
+    dispatch_inputs: inputs
+  }
+}
+
+test fn w_concurrency_group_joins_every_push_to_one_ref() -> Bool {
+  group_resolved_as(
+    fx: group_fx(event: extdeps.github.actions.github_event_name_push, inputs: []),
+    expected: "witness-floor-ref-refs/heads/main"
+  )
+}
+
+test fn w_concurrency_group_keeps_a_scheduled_run_out_of_the_push_group() -> Bool {
+  group_resolved_as(
+    fx: group_fx(event: extdeps.github.actions.github_event_name_schedule, inputs: []),
+    expected: "witness-floor-run-rid"
+  )
+}
