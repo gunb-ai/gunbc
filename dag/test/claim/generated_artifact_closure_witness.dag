@@ -31,18 +31,6 @@ test fn an_entry_that_imports_only_the_registry_rows_is_admitted() -> Bool {
   gunbc.generated_artifact.generated_artifact_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/registry_clean.dag"))
 }
 
-test fn the_real_registry_closure_excludes_the_renderer_and_the_admission_chain() -> Bool {
-  let closure = match v2.lens.module_graph.import_closure_live(
-    entry_path: "dag/gunbc/generated_artifact.dag",
-    pool_roots: []
-  ) {
-    v2.lens.module_graph.KeyedImportFoldRefused { module: _, cause: _ } => v2.lens.module_graph.no_paths
-    v2.lens.module_graph.KeyedImportFoldComplete { paths: p } => p
-  }
-  gunbc.generated_artifact.generated_artifact_closure_excludes_forbidden(closure: closure)
-    && !std.algebra.contains(xs: closure, item: "dag/gunbc/generated_artifact_merge_driver.dag", eq: v2.std.text.string_eq)
-    && std.algebra.contains(xs: closure, item: "dag/gunbc/os_install.dag", eq: v2.std.text.string_eq)
-}
 
 data renderer_fixture_edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge> = [
   v2.lens.module_graph.ModuleDependencyEdge { path: "dag/gunbc/whole_corpus_compile_demand_projection.dag", target_module: "gunbc.whole_corpus_compile_admission", target_declared: true }

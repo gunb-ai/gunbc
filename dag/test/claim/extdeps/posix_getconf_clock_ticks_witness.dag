@@ -1,0 +1,26 @@
+module test.claim.extdeps.posix_getconf_clock_ticks_witness
+
+test fn a_positive_tick_rate_reads_as_a_natural() -> Bool {
+  match extdeps.posix.getconf.clock_ticks_reading(stdout: "100\n") {
+    extdeps.posix.getconf.ClockTicksObserved { per_second: n } => n == 100
+    _ => false
+  }
+}
+
+test fn a_negative_tick_rate_is_refused_as_not_positive() -> Bool {
+  match extdeps.posix.getconf.clock_ticks_reading(stdout: "-100") {
+    extdeps.posix.getconf.ClockTicksNotPositive { value: v } => v == -100
+    _ => false
+  }
+}
+
+test fn zero_and_unparseable_tick_rates_keep_their_own_refusals() -> Bool {
+  match extdeps.posix.getconf.clock_ticks_reading(stdout: "0") {
+    extdeps.posix.getconf.ClockTicksNotPositive { value: v } =>
+      match extdeps.posix.getconf.clock_ticks_reading(stdout: "nope") {
+        extdeps.posix.getconf.ClockTicksUnparseable { field: f } => v == 0 && f == "nope"
+        _ => false
+      }
+    _ => false
+  }
+}

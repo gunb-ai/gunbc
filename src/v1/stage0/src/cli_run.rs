@@ -17046,10 +17046,9 @@ mod dependency_acquisition_tests {
     }
 }
 
-/// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. `v2.lens.module_graph`
-/// `dependency_closure_live_excluding` asks which modules ONE entry reaches, so it may demand only
-/// the edges of modules it has reached. This answers the edges whose importer is `importer_path`
-/// by composing, for that one file, exactly what `dependency_resolution_facts` composes for every
+/// THE SAME UNION, KEYED BY IMPORTER, BUILT FROM THE SAME PER-FILE HALVES. This answers the edges
+/// whose importer is `importer_path` by composing, for that one file, exactly what
+/// `dependency_resolution_facts` composes for every
 /// file: `import_facts_for_file` (the import half's per-file function) and
 /// `reference_edges_for_file_on_demand` (the reference half's), strict-filtered by
 /// `reference_edges_as_import_facts` and unioned by `union_dedup_import_facts_reference_first`.
@@ -17095,8 +17094,7 @@ pub fn dependency_resolution_facts_at(
 
 /// THE RUNNING PROGRAM'S SOURCE CLOSURE, ANSWERED BY THE COMPILER THAT LOADED IT.
 ///
-/// One walk over one edge relation, for the fact `v2.lens.module_graph` `import_closure_live`
-/// asked the host for file by file: the module-file paths reachable from `entry_path`, where each
+/// One walk over one edge relation: the module-file paths reachable from `entry_path`, where each
 /// importer's edges are the rows [`dependency_resolution_facts_at`] produces for that one file
 /// (the keyed narrowing of [`dependency_resolution_facts`] — import half plus strict-tier reference
 /// half, reference-first deduped, rows in the order the population read carries them), and each
@@ -19992,33 +19990,37 @@ pub fn resolve_coproduct_wire_policy(
     use crate::v1_compiler_emit_rust::resolve_local_coproduct_wire_policy;
     use crate::v1_std_core::module_imports;
     let si = Rc::new(source_indices.clone());
-    let mut matches: Vec<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> = Vec::new();
+    let mut selected = None;
+    let mut owner = None;
     for tm in modules {
         let imports = module_imports(tm.module.clone());
-        if let Some(local) = resolve_local_coproduct_wire_policy(
+        let Some(policy) = resolve_local_coproduct_wire_policy(
             coproduct_name.to_string(),
             false,
             tm.items.clone(),
             imports,
             si.clone(),
-        ) {
-            if local.error_message.is_none() {
-                matches.push(local);
+        ) else {
+            continue;
+        };
+        if policy.error_message.is_some() {
+            continue;
+        }
+        if let (Some(previous), Some(first)) = (&selected, owner) {
+            if previous != &policy {
+                return Some(crate::v1_compiler_emit_rust::rust_serde_error_policy(
+                    format!(
+                        "conflicting wire policies for {coproduct_name} in {first} and {}",
+                        tm.module.span.file
+                    ),
+                ));
             }
-        }
-    }
-    if matches.is_empty() {
-        None
-    } else if matches.len() == 1 {
-        Some(matches[0].clone())
-    } else {
-        let first = &matches[0];
-        if matches.iter().all(|m| m == first) {
-            Some(first.clone())
         } else {
-            None
+            selected = Some(policy);
+            owner = Some(tm.module.span.file.as_str());
         }
     }
+    selected
 }
 
 fn wire_resolve_sym(ctx: &v1_interpreter::InterpContext, sym: v1_interpreter::Symbol) -> String {
@@ -20132,7 +20134,7 @@ pub fn value_to_wire_json(
                         ctx,
                         &record_type,
                         &wire_resolve_sym(ctx, *k),
-                    );
+                    )?;
                     obj.insert(key, encoded);
                 }
                 Ok(serde_json::Value::Object(obj))
