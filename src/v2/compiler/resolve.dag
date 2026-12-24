@@ -4205,10 +4205,34 @@ fn resolve_labeled_child_edge(ctx: ResolveContext, e: v2.std.node.Edge) -> Resol
             )
         }
       v2.std.symbol_index.TypeDeclChildrenInherited =>
-        resolve_node_walk(
-          ctx: resolve_ctx_with_declaring(ctx: child_ctx, declaring: declaring_edge),
-          n: e.target
-        )
+        match v2.std.node_query.binder_node_parts(n: e.target) {
+          std.optional.Present { value: _ } =>
+            child_walk_node(
+              n: e.target,
+              w: fold(e.target.children, init: child_walk_init(), f: fn(acc, be) {
+                child_walk_step(
+                  w: acc,
+                  e: be,
+                  r: resolve_binder_part(
+                    type_ctx: resolve_ctx_with_declaring(
+                      ctx: child_ctx,
+                      declaring: declaring_edge
+                    ),
+                    default_ctx: resolve_ctx_with_declaring(
+                      ctx: resolve_ctx_with_reference_category(ctx: child_ctx, category: std.occurrence_identity.LexicalValueOccurrence),
+                      declaring: declaring_edge
+                    ),
+                    part: be
+                  )
+                )
+              })
+            )
+          std.optional.Absent =>
+            resolve_node_walk(
+              ctx: resolve_ctx_with_declaring(ctx: child_ctx, declaring: declaring_edge),
+              n: e.target
+            )
+        }
     }
   }
 }
