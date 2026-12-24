@@ -450,7 +450,7 @@ test fn the_archive_readback_must_be_the_keyed_list() -> Bool {
 
 test fn the_tree_receipt_is_the_services_own_member() -> Bool {
   let receipt = gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member()
-  let members = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: [])
+  let members = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: [], role: gunbc.compute.restricted_compile_source.OperationArchive { supplies_gunbc: false })
   (match members |> skip(n: count(members) - 1) |> first { std.optional.Present { value: m } => m == receipt  std.optional.Absent => false })
     && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: receipt), w_good_tree())) == -1
     && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: concat(receipt, "-other")), w_good_tree())) == 3
@@ -1003,14 +1003,14 @@ fn w_stored_outcome() -> gunbc.compute.work_request.WorkOutcome {
 fn w_ending_of_stored(stored: gunbc.compute.restricted_compile_serve.RestrictedCompileStoreCommit) -> gunbc.compute.remote_build_wire.RemoteBuildServeEnding? {
   match w_stored_subject() {
     std.optional.Absent => none
-    std.optional.Present { value: subject } => std.optional.Present { value: gunbc.compute.remote_build_serve.remote_build_ending_of_provide(r: gunbc.compute.restricted_compile_serve.restricted_compile_stored_result(identity: "w-identity", subject: subject, op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", stored: stored)) }
+    std.optional.Present { value: subject } => std.optional.Present { value: gunbc.compute.remote_build_serve.remote_build_ending_of_provide(r: gunbc.compute.restricted_compile_serve.restricted_compile_stored_result(identity: "w-identity", subject: subject, compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed, op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", stored: stored)) }
   }
 }
 
 fn w_settled(environment: gunbc.compute.restricted_compile_serve.RestrictedCompileEnvironmentStanding, stored: gunbc.compute.restricted_compile_serve.RestrictedCompileStoreCommit) -> gunbc.compute.restricted_compile_serve.RestrictedCompileSettled? {
   match w_stored_subject() {
     std.optional.Absent => none
-    std.optional.Present { value: subject } => std.optional.Present { value: gunbc.compute.restricted_compile_serve.restricted_compile_settled_result(identity: "w-identity", subject: subject, op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", environment: environment, commit: _ => stored) }
+    std.optional.Present { value: subject } => std.optional.Present { value: gunbc.compute.restricted_compile_serve.restricted_compile_settled_result(identity: "w-identity", subject: subject, compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed, op: gunbc.compute.work_request.CompileEntry { entry: "dag/x.dag" }, outcome: w_stored_outcome(), document: "w-document", environment: environment, commit: _ => stored) }
   }
 }
 

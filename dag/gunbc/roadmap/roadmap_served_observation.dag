@@ -214,7 +214,7 @@ fn served_attempt_views(instance: gunbc.roadmap.roadmap_dashboard_instance.HostD
   }
 }
 
-fn served_workspace_projection(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, views: ServedAttemptViews, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings) -> gunbc.roadmap.roadmap_page.DailyWorkspaceProjection {
+fn served_workspace_projection(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection, views: ServedAttemptViews, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding, standings: gunbc.roadmap.roadmap_event_log.RoadmapStandings, accepted_on: std.types.Map<String, String> = std.algebra.empty_map(), today: String = "") -> gunbc.roadmap.roadmap_page.DailyWorkspaceProjection {
   gunbc.roadmap.roadmap_page.daily_workspace_projection(
     proj: plan,
     attempts: match views.observed {
@@ -226,6 +226,7 @@ fn served_workspace_projection(plan: gunbc.roadmap.roadmap_authority.RoadmapAuth
       gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason } => Present { value: reason }
     },
     standings: standings, launch: launch, stale_nodes: views.stale_nodes, profiles: views.profiles,
+    accepted_on: accepted_on, today: today,
   )
 }
 
@@ -523,7 +524,8 @@ fn served_observation_snapshot_observe_over(
   )
   let launch = gunbc.roadmap.roadmap_belt_actuate.belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
   let views = served_attempt_views(instance: instance, observed: observed, launch: launch)
-  let workspace = served_workspace_projection(plan: plan, views: views, launch: launch, standings: account.standings)
+  let workspace = served_workspace_projection(plan: plan, views: views, launch: launch, standings: account.standings,
+    accepted_on: gunbc.roadmap.roadmap_operator_acceptance.roadmap_acceptance_dates_of_read(read: read.events), today: observed_at)
   let previous_projection = match projection_inputs {
     Absent => none
     Present { value: inputs } => served_projection_previous_body(instance: instance, inputs: inputs)
