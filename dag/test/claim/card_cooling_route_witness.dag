@@ -5,7 +5,7 @@ fn required_flow_count(heat: std.measure.Watt, rise: std.measure.CelsiusDelta) -
   match product.printed_chassis.card_cooling_route.required_flow(heat: heat, rise: rise) { Present {value: f} => std.measure.millilitre_per_second_count(f: f) Absent => 0 - 1 }
 }
 
-fn room_ok(r: product.printed_chassis.chassis_clearances.GapRoom, at_most: Micrometer) -> Bool {
+fn room_ok(r: product.printed_chassis.chassis_clearances.GapRoom, at_most: std.measure.Micrometer) -> Bool {
   match r { product.printed_chassis.chassis_clearances.Room {room: v, from: _} => product.printed_chassis.gpu_duct.um(m: v) == product.printed_chassis.gpu_duct.um(m: at_most) _ => false }
 }
 
@@ -113,7 +113,7 @@ test fn w_the_cable_bend_keepout_is_still_unmeasured_and_still_owed() -> Bool {
 }
 
 test fn w_the_cable_bend_is_discharged_by_the_relief_and_names_the_surface_it_would_meet() -> Bool {
-  cable_bend_is_discharged_by_geometry(s: product.printed_chassis.card_cooling_route.a16_route_subject())
+  product.printed_chassis.card_cooling_route.cable_bend_is_discharged_by_geometry(s: product.printed_chassis.card_cooling_route.a16_route_subject())
     && match product.printed_chassis.card_cooling_route.cable_bend_path(depth: head_reach_or_never_admits(), s: product.printed_chassis.card_cooling_route.a16_route_subject(), stays_across_the_window: true) {
          product.printed_chassis.card_cooling_route.ClearOfPrintedMaterial {cable_depth_behind_face: d, cleared_to: c, why: _} =>
            product.printed_chassis.gpu_duct.um(m: d) == 7000 && product.printed_chassis.gpu_duct.um(m: c) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_relief_back_reach(product.printed_chassis.card_cooling_route.a16_wall_design())) && product.printed_chassis.gpu_duct.um(m: c) > product.printed_chassis.gpu_duct.um(m: d)
@@ -200,7 +200,7 @@ test fn w_the_latch_is_accommodated_by_relief_and_the_home_refuses_only_past_36_
     && product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.plane_on_end_max_admissible_protrusion(b: b, d: d, rear_bound: std.measure.micrometer(count: 40000))) == 6500
 }
 
-fn bench_rear_bound(total: Micrometer) -> product.printed_chassis.chassis_clearances.ChassisGap {
+fn bench_rear_bound(total: std.measure.Micrometer) -> product.printed_chassis.chassis_clearances.ChassisGap {
   product.printed_chassis.chassis_clearances.Measured {
     name: "plug end to rear chassis fan (bench bound, not this chassis)",
     from_point: "the card's plug end",
@@ -347,11 +347,11 @@ test fn w_only_the_fore_aft_wheel_axis_admits_and_the_reference_images_pose_refu
     && all(sideways, p => match product.printed_chassis.card_cooling_route.fan_pose_checks(pose: p, s: product.printed_chassis.card_cooling_route.a16_route_subject()).rear.room { FullySubscribed {short_by: _, capped_by: _} => true _ => false })
 }
 
-fn pose_with_reach(poses: List<FanPose>, extent: Micrometer) -> FanPose? {
+fn pose_with_reach(poses: List<product.printed_chassis.card_cooling_route.FanPose>, extent: std.measure.Micrometer) -> product.printed_chassis.card_cooling_route.FanPose? {
   filter(poses, p => product.printed_chassis.gpu_duct.um(m: p.behind_end.extent) == product.printed_chassis.gpu_duct.um(m: extent)).first()
 }
 
-fn shortfall_of(pose: FanPose?) -> Int {
+fn shortfall_of(pose: product.printed_chassis.card_cooling_route.FanPose?) -> Int {
   match pose { Present {value: p} => std.measure.micrometer_count(m: product.printed_chassis.card_cooling_route.fan_pose_rear_shortfall(pose: p, s: product.printed_chassis.card_cooling_route.a16_route_subject())) Absent => 0 - 1 }
 }
 
@@ -398,17 +398,17 @@ test fn w_every_card_drinks_fore_aft_and_each_obstacle_carries_its_own_gap() -> 
         && gap_at(g: lane, at: 60000)
         && string_contains(s: product.printed_chassis.chassis_clearances.standing_origin(g: lane), pattern: "reported by the operator on 2026-10-27")
         && length(list: bs) == 2
-        && match bs[0] { product.printed_chassis.card_cooling_route.NeighbourCard {across: g} => product.printed_chassis.chassis_clearances.gap_name(g: g) == "clear gap between the two cards" && gap_at(g: g, at: 46000) _ => false }
-        && match bs[1] { product.printed_chassis.card_cooling_route.ChassisWall {at: g} => product.printed_chassis.chassis_clearances.gap_name(g: g) == "outer face of the outermost card to the chassis edge" && gap_at(g: g, at: 0) && product.printed_chassis.chassis_clearances.gap_is_estimate(g: g) _ => false }
+        && match bs[0] { NeighbourCard {across: g} => product.printed_chassis.chassis_clearances.gap_name(g: g) == "clear gap between the two cards" && gap_at(g: g, at: 46000) _ => false }
+        && match bs[1] { ChassisWall {at: g} => product.printed_chassis.chassis_clearances.gap_name(g: g) == "outer face of the outermost card to the chassis edge" && gap_at(g: g, at: 0) && product.printed_chassis.chassis_clearances.gap_is_estimate(g: g) _ => false }
     _ => false
   }
     && match c1 {
          product.printed_chassis.card_cooling_route.Facing {blocked: bs} =>
-           length(list: bs) == 1 && match bs[0] { product.printed_chassis.card_cooling_route.NeighbourCard {across: g} => gap_at(g: g, at: 46000) _ => false }
+           length(list: bs) == 1 && match bs[0] { NeighbourCard {across: g} => gap_at(g: g, at: 46000) _ => false }
          _ => false
        }
     && match product.printed_chassis.card_cooling_route.card_intake(card_index: 0, card_count: 1) {
-         product.printed_chassis.card_cooling_route.Facing {blocked: bs} => length(list: bs) == 1 && match bs[0] { product.printed_chassis.card_cooling_route.ChassisWall {at: _} => true _ => false }
+         product.printed_chassis.card_cooling_route.Facing {blocked: bs} => length(list: bs) == 1 && match bs[0] { ChassisWall {at: _} => true _ => false }
          _ => false
        }
 }
@@ -420,8 +420,8 @@ fn gap_at(g: product.printed_chassis.chassis_clearances.ChassisGap, at: Int) -> 
 test fn w_the_pose_report_says_what_the_types_say() -> Bool {
   let lines = product.printed_chassis.card_cooling_route.fan_pose_displays(s: product.printed_chassis.card_cooling_route.a16_route_subject())
   length(list: lines) == 6
-    && string_contains(s: lines[0], pattern: "ADMITTED")
-    && string_contains(s: lines[2], pattern: "REFUSED")
+    && match lines[0] { std.optional.Present { value: line_0 } => string_contains(s: line_0, pattern: "ADMITTED") std.optional.Absent => false }
+    && match lines[2] { std.optional.Present { value: line_2 } => string_contains(s: line_2, pattern: "REFUSED") std.optional.Absent => false }
     && string_contains(s: product.printed_chassis.card_cooling_route.scroll_is_not_a_second_geometry(s: product.printed_chassis.card_cooling_route.a16_route_subject()), pattern: "one geometry, not two")
 }
 
