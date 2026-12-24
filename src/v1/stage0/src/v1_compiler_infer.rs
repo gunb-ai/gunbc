@@ -8584,8 +8584,6 @@ pub fn declared_type_inhabitance(
             == crate::v1_std_core::Cardinality::CardOptional)
             || (produced.return_cardinality.clone()
                 == crate::v1_std_core::Cardinality::CardOptional));
-        let declared_coproduct_head = nominal_coproduct_head_name(declared.clone(), scope.clone());
-        let produced_coproduct_head = nominal_coproduct_head_name(produced.clone(), scope.clone());
         let declared_is_generic = (((declared.params.clone().len() as i64) > 0)
             || match declared.inferred.clone().as_deref().cloned() {
                 Some(crate::v1_std_core::InferredNode::TypeVariable { id: _, .. }) => true,
@@ -8704,14 +8702,14 @@ pub fn declared_type_inhabitance(
     reason: InhabitanceRefusalReason::RefusedProductAtScalar,
 })
                                                                         } else {
-                                                                            if coproduct_declared_head_rejects_foreign_coproduct(obligation.position.clone(), declared.clone(), produced.clone(), scope.clone()) {
+                                                                            if product_versus_coproduct_head_mismatch(declared.clone(), produced.clone(), scope.clone()) {
                                                                                 Rc::new(InhabitanceVerdict::InhabitanceRefused {
-    reason: InhabitanceRefusalReason::RefusedDistinctCoproductHead,
+    reason: InhabitanceRefusalReason::RefusedProductCoproductHeadMismatch,
 })
                                                                             } else {
-                                                                                if product_versus_coproduct_head_mismatch(declared.clone(), produced.clone(), scope.clone()) {
+                                                                                if coproduct_declared_head_rejects_foreign_coproduct(obligation.position.clone(), declared.clone(), produced.clone(), scope.clone()) {
                                                                                     Rc::new(InhabitanceVerdict::InhabitanceRefused {
-    reason: InhabitanceRefusalReason::RefusedProductCoproductHeadMismatch,
+    reason: InhabitanceRefusalReason::RefusedDistinctCoproductHead,
 })
                                                                                 } else {
                                                                                     match refinement_inhabitance(declared.clone(), produced.clone(), scope.clone()) {
