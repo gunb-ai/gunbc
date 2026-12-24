@@ -381,7 +381,7 @@ fn sdaw_translate_reading(entry: String) -> SdawReading {
     v2.std.diagnostic.Rejected { diagnostics: r } =>
       SdawReading { admitted: false, stage: "assemble", reasons: sdaw_reasons(r: r) }
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
-      match v2.compiler.infer.infer(tree: tree) {
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: tree) {
         v2.std.diagnostic.Rejected { diagnostics: r } =>
           SdawReading { admitted: false, stage: "infer", reasons: sdaw_reasons(r: r) }
         v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
