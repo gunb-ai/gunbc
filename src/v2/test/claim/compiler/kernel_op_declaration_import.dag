@@ -33,7 +33,9 @@ data kodi_concat_red: String = "module p\n\nfn f(a: std.types.List<Int>, b: std.
 
 data kodi_no_algebra_peers_text: String = "module std.types\n\ntype List<T> = | Empty | Cons { head: T, tail: List<T> }\n"
 
-data kodi_concat_green: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
+data kodi_concat_green: String = "module p\n\nfn f(a: std.types.List<Int>, b: std.types.List<Int>) -> std.types.List<Int> {\n  concat(a, b)\n}\n"
+
+data kodi_algebra_peer_text: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n"
 
 test fn native_bare_concat_without_the_row_in_the_program_is_unbound() -> Bool {
   match v2.test.claim.body_let_annotation.bla_assemble_with_peers(
@@ -45,8 +47,14 @@ test fn native_bare_concat_without_the_row_in_the_program_is_unbound() -> Bool {
   }
 }
 
-test fn native_concat_with_identity_import_binds_the_template() -> Bool {
-  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: kodi_concat_green) {
+test fn native_concat_with_row_in_the_program_binds_the_template() -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(
+    p_src: kodi_concat_green,
+    peers: [
+      v2.test.claim.body_let_annotation.bla_source(src: kodi_no_algebra_peers_text, artifact: v2.test.claim.body_let_annotation.bla_q_artifact, cu: ^body_let_annotation_q_cu),
+      v2.test.claim.body_let_annotation.bla_source(src: kodi_algebra_peer_text, artifact: v2.test.claim.body_let_annotation.bla_q_artifact, cu: ^body_let_annotation_q_cu)
+    ]
+  ) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
