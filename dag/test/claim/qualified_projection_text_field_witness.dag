@@ -1,0 +1,47 @@
+module test.claim.qualified_projection_text_field_witness
+
+data qptf_text_source: String = "module qptf.text\ntype Instant = String\nfn text_filled(value: String) -> Bool \{\n  value != \"\"\n\}\ntype Filled = String where text_filled\n"
+
+data qptf_types_source: String = "module qptf.types\ntype Stamped \{\n  at: qptf.text.Filled\n\}\ntype Standing = Settled | Late \{ at: qptf.text.Instant \}\n"
+
+data qptf_qualified_reader_source: String = "module qptf.qualified_reader\n\nfn stamped_line(r: qptf.types.Stamped, which: String) -> String \{\n  which + \" stamped \" + r.at\n\}\n\nfn standing_line(s: qptf.types.Standing, which: String) -> String \{\n  match s \{\n    qptf.types.Settled => which\n    qptf.types.Late \{ at: a \} => which + \" late at \" + a\n  \}\n\}\n"
+
+data qptf_imported_reader_source: String = "module qptf.imported_reader\nimport qptf.types \{ Stamped, Standing, Settled, Late \}\n\nfn stamped_line(r: Stamped, which: String) -> String \{\n  which + \" stamped \" + r.at\n\}\n\nfn standing_line(s: Standing, which: String) -> String \{\n  match s \{\n    Settled => which\n    Late \{ at: a \} => which + \" late at \" + a\n  \}\n\}\n"
+
+fn qptf_fixture(reader_path: String, reader_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "qptf/text.dag", content: qptf_text_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "qptf/types.dag", content: qptf_types_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: reader_path, content: reader_source)
+    ],
+    entry: reader_path
+  )
+}
+
+test fn a_qualified_record_field_of_text_refinement_type_concatenates_by_borrow() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    qptf_fixture(reader_path: "qptf/qualified_reader.dag", reader_source: qptf_qualified_reader_source),
+    "src/qptf_qualified_reader.rs",
+    ["+ &r.at.clone())"],
+    ["+ r.at.clone())"]
+  )
+}
+
+test fn a_qualified_variant_field_of_text_alias_type_concatenates_by_borrow() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    qptf_fixture(reader_path: "qptf/qualified_reader.dag", reader_source: qptf_qualified_reader_source),
+    "src/qptf_qualified_reader.rs",
+    ["+ &a.clone())"],
+    ["+ a.clone())"]
+  )
+}
+
+test fn the_imported_spelling_of_the_same_fields_concatenates_by_borrow() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    qptf_fixture(reader_path: "qptf/imported_reader.dag", reader_source: qptf_imported_reader_source),
+    "src/qptf_imported_reader.rs",
+    ["+ &r.at.clone())", "+ &a.clone())"],
+    ["+ r.at.clone())", "+ a.clone())"]
+  )
+}
