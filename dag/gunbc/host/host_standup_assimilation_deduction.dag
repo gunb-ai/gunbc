@@ -51,7 +51,7 @@ data srv3_post_install_lease_observation: DhcpLeaseTableObservation = LeaseTable
 }
 
 data srv3_unreadable_lease_observation: DhcpLeaseTableObservation = LeaseTableUnreadable {
-  reason: "router dhcp lease table unreachable" as NonEmptyStr,
+  reason: "router dhcp lease table unreachable" as std.types.NonEmptyStr,
 }
 
 data srv3_os_install_to_host_identity_transition: std.types.NonEmptyStr = "os-install-actuated-to-host-identity-converge" as std.types.NonEmptyStr
@@ -89,7 +89,7 @@ fn stall_failure_reason(stall: std.temporal_effect.StallBudgetVerdict) -> std.ty
             concat(" elapsed_ms=", to_string(std.measure.millisecond_count(m: e)))
           ),
           concat(" limit_ms=", to_string(std.measure.millisecond_count(m: l)))
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
   }
 }
@@ -136,7 +136,7 @@ fn decision_for_os_install_actuation_verdict(
         Present { value: r } => std.upsert_decision.Refuse { reason: r }
         Absent =>
           std.upsert_decision.Refuse {
-            reason: "os-install actuation drifted without located refusal reason" as NonEmptyStr,
+            reason: "os-install actuation drifted without located refusal reason" as std.types.NonEmptyStr,
           }
       }
     std.upsert_decision.UnknownRefused =>
@@ -144,13 +144,13 @@ fn decision_for_os_install_actuation_verdict(
         LeaseTableUnreadable { reason: r } => std.upsert_decision.Refuse { reason: r }
         LeaseTableObserved { table: _ } =>
           std.upsert_decision.Refuse {
-            reason: "dhcp lease table observation refused" as NonEmptyStr,
+            reason: "dhcp lease table observation refused" as std.types.NonEmptyStr,
           }
       }
     std.upsert_decision.Conflict =>
-      std.upsert_decision.Refuse { reason: "os-install actuation observation conflict" as NonEmptyStr }
+      std.upsert_decision.Refuse { reason: "os-install actuation observation conflict" as std.types.NonEmptyStr }
     std.upsert_decision.Inaccessible =>
-      std.upsert_decision.Refuse { reason: "os-install actuation observation inaccessible" as NonEmptyStr }
+      std.upsert_decision.Refuse { reason: "os-install actuation observation inaccessible" as std.types.NonEmptyStr }
   }
 }
 

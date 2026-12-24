@@ -9,14 +9,14 @@ fn session() -> BuildCacheInstance { session_cache_instance(host: "srv1") }
 fn ci_unit() -> List<String> { render_build_cache_unit(instance: ci()) }
 
 fn current() -> ObservationCurrency {
-  ObservationCurrent { observed_at_boot: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr }
+  ObservationCurrent { observed_at_boot: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr }
 }
 
 fn srv1_stranded_owner() -> ProcessIdentity {
   ProcessIdentity {
-    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr,
+    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr,
     pid: 3975946,
-    start_time: "79870020" as NonEmptyStr,
+    start_time: "79870020" as std.types.NonEmptyStr,
   }
 }
 
@@ -113,7 +113,7 @@ test fn witness_srv4_stale_socket_is_admitted_with_unlink_first() -> Bool {
   let a = ensure_for(
     placement: ServerPlacementAbsent,
     path: EndpointStaleSocket {
-      detail: "server.sock present, no listener, no fd owner; error log reads Address in use (os error 98)" as NonEmptyStr,
+      detail: "server.sock present, no listener, no fd owner; error log reads Address in use (os error 98)" as std.types.NonEmptyStr,
     },
   )
   ensure_yields_unit(admission: a) && ensure_requires_unlink_first(admission: a)
@@ -126,7 +126,7 @@ test fn witness_a_clear_path_is_admitted_without_an_unlink() -> Bool {
 
 test fn witness_an_already_managed_endpoint_is_converged_and_emits_nothing() -> Bool {
   let a = ensure_for(
-    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as NonEmptyStr },
+    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as std.types.NonEmptyStr },
     path: EndpointListening { owner: srv1_stranded_owner() },
   )
   gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) && (ensure_yields_unit(admission: a) == false)
@@ -134,9 +134,9 @@ test fn witness_an_already_managed_endpoint_is_converged_and_emits_nothing() -> 
 
 test fn witness_our_unit_holding_a_dead_socket_is_not_converged() -> Bool {
   let a = ensure_for(
-    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as NonEmptyStr },
+    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as std.types.NonEmptyStr },
     path: EndpointPathConflict {
-      detail: "the socket at the endpoint path is held open by a live process but has no listen entry" as NonEmptyStr,
+      detail: "the socket at the endpoint path is held open by a live process but has no listen entry" as std.types.NonEmptyStr,
     },
   )
   (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false)
@@ -149,9 +149,9 @@ test fn witness_our_unit_holding_a_dead_socket_is_not_converged() -> Bool {
 
 test fn witness_an_unreadable_path_under_our_own_unit_is_not_converged() -> Bool {
   let a = ensure_for(
-    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as NonEmptyStr },
+    placement: ServerManagedUnitOwned { unit: "gunbc-build-cache-ci.service" as std.types.NonEmptyStr },
     path: EndpointPathObservationUnavailable {
-      reason: EndpointPathUnreadable { detail: "stat on the endpoint path was denied" as NonEmptyStr },
+      reason: EndpointPathUnreadable { detail: "stat on the endpoint path was denied" as std.types.NonEmptyStr },
     },
   )
   (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false) && (ensure_yields_unit(admission: a) == false)
@@ -159,7 +159,7 @@ test fn witness_an_unreadable_path_under_our_own_unit_is_not_converged() -> Bool
 
 test fn witness_a_managed_unit_that_is_not_ours_is_not_converged() -> Bool {
   let a = ensure_for(
-    placement: ServerManagedUnitOwned { unit: "ctrl-sccache.service" as NonEmptyStr },
+    placement: ServerManagedUnitOwned { unit: "ctrl-sccache.service" as std.types.NonEmptyStr },
     path: EndpointListening { owner: srv1_stranded_owner() },
   )
   gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false
@@ -167,7 +167,7 @@ test fn witness_a_managed_unit_that_is_not_ours_is_not_converged() -> Bool {
 
 test fn witness_unknown_placement_refuses_before_reading_the_path() -> Bool {
   let a = ensure_for(
-    placement: ServerPlacementUnknown { detail: "owner cgroup unclassifiable" as NonEmptyStr },
+    placement: ServerPlacementUnknown { detail: "owner cgroup unclassifiable" as std.types.NonEmptyStr },
     path: EndpointPathAbsent,
   )
   (ensure_yields_unit(admission: a) == false) && (gunbc.build_cache.build_cache_ensure.build_cache_ensure_is_converged(admission: a) == false)
@@ -176,7 +176,7 @@ test fn witness_unknown_placement_refuses_before_reading_the_path() -> Bool {
 test fn witness_a_path_conflict_is_never_admitted() -> Bool {
   let a = ensure_for(
     placement: ServerPlacementAbsent,
-    path: EndpointPathConflict { detail: "path exists and is a regular file" as NonEmptyStr },
+    path: EndpointPathConflict { detail: "path exists and is a regular file" as std.types.NonEmptyStr },
   )
   ensure_yields_unit(admission: a) == false
 }
@@ -185,8 +185,8 @@ test fn witness_a_stale_read_cannot_license_the_ensure() -> Bool {
   let a = admit_ensure_build_cache_instance(
     desired: ci(),
     placement: ServerPlacementAbsent,
-    observed_path: EndpointStaleSocket { detail: "stale" as NonEmptyStr },
-    currency: ObservationCurrencyUnknown { detail: "boot id unreadable" as NonEmptyStr },
+    observed_path: EndpointStaleSocket { detail: "stale" as std.types.NonEmptyStr },
+    currency: ObservationCurrencyUnknown { detail: "boot id unreadable" as std.types.NonEmptyStr },
   )
   ensure_yields_unit(admission: a) == false
 }
