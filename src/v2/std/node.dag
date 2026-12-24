@@ -2834,3 +2834,17 @@ fn pending_owner_reference_optional(node: Node) -> Bool {
     std.optional.Absent => false
   }
 }
+
+fn pending_owner_reference_at_any_depth(node: Node) -> Bool {
+  fold(node.children, init: false, f: fn(acc, e) {
+    if acc {
+      true
+    } else {
+      if edge_is_core(e: e, marker: PendingOwnerReferenceEdge) {
+        true
+      } else {
+        pending_owner_reference_at_any_depth(node: e.target)
+      }
+    }
+  })
+}

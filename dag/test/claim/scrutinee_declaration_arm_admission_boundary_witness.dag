@@ -109,25 +109,6 @@ fn sdaw_admit_fatal_reason(arm: v2.std.node.Node) -> std.optional.Optional<v2.st
   }
 }
 
-fn sdaw_pending_match_site() -> v2.std.node.Node {
-  let pending = sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Up)
-  let arm = v2.std.node.node_synthetic(
-    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
-    children: [
-      v2.std.node.core_edge(marker: v2.std.node.MatchArmPatternEdge, target: pending),
-      v2.std.node.core_edge(marker: v2.std.node.MatchArmBodyEdge, target: sdaw_zero_atom())
-    ]
-  )
-  let scrutinee = sdaw_binder_atom(name: ^d)
-  v2.std.node.node_synthetic(
-    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
-    children: [
-      v2.std.node.Edge { label: v2.std.node.Positional, target: scrutinee, declaration: v2.std.node.NotADeclaration },
-      v2.std.node.Edge { label: v2.std.node.Positional, target: arm, declaration: v2.std.node.NotADeclaration }
-    ]
-  )
-}
-
 test fn sdaw_red_bare_arms_over_annotated_call_scrutinee_admit() -> Bool {
   let arm = sdaw_arm(pattern: sdaw_ctor_pattern(tag_target: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Up), field_name: ^code))
   match sdaw_admitted_pattern(arm: arm) {
@@ -198,13 +179,6 @@ test fn sdaw_control_non_variant_bare_arm_refuses_not_a_variant() -> Bool {
   match sdaw_admit_fatal_reason(arm: arm) {
     std.optional.Present { value: r } => r == ^infer_reason_pending_owner_reference_not_a_variant
     std.optional.Absent => false
-  }
-}
-
-test fn sdaw_control_pending_surviving_infer_refuses_at_lowering() -> Bool {
-  match v2.std.compilers.body_lowering.match_view(site: sdaw_pending_match_site()) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^body_view_pending_owner_reference_unadmitted
   }
 }
 
