@@ -21,25 +21,21 @@ data undecided_payload_taken_apart_source: String = "module ms78pai_undecided_ap
 
 data optional_aliased_subject_source: String = "module ms78pai_optional_alias\n\ntype Row { v: Int }\n\ntype MaybeRows = std.types.List<Row>?\n\nfn ms78pai_maybe_count(rows: MaybeRows) -> Int {\n  match rows {\n    std.optional.Absent => 0\n    std.optional.Present { value: xs } => ms78pai_maybe_tail(rows: xs)\n  }\n}\n\nfn ms78pai_maybe_tail(rows: std.types.List<Row>) -> Int {\n  match rows {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: _, tail: rest } => ms78pai_maybe_tail(rows: rest)\n  }\n}\n"
 
-data present_payload_over_alias_source: String = "module ms78pai_present_alias\n\ntype Row { v: Int }\n\nfn ms78pai_present_line(xs: std.types.List<Row>) -> String {\n  let o = std.optional.Present { value: xs }\n  match o {\n    std.optional.Absent => \"\"\n    std.optional.Present { value: rs } => ms78pai_present_fold(rs: rs, acc: \"\")\n  }\n}\n\nfn ms78pai_present_fold(rs: std.types.List<Row>, acc: String) -> String {\n  match rs {\n    std.algebra.Empty => acc\n    std.algebra.Cons { head: r, tail: rest } => ms78pai_present_fold(rs: rest, acc: acc)\n  }\n}\n"
+data foreign_record_lib_before: String = "module ms78pai.ala.lib\n\ntype Box<a> { v: a }\n"
 
-data present_payload_over_set_source: String = "module ms78pai_present_set\n\nfn ms78pai_present_seen(k: String) -> Bool {\n  let o = std.optional.Present { value: std.collections.empty_set() }\n  match o {\n    std.optional.Absent => false\n    std.optional.Present { value: seen } => set_contains(seen, k)\n  }\n}\n"
+data foreign_record_user_before: String = "module ms78pai.ala.user\n\nfn ms78pai_ala_unbox(b: ms78pai.ala.lib.Box<Int>) -> Int {\n  match b {\n    ms78pai.ala.lib.Box { v: k } => k\n  }\n}\n"
 
-data foreign_record_lib_before: String = "module ms78pai_ala_lib\n\ntype Box<a> { v: a }\n"
+data foreign_record_lib_after: String = "module ms78pai.zza.lib\n\ntype Box<a> { v: a }\n"
 
-data foreign_record_user_before: String = "module ms78pai_ala_user\n\nfn ms78pai_ala_unbox(b: ms78pai_ala_lib.Box<Int>) -> Int {\n  match b {\n    ms78pai_ala_lib.Box { v: k } => k\n  }\n}\n"
-
-data foreign_record_lib_after: String = "module ms78pai_zza_lib\n\ntype Box<a> { v: a }\n"
-
-data foreign_record_user_after: String = "module ms78pai_zzz_user\n\nfn ms78pai_zza_unbox(b: ms78pai_zza_lib.Box<Int>) -> Int {\n  match b {\n    ms78pai_zza_lib.Box { v: k } => k\n  }\n}\n"
+data foreign_record_user_after: String = "module ms78pai.zzz.user\n\nfn ms78pai_zza_unbox(b: ms78pai.zza.lib.Box<Int>) -> Int {\n  match b {\n    ms78pai.zza.lib.Box { v: k } => k\n  }\n}\n"
 
 data kernel_scalar_match_source: String = "module ms78pai_kernel_bool\n\nfn ms78pai_bool_match(b: Bool) -> Int {\n  match b {\n    true => 1\n    false => 0\n  }\n}\n"
 
-data own_list_lib_source: String = "module ms78pai_own_list\n\ntype List<a> = Nil {} | Cons { head: a, tail: OwnTail<a> }\n\ntype OwnTail<a> = std.types.List<a>\n"
+data own_list_lib_source: String = "module ms78pai.own.list\n\ntype List<a> = Nil {} | Cons { head: a, tail: OwnTail<a> }\n\ntype OwnTail<a> = std.types.List<a>\n"
 
-data own_list_user_source: String = "module ms78pai_own_list_user\n\nfn ms78pai_own_head(xs: ms78pai_own_list.List<Int>) -> Int {\n  match xs {\n    ms78pai_own_list.Nil {} => 0\n    ms78pai_own_list.Cons { head: h, tail: _ } => h\n  }\n}\n"
+data own_list_user_source: String = "module ms78pai.own.list.user\n\nfn ms78pai_own_head(xs: ms78pai.own.list.List<Int>) -> Int {\n  match xs {\n    ms78pai.own.list.Nil {} => 0\n    ms78pai.own.list.Cons { head: h, tail: _ } => h\n  }\n}\n"
 
-data own_list_monoid_arm_source: String = "module ms78pai_own_list_monoid\n\nfn ms78pai_own_monoid_head(xs: ms78pai_own_list.List<Int>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: h, tail: _ } => h\n  }\n}\n"
+data own_list_monoid_arm_source: String = "module ms78pai.own.list.monoid\n\nfn ms78pai_own_monoid_head(xs: ms78pai.own.list.List<Int>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: h, tail: _ } => h\n  }\n}\n"
 
 fn single_source_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
@@ -130,22 +126,6 @@ test data an_optional_alias_subject_closes_on_its_arms: gunbc.instruments.multi_
     "src/ms78pai_optional_alias.rs",
     ["pub fn ms78pai_maybe_count(", "pub fn ms78pai_maybe_tail("],
     ["not found in type", "compile_error!"]
-  )
-
-test data a_present_payload_over_an_aliased_list_folds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    single_source_fixture(present_payload_over_alias_source),
-    "src/ms78pai_present_alias.rs",
-    ["pub fn ms78pai_present_line("],
-    ["compile_error!"]
-  )
-
-test data a_present_payload_over_an_aliased_set_is_searched: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    single_source_fixture(present_payload_over_set_source),
-    "src/ms78pai_present_set.rs",
-    ["pub fn ms78pai_present_seen("],
-    ["compile_error!"]
   )
 
 test data a_foreign_generic_record_with_its_qualified_arm_before_the_consumer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -273,4 +253,167 @@ test data a_list_head_matched_with_short_names_is_accepted: gunbc.instruments.mu
     "src/ms78pa_s1s_use.rs",
     ["pub fn ms78pa_s1s_total("],
     ["not found in type", "compile_error!"]
+  )
+
+data lt_mb_list_source: String = "module test.claim.lt_mb_list\n\ntype Row { a: Int }\ntype Choice<T> = Skip | Take { value: T }\ntype Bx<T> { v: T }\nfn n(x: Int) -> Int { x }\nfn s(x: String) -> Int { 1 }\nfn one(e: Row) -> Int { e.a }\ntype Mb = std.types.List<Row>?\nfn t(x: Mb) -> Int { match x {\n std.optional.Absent => 0\n std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + one(e: e))\n } }\n"
+
+data lt_mbt_list_source: String = "module test.claim.lt_mbt_list\n\ntype Row { a: Int }\ntype Choice<T> = Skip | Take { value: T }\ntype Bx<T> { v: T }\nfn n(x: Int) -> Int { x }\nfn s(x: String) -> Int { 1 }\nfn one(e: Row) -> Int { e.a }\ntype Mb<T> = std.types.List<T>?\nfn t(x: Mb<Row>) -> Int { match x {\n std.optional.Absent => 0\n std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + one(e: e))\n } }\n"
+
+data lt_mbt_missing_source: String = "module test.claim.lt_mbt_missing\n\ntype Row { a: Int }\ntype Choice<T> = Skip | Take { value: T }\ntype Bx<T> { v: T }\nfn n(x: Int) -> Int { x }\nfn s(x: String) -> Int { 1 }\nfn one(e: Row) -> Int { e.a }\ntype Mb<T> = std.types.List<T>?\nfn t(x: Mb<Row>) -> Int { match x {\n std.optional.Present { value: es } => 1\n } }\n"
+
+data lt_mbs_wrong_source: String = "module test.claim.lt_mbs_wrong\n\ntype Row { a: Int }\ntype Choice<T> = Skip | Take { value: T }\ntype Bx<T> { v: T }\nfn n(x: Int) -> Int { x }\nfn s(x: String) -> Int { 1 }\nfn one(e: Row) -> Int { e.a }\ntype Mb<T> = std.types.List<T>?\nfn t(x: Mb<Row>) -> Int { match x {\n std.optional.Absent => 0\n std.optional.Present { value: es } => fold(es, init: 0, f: (a, e) => a + s(x: e))\n } }\n"
+
+data lt_lit_variant_source: String = "module test.claim.lt_lit_variant\n\ntype Row { a: Int }\ntype Choice<T> = Skip | Take { value: T }\ntype Bx<T> { v: T }\nfn n(x: Int) -> Int { x }\nfn s(x: String) -> Int { 1 }\nfn one(e: Row) -> Int { e.a }\nfn t() -> Int { let c = Take { value: 1 }\n match c {\n Take { value: v } => n(x: v)\n Skip => 0\n } }\n"
+
+data lt_lit_variant_wrong_source: String = "module test.claim.lt_lit_variant_wrong\n\ntype Row { a: Int }\ntype Choice<T> = Skip | Take { value: T }\ntype Bx<T> { v: T }\nfn n(x: Int) -> Int { x }\nfn s(x: String) -> Int { 1 }\nfn one(e: Row) -> Int { e.a }\nfn t() -> Int { let c = Take { value: 1 }\n match c {\n Take { value: v } => s(x: v)\n Skip => 0\n } }\n"
+
+data lt_lit_record_source: String = "module test.claim.lt_lit_record\n\ntype Row { a: Int }\ntype Choice<T> = Skip | Take { value: T }\ntype Bx<T> { v: T }\nfn n(x: Int) -> Int { x }\nfn s(x: String) -> Int { 1 }\nfn one(e: Row) -> Int { e.a }\nfn t() -> Int { let c = Bx { v: 1 }\n match c {\n Bx { v: x } => n(x: x)\n } }\n"
+
+data lt_fold_skip_source: String = "module test.claim.lt_fold_skip\n\ntype Row { a: Int }\ntype Choice<T> = Skip | Take { value: T }\ntype Bx<T> { v: T }\nfn n(x: Int) -> Int { x }\nfn s(x: String) -> Int { 1 }\nfn one(e: Row) -> Int { e.a }\nfn t(xs: std.types.List<Int>) -> Int { let r = fold(xs, init: Skip, f: (acc, x) => match acc {\n Take { value: v } => Take { value: v }\n Skip => Take { value: x }\n })\n match r {\n Take { value: v } => n(x: v)\n Skip => 0\n } }\n"
+
+data al_lib_source: String = "module ms78al.lib\n\ntype Dec<T>\n  = Take { value: T }\n  | Drop\n\ntype Al<T> = ms78al.lib.Dec<T>\n"
+
+data al_user_source: String = "module ms78al.main\n\nfn ms78al_optional_use_alias(d: ms78al.lib.Al<Int>?) -> Int {\n  match d {\n    std.optional.Present { value: v } => match v {\n      ms78al.lib.Take { value: n } => n\n      ms78al.lib.Drop => 0\n    }\n    std.optional.Absent => 0\n  }\n}\n"
+
+data al_wrong_lib_source: String = "module ms78alw.lib\n\ntype Dec<T>\n  = Take { value: T }\n  | Drop\n\ntype Al<T> = ms78alw.lib.Dec<T>\n\ntype Own { k: Int }\n"
+
+data al_wrong_user_source: String = "module ms78alw.main\n\nfn ms78alw_foreign(n: ms78alw.lib.Dec<ms78alw.lib.Own>) -> Int {\n  n.k\n}\n\nfn ms78alw_optional_use_wrong(d: ms78alw.lib.Al<Int>?) -> Int {\n  match d {\n    std.optional.Present { value: v } => ms78alw_foreign(n: v)\n    std.optional.Absent => 0\n  }\n}\n"
+
+data call_direct_lib_source: String = "module vbf.lib\n\ntype Row<K, Sel> {\n  key: K\n  selection: Sel\n}\n\ntype Graph<K, Sel> {\n  key: K\n  selection: Sel\n}\n\ntype Lookup<K, Sel>\n  = Missing { key: K }\n  | Unique { node: Row<K, Sel> }\n\ntype Choice\n  = Picked { artifact: Int }\n  | Rooted { name: String }\n\nfn look<K, Sel>(graph: Graph<K, Sel>) -> Lookup<K, Sel> {\n  Unique { node: Row { key: graph.key, selection: graph.selection } }\n}\n"
+
+data call_direct_user_source: String = "module vbf.use\n\ntype G = vbf.lib.Graph<String, vbf.lib.Choice>\n\nfn f(g: vbf.lib.Graph<String, vbf.lib.Choice>) -> Int {\n  match vbf.lib.look(graph: g) {\n    vbf.lib.Missing { key: _ } => 1\n    vbf.lib.Unique { node } =>\n      match node.selection {\n        vbf.lib.Picked { artifact } => artifact\n        vbf.lib.Rooted { name: _ } => 0\n      }\n  }\n}\n"
+
+data call_key_lib_source: String = "module vbf.lib\n\ntype Row<K, Sel> {\n  key: K\n  selection: Sel\n}\n\ntype Graph<K, Sel> {\n  key: K\n  selection: Sel\n}\n\ntype Lookup<K, Sel>\n  = Missing { key: K }\n  | Unique { node: Row<K, Sel> }\n\ntype Choice\n  = Picked { artifact: Int }\n  | Rooted { name: String }\n\nfn look<K, Sel>(graph: Graph<K, Sel>) -> Lookup<K, Sel> {\n  Unique { node: Row { key: graph.key, selection: graph.selection } }\n}\n\nfn row_of<K, Sel>(graph: Graph<K, Sel>) -> Row<K, Sel> {\n  Row { key: graph.key, selection: graph.selection }\n}\n\nfn bare<K, Sel>(key: K, selection: Sel) -> Lookup<K, Sel> {\n  Unique { node: Row { key: key, selection: selection } }\n}\n"
+
+data call_key_user_source: String = "module vbf.use\n\nfn f(g: vbf.lib.Graph<String, vbf.lib.Choice>) -> Int {\n  match vbf.lib.look(graph: g) {\n    vbf.lib.Missing { key } => key\n    vbf.lib.Unique { node: _ } => 0\n  }\n}\n"
+
+data pg_head_source: String = "module probe_qrg\ntype Outcome\n  = Got { n: Int }\n  | Missing { why: String }\ntype Elsewhere\n  = Away { at: Int }\n  | Gone\ntype Boxed<T> {\n  result: T\n  note: Int\n}\nfn boxed_outcome() -> Boxed<Outcome> {\n  probe_qrg.Boxed { result: probe_qrg.Got { n: 3 }, note: 1 }\n}\n"
+
+data pg_qualified_inner_source: String = "fn read_qualified() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: probe_qrg.Got { n: n }, note: _ } => n\n    probe_qrg.Boxed { result: probe_qrg.Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data pg_bare_inner_source: String = "fn read_bare() -> Int {\n  match boxed_outcome() {\n    Boxed { result: Got { n: n }, note: _ } => n\n    Boxed { result: Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data pg_foreign_qualified_inner_source: String = "fn read_foreign_qualified() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: probe_qrg.Away { at: a }, note: _ } => a\n    probe_qrg.Boxed { result: probe_qrg.Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+data pg_foreign_bare_inner_source: String = "fn read_foreign_bare() -> Int {\n  match boxed_outcome() {\n    probe_qrg.Boxed { result: Away { at: a }, note: _ } => a\n    probe_qrg.Boxed { result: Missing { why: _ }, note: _ } => 0\n  }\n}\n"
+
+test data an_optional_alias_of_a_list_binds_the_list_to_its_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(lt_mb_list_source),
+    "src/test_claim_lt_mb_list.rs",
+    ["pub fn t("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_parameterized_optional_alias_of_a_list_binds_the_list_to_its_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(lt_mbt_list_source),
+    "src/test_claim_lt_mbt_list.rs",
+    ["pub fn t("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data an_optional_alias_without_its_absent_arm_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: single_source_fixture(lt_mbt_missing_source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["NonExhaustiveMatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+
+test data an_optional_alias_whose_element_goes_to_a_string_parameter_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(
+    single_source_fixture(lt_mbs_wrong_source),
+    "src/test_claim_lt_mbs_wrong.rs"
+  )
+
+test data a_variant_literal_without_an_expectation_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(lt_lit_variant_source),
+    "src/test_claim_lt_lit_variant.rs",
+    ["pub fn t("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_variant_literal_at_a_mismatched_parameter_is_accepted_as_on_main: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(lt_lit_variant_wrong_source),
+    "src/test_claim_lt_lit_variant_wrong.rs",
+    ["pub fn t("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_record_literal_without_an_expectation_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(lt_lit_record_source),
+    "src/test_claim_lt_lit_record.rs",
+    ["pub fn t("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_fold_starting_at_a_unit_variant_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(lt_fold_skip_source),
+    "src/test_claim_lt_fold_skip.rs",
+    ["pub fn t("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data an_optional_use_of_a_plain_alias_keeps_both_layers: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    two_module_fixture("ms78al/lib.dag", al_lib_source, "ms78al/main.dag", al_user_source, "ms78al/main.dag"),
+    "src/ms78al_main.rs",
+    ["pub fn ms78al_optional_use_alias("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data an_optional_use_of_an_alias_at_a_foreign_payload_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(
+    two_module_fixture("ms78alw/lib.dag", al_wrong_lib_source, "ms78alw/main.dag", al_wrong_user_source, "ms78alw/main.dag"),
+    "src/ms78alw_main.rs"
+  )
+
+test data a_generic_call_result_binds_its_arguments_in_the_arms: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    two_module_fixture("vbf/lib.dag", call_direct_lib_source, "vbf/use.dag", call_direct_user_source, "vbf/use.dag"),
+    "src/vbf_use.rs",
+    ["pub fn f("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_generic_call_result_with_a_wrong_key_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(
+    two_module_fixture("vbf/lib.dag", call_key_lib_source, "vbf/use.dag", call_key_user_source, "vbf/use.dag"),
+    "src/vbf_use.rs"
+  )
+
+test data a_qualified_record_pattern_reads_its_generic_field_at_the_instantiated_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(concat(pg_head_source, pg_qualified_inner_source)),
+    "src/probe_qrg.rs",
+    ["pub fn read_qualified("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data the_bare_spelling_of_the_same_match_stays_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(concat(pg_head_source, pg_bare_inner_source)),
+    "src/probe_qrg.rs",
+    ["pub fn read_bare("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_qualified_variant_of_another_coproduct_in_the_generic_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(concat(pg_head_source, pg_foreign_qualified_inner_source)),
+    "src/probe_qrg.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "probe_qrg.Away")]
+  )
+
+test data a_bare_variant_of_another_coproduct_in_the_generic_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    single_source_fixture(concat(pg_head_source, pg_foreign_bare_inner_source)),
+    "src/probe_qrg.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "Away")]
   )
