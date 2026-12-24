@@ -97,7 +97,7 @@ fn fx_flags(pool_workers: std.nat.Nat?) -> extdeps.strata.serve_flags.StrataServ
 
 fn fx_cell(gpus: std.types.List<gunbc.serving.serving_benchmark_run_receipt.ObservedGpu>, engines: std.nat.Nat, gpus_per_engine: std.nat.Nat, pool_workers: std.nat.Nat?) -> gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity {
   gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     cpu: gunbc.serving.serving_benchmark_run_receipt.ObservedCpu { model: extdeps.linux.proc_cpuinfo.CpuArmMidr { implementer: 65, variant: 3, part: 3340, revision: 1 }, logical_cpus: std.measure.hardware_thread_count(count: 128) },
     memory: std.measure.byte_size(count: 549755813888),
     gpus: gpus,
@@ -348,4 +348,34 @@ test fn the_readiness_probe_renders_the_pinned_poll_policy() -> Bool {
     && std.materialization_ladder.string_list_contains(xs: args, wanted: "-w")
     && std.materialization_ladder.string_list_contains(xs: args, wanted: "%\{http_code\}")
     && std.materialization_ladder.string_list_contains(xs: args, wanted: "http://127.0.0.1:8000/v1/models")
+}
+
+test fn micros_of_seconds_keeps_a_scale_six_or_less_decimal_and_refuses_a_negative() -> Bool {
+  match std.decimal.admit_exact_decimal(units: 21460000, fraction_digits: 6) {
+    std.decimal.ExactDecimalAdmitted { canonical: c } =>
+      match gunbc.serving.serving_benchmark_run_receipt.micros_of_seconds(d: c) {
+        std.optional.Present { value: m } => std.measure.microsecond_count(m: m) == 21460000
+        std.optional.Absent => false
+      }
+    std.decimal.ExactDecimalScaleRefused { observed_fraction_digits: _ } => false
+  }
+    && match std.decimal.admit_exact_decimal(units: -5, fraction_digits: 2) {
+         std.decimal.ExactDecimalAdmitted { canonical: c } =>
+           match gunbc.serving.serving_benchmark_run_receipt.micros_of_seconds(d: c) {
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
+           }
+         std.decimal.ExactDecimalScaleRefused { observed_fraction_digits: _ } => false
+       }
+}
+
+test fn micros_of_seconds_truncates_a_scale_above_six_decimal_to_whole_microseconds() -> Bool {
+  match std.decimal.admit_exact_decimal(units: 12345678, fraction_digits: 7) {
+    std.decimal.ExactDecimalAdmitted { canonical: c } =>
+      match gunbc.serving.serving_benchmark_run_receipt.micros_of_seconds(d: c) {
+        std.optional.Present { value: m } => std.measure.microsecond_count(m: m) == 1234567
+        std.optional.Absent => false
+      }
+    std.decimal.ExactDecimalScaleRefused { observed_fraction_digits: _ } => false
+  }
 }

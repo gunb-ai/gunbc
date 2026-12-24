@@ -218,7 +218,7 @@ fn tailnet_name(host: product.host_identity.HostIdentity) -> String {
 }
 
 test fn the_device_lookup_finds_one_refuses_none_and_refuses_two() -> Bool {
-  let name = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let name = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   let srv4 = device(node_id: "nSRV4", name: concat(std.unicode.scalar.ascii_uppercase(s: name), "."), tags: std.optional.Present { value: ["tag:ci"] })
   let other = device(node_id: "nOTHER", name: "elsewhere.tailecbe08.ts.net", tags: std.optional.Absent)
   let twin = device(node_id: "nTWIN", name: name, tags: std.optional.Absent)
@@ -252,9 +252,9 @@ fn plan_kind(p: gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan) -> String 
 }
 
 test fn the_tag_decision_is_the_role_derived_set_against_the_current_set() -> Bool {
-  let name = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
-  let serving = gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation], dashboard_instances: [] }
-  let ci_only = gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] }
+  let name = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  let serving = gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation], dashboard_instances: [] }
+  let ci_only = gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] }
   let both_tags = [device(node_id: "n1", name: name, tags: std.optional.Present { value: ["tag:serving", "tag:ci"] })]
   let ci_tag = [device(node_id: "n1", name: name, tags: std.optional.Present { value: ["tag:ci"] })]
   let added = match gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan(subject: serving, devices: ci_tag) {
@@ -271,7 +271,7 @@ test fn the_tag_decision_is_the_role_derived_set_against_the_current_set() -> Bo
 
 fn real_dashboard_subjects(dashboards_known: Bool) -> std.types.List<gunbc.tailscale_tailnet_converge.TailnetTagSubject> {
   gunbc.tailscale_tailnet_converge.tailnet_tag_subjects(
-    hosts: [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2, gunbc.fleet.fleet_host_identity.operator_host_srv3, gunbc.fleet.fleet_host_identity.operator_host_srv4],
+    hosts: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
     intents: gunbc.fleet.fleet_enrollment.fleet_enrollments,
     dashboards: if dashboards_known { gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances() } else { [] },
   )
@@ -279,10 +279,10 @@ fn real_dashboard_subjects(dashboards_known: Bool) -> std.types.List<gunbc.tails
 
 fn observed_fleet_devices() -> std.types.List<extdeps.tailscale.device_api.TailscaleApiDevice> {
   [
-    device(node_id: "n1", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), tags: std.optional.Present { value: ["tag:ci", "tag:dashboard"] }),
-    device(node_id: "n2", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_srv2), tags: std.optional.Present { value: ["tag:dashboard", "tag:ci"] }),
-    device(node_id: "n3", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), tags: std.optional.Present { value: ["tag:ci"] }),
-    device(node_id: "n4", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), tags: std.optional.Present { value: ["tag:ci"] }),
+    device(node_id: "n1", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), tags: std.optional.Present { value: ["tag:ci", "tag:dashboard"] }),
+    device(node_id: "n2", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), tags: std.optional.Present { value: ["tag:dashboard", "tag:ci"] }),
+    device(node_id: "n3", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), tags: std.optional.Present { value: ["tag:ci"] }),
+    device(node_id: "n4", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), tags: std.optional.Present { value: ["tag:ci"] }),
   ]
 }
 
@@ -321,14 +321,14 @@ test fn the_dashboard_hosts_keep_their_tag_and_the_serving_hosts_gain_theirs() -
 }
 
 test fn a_host_without_exactly_one_device_is_a_counted_refusal() -> Bool {
-  let name4 = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let name4 = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   let subjects = [
-    gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] },
-    gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] },
+    gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] },
+    gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] },
     gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: "no-such-witness-host" as product.host_identity.HostIdentity, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] },
   ]
   let plans = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan(subjects: subjects, devices: [device(node_id: "n4", name: name4, tags: std.optional.Absent)])
-  let twice = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan(subjects: [gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] }],
+  let twice = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan(subjects: [gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] }],
     devices: [device(node_id: "a", name: name4, tags: std.optional.Absent), device(node_id: "b", name: name4, tags: std.optional.Absent)])
   (map(plans, p => plan_kind(p: p)) == ["change", "no-device", "no-name"])
     && (map(plans, p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_refused(p: p)) == [false, true, true])
@@ -356,7 +356,7 @@ test fn the_tag_write_is_admitted_over_the_approved_tags_and_read_back_as_a_set(
 }
 
 test fn the_subjects_union_a_hosts_participations() -> Bool {
-  let intents = filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => e.host == gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let intents = filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => e.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   match intents.first() {
     std.optional.Absent => false
     std.optional.Present { value: e } => {
@@ -364,7 +364,7 @@ test fn the_subjects_union_a_hosts_participations() -> Bool {
         gunbc.fleet.fleet_enrollment.HostEnrollmentIntent { host: e.host, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], backing: e.backing, apply_mode: e.apply_mode, reach_policy: e.reach_policy, run_scoped_federation: e.run_scoped_federation },
         gunbc.fleet.fleet_enrollment.HostEnrollmentIntent { host: e.host, participation: [gunbc.fleet.fleet_enrollment.InferenceServingParticipation], backing: e.backing, apply_mode: e.apply_mode, reach_policy: e.reach_policy, run_scoped_federation: e.run_scoped_federation },
       ]
-      match gunbc.tailscale_tailnet_converge.tailnet_tag_subjects(hosts: [gunbc.fleet.fleet_host_identity.operator_host_srv4], intents: doubled, dashboards: []).first() {
+      match gunbc.tailscale_tailnet_converge.tailnet_tag_subjects(hosts: [gunbc.fleet.fleet_host_identity.operator_host_ab7230], intents: doubled, dashboards: []).first() {
         std.optional.Absent => false
         std.optional.Present { value: s } => std.algebra.length(s.participation) == 2
       }

@@ -277,7 +277,7 @@ fn withdraw_subject(sj: gunbc.runner.runner_host_file_converge.RunnerHostFileSub
 }
 
 fn withdraw_run<T>(initial: WithdrawWorld, busy_override: Bool, body: fn(gunbc.fleet.fleet_known_hosts_anchor.SshTarget, gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, gunbc.runner.runner_host_file_converge.RunnerHostFileSubject) -> T) -> WithdrawRun<T> {
-  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_host_file_converge.runner_host_file_subject(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectRefused { cause: c } => WithdrawRunEnded { cause: concat("subject refused: ", c) }
     gunbc.runner.runner_host_file_converge.RunnerHostFileSubjectAdmitted { subject: sj } => match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
       std.optional.Absent => WithdrawRunEnded { cause: "the fleet witness context could not be sealed" }
@@ -295,14 +295,14 @@ fn withdraw_run<T>(initial: WithdrawWorld, busy_override: Bool, body: fn(gunbc.f
 
 test fn withdraw_leaves_every_slot_masked_inactive_with_a_record() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
   })
   match r {
     WithdrawRunEnded { cause: _ } => false
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: us, certified: cs, record_written: rw }, world: w } =>
       rw && length(us) == 2 && length(cs) == 0
         && all(w.slots, s => s.load == "masked" && s.active == "inactive" && !s.worker && !s.listener)
-        && any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: "srv3") as String)
+        && any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as String)
           && std.algebra.string_contains(s: f.content, pattern: "\"actions-runner@srv3-01.service\"")
           && std.algebra.string_contains(s: f.content, pattern: "\"actions-runner@srv3-02.service\"")
           && std.algebra.string_contains(s: f.content, pattern: "\"host\": \"srv3\""))
@@ -312,17 +312,17 @@ test fn withdraw_leaves_every_slot_masked_inactive_with_a_record() -> Bool {
 
 test fn restore_brings_the_recorded_units_back_admitting() -> Bool {
   let withdrawn = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
   })
   match withdrawn {
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: true }, world: w0 } =>
       match withdraw_run(initial: w0, busy_override: false, body: fn(_target, context, subject) {
-        gunbc.runner.runner_host_withdraw.restore_host_over(subject: subject, context: context, host: "srv3", executor_runner_name: (std.optional.Present { value: "actions-runner@srv4-01" }))
+        gunbc.runner.runner_host_withdraw.restore_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, executor_runner_name: (std.optional.Present { value: "actions-runner@srv4-01" }))
       }) {
         WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Restored { units: us }, world: w } =>
           length(us) == 2
             && all(w.slots, s => s.load == "loaded" && s.file == "enabled" && s.active == "active" && s.listener && s.registered)
-            && !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: "srv3") as String))
+            && !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as String))
         _ => false
       }
     _ => false
@@ -331,19 +331,19 @@ test fn restore_brings_the_recorded_units_back_admitting() -> Bool {
 
 test fn restore_refuses_a_kept_slot_whose_tree_the_host_never_built() -> Bool {
   let withdrawn = withdraw_run(initial: world_with(slots: admitted_slots(), mask_sticks: true, trees_absent: ["srv3-02"]), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
   })
   match withdrawn {
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: true }, world: w0 } =>
       match withdraw_run(initial: w0, busy_override: false, body: fn(_target, context, subject) {
-        gunbc.runner.runner_host_withdraw.restore_host_over(subject: subject, context: context, host: "srv3", executor_runner_name: (std.optional.Present { value: "actions-runner@srv4-01" }))
+        gunbc.runner.runner_host_withdraw.restore_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, executor_runner_name: (std.optional.Present { value: "actions-runner@srv4-01" }))
       }) {
         WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.RestorationRefused { refusal: RestorationRefusalNotActive { units: _, detail: detail } }, world: w } =>
           std.algebra.string_contains(s: detail, pattern: "REFUSED step=slot-tree")
             && std.algebra.string_contains(s: detail, pattern: test.claim.runner.runner_host_cap_bracket_witness.u(n: "02") as String)
             && match slot_of(w: w, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "01") as String) { std.optional.Present { value: a } => a.load == "loaded" && a.file == "enabled" && a.active == "active" std.optional.Absent => false }
             && match slot_of(w: w, unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: "02") as String) { std.optional.Present { value: b } => b.load == "masked" && b.active == "inactive" std.optional.Absent => false }
-            && any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: "srv3") as String))
+            && any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as String))
             && any(w.acts, a => std.algebra.string_contains(s: a, pattern: concat("ls -1 -A -- ", extdeps.github.actions_runner.actions_runner_base_dir)))
         _ => false
       }
@@ -353,17 +353,17 @@ test fn restore_refuses_a_kept_slot_whose_tree_the_host_never_built() -> Bool {
 
 test fn restore_admits_a_kept_slot_whose_tree_is_present() -> Bool {
   let withdrawn = withdraw_run(initial: world_with(slots: admitted_slots(), mask_sticks: true, trees_absent: []), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
   })
   match withdrawn {
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: true }, world: w0 } =>
       match withdraw_run(initial: w0, busy_override: false, body: fn(_target, context, subject) {
-        gunbc.runner.runner_host_withdraw.restore_host_over(subject: subject, context: context, host: "srv3", executor_runner_name: (std.optional.Present { value: "actions-runner@srv4-01" }))
+        gunbc.runner.runner_host_withdraw.restore_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, executor_runner_name: (std.optional.Present { value: "actions-runner@srv4-01" }))
       }) {
         WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Restored { units: us }, world: w } =>
           length(us) == 2
             && all(w.slots, s => s.load == "loaded" && s.file == "enabled" && s.active == "active")
-            && !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: "srv3") as String))
+            && !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as String))
             && any(w.acts, a => std.algebra.string_contains(s: a, pattern: concat("ls -1 -A -- ", extdeps.github.actions_runner.actions_runner_base_dir)))
         _ => false
       }
@@ -374,7 +374,7 @@ test fn restore_admits_a_kept_slot_whose_tree_is_present() -> Bool {
 test fn a_drain_past_the_bound_refuses_and_never_claims_withdrawn() -> Bool {
   let stubborn = map(admitted_slots(), s => if s.n == "02" { SlotWorld { n: s.n, load: s.load, file: s.file, active: s.active, worker: true, listener: true, registered: s.registered } } else { s })
   let r = withdraw_run(initial: world(slots: stubborn, mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
   })
   match r {
     WithdrawRunEnded { cause: _ } => false
@@ -386,23 +386,23 @@ test fn a_drain_past_the_bound_refuses_and_never_claims_withdrawn() -> Bool {
 
 test fn a_host_that_re_admits_after_withdraw_is_refused_not_certified() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: false), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
   })
   match r {
     WithdrawRunEnded { cause: _ } => false
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: _ }, world: _ } => false
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: _, left: _ }, world: w } =>
-      !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: "srv3") as String))
+      !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as String))
   }
 }
 
 test fn the_bound_refusal_undoes_every_mask_this_attempt_filed() -> Bool {
   let stubborn = map(admitted_slots(), s => if s.n == "02" { SlotWorld { n: s.n, load: s.load, file: s.file, active: s.active, worker: true, listener: true, registered: s.registered } } else { s })
   match withdraw_run(initial: world(slots: stubborn, mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: (std.optional.Present { value: "actions-runner@srv4-01" }))
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: (std.optional.Present { value: "actions-runner@srv4-01" }))
   }) {
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: gunbc.runner.runner_host_withdraw.WithdrawalRefusalDrainBound { busy: _, unproven: _, waited: _ }, left: _ }, world: w } =>
-      !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: "srv3") as String))
+      !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as String))
         && all(w.slots, s => s.load != "masked")
     _ => false
   }
@@ -410,8 +410,8 @@ test fn the_bound_refusal_undoes_every_mask_this_attempt_filed() -> Bool {
 
 test fn the_observe_line_reports_withdrawn_from_the_record_and_not_without_it() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(target, context, subject) {
-    let done = gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
-    gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_observe_line_for(host: "srv3", target: target, context: context, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")])
+    let done = gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+    gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_observe_line_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, target: target, context: context, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")])
   })
   match r {
     WithdrawRunReturned { value: line, world: _ } =>
@@ -422,20 +422,20 @@ test fn the_observe_line_reports_withdrawn_from_the_record_and_not_without_it() 
 
 test fn a_withdraw_whose_executor_is_the_subject_refuses_with_zero_actuation() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv3-03" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv3-03" })
   })
   match r {
     WithdrawRunEnded { cause: _ } => false
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: _ }, world: _ } => false
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: gunbc.runner.runner_host_withdraw.WithdrawalRefusalSplit { reason: why }, left: _ }, world: w } =>
-      w.acts == [] && std.algebra.string_contains(s: why, pattern: "REFUSED: fleet-converge self-subject") && !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: "srv3") as String))
+      w.acts == [] && std.algebra.string_contains(s: why, pattern: "REFUSED: fleet-converge self-subject") && !any(w.fs.files, f => f.path == (gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_record_path(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) as String))
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: _, left: _ }, world: _ } => false
   }
 }
 
 test fn a_withdraw_whose_executor_slot_lives_on_the_subject_refuses_with_zero_actuation() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv3-13" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv3-13" })
   })
   match r {
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: gunbc.runner.runner_host_withdraw.WithdrawalRefusalSplit { reason: _ }, left: _ }, world: w } => w.acts == []
@@ -445,7 +445,7 @@ test fn a_withdraw_whose_executor_slot_lives_on_the_subject_refuses_with_zero_ac
 
 test fn a_withdraw_with_no_executor_identity_refuses_with_zero_actuation() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: none)
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: none)
   })
   match r {
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: gunbc.runner.runner_host_withdraw.WithdrawalRefusalSplit { reason: why }, left: _ }, world: w } =>
@@ -456,7 +456,7 @@ test fn a_withdraw_with_no_executor_identity_refuses_with_zero_actuation() -> Bo
 
 test fn a_split_ok_withdraw_actuates_so_the_empty_ledgers_mean_something() -> Bool {
   let r = withdraw_run(initial: world(slots: admitted_slots(), mask_sticks: true), busy_override: false, body: fn(_target, context, subject) {
-    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: "srv3", units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
   })
   match r {
     WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: _ }, world: w } =>
@@ -479,6 +479,6 @@ test fn the_withdrawal_worlds_show_block_parses_through_the_slot_reader() -> Boo
 }
 
 test fn the_fixture_units_lie_inside_the_scope_the_declared_host_derives() -> Bool {
-  let scope = map(gunbc.runner.runner_slot_retirement.host_drain_unit_scope(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), x => x as String)
+  let scope = map(gunbc.runner.runner_slot_retirement.host_drain_unit_scope(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), x => x as String)
   all(map(admitted_slots(), s => test.claim.runner.runner_host_cap_bracket_witness.u(n: s.n) as String), n => any(scope, x => x == n))
 }

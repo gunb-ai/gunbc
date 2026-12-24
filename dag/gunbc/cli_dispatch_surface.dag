@@ -236,13 +236,26 @@ fn cli_remote_build_host_option_field() -> String {
 
 fn cli_remote_build_host_pin_doc() -> std.types.List<String> {
   [
-    "Pin a remote request -- a //test/claim pattern, or a declared-operation label",
-    "such as //gunbc/instruments:clippy -- to one remote-build host. The remote",
-    "client reads the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster",
+    "Pin a remote request -- a //test/claim pattern, a declared-operation label",
+    "such as //gunbc/instruments:clippy, or a `gunbc compile` check -- to one",
+    "remote-build host. The remote client reads the pin",
+    "(gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster",
     "host is pinned, an admitted measuring host is pinned as measuring, and any",
     "other name refuses with the roster. Without it the client walks the roster.",
-    "Refused with --local, --wet, --record or --fixture-store, which run here.",
+    "Refused where the request runs here: --local, --wet, --record,",
+    "--fixture-store or --output-dir.",
   ]
+}
+
+fn cli_remote_build_host_option() -> CliOptionRow {
+  CliOptionRow {
+    field: cli_remote_build_host_option_field(),
+    long: "host",
+    value: CliTextValue { text_default: none },
+    arity: CliAtMostOne {},
+    doc: cli_remote_build_host_pin_doc(),
+    emission: CarriedByGeneratedDispatch
+  }
 }
 
 fn gunbc_build_operation_binding() -> CliBootstrapDagOperationBinding {
@@ -319,16 +332,24 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           field: "output_dir",
           long: "output-dir",
           value: CliTextValue { text_default: none },
-          arity: CliRequired,
-          doc: [],
+          arity: CliAtMostOne,
+          doc: [
+            "Write the emission here. A request that names it compiles on this host, as",
+            "before; without it the compile is a check: on a remote-build serving host by",
+            "default, or here with --local, and no file is written."
+          ],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
           field: "target",
           long: "target",
-          value: CliTextValue { text_default: Present { value: "rust" } },
-          arity: CliRequired,
-          doc: ["Target language: rust, python, go, dag, or + separated set such as rust+dag"],
+          value: CliTextValue { text_default: none },
+          arity: CliAtMostOne,
+          doc: [
+            "Target language: rust, python, go, dag, or + separated set such as rust+dag.",
+            "Unnamed: rust here; a remote check emits dag (gunbc.compute.restricted_compile_units",
+            "restricted_compile_entry_command), and any other target refuses it."
+          ],
           emission: CarriedByGeneratedDispatch
         },
         CliOptionRow {
@@ -369,7 +390,22 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           arity: CliAtMostOne,
           doc: ["Location of the repository's generated demand projection (gunbc.whole_corpus_compile_demand_projection)."],
           emission: CarriedByGeneratedDispatch
-        }
+        },
+        CliOptionRow {
+          field: "local",
+          long: "local",
+          value: CliToggleValue {},
+          arity: CliRequired {},
+          doc: [
+            "Check here instead of on a remote-build serving host. Without --output-dir",
+            "a compile is a remote check by default: one --entry under dag/, over",
+            "--source-root dag --source-root src/v2, emitting dag, and anything else",
+            "refuses rather than running here. Also here: --output-dir, a run under",
+            "GITHUB_ACTIONS=true, or under GUNBC_WORKSPACE_ROOT (a served or deployed unit).",
+          ],
+          emission: CarriedByGeneratedDispatch
+        },
+        cli_remote_build_host_option()
       ],
       realization: CliRetainedHostKernel,
       emission: CarriedByGeneratedDispatch
@@ -750,14 +786,7 @@ fn gunbc_cli_subcommands() -> std.types.List<CliSubcommandRow> {
           ],
           emission: CarriedByGeneratedDispatch
         },
-        CliOptionRow {
-          field: cli_remote_build_host_option_field(),
-          long: "host",
-          value: CliTextValue { text_default: none },
-          arity: CliAtMostOne {},
-          doc: cli_remote_build_host_pin_doc(),
-          emission: CarriedByGeneratedDispatch
-        }
+        cli_remote_build_host_option()
       ],
       realization: CliInvokesBoundTargetProducer,
       emission: CarriedByGeneratedDispatch

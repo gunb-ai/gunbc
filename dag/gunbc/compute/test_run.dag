@@ -5,19 +5,19 @@ type SnapshotResolution
   = SnapshotResolved { commit: String }
   | SnapshotRefused { step: String, detail: String }
 
-fn test_exec(git: String, workdir: String, args: std.types.List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
-  gunbc.compute.work_provider_local.compute_exec(program: git, workdir: workdir, args: args)
+fn test_exec(git: String, workdir: String, args: std.types.List<String>) -> gunbc.compute.compute_exec.ComputeExec {
+  gunbc.compute.compute_exec.compute_exec(program: git, workdir: workdir, args: args)
 }
 
 type SnapshotPrivateIndex
   = SnapshotIndexReady { directory: String, index: String }
   | SnapshotIndexRefused { step: String, detail: String }
 
-fn snapshot_tool(workdir: String, args: std.types.List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
-  gunbc.compute.work_provider_local.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: workdir, args: args)
+fn snapshot_tool(workdir: String, args: std.types.List<String>) -> gunbc.compute.compute_exec.ComputeExec {
+  gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: workdir, args: args)
 }
 
-fn snapshot_git_in_index(git: String, worktree: String, index: String, args: std.types.List<String>) -> gunbc.compute.work_provider_local.ComputeExec {
+fn snapshot_git_in_index(git: String, worktree: String, index: String, args: std.types.List<String>) -> gunbc.compute.compute_exec.ComputeExec {
   snapshot_tool(workdir: worktree, args: extdeps.tools.env.env_prefixed_args(bindings: [extdeps.git.git_temporary_index_env_binding(index_path: index)], command_argv: concat([git], args)))
 }
 
@@ -27,25 +27,25 @@ fn snapshot_exec_detail(exit_code: Int, stderr: String) -> String {
 
 fn snapshot_private_index(git: String, worktree: String) -> SnapshotPrivateIndex {
   match test_exec(git: git, workdir: worktree, args: ["rev-parse", "--absolute-git-dir"]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "git rev-parse --absolute-git-dir", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: git_dir, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "git rev-parse --absolute-git-dir", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: git_dir, stderr: _ } =>
       match test_exec(git: git, workdir: worktree, args: ["rev-parse", "--path-format=absolute", "--git-path", "index"]) {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "git rev-parse --git-path index", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: own_index, stderr: _ } =>
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "git rev-parse --git-path index", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: own_index, stderr: _ } =>
           match snapshot_tool(workdir: worktree, args: ["mktemp", "-d", concat(std.algebra.trim(s: git_dir), "/gunbc-snapshot-index.XXXXXXXX")]) {
-            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "mktemp -d", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
-            gunbc.compute.work_provider_local.ComputeExecOk { stdout: made, stderr: _ } => {
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotIndexRefused { step: "mktemp -d", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: made, stderr: _ } => {
               let directory = std.algebra.trim(s: made)
               let index = concat(directory, "/index")
               match snapshot_tool(workdir: worktree, args: ["cp", "-p", "--", std.algebra.trim(s: own_index), index]) {
-                gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
-                gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+                gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
+                gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
                   match snapshot_tool(workdir: worktree, args: ["test", "-e", std.algebra.trim(s: own_index)]) {
-                    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
-                    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => {
+                    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => SnapshotIndexReady { directory: directory, index: index }
+                    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => {
                       let left = match snapshot_tool(workdir: worktree, args: ["rm", "-rf", "--", directory]) {
-                        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => ""
-                        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: rm_err } => concat("; the private index directory could not be removed: ", rm_err)
+                        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => ""
+                        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: rm_err } => concat("; the private index directory could not be removed: ", rm_err)
                       }
                       SnapshotIndexRefused { step: "copying the worktree's index", detail: concat(snapshot_exec_detail(exit_code: exit_code, stderr: stderr), left) }
                     }
@@ -59,14 +59,14 @@ fn snapshot_private_index(git: String, worktree: String) -> SnapshotPrivateIndex
 
 fn snapshot_in_private_index(git: String, worktree: String, index: String) -> SnapshotResolution {
   match snapshot_git_in_index(git: git, worktree: worktree, index: index, args: ["add", "-A"]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git add -A", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git add -A", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
       match snapshot_git_in_index(git: git, worktree: worktree, index: index, args: ["write-tree"]) {
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git write-tree", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: tree, stderr: _ } =>
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git write-tree", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: tree, stderr: _ } =>
           match test_exec(git: git, workdir: worktree, args: snapshot_commit_tree_args(tree: std.algebra.trim(s: tree), message: "gunbc compute snapshot of the attempt worktree")) {
-            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git commit-tree", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
-            gunbc.compute.work_provider_local.ComputeExecOk { stdout: commit, stderr: _ } =>
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "git commit-tree", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: commit, stderr: _ } =>
               if std.algebra.trim(s: commit) == "" { SnapshotRefused { step: "git commit-tree", detail: "printed no commit id" } } else { SnapshotResolved { commit: std.algebra.trim(s: commit) } }
           }
       }
@@ -86,8 +86,8 @@ fn snapshot_worktree(git: String, worktree: String) -> SnapshotResolution {
     SnapshotIndexReady { directory, index } => {
       let snapshot = snapshot_in_private_index(git: git, worktree: worktree, index: index)
       match snapshot_tool(workdir: worktree, args: ["rm", "-rf", "--", directory]) {
-        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => snapshot
-        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "removing the snapshot's private index", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => snapshot
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SnapshotRefused { step: "removing the snapshot's private index", detail: snapshot_exec_detail(exit_code: exit_code, stderr: stderr) }
       }
     }
   }
@@ -99,15 +99,15 @@ type TreeListing
 
 fn list_tree(git: String, worktree: String, commit: String) -> TreeListing {
   match test_exec(git: git, workdir: worktree, args: ["ls-tree", "-r", "--name-only", commit]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => TreeListingRefused { detail: join(["git ls-tree exited ", to_string(value: exit_code), ": ", stderr], "") }
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => TreeListed { paths: filter(stdout.split(sep: "\n"), p => std.algebra.trim(s: p) != "") }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => TreeListingRefused { detail: join(["git ls-tree exited ", to_string(value: exit_code), ": ", stderr], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => TreeListed { paths: filter(stdout.split(sep: "\n"), p => std.algebra.trim(s: p) != "") }
   }
 }
 
 fn show_file(git: String, worktree: String, commit: String, path: String) -> String? {
   match test_exec(git: git, workdir: worktree, args: ["show", join([commit, ":", path], "")]) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => Present { value: stdout }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => Present { value: stdout }
   }
 }
 
