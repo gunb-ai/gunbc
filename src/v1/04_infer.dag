@@ -4707,17 +4707,39 @@ fn applied_type_argument_marker_conflict(
   let produced_inside = if produced_optional { equality_optional_payload(n: produced) } else { produced }
   match v1.compiler.infer_env.settled_type(n: declared_inside, source_indices: source_indices, env: env, fuel: 16) {
     Present { value: d_settled } =>
-      match v1.compiler.infer_env.settled_type(n: produced_inside, source_indices: source_indices, env: env, fuel: 16) {
-        Present { value: p_settled } =>
-          if applied_type_argument_side_is_marker(head: d_settled.head, scope: scope)
-            || applied_type_argument_side_is_marker(head: p_settled.head, scope: scope) {
-            Present { value: declared_optional != produced_optional || !std.decl_ref.declaration_ref_eq(a: d_settled.head, b: p_settled.head) }
-          } else {
-            none
-          }
-        Absent => none
+      if std.decl_ref.declaration_ref_is_type_parameter(ref: d_settled.head) {
+        none
+      } else {
+        match v1.compiler.infer_env.settled_type(n: produced_inside, source_indices: source_indices, env: env, fuel: 16) {
+          Present { value: p_settled } =>
+            if std.decl_ref.declaration_ref_is_type_parameter(ref: p_settled.head) {
+              none
+            } else if applied_type_argument_side_is_marker(head: d_settled.head, scope: scope)
+              || applied_type_argument_side_is_marker(head: p_settled.head, scope: scope) {
+              Present { value: declared_optional != produced_optional || !std.decl_ref.declaration_ref_eq(a: d_settled.head, b: p_settled.head) }
+            } else {
+              none
+            }
+          Absent => applied_type_argument_kernel_marker_conflict(declared: declared_inside, produced: produced_inside, scope: scope)
+        }
       }
-    Absent => none
+    Absent => applied_type_argument_kernel_marker_conflict(declared: declared_inside, produced: produced_inside, scope: scope)
+  }
+}
+
+fn applied_type_argument_kernel_marker_conflict(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: InferScope) -> Bool? {
+  let source_indices = scope.type_env.source_indices
+  let declared_leaf = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: declared))
+  let produced_leaf = v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: produced))
+  let declared_kernel = declared_leaf != "Unit"
+    && v1.std.core.resolved_reference_is_kernel_name(node: declared, name: declared_leaf)
+  let produced_kernel = produced_leaf != "Unit"
+    && v1.std.core.resolved_reference_is_kernel_name(node: produced, name: produced_leaf)
+  if (declared_kernel && equality_referenced_declaration_is_marker(n: produced, scope: scope))
+    || (produced_kernel && equality_referenced_declaration_is_marker(n: declared, scope: scope)) {
+    Present { value: true }
+  } else {
+    none
   }
 }
 
