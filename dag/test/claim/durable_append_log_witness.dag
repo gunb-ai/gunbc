@@ -60,7 +60,7 @@ test fn a_released_stream_ending_on_a_terminator_reads_settled() -> std.types.Bo
 
 test fn a_released_stream_with_bytes_after_the_last_terminator_is_a_torn_tail_refusal() -> std.types.Bool {
   match std.durable_append_log.append_stream_readback(observed: obs(records: ["a"], settled: 2, tail: 5), standing: std.durable_append_log.WriterWindowReleased {}) {
-    std.durable_append_log.AppendLogTornTail { complete_records: _, torn_bytes: t, head: h } => t.count == 5 && h.byte_length.count == 2
+    std.durable_append_log.AppendLogTornTail { complete_records: _, torn_bytes: t, head: h } => std.measure.measure_count(m: t) == 5 && std.measure.measure_count(m: h.byte_length) == 2
     _ => false
   }
 }
@@ -90,7 +90,7 @@ test fn a_truncated_wire_round_is_refused_through_the_census_framing() -> std.ty
   match census_framing_of(member: "AttemptDirectoryWire") {
     std.optional.Absent => false
     std.optional.Present { value: f } => match std.durable_append_log.append_readback(framing: f, observation: std.durable_append_log.InPlaceRecordObserved { record: std.durable_append_log.InPlaceRecordUndecodable { bytes: bytes(n: 9) } }, standing: std.durable_append_log.WriterWindowReleased {}) {
-      std.durable_append_log.AppendLogTornTail { complete_records: _, torn_bytes: t, head: _ } => t.count == 9
+      std.durable_append_log.AppendLogTornTail { complete_records: _, torn_bytes: t, head: _ } => std.measure.measure_count(m: t) == 9
       _ => false
     }
   }
