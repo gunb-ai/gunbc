@@ -1,0 +1,66 @@
+module test.claim.heal_refusal_names_a_working_step_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data seed_host_input_authority: String = "src/v1/seed_host_policy.dag"
+
+fn action_name(a: gunbc.heal_compare.HealRepairAction) -> String {
+  match a {
+    gunbc.heal_compare.WriteProgressReport => "progress"
+    gunbc.heal_compare.WriteSeedBuildArtifacts => "artifacts"
+    gunbc.heal_compare.InstallMirror { basename: b, expect_present: e } => if e { concat("drifted:", b) } else { concat("admitted:", b) }
+    gunbc.heal_compare.WritePartitionCrates => "partitions"
+    gunbc.heal_compare.RebuildCompiler => "rebuild"
+    gunbc.heal_compare.RecheckInFreshProcess { generation: g } => concat("recheck:", to_string(g))
+  }
+}
+
+fn last_action_name(actions: std.types.List<gunbc.heal_compare.HealRepairAction>) -> String {
+  fold(actions, init: "", f: fn(_, a) { action_name(a: a) })
+}
+
+fn refused_advice(modules: std.types.List<String>) -> String {
+  match gunbc.heal_compare.heal_emitted_not_committed(basename: "instrument_registry_generated.rs", partition: gunbc.heal_compare.HealPartitionModules { modules: modules }) {
+    gunbc.heal_check.EmittedNotCommitted { basename: _, why: w } => w
+    gunbc.heal_check.MirrorAdmitted { basename: _, module: _ } => ""
+  }
+}
+
+test fn an_unowned_mirror_still_refuses_and_the_refusal_names_both_working_steps() -> Bool {
+  let why = refused_advice(modules: [])
+  why != ""
+    && string_contains(s: why, pattern: seed_host_input_authority)
+    && string_contains(s: why, pattern: "seed_rust_module_inputs")
+    && string_contains(s: why, pattern: "install its first mirror")
+    && string_contains(s: why, pattern: "v2.workflow.rust_crate_partition")
+}
+
+test fn the_advice_offers_no_third_route_and_no_route_forces_the_other() -> Bool {
+  let why = refused_advice(modules: [])
+  string_contains(s: why, pattern: "otherwise")
+    && !string_contains(s: why, pattern: "add the module's row in v2.workflow.rust_crate_partition if it is meant to be one")
+}
+
+test fn a_repair_plan_opens_with_the_report_and_ends_with_the_fresh_recheck() -> Bool {
+  let findings = [gunbc.heal_check.ArtifactDrifted { path: "src/v1/stage0/src/instrument_registry_generated.rs" }]
+  match gunbc.heal_compare.heal_repair_step(findings: findings, generation: 2) {
+    gunbc.heal_compare.RepairApply { actions: acts } =>
+      match acts.first() {
+        std.optional.Present { value: a } => action_name(a: a) == "progress"
+          && last_action_name(actions: acts) == concat("recheck:", to_string(3))
+          && gunbc.heal_check.heal_list_has(xs: map(acts, a => action_name(a: a)), x: "rebuild")
+        std.optional.Absent => false
+      }
+    _ => false
+  }
+}
+
+test fn the_progress_line_promises_nothing_the_recheck_has_to_prove() -> Bool {
+  let line = gunbc.heal_compare.heal_repair_progress_report(generation: 4, report: "the findings being repaired")
+  !string_contains(s: line, pattern: "FixedPoint")
+    && !string_contains(s: line, pattern: "fixed point at")
+    && string_contains(s: line, pattern: "generation 4")
+    && string_contains(s: line, pattern: "the report that stands is the one that process writes")
+    && string_contains(s: line, pattern: "the findings being repaired")
+}
