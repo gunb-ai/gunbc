@@ -2,10 +2,10 @@ module gunbc.host.network_install_store
 
 
 type NetworkInstallStore sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
-data network_install_store_subdirectory: NonEmptyStr = "network-install"
+data network_install_store_subdirectory: std.types.NonEmptyStr = "network-install"
 
 fn network_install_store_under(tree: gunbc.host_state_root.HostStateTree) -> NetworkInstallStore {
   NetworkInstallStore {
@@ -44,7 +44,7 @@ fn network_install_store_journal_commit(store: NetworkInstallStore, completion: 
   }
 }
 
-fn network_install_hold_slot_key(subject_wire: NonEmptyStr) -> NonEmptyStr {
+fn network_install_hold_slot_key(subject_wire: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   gunbc.machine_intake.arrival_interlock.arrival_slot_key(subject_wire: subject_wire)
 }
 
@@ -58,14 +58,14 @@ fn network_install_hold_reading(observed: std.durable_exclusive_hold.DurableHold
   }
 }
 
-fn network_install_store_hold_read(store: NetworkInstallStore, slot: NonEmptyStr) -> gunbc.host.network_install.NetworkInstallHoldReading {
+fn network_install_store_hold_read(store: NetworkInstallStore, slot: std.types.NonEmptyStr) -> gunbc.host.network_install.NetworkInstallHoldReading {
   network_install_hold_reading(observed: gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: store.root, key: slot))
 }
 
 fn network_install_store_hold_acquire(
   store: NetworkInstallStore,
   request: gunbc.host.network_install.NetworkInstallHoldRequest,
-  slot: NonEmptyStr,
+  slot: std.types.NonEmptyStr,
 ) -> gunbc.host.network_install.NetworkInstallHoldReading {
   match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as std.durable_exclusive_hold.DurableHoldOwnerRef) {
     gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => HoldAcquired { fence: fence }
@@ -79,8 +79,8 @@ fn network_install_store_hold_acquire(
 
 fn network_install_store_hold_release(
   store: NetworkInstallStore,
-  slot: NonEmptyStr,
-  owner: NonEmptyStr,
+  slot: std.types.NonEmptyStr,
+  owner: std.types.NonEmptyStr,
   authority: gunbc.host.network_install.NetworkInstallReleaseAuthority,
 ) -> Bool {
   let fence_to_present = match authority {
@@ -118,14 +118,14 @@ fn network_install_store_hold_release(
   }
 }
 
-fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> NonEmptyStr {
+fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> std.types.NonEmptyStr {
   join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as NonEmptyStr
 }
 
 type NetworkInstallEdgeFileStanding
-  = EdgeFileNotAmongTheRun { subject: NonEmptyStr }
-  | EdgeFileSettled { path: NonEmptyStr }
-  | EdgeFileUnsettled { path: NonEmptyStr, reason: NonEmptyStr }
+  = EdgeFileNotAmongTheRun { subject: std.types.NonEmptyStr }
+  | EdgeFileSettled { path: std.types.NonEmptyStr }
+  | EdgeFileUnsettled { path: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn network_install_edge_file_settled(standing: NetworkInstallEdgeFileStanding) -> Bool {
   match standing {
@@ -137,7 +137,7 @@ fn network_install_edge_file_settled(standing: NetworkInstallEdgeFileStanding) -
 
 fn network_install_edge_file_standing(
   files: List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult>,
-  subject: NonEmptyStr,
+  subject: std.types.NonEmptyStr,
 ) -> NetworkInstallEdgeFileStanding {
   fold(files, init: EdgeFileNotAmongTheRun { subject: subject }, f: (acc, r) => match acc {
     EdgeFileSettled { path: _ } => acc
@@ -176,7 +176,7 @@ fn network_install_store_binding_stage(
   target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   decided_at: EpochMs,
-  client: NonEmptyStr,
+  client: std.types.NonEmptyStr,
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest,
 ) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
   let run = gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(

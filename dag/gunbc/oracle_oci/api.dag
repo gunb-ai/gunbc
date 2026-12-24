@@ -45,7 +45,7 @@ fn oci_retry_token(path_and_query: String, body: String) -> std.types.NonEmptySt
   concat("gunbc-", substring(s: std.content_hash.sha256_hex_of_text(text: join([path_and_query, body], "\n")), start: 0, end: 48)) as std.types.NonEmptyStr
 }
 
-fn oci_send(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, content_sha256: String) -> OciExchange uses net: Network {
+fn oci_send(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, content_sha256: String) -> OciExchange uses net: std.resources.Network {
   let run = match shape {
     extdeps.cloud.oracle_oci_request_signing.OciGetRequest => extdeps.tools.curl.curl_http_signature_get(url: url, date: date, authorization: authorization, max_time: oci_request_timeout)
     extdeps.cloud.oracle_oci_request_signing.OciPostJson { text } => extdeps.tools.curl.curl_http_signature_post_json(url: url, date: date, authorization: authorization, max_time: oci_request_timeout, content_sha256: content_sha256 as std.types.NonEmptyStr, retry_token: oci_retry_token(path_and_query: path_and_query as String, body: text), body: text)
@@ -64,7 +64,7 @@ fn oci_send(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url
   }
 }
 
-fn oci_signed_exchange(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, host: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr) -> OciExchange uses net: Network {
+fn oci_signed_exchange(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, host: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr) -> OciExchange uses net: std.resources.Network {
   match parse_int(s: std.algebra.trim(s: extdeps.clock.Clock.UnixSecs().unix_secs)) {
     std.optional.Absent => oci_refused(cause: "the host clock did not print epoch seconds")
     std.optional.Present { value: now } => {
@@ -124,7 +124,7 @@ fn classify_oci_list(operation: String, exchange: OciExchange) -> OciListRead {
   }
 }
 
-fn oci_list(operation: String, host: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr) -> OciListRead uses net: Network {
+fn oci_list(operation: String, host: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr) -> OciListRead uses net: std.resources.Network {
   classify_oci_list(operation: operation, exchange: oci_signed_exchange(shape: extdeps.cloud.oracle_oci_request_signing.OciGetRequest, host: host, path_and_query: path_and_query))
 }
 
