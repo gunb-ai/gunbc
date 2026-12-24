@@ -15223,6 +15223,20 @@ fn unify_rigid_against_variable(
   }
 }
 
+data unify_operand_resolved_law: String = "A node bound to an open variable is first closed to the representative its substitution already holds, so a chain from X to Y never binds X to a variable that is itself open; an open variable with no entry is left alone, and a rigid variable is never resolved away."
+
+fn unify_operand_for_binding(
+  n: v1.std.core.Node,
+  ctx: UnifyContext,
+  acc: Map<String, v1.std.core.Node>
+) -> v1.std.core.Node {
+  match unify_variable_key(n: n, established_formal: false, ctx: ctx) {
+    UnifyVariable { key: _, variable: _, rigid: rigid } =>
+      if rigid { n } else { unify_resolve_entry(value: n, subst: acc, fuel: 32) }
+    UnifyNotVariable => n
+  }
+}
+
 fn unify_values(
   formal: v1.std.core.Node,
   actual: v1.std.core.Node,
@@ -15247,9 +15261,9 @@ fn unify_values(
           match unify_variable_key(n: actual, established_formal: false, ctx: ctx) {
             UnifyVariable { key: akey, variable: _, rigid: _ } =>
               if akey == fkey { UnifyOk { subst: acc } }
-              else { unify_bind(key: fkey, variable: fvar, bound: actual, ctx: ctx, acc: acc, fuel: fuel - 1) }
+              else { unify_bind(key: fkey, variable: fvar, bound: unify_operand_for_binding(n: actual, ctx: ctx, acc: acc), ctx: ctx, acc: acc, fuel: fuel - 1) }
             UnifyNotVariable =>
-              unify_bind(key: fkey, variable: fvar, bound: actual, ctx: ctx, acc: acc, fuel: fuel - 1)
+              unify_bind(key: fkey, variable: fvar, bound: unify_operand_for_binding(n: actual, ctx: ctx, acc: acc), ctx: ctx, acc: acc, fuel: fuel - 1)
           }
         }
       UnifyNotVariable =>
@@ -15258,7 +15272,7 @@ fn unify_values(
             if a_rigid {
               unify_conflict(key: akey, left: avar, right: formal, acc: acc)
             } else {
-              unify_bind(key: akey, variable: avar, bound: formal, ctx: ctx, acc: acc, fuel: fuel - 1)
+              unify_bind(key: akey, variable: avar, bound: unify_operand_for_binding(n: formal, ctx: ctx, acc: acc), ctx: ctx, acc: acc, fuel: fuel - 1)
             }
           UnifyNotVariable => unify_structural(formal: formal, actual: actual, ctx: ctx, conversion: conversion, acc: acc, fuel: fuel - 1)
         }
