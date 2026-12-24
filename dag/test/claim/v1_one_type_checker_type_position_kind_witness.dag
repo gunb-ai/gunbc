@@ -1,0 +1,268 @@
+module test.claim.v1_one_type_checker_type_position_kind_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data tpp_param_source: String = "module tpp.use_mod\nfn pick(v: tpp.gone.Nope) -> Int {\n  1\n}\n"
+
+data tpp_return_source: String = "module tpp.use_mod\nfn bad() -> tpp.gone.Nope {\n  1\n}\n"
+
+data tpp_body_let_source: String = "module tpp.use_mod\nfn f() -> Int {\n  let x: tpp.gone.Nope = 1\n  1\n}\n"
+
+data tpp_record_field_source: String = "module tpp.use_mod\ntype W {\n  w: tpp.gone.Nope\n}\n"
+
+data tpp_variant_field_source: String = "module tpp.use_mod\ntype Bag = Holds { v: tpp.gone.Nope }\n"
+
+data tpp_inline_record_field_source: String = "module tpp.use_mod\nfn g(v: { x: tpp.gone.Nope }) -> Int {\n  1\n}\n"
+
+data tpp_nested_argument_source: String = "module tpp.use_mod\ntype Box<T> {\n  v: T\n}\nfn f(v: tpp.use_mod.Box<tpp.gone.Nope>) -> Int {\n  1\n}\n"
+
+data tpp_callable_result_source: String = "module tpp.use_mod\nfn f(cb: fn(Int) -> tpp.gone.Nope) -> Int {\n  1\n}\n"
+
+data tpp_alias_rhs_source: String = "module tpp.use_mod\ntype A = tpp.gone.Nope\n"
+
+data tpp_record_literal_head_source: String = "module tpp.use_mod\nfn h() -> Int {\n  tpp.gone.P { x: 1 }.x\n}\n"
+
+data tpp_three_sites_source: String = "module tpp.use_mod\ntype W {\n  w: tpp.gone.Nope\n  u: tpp.gone.Nope\n}\ntype V {\n  t: tpp.gone.Nope\n}\n"
+
+data tpp_namesake_owner_source: String = "module tpp.decoy\ntype Nope {\n  x: Int\n}\n"
+
+data tpp_local_namesake_source: String = "module tpp.use_mod\ntype Nope {\n  x: Int\n}\n\nfn pick(v: tpp.gone.Nope) -> Int {\n  1\n}\n"
+
+data tpp_namesake_path_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.decoy.Nope) -> Int {\n  1\n}\n"
+
+data tpp_box_owner_source: String = "module tpp.owner\ntype Box<T> {\n  v: Int\n}\n"
+
+data tpp_box_owner_arity_source: String = "module tpp.use_mod\ntype Box<A, B> {\n  a: Int\n  b: Int\n}\n\nfn pick(v: tpp.owner.Box<Int>) -> Int {\n  1\n}\n"
+
+data tpp_box_local_arity_source: String = "module tpp.use_mod\ntype Box<A, B> {\n  a: Int\n  b: Int\n}\n\nfn pick(v: tpp.owner.Box<Int, Int>) -> Int {\n  1\n}\n"
+
+data tpp_fn_no_param_source: String = "module tpp.fn0\nfn Thing() -> Int {\n  1\n}\n"
+
+data tpp_fn_no_param_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.fn0.Thing) -> Int {\n  1\n}\n"
+
+data tpp_fn_one_param_source: String = "module tpp.fn1\nfn Thing(x: Int) -> Int {\n  x\n}\n"
+
+data tpp_fn_one_param_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.fn1.Thing) -> Int {\n  1\n}\n"
+
+data tpp_fn_one_param_type_argument_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.fn1.Thing<Int>) -> Int {\n  1\n}\n"
+
+data tpp_data_value_source: String = "module tpp.dat\ndata thing_value: Int = 5\n"
+
+data tpp_data_value_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.dat.thing_value) -> Int {\n  1\n}\n"
+
+data tpp_short_fn_no_param_use_source: String = "module tpp.use_mod\nfn Thing() -> Int {\n  1\n}\n\nfn pick(v: Thing) -> Int {\n  1\n}\n"
+
+data tpp_short_fn_one_param_use_source: String = "module tpp.use_mod\nfn Thing(x: Int) -> Int {\n  x\n}\n\nfn pick(v: Thing) -> Int {\n  1\n}\n"
+
+data tpp_short_data_value_use_source: String = "module tpp.use_mod\ndata thing_value: Int = 5\n\nfn pick(v: thing_value) -> Int {\n  1\n}\n"
+
+data tpp_types_owner_source: String = "module tpp.owner_types\ntype Shape\n  = Circle { r: Int }\n  | Empty\ntype MyAlias = Shape\ntype Small = std.types.NonEmptyStr where brand(\"Small\")\n"
+
+data tpp_unit_variant_short_use_source: String = "module tpp.use_mod\nimport tpp.owner_types { Shape }\nfn pick(v: Empty) -> Int {\n  1\n}\n"
+
+data tpp_unit_variant_full_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.owner_types.Empty) -> Int {\n  1\n}\n"
+
+data tpp_payload_variant_short_use_source: String = "module tpp.use_mod\nimport tpp.owner_types { Shape }\nfn pick(v: Circle) -> Int {\n  1\n}\n"
+
+data tpp_payload_variant_full_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.owner_types.Circle) -> Int {\n  1\n}\n"
+
+data tpp_alias_short_use_source: String = "module tpp.use_mod\nimport tpp.owner_types { MyAlias }\nfn pick(v: MyAlias) -> Int {\n  1\n}\n"
+
+data tpp_alias_full_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.owner_types.MyAlias) -> Int {\n  1\n}\n"
+
+data tpp_refined_type_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.owner_types.Small) -> Int {\n  1\n}\n"
+
+data tpp_type_parameter_use_source: String = "module tpp.use_mod\nfn pick<T>(v: T) -> Int {\n  1\n}\n"
+
+data tpp_resource_owner_source: String = "module tpp.res\nresource Holder {\n  kind: Capability\n  mode: Read\n  acquire {}\n  release {}\n}\n"
+
+data tpp_resource_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.res.Holder) -> Int {\n  1\n}\n"
+
+data tpp_service_owner_source: String = "module tpp.svc\nservice Helper {\n  operation Run {\n    input {}\n    output { ok: String from \"stdout\" }\n    readonly\n    transport shell { argv: [\"true\"] }\n    exit {\n      0 => Unit\n      nonzero => String \"hermetic never dispatches wet\"\n    }\n    mock_response {\n      0 => { ok: \"hermetic\" } \"mock\"\n    }\n  }\n}\n"
+
+data tpp_service_use_source: String = "module tpp.use_mod\nfn pick(v: tpp.svc.Helper) -> Int {\n  1\n}\n"
+
+fn tpp_single(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)
+  )
+}
+
+fn tpp_pair(owner_path: String, owner_source: String, use_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(concat("tpp/", concat(owner_path, ".dag")), owner_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("tpp/use_mod.dag", use_source)
+    ],
+    "tpp/use_mod.dag"
+  )
+}
+
+fn tpp_refused_at(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_census(
+      fixture: fixture,
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row("UnresolvedType", subject, k)]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: fixture,
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: k,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+fn tpp_clean(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(fixture: fixture, rows: [])
+}
+
+fn tpp_no_row_naming(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_contains(subject_substring: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn a_missing_full_path_in_a_parameter_annotation_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_param_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_in_a_return_annotation_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_return_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_in_a_body_let_annotation_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_body_let_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_in_a_record_field_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_record_field_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_in_a_variant_field_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_variant_field_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_in_an_inline_record_field_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_inline_record_field_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_in_a_type_argument_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_nested_argument_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_as_a_callable_result_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_callable_result_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_as_an_alias_right_hand_side_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_alias_rhs_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_as_a_record_literal_head_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: tpp_single(tpp_record_literal_head_source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn one_missing_full_path_authored_at_three_sites_refuses_three_times() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_three_sites_source), subject: "tpp.gone.Nope", k: 3)
+}
+
+test fn a_missing_full_path_beside_a_loaded_namesake_of_the_same_last_segment_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "decoy", owner_source: tpp_namesake_owner_source, use_source: tpp_param_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn a_missing_full_path_beside_a_local_namesake_of_the_same_last_segment_refuses_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_local_namesake_source), subject: "tpp.gone.Nope", k: 1)
+}
+
+test fn the_namesake_path_itself_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_pair(owner_path: "decoy", owner_source: tpp_namesake_owner_source, use_source: tpp_namesake_path_use_source))
+}
+
+test fn a_full_path_at_the_owner_arity_is_accepted_beside_a_local_namesake_of_another_arity() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_pair(owner_path: "owner", owner_source: tpp_box_owner_source, use_source: tpp_box_owner_arity_source))
+}
+
+test fn a_full_path_at_the_local_namesake_arity_refuses_by_the_owner_arity() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: tpp_pair(owner_path: "owner", owner_source: tpp_box_owner_source, use_source: tpp_box_local_arity_source),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row("ArityMismatch", "tpp.owner.Box", 1)]
+  )
+}
+
+test fn a_full_path_naming_a_function_with_no_parameters_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "fn0", owner_source: tpp_fn_no_param_source, use_source: tpp_fn_no_param_use_source), subject: "tpp.fn0.Thing", k: 1)
+}
+
+test fn a_full_path_naming_a_one_parameter_function_is_refused_for_what_it_is() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "fn1", owner_source: tpp_fn_one_param_source, use_source: tpp_fn_one_param_use_source), subject: "tpp.fn1.Thing", k: 1)
+}
+
+test fn a_full_path_naming_a_function_applied_to_a_type_argument_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "fn1", owner_source: tpp_fn_one_param_source, use_source: tpp_fn_one_param_type_argument_use_source), subject: "tpp.fn1.Thing", k: 1)
+}
+
+test fn a_full_path_naming_a_data_value_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "dat", owner_source: tpp_data_value_source, use_source: tpp_data_value_use_source), subject: "tpp.dat.thing_value", k: 1)
+}
+
+test fn a_bare_name_bound_to_a_function_in_the_same_module_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_short_fn_no_param_use_source), subject: "Thing", k: 1)
+}
+
+test fn a_bare_name_bound_to_a_one_parameter_function_in_the_same_module_is_refused_for_what_it_is() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_short_fn_one_param_use_source), subject: "Thing", k: 1)
+}
+
+test fn a_bare_name_bound_to_a_data_value_in_the_same_module_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_single(tpp_short_data_value_use_source), subject: "thing_value", k: 1)
+}
+
+test fn a_unit_variant_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_unit_variant_full_use_source), subject: "tpp.owner_types.Empty")
+}
+
+test fn a_unit_variant_by_its_short_name_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_unit_variant_short_use_source), subject: "Empty")
+}
+
+test fn a_variant_with_a_payload_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_payload_variant_full_use_source), subject: "tpp.owner_types.Circle")
+}
+
+test fn a_variant_with_a_payload_by_its_short_name_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_payload_variant_short_use_source), subject: "Circle")
+}
+
+test fn an_alias_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_alias_full_use_source), subject: "tpp.owner_types.MyAlias")
+}
+
+test fn an_alias_by_its_short_name_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_alias_short_use_source), subject: "MyAlias")
+}
+
+test fn a_refined_type_by_its_full_path_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_no_row_naming(fixture: tpp_pair(owner_path: "owner_types", owner_source: tpp_types_owner_source, use_source: tpp_refined_type_use_source), subject: "tpp.owner_types.Small")
+}
+
+test fn a_type_parameter_is_accepted_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_clean(fixture: tpp_single(tpp_type_parameter_use_source))
+}
+
+test fn a_resource_name_by_its_full_path_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "res", owner_source: tpp_resource_owner_source, use_source: tpp_resource_use_source), subject: "tpp.res.Holder", k: 1)
+}
+
+test fn a_service_name_by_its_full_path_is_refused_where_a_type_is_expected() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  tpp_refused_at(fixture: tpp_pair(owner_path: "svc", owner_source: tpp_service_owner_source, use_source: tpp_service_use_source), subject: "tpp.svc.Helper", k: 1)
+}
