@@ -105,22 +105,22 @@ type AxisAlignedRectangle2 sole_constructor {
 }
 
 fn axis_aligned_rectangle2(min: std.affine_space.Point2, max: std.affine_space.Point2) -> OrthogonalConstruction<AxisAlignedRectangle2> {
-  let width = std.checked_arithmetic.checked_int_to_nat(n: std.affine_space.signed_frame_component_count(c: max.x) - std.affine_space.signed_frame_component_count(c: min.x))
-  let height = std.checked_arithmetic.checked_int_to_nat(n: std.affine_space.signed_frame_component_count(c: max.y) - std.affine_space.signed_frame_component_count(c: min.y))
   if !std.coordinate_frame.coordinate_frame_identity_eq(a: min.frame, b: max.frame) {
     OrthogonalRefused { cause: OrthogonalFrameMismatch { expected: min.frame, observed: max.frame } }
+  } else if std.affine_space.signed_frame_component_count(c: max.x) <= std.affine_space.signed_frame_component_count(c: min.x) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
+  } else if std.affine_space.signed_frame_component_count(c: max.y) <= std.affine_space.signed_frame_component_count(c: min.y) {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
   } else {
-    match width {
-      std.optional.Absent => OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
-      std.optional.Present { value: width_count } => if width_count == 0 {
-        OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3X } }
-      } else {
-        match height {
-          std.optional.Absent => OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
-          std.optional.Present { value: height_count } => if height_count == 0 {
-            OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Y } }
-            } else {
-            OrthogonalReady { value: AxisAlignedRectangle2 {
+    match std.checked_arithmetic.checked_int_subtract(a: std.affine_space.signed_frame_component_count(c: max.x), b: std.affine_space.signed_frame_component_count(c: min.x)) {
+      std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+      std.checked_arithmetic.CheckedIntReady { value: width } => match std.checked_arithmetic.checked_int_subtract(a: std.affine_space.signed_frame_component_count(c: max.y), b: std.affine_space.signed_frame_component_count(c: min.y)) {
+        std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+        std.checked_arithmetic.CheckedIntReady { value: height } => match std.checked_arithmetic.checked_int_magnitude(a: width) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+          std.checked_arithmetic.CheckedNatReady { value: width_count } => match std.checked_arithmetic.checked_int_magnitude(a: height) {
+            std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+            std.checked_arithmetic.CheckedNatReady { value: height_count } => OrthogonalReady { value: AxisAlignedRectangle2 {
               frame: min.frame,
               min: min,
               max: max,
@@ -515,18 +515,20 @@ type OrthogonalPrism3 sole_constructor {
 }
 
 fn orthogonal_prism3(footprint: OrthogonalLoop2, low: Int, high: Int) -> OrthogonalConstruction<OrthogonalPrism3> {
-  let height = std.checked_arithmetic.checked_int_to_nat(n: high - low)
-  match height {
-    std.optional.Absent => OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } }
-    std.optional.Present { value: height_count } => if height_count == 0 {
-      OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } }
-    } else {
-      OrthogonalReady { value: OrthogonalPrism3 {
-        footprint: footprint,
-        low: std.affine_space.signed_frame_component(count: low),
-        high: std.affine_space.signed_frame_component(count: high),
-        height: height_count,
-      } }
+  if high <= low {
+    OrthogonalRefused { cause: ExtentNotPositive { axis: std.euclidean_geometry.Axis3Z } }
+  } else {
+    match std.checked_arithmetic.checked_int_subtract(a: high, b: low) {
+      std.checked_arithmetic.CheckedIntOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+      std.checked_arithmetic.CheckedIntReady { value: height } => match std.checked_arithmetic.checked_int_magnitude(a: height) {
+        std.checked_arithmetic.CheckedNatOverflow { cause: cause } => OrthogonalRefused { cause: ShellArithmeticRefused { cause: cause } }
+        std.checked_arithmetic.CheckedNatReady { value: height_count } => OrthogonalReady { value: OrthogonalPrism3 {
+          footprint: footprint,
+          low: std.affine_space.signed_frame_component(count: low),
+          high: std.affine_space.signed_frame_component(count: high),
+          height: height_count,
+        } }
+      }
     }
   }
 }
