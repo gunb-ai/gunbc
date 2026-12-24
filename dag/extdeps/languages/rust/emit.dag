@@ -389,30 +389,7 @@ data native_emitter_literals: List<NativeEmitterLiteral> = [
     answer: BoolAnswer }
 ]
 
-fn native_emitter_literal_by_primitive(primitive: std.primitive_projection.PrimitiveIdentity) -> NativeEmitterLiteral? {
-  native_emitter_literals
-    |> fold(init: none, f: fn(acc, literal) {
-      match acc {
-        std.optional.Present { value: _ } => acc
-        std.optional.Absent => if std.host_seam_realization.host_seam_primitive_eq(left: literal.primitive, right: primitive) {
-          std.optional.Present { value: literal }
-        } else {
-          acc
-        }
-      }
-    })
-}
 
-fn native_emitter_literal_bridge_disagreement(literal: NativeEmitterLiteral, bridge_name: String) -> String {
-  if literal.bridge == bridge_name {
-    ""
-  } else {
-    concat(concat(concat(concat("emitter literal for primitive '", std.primitive_projection.primitive_identity_runtime_name(identity: literal.primitive)),
-      "' authors bridge '", literal.bridge), "' while rust_host_bridge_shapes carries bridge '", bridge_name),
-      "' for the same primitive identity: one native literal is authored in extdeps.languages.rust.emit, ",
-      "and its bridge must be the bridge the emitter calls. This is a refusal, not a drift to reconcile at a call site.")
-  }
-}
 
 fn native_emitter_parameter_type(argument: RustHostLiteralArgument) -> String {
   match argument {
@@ -524,9 +501,6 @@ fn native_emitter_literal_rows_for_primitive_in(
   all_rows |> filter(literal => std.host_seam_realization.host_seam_primitive_eq(left: literal.primitive, right: primitive))
 }
 
-fn native_emitter_literal_rows_for_primitive(primitive: std.primitive_projection.PrimitiveIdentity) -> List<NativeEmitterLiteral> {
-  native_emitter_literal_rows_for_primitive_in(all_rows: native_emitter_literals, primitive: primitive)
-}
 
 fn native_emitter_literal_rows_claiming_arm_in(
   all_rows: List<NativeEmitterLiteral>,
@@ -535,9 +509,6 @@ fn native_emitter_literal_rows_claiming_arm_in(
   all_rows |> filter(literal => literal.arm_identity == arm_identity)
 }
 
-fn native_emitter_literal_rows_claiming_arm(arm_identity: std.types.NonEmptyStr) -> List<NativeEmitterLiteral> {
-  native_emitter_literal_rows_claiming_arm_in(all_rows: native_emitter_literals, arm_identity: arm_identity)
-}
 
 type NativeEmitterLiteralBoundary
   = LiteralRowsSelected { literal: NativeEmitterLiteral }
@@ -657,16 +628,6 @@ fn native_emitter_literal_boundary_with_rows(
   }
 }
 
-fn native_emitter_literal_boundary(
-  declaration: std.decl_ref.DeclarationRef,
-  primitive: std.primitive_projection.PrimitiveIdentity
-) -> NativeEmitterLiteralBoundary {
-  native_emitter_literal_boundary_with_rows(
-    declaration: declaration,
-    primitive: primitive,
-    literal_rows: native_emitter_literals
-  )
-}
 
 fn native_emitter_literal_selection_with_rows(
   declaration: std.decl_ref.DeclarationRef,
@@ -691,32 +652,8 @@ fn native_emitter_literal_selection_with_rows(
   }
 }
 
-fn native_emitter_literal_selection(declaration: std.decl_ref.DeclarationRef) -> NativeEmitterLiteralBoundary {
-  native_emitter_literal_selection_with_rows(
-    declaration: declaration,
-    projection_rows: std.primitive_projection.primitive_projection_roster(),
-    literal_rows: native_emitter_literals
-  )
-}
 
-fn native_emitter_literal_for_declaration(declaration: std.decl_ref.DeclarationRef) -> NativeEmitterLiteral? {
-  match native_emitter_literal_selection(declaration: declaration) {
-    LiteralRowsSelected { literal: literal } => std.optional.Present { value: literal }
-    LiteralRowsForeign { declaration: _, primitive: _ } => none
-    LiteralRowsDuplicated { declaration: _, primitive: _, row_count: _ } => none
-    LiteralArmClaimedByTwoRows { declaration: _, primitive: _, arm_identity: _, claim_count: _ } => none
-    LiteralBridgeAmbiguous { declaration: _, row_count: _, host_row_count: _ } => none
-    LiteralBridgeShapeAbsent { declaration: _, primitive: _ } => none
-  }
-}
 
-fn native_emitter_definition_for_declaration(declaration: std.decl_ref.DeclarationRef) -> String? {
-  match native_emitter_literal_for_declaration(declaration: declaration) {
-    std.optional.Present { value: literal } =>
-      std.optional.Present { value: render_native_emitter_definition(name: declaration.decl_name, literal: literal) }
-    std.optional.Absent => none
-  }
-}
 
 type NativeEmitterDefinitionDecision
   = DefinitionRendered { definition: String }

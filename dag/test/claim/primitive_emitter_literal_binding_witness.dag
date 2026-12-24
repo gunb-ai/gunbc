@@ -20,7 +20,7 @@ fn generated_dispatch_calls(name: String) -> std.types.Bool {
 fn bridge_row_agrees_with_literal(literal: extdeps.languages.rust.emit.NativeEmitterLiteral) -> std.types.Bool {
   match extdeps.languages.rust.emit.rust_host_bridge_by_primitive(primitive: literal.primitive) {
     std.optional.Present { value: shape } =>
-      extdeps.languages.rust.emit.native_emitter_literal_bridge_disagreement(literal: literal, bridge_name: shape.bridge_name) == ""
+      literal.bridge == shape.bridge_name
     std.optional.Absent => false
   }
 }
@@ -246,32 +246,75 @@ test fn bridge_char_at_optional_arm_answers_from_its_generated_literal() -> std.
     && interpreter_answer_span_is_verbatim_in_dispatch(symbol: "char_at_optional")
 }
 
+
 test fn trim_emitter_definition_is_rendered_from_its_literal() -> std.types.Bool {
-  match extdeps.languages.rust.emit.native_emitter_literal_by_primitive(primitive: std.primitive_projection.primitive_identity_slug(name: "trim")) {
-    std.optional.Present { value: literal } =>
-      extdeps.languages.rust.emit.render_native_emitter_definition(name: "trim", literal: literal)
-        == trim_emitter_definition_text
-    std.optional.Absent => false
-  }
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+    std.host_seam_realization.host_seam_primitive_eq(
+      left: literal.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "trim")))) == 1
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition } => definition == trim_emitter_definition_text
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
 }
+
 
 test fn string_contains_emitter_definition_is_rendered_from_its_literal() -> std.types.Bool {
-  match extdeps.languages.rust.emit.native_emitter_definition_for_declaration(
-    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "string_contains")) {
-    std.optional.Present { value: definition } =>
-      definition == "pub fn string_contains(s: String, pattern: String) -> bool {\n    v1_rt::string_contains(&s, pattern)\n}\n"
-    std.optional.Absent => false
-  }
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+    std.host_seam_realization.host_seam_primitive_eq(
+      left: literal.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "string_contains")))) == 1
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "string_contains"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition } =>
+        definition == "pub fn string_contains(s: String, pattern: String) -> bool {\n    v1_rt::string_contains(&s, pattern)\n}\n"
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
 }
+
 
 test fn a_foreign_declaration_sharing_the_spelling_trim_gets_no_emitter_definition() -> std.types.Bool {
-  extdeps.languages.rust.emit.native_emitter_definition_for_declaration(
-    declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim")) == none
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+    std.host_seam_realization.host_seam_primitive_eq(
+      left: literal.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "trim")))) == 1
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
+        unhosted.module_path == "planted.not.host_text" && unhosted.decl_name == "trim"
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
 }
 
+
 test fn a_declaration_without_a_literal_gets_no_emitter_definition() -> std.types.Bool {
-  extdeps.languages.rust.emit.native_emitter_definition_for_declaration(
-    declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "replace")) == none
+  count(extdeps.languages.rust.emit.native_emitter_literals |> filter(literal =>
+    std.host_seam_realization.host_seam_primitive_eq(
+      left: literal.primitive,
+      right: std.primitive_projection.primitive_identity_slug(name: "replace")))) == 0
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "replace"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
+        unhosted.module_path == "std.host_text" && unhosted.decl_name == "replace"
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
 }
 
 test fn string_length_answers_three_for_three_characters() -> std.types.Bool {
@@ -328,24 +371,51 @@ test fn string_contains_answers_both_verdicts() -> std.types.Bool {
     && !(std.algebra.string_contains(s: "abc", pattern: "z"))
 }
 
+
 test fn the_literal_authors_the_definition_for_a_body_that_carries_no_program() -> std.types.Bool {
   extdeps.languages.rust.emit.native_emitter_definition_body_allowed(kind: extdeps.languages.rust.emit.BareSelfCall)
     && extdeps.languages.rust.emit.native_emitter_definition_body_allowed(kind: extdeps.languages.rust.emit.DeclaredUnreachableMarker)
     && !(extdeps.languages.rust.emit.native_emitter_definition_body_allowed(kind: extdeps.languages.rust.emit.CarriesProgram))
-    && extdeps.languages.rust.emit.native_emitter_definition_for_declaration(declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim")) != none
-    && extdeps.languages.rust.emit.native_emitter_definition_for_declaration(declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim")) == none
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition } => definition == trim_emitter_definition_text
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "planted.not.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: unhosted } =>
+        unhosted.module_path == "planted.not.host_text" && unhosted.decl_name == "trim"
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
+    }
 }
 
+
 test fn both_trim_declarations_are_realized_by_their_emitter_literal() -> std.types.Bool {
-  match extdeps.languages.rust.emit.native_emitter_definition_for_declaration(
-    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "trim")) {
-    std.optional.Present { value: algebra_definition } => algebra_definition == trim_emitter_definition_text
-    std.optional.Absent => false
+  match extdeps.languages.rust.emit.native_emitter_definition_decision(
+    declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "trim"),
+    kind: extdeps.languages.rust.emit.BareSelfCall) {
+    extdeps.languages.rust.emit.DefinitionRendered { definition } => definition == trim_emitter_definition_text
+    extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+    extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+    extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+    extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
   }
-    && match extdeps.languages.rust.emit.native_emitter_definition_for_declaration(
-      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim")) {
-      std.optional.Present { value: host_text_definition } => host_text_definition == trim_emitter_definition_text
-      std.optional.Absent => false
+    && match extdeps.languages.rust.emit.native_emitter_definition_decision(
+      declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "trim"),
+      kind: extdeps.languages.rust.emit.BareSelfCall) {
+      extdeps.languages.rust.emit.DefinitionRendered { definition } => definition == trim_emitter_definition_text
+      extdeps.languages.rust.emit.DefinitionRendered { definition: _ } => false
+      extdeps.languages.rust.emit.InadmissibleBodyKind { declaration: _, primitive: _, kind: _ } => false
+      extdeps.languages.rust.emit.InadmissibleLiteralRows { declaration: _, primitive: _, refusal: _ } => false
+      extdeps.languages.rust.emit.NoEmitterLiteral { declaration: _ } => false
     }
 }
 
