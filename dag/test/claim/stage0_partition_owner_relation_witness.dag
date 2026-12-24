@@ -233,10 +233,6 @@ test fn a_module_held_only_by_an_emit_core_row_is_not_in_the_partition_owned_lis
     ) == ["probe_module"]
 }
 
-fn assembly_empty_roster() -> std.types.Map<String, v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow> {
-  std.algebra.empty_map<String, v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow>()
-}
-
 test fn the_assembly_owner_resolution_refuses_two_claimants_naming_both_packages() -> Bool {
   match v2.compiler.self_host.stage0_executable_assembly.stage0_resolve_executable_module_owner(
     module_basename: "shared_fixture_module",
@@ -244,7 +240,7 @@ test fn the_assembly_owner_resolution_refuses_two_claimants_naming_both_packages
     emitted_module_basenames: [],
     retained_pub_mod_basenames: [],
     wet_lib_rows: [],
-    roster_by_path: assembly_empty_roster()
+    roster_by_path: ([] |> fold(into: {}, (acc, _) => acc)).by_path
   ) {
     v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
       match cause {
@@ -266,7 +262,7 @@ test fn the_assembly_owner_resolution_resolves_a_singly_owned_partition_module()
     emitted_module_basenames: [],
     retained_pub_mod_basenames: [],
     wet_lib_rows: [],
-    roster_by_path: assembly_empty_roster()
+    roster_by_path: ([] |> fold(into: {}, (acc, _) => acc)).by_path
   ) {
     v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerResolved { owner: owner } =>
       match owner {
@@ -284,7 +280,7 @@ test fn the_assembly_owner_resolution_refuses_a_module_with_no_surface() -> Bool
     emitted_module_basenames: [],
     retained_pub_mod_basenames: [],
     wet_lib_rows: [],
-    roster_by_path: assembly_empty_roster()
+    roster_by_path: ([] |> fold(into: {}, (acc, _) => acc)).by_path
   ) {
     v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnerRefused { cause: cause } =>
       match cause {
