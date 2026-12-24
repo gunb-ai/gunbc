@@ -2048,6 +2048,12 @@ fn settled_head_alias_steps(head: SettledHead?) -> Int {
   }
 }
 
+fn settled_head_deepest_walk(left: SettledHead?, right: SettledHead?) -> Int {
+  let left_steps = settled_head_alias_steps(head: left)
+  let right_steps = settled_head_alias_steps(head: right)
+  if left_steps > right_steps { left_steps } else { right_steps }
+}
+
 fn settled_head_use_arguments(n: v1.std.core.Node) -> List<v1.std.core.Node> {
   n.children |> map(ch => generic_actual_position_type(slot: ch))
 }
@@ -2502,7 +2508,7 @@ fn alias_settled_agree_verdict(left: v1.std.core.Node, right: v1.std.core.Node, 
   let right_head = settled_head_of_node(n: right, source_indices: source_indices, env: env, fuel: fuel)
   settled_head_argument_verdict(
     verdict: compare_settled_heads(left: left_head, right: right_head),
-    alias_steps: settled_head_alias_steps(head: left_head) + settled_head_alias_steps(head: right_head),
+    alias_steps: settled_head_deepest_walk(left: left_head, right: right_head),
     agree: agree,
     source_indices: source_indices,
     env: env,
@@ -2515,7 +2521,7 @@ fn alias_names_settled_agree_verdict(left: String, right: String, source_indices
   let right_head = settled_head_of_named_declaration_name(name: right, source_indices: source_indices, env: env, fuel: fuel)
   settled_head_argument_verdict(
     verdict: compare_settled_heads(left: left_head, right: right_head),
-    alias_steps: settled_head_alias_steps(head: left_head) + settled_head_alias_steps(head: right_head),
+    alias_steps: settled_head_deepest_walk(left: left_head, right: right_head),
     agree: agree,
     source_indices: source_indices,
     env: env,
