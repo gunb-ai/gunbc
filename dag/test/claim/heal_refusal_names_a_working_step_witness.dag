@@ -33,6 +33,7 @@ test fn an_unowned_mirror_still_refuses_and_the_refusal_names_both_working_steps
   why != ""
     && string_contains(s: why, pattern: seed_host_input_authority)
     && string_contains(s: why, pattern: "seed_rust_module_inputs")
+    && string_contains(s: why, pattern: "every module under src/v1")
     && string_contains(s: why, pattern: "install its first mirror")
     && string_contains(s: why, pattern: "rebuild the compiler")
     && string_contains(s: why, pattern: "v2.workflow.rust_crate_partition")
@@ -40,7 +41,8 @@ test fn an_unowned_mirror_still_refuses_and_the_refusal_names_both_working_steps
 
 test fn the_advice_offers_no_third_route_and_no_route_forces_the_other() -> Bool {
   let why = refused_advice(modules: [])
-  string_contains(s: why, pattern: "otherwise")
+  string_contains(s: why, pattern: "is meant for the seed's own crate")
+    && string_contains(s: why, pattern: "if it is meant for a partition crate")
     && !string_contains(s: why, pattern: "add the module's row in v2.workflow.rust_crate_partition if it is meant to be one")
 }
 
@@ -63,6 +65,7 @@ test fn the_progress_line_promises_nothing_the_recheck_has_to_prove() -> Bool {
   !string_contains(s: line, pattern: "FixedPoint")
     && !string_contains(s: line, pattern: "fixed point at")
     && string_contains(s: line, pattern: "generation 4")
-    && string_contains(s: line, pattern: "the report that stands is the one that process writes")
+    && string_contains(s: line, pattern: "not the verdict")
+    && string_contains(s: line, pattern: "the verdict is the repair's exit")
     && string_contains(s: line, pattern: "the findings being repaired")
 }

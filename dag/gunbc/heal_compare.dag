@@ -118,7 +118,7 @@ fn heal_partition(emitted_dir: String) -> HealPartition {
   }
 }
 
-data heal_emitted_not_committed_advice: String = "it is not the mirror of any module the change's partition declares. If the module is a seed host input (listed in src/v1/seed_host_policy.dag seed_rust_module_inputs, or needed by one listed there), install its first mirror from the round's emitted bytes as its own commit, rebuild the compiler from that commit and run heal again; otherwise add its row in v2.workflow.rust_crate_partition."
+data heal_emitted_not_committed_advice: String = "it is not the mirror of any module the change's partition declares. If the module is meant for the seed's own crate (every module under src/v1, and what src/v1/seed_host_policy.dag seed_rust_module_inputs lists or needs), install its first mirror from the round's emitted bytes as its own commit, rebuild the compiler from that commit and run heal again; if it is meant for a partition crate, add its row in v2.workflow.rust_crate_partition."
 
 fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> gunbc.heal_check.HealFinding {
   match partition {
@@ -454,10 +454,10 @@ fn heal_rebuild_compiler() -> gunbc.heal_check.HealRun {
   gunbc.heal_check.heal_run(command: extdeps.rust.cargo_build.cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: extdeps.rust.cargo.cargo_default_target_relative_segment))
 }
 
-data heal_repair_recheck_writes_last: String = "this line is not the verdict: the repair spawns a fresh process of the rebuilt compiler, and the report that stands is the one that process writes in its own run directory, which is the newest one"
+data heal_repair_progress_line_is_progress: String = "this line is progress, not the verdict: the verdict is the repair's exit"
 
 fn heal_repair_progress_report(generation: Int, report: String) -> String {
-  concat(concat(concat(concat(concat("heal-repair: generation ", to_string(generation)), " is repairing these findings; "), heal_repair_recheck_writes_last), "\n"), report)
+  concat(concat(concat(concat(concat("heal-repair: generation ", to_string(generation)), " is repairing these findings; "), heal_repair_progress_line_is_progress), "\n"), report)
 }
 
 fn heal_repair_act(action: HealRepairAction, emitted_src: String, work: String, report: String, generation: Int) -> String {
