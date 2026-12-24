@@ -1,0 +1,33 @@
+module gunbc.recurring_failure_mode.an_emitted_service_test_lands_outside_the_crate_that_can_build_it
+
+
+data an_emitted_service_test_lands_outside_the_crate_that_can_build_it: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "an_emitted_service_test_lands_outside_the_crate_that_can_build_it" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.CeilingNotStated },
+
+  receipts: [
+    "**an emitted service test cannot compile where it is put** (INVALID STATE: a generated module declares a `#[cfg(test)] mod tests` fragment whose references only exist in another crate, and the emission that wrote it reports no blocking error.",
+
+    "HOW IT WAS SEEN: by emitting. extdeps.linux.procfs was emitted with the compiler at main (a71af93a573, --target rust, 0 blocking errors) and the run placed its test fragment at src/v1/stage0/tests/extdeps_linux_procfs_test.rs, beside the module's own generated file src/v1/stage0/src/extdeps_linux_procfs.rs. cargo was NOT run on the file: the observation is of what the emission produced and where, not of a compiler refusal anyone has read. What the fragment contains is checkable in the text -- it opens with use super::*; and names crate::dry_run::DryRunMode -- and a file under tests/ is a crate of its own, so neither reference exists there: super:: is the integration-test crate, and the library crate is not its ancestor.",
+
+    "THE OTHER OBSERVATION IN THE SAME FILE: for a service operation parameter of type NonEmptyStr the same fragment writes compile_error!(\"no test default for type: NonEmptyStr\") where a test default should have been generated. So the emitted test file is uncompilable twice over -- once for the references it cannot see, once for a value the generator refused to invent -- and the emission's own report is clean.",
+
+    "HARM: a module with services carries tests nobody can run, in a location the test target of the crate that owns the module does not build. Two losses at once: the service's own checks stop being checks, and the emission that dropped them there reports success, so no consumer is refused. The case is not hypothetical: the seed's procfs module gained its catalog rows from a lane that reads the service through mocks, and its emitted tests are now dead text.",
+
+    "THE SOURCES, AS DECLARATIONS: v1.compiler.languages rust_spec, python_spec and dag_spec each carry a test carrier whose file_dir is tests/ -- that is what routes a module's generated test text OUT of the module's own file. v1.compiler.emit_rust emit_test_file is what renders the fragment: it writes the `#[cfg(test)] mod tests {` head and the test bodies, and it does not know which file the text will land in, so it resolves super:: and the crate path against the wrong crate.",
+
+    "WHERE THE FIX GOES, as a capability and not as an edit to one generated file: either the fragment is emitted INTO the module's own generated file, where super:: and the crate references are already correct, or it is emitted with the references of the crate it is written into -- the library crate named by path rather than by crate::. Either way the choice belongs to the carrier that decides file_dir: a fragment written into tests/ must be generated from the vocabulary of an integration-test crate, and a fragment written into the module's file from the module's own. A repair that edits src/v1/stage0/tests/extdeps_linux_procfs_test.rs by hand discharges nothing: the next generation rewrites it.",
+
+    "NOT THE SAME AS ITS NEIGHBOURS: gunbc.recurring_failure_mode.accepted_source_emits_uncompilable_target covers accepted source whose emitted TARGET the target compiler refuses, and its rung is unread for an unstated blocker class -- it is about the program the emission produces being wrong. Here the emitted program is fine and the TEXT of a test fragment is placed where its references do not resolve: the fault is in file placement and crate identity, not in typing. gunbc.recurring_failure_mode.a_rust_test_target_that_does_not_compile_reads_green is about a hand-authored #[cfg(test)] module in seed Rust that no build target compiles; here the module is generated and the emission itself declares the target.",
+
+    "OBSERVATION DATE: 2026-12-24, at a71af93a573, in the emission of a branch lane. UNCONFIRMED as a compiler refusal: no cargo run has read the file, and the row states no such run.",
+  ],
+
+  evidence: [
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.languages", decl_name: "rust_spec", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.languages", decl_name: "python_spec", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.languages", decl_name: "dag_spec", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1.compiler.emit_rust", decl_name: "emit_test_file", field: std.decl_ref.WholeDeclaration },
+  ],
+}
