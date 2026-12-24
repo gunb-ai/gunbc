@@ -40,15 +40,14 @@ fn instantiate_decl_from_args(decl: v1.std.core.Node, args: List<v1.std.core.Nod
   )
 }
 
-fn settled_alias_step(scrut_node: v1.std.core.Node, head_decl: v1.std.core.Node, alias_body: v1.std.core.Node, args: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, fuel: Int, type_name: String) -> SettledArmApplication {
+fn settled_alias_step(head_decl: v1.std.core.Node, alias_body: v1.std.core.Node, args: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, fuel: Int, type_name: String) -> SettledArmApplication {
   let filled = filled_alias_use_site(head_decl: head_decl, alias_body: alias_body, args: args, env: env)
-  let content = if scrut_node.return_cardinality == v1.std.core.CardOptional { v1.std.core.with_optional_cardinality(n: filled) } else { filled }
-  if is_optional_cardinality(n: content) {
-    SettledArmInstantiated { node: content }
+  if is_optional_cardinality(n: filled) {
+    SettledArmInstantiated { node: filled }
   } else if fuel <= 1 {
     SettledArmUndecided { type_name: type_name }
   } else {
-    settled_arm_application(scrut_node: content, env: env, fuel: fuel - 1)
+    settled_arm_application(scrut_node: filled, env: env, fuel: fuel - 1)
   }
 }
 
@@ -73,12 +72,16 @@ fn filled_alias_use_site(head_decl: v1.std.core.Node, alias_body: v1.std.core.No
   }
 }
 
-fn arm_subject_names_a_declaration(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  scrut_node.declaration != none
-    || match v1.compiler.infer_env.declaration_ref_of_type_node(rt: scrut_node, source_indices: env.source_indices, env: env) {
-      Present { value: _ } => true
-      Absent => false
-    }
+fn subject_declaration_node(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
+  let subject_ref = if scrut_node.declaration != none {
+    scrut_node.declaration
+  } else {
+    v1.compiler.infer_env.declaration_ref_of_type_node(rt: scrut_node, source_indices: env.source_indices, env: env)
+  }
+  match subject_ref {
+    Present { value: ref } => v1.compiler.infer_env.declaration_node_of_ref(d: ref, env: env)
+    Absent => none
+  }
 }
 
 fn node_bears_a_shape(n: v1.std.core.Node) -> Bool {
@@ -87,47 +90,51 @@ fn node_bears_a_shape(n: v1.std.core.Node) -> Bool {
 
 fn settled_arm_application(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, fuel: Int) -> SettledArmApplication {
   let type_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: scrut_node)
-  if node_bears_a_shape(n: scrut_node) { SettledArmPlain } else {
+  if node_bears_a_shape(n: scrut_node) || is_optional_cardinality(n: scrut_node) {
+    SettledArmPlain
+  } else {
     match v1.compiler.infer_env.settled_type(n: scrut_node, source_indices: env.source_indices, env: env, fuel: 16) {
       Present { value: settled } =>
         if std.decl_ref.declaration_ref_is_type_parameter(ref: settled.head) {
           SettledArmPlain
         } else {
-        match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: env) {
-          Present { value: head_decl } =>
-            if v1.compiler.infer_env.type_declaration_has_implicit_self_leaf(decl: head_decl) {
-              SettledArmPlain
-            } else {
-            let params = head_decl.params |> count
-            if head_decl.connective != v1.std.core.NoConnective {
-              if params == 0 {
+          match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: env) {
+            Present { value: head_decl } =>
+              if v1.compiler.infer_env.type_declaration_has_implicit_self_leaf(decl: head_decl) {
                 SettledArmPlain
-              } else if params != (settled.args |> count) {
-                SettledArmUndecided { type_name: type_name }
-              } else {
-                let instantiated = instantiate_decl_from_args(decl: head_decl, args: settled.args, env: env)
-                if node_bears_a_shape(n: instantiated) {
-                  SettledArmInstantiated { node: instantiated }
-                } else {
+              } else if head_decl.connective != v1.std.core.NoConnective {
+                let params = head_decl.params |> count
+                if params == 0 {
+                  SettledArmPlain
+                } else if params != (settled.args |> count) {
                   SettledArmUndecided { type_name: type_name }
+                } else {
+                  let instantiated = instantiate_decl_from_args(decl: head_decl, args: settled.args, env: env)
+                  if node_bears_a_shape(n: instantiated) {
+                    SettledArmInstantiated { node: instantiated }
+                  } else {
+                    SettledArmUndecided { type_name: type_name }
+                  }
+                }
+              } else {
+                match head_decl.inferred {
+                  Present { value: v1.std.core.Resolved { node: alias_body } } =>
+                    settled_alias_step(head_decl: head_decl, alias_body: alias_body, args: settled.args, env: env, fuel: fuel, type_name: type_name)
+                  _ => SettledArmPlain
                 }
               }
-            } else {
-              match head_decl.inferred {
-                Present { value: v1.std.core.Resolved { node: alias_body } } =>
-                  settled_alias_step(scrut_node: scrut_node, head_decl: head_decl, alias_body: alias_body, args: settled.args, env: env, fuel: fuel, type_name: type_name)
-                _ => SettledArmPlain
-              }
-            }
-            }
-          Absent => SettledArmUndecided { type_name: type_name }
-        }
+            Absent => SettledArmUndecided { type_name: type_name }
+          }
         }
       Absent =>
-        if arm_subject_names_a_declaration(scrut_node: scrut_node, env: env) {
-          SettledArmUndecided { type_name: type_name }
-        } else {
-          SettledArmPlain
+        match subject_declaration_node(scrut_node: scrut_node, env: env) {
+          Absent => SettledArmPlain
+          Present { value: subject_decl } =>
+            if v1.compiler.infer_env.type_declaration_has_implicit_self_leaf(decl: subject_decl) {
+              SettledArmPlain
+            } else {
+              SettledArmUndecided { type_name: type_name }
+            }
         }
     }
   }
@@ -139,24 +146,9 @@ fn arm_instantiation_undecided_result(scrut: v1.std.core.Node, variant_name: Str
   )
 }
 
-fn optional_aliased_body(use_site: v1.std.core.Node, expanded: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  if use_site.return_cardinality != v1.std.core.CardOptional { false }
-  else {
-    match v1.compiler.infer_env.declaration_ref_of_type_node(rt: use_site, source_indices: env.source_indices, env: env) {
-      Present { value: use_ref } =>
-        match v1.compiler.infer_env.declaration_ref_of_type_node(rt: expanded, source_indices: env.source_indices, env: env) {
-          Present { value: body_ref } => !std.decl_ref.declaration_ref_eq(a: use_ref, b: body_ref)
-          Absent => true
-        }
-      Absent => false
-    }
-  }
-}
-
 fn instantiate_scrutinee_expansion(use_site: v1.std.core.Node, expanded: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
   match settled_arm_application(scrut_node: use_site, env: env, fuel: 16) {
-    SettledArmInstantiated { node: instantiated } =>
-      if optional_aliased_body(use_site: use_site, expanded: expanded, env: env) { use_site } else { instantiated }
+    SettledArmInstantiated { node: instantiated } => instantiated
     SettledArmPlain => expanded
     SettledArmUndecided { type_name: _ } => use_site
   }
