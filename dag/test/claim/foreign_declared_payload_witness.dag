@@ -611,3 +611,21 @@ test fn int_at_alias_of_v2int_callback_refuses() -> gunbc.instruments.multi_modu
   )
 }
 
+test fn target_operator_realization_at_node_parameter_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "tm/a.dag",
+          content: "module tm.a\nfn take_node(n: v2.std.node.Node) -> Int { 1 }"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "tm/b.dag",
+          content: "module tm.b\nfn probe() -> Int { match v2.std.compilers.target_model.target_operator_realization_catalog_lookup(catalog: v2.extdeps.languages.typescript.ts_operator_realizations_catalog_node(), canonical_op: v2.std.compilers.target_model.canonical_operation_op_add()) { v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: r } => tm.a.take_node(n: r) v2.std.compilers.target_model.TargetOperatorRealizationRowRefused { cause: _, diagnostics: _ } => 0 } }"
+        )
+      ],
+      entry: "tm/b.dag"
+    ),
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'n'", count: 1)]
+  )
+}
