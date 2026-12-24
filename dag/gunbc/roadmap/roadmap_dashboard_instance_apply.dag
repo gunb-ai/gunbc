@@ -962,39 +962,63 @@ fn dashboard_publish_pair_receipt(
           refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: cause as String },
         )
       gunbc.live_deploy.release_locus.ReleaseReceiptMinted { body } => {
-        let outcome = gunbc.roadmap.roadmap_dashboard_target_write.dashboard_target_write_create_new(instance: instance, path: destination as std.types.FilePath, content: body)
-        match outcome {
-          gunbc.roadmap.roadmap_dashboard_target_write.CreateNewWritten => {
-            let readback = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
-              instance: instance,
-              program: "/usr/bin/cmp" as std.types.FilePath,
-              args: ["-", destination],
-              mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: body },
+        let staged = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_staged_path(serve_binary: build.install_path)
+        let staged_cleared = dashboard_target_exec(instance: instance, program: "/usr/bin/rm" as std.types.FilePath, args: ["-f", staged])
+        if !staged_cleared.success {
+          dashboard_restore_previous_after_refused_install(
+            instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+            refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the staged receipt path could not be cleared — refusing to tee through a pre-existing entry (fail-closed)" },
+          )
+        } else {
+          let staged_write = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
+            instance: instance,
+            program: "/usr/bin/tee" as std.types.FilePath,
+            args: [staged],
+            mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: body },
+          )
+          let staged_res = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(ran: staged_write)
+          let staged_is_file = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as std.types.FilePath, args: ["-f", staged])
+          let staged_is_link = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as std.types.FilePath, args: ["-L", staged])
+          let destination_is_dir = dashboard_target_exec(instance: instance, program: "/usr/bin/test" as std.types.FilePath, args: ["-d", destination])
+          if !staged_res.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the staged receipt write was refused" },
             )
-            if gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(ran: readback).success {
-              renamed
-            } else {
+          } else if !staged_is_file.success || staged_is_link.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the staged receipt is not a regular file — refusing to rename an entry of another kind onto the sibling (fail-closed)" },
+            )
+          } else if destination_is_dir.success {
+            dashboard_restore_previous_after_refused_install(
+              instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the receipt destination is a directory — mv would bury the staged file inside it (fail-closed)" },
+            )
+          } else {
+            let swapped = dashboard_target_exec(instance: instance, program: "/usr/bin/mv" as std.types.FilePath, args: ["-T", staged, destination])
+            if !swapped.success {
               dashboard_restore_previous_after_refused_install(
-                instance: instance, build: build, held: held, binary: binary, published: dashboard_locus_write_from_create_new(outcome: outcome, body: body),
-                refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body (fail-closed: the swap is not credited)" },
+                instance: instance, build: build, held: held, binary: binary, published: NothingWrittenAtLocus,
+                refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the authorized receipt rename was refused" },
               )
+            } else {
+              let readback = gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_target_run(
+                instance: instance,
+                program: "/usr/bin/cmp" as std.types.FilePath,
+                args: ["-", destination],
+                mode: gunbc.roadmap.roadmap_dashboard_instance_observe.TargetExecWithStdin { payload: body },
+              )
+              if !gunbc.roadmap.roadmap_dashboard_instance_observe.dashboard_exec_result_of_ran(ran: readback).success {
+                dashboard_restore_previous_after_refused_install(
+                  instance: instance, build: build, held: held, binary: binary, published: WroteReceiptAtLocus { body: body as std.types.NonEmptyStr },
+                  refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: "the replaced sibling receipt did not read back as the minted body (fail-closed: the swap is not credited)" },
+                )
+              } else {
+                renamed
+              }
             }
           }
-          gunbc.roadmap.roadmap_dashboard_target_write.CreateNewRefused { exit_code, stderr } =>
-            dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: dashboard_locus_write_from_create_new(outcome: outcome, body: body),
-              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish refused (exit ", to_string(exit_code), "): ", std.algebra.trim(stderr)], "") },
-            )
-          gunbc.roadmap.roadmap_dashboard_target_write.CreateNewNotDispatched { reason } =>
-            dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: dashboard_locus_write_from_create_new(outcome: outcome, body: body),
-              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive no-follow receipt publish could not be dispatched: ", reason], "") },
-            )
-          gunbc.roadmap.roadmap_dashboard_target_write.CreateNewStagingResidue { stage, landed, stderr } =>
-            dashboard_restore_previous_after_refused_install(
-              instance: instance, build: build, held: held, binary: binary, published: dashboard_locus_write_from_create_new(outcome: outcome, body: body),
-              refusal: gunbc.live_deploy.serve_binary_build.ServeBinaryRefusedReceiptSwap { detail: join(["the exclusive receipt publish left staging residue at ", stage, " (landed: ", if landed { "yes" } else { "no" }, "): ", std.algebra.trim(stderr), " — an operator step is required"], "") },
-            )
         }
       }
     }
