@@ -10,6 +10,7 @@ data roadmap_fabric_write_freshness_ms: Int = 300000
 type FabricWriteAction
   = FabricRecordNodeEvent
   | FabricRecordAcceptance
+  | FabricRecordPieces
 
 data roadmap_fabric_node_event_route_prefix: String = "/fabric/node/"
 data roadmap_fabric_node_event_route_suffix: String = "/event"
@@ -18,6 +19,7 @@ data roadmap_fabric_acceptance_route: String = "/fabric/acceptance"
 fn fabric_write_signed_fields(action: FabricWriteAction) -> std.types.List<String> {
   match action {
     FabricRecordNodeEvent => ["node", "kind", "text", "leaf_stage", "leaf_piece", "leaf_member", "session", "issued_at_ms"]
+    FabricRecordPieces => ["event", "issued_at_ms"]
     FabricRecordAcceptance => ["node", "receipt_line", "pr_url", "head_sha", "red_kind", "red_at", "green_at", "red_base", "probe_ref", "worker_session", "session", "issued_at_ms"]
   }
 }
@@ -89,9 +91,11 @@ fn fabric_write_verify(action: FabricWriteAction, path: String, body: String, ke
             std.optional.Absent => FabricWriteRefused { status: 401, reason: "the body carries no tag" }
             std.optional.Present { value: tag } => {
               let signed = names |> map(n => extdeps.http.form_urlencoded.FormField { name: n, value: match fabric_form_value(fields: fields, name: n) { std.optional.Present { value: v } => v  std.optional.Absent => "" } })
-              let session = match fabric_form_value(fields: fields, name: "session") { std.optional.Present { value: s } => s  std.optional.Absent => "" }
+              let session = match action { FabricRecordPieces => "acceptor" _ => match fabric_form_value(fields: fields, name: "session") { std.optional.Present { value: s } => s  std.optional.Absent => "" } }
               let issued = match fabric_form_value(fields: fields, name: "issued_at_ms") { std.optional.Present { value: s } => s  std.optional.Absent => "" }
-              if std.algebra.trim(s: session) == "" {
+              if count(fields) != count(names) + 1 {
+                FabricWriteRefused { status: 400, reason: "duplicate signed field" }
+              } else if std.algebra.trim(s: session) == "" {
                 FabricWriteRefused { status: 400, reason: "the request names no ctrl session" }
               } else { match fabric_issued_at_fresh(issued_at: issued, now: now) {
                 std.optional.Present { value: why } => FabricWriteRefused { status: 401, reason: why }

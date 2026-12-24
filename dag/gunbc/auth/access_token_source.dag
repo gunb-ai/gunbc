@@ -62,14 +62,14 @@ fn gcloud_access_ensure_classification(
     }
   } else {
     match extdeps.cloud.gcp.auth_print_access_token.gcloud_stderr_auth_deficit(stderr: stderr) {
-      Present { value: _ } =>
+      std.optional.Present { value: _ } =>
         std.upsert_decision.UpsertClassification {
           verdict: std.upsert_decision.Absent,
           decision: std.upsert_decision.Apply {
             plan: GoogleCloudInteractiveAuthenticationRequired {},
           },
         }
-      std.upsert_decision.Absent =>
+      std.optional.Absent =>
         std.upsert_decision.UpsertClassification {
           verdict: std.upsert_decision.UnknownRefused,
           decision: std.upsert_decision.Refuse {
@@ -116,8 +116,8 @@ fn ensure_access_token(source: AccessTokenSource) -> AccessTokenResolution
     OperatorSuppliedToken { token: t } => AccessTokenReady { token: t }
     WorkloadIdentityToken =>
       match extdeps.shell.shell.Env.Get(name: workload_identity_token_env).value {
-        std.upsert_decision.Absent => workload_identity_token_resolution(present: false, raw: "")
-        Present { value: raw } => workload_identity_token_resolution(present: true, raw: raw)
+        std.optional.Absent => workload_identity_token_resolution(present: false, raw: "")
+        std.optional.Present { value: raw } => workload_identity_token_resolution(present: true, raw: raw)
       }
   }
 }
@@ -161,8 +161,8 @@ fn read_supplied_access_token() -> SuppliedTokenResolution {
 
 fn read_supplied_token_from(env: std.types.NonEmptyStr, absent_cause: std.types.NonEmptyStr) -> SuppliedTokenResolution {
   match extdeps.shell.shell.Env.Get(name: env).value {
-    std.upsert_decision.Absent => SuppliedTokenUnavailable { cause: absent_cause }
-    Present { value: raw } => {
+    std.optional.Absent => SuppliedTokenUnavailable { cause: absent_cause }
+    std.optional.Present { value: raw } => {
       let path = std.algebra.trim(s: raw)
       if path == "" {
         SuppliedTokenUnavailable {
@@ -222,8 +222,8 @@ fn selected_access_token_source(
     AccessTokenSourceSelected { source: WorkloadIdentityToken }
   } else {
     match supplied {
-      std.upsert_decision.Absent => AccessTokenSourceUnavailable { cause: no_access_token_source_cause() }
-      Present { value: resolution } =>
+      std.optional.Absent => AccessTokenSourceUnavailable { cause: no_access_token_source_cause() }
+      std.optional.Present { value: resolution } =>
         match resolution {
           SuppliedTokenUnavailable { cause: c } => AccessTokenSourceUnavailable { cause: c }
           SuppliedTokenReady { token: t } =>
@@ -235,11 +235,11 @@ fn selected_access_token_source(
 
 fn select_access_token_source() -> AccessTokenSourceSelection {
   match extdeps.shell.shell.Env.Get(name: workload_identity_token_env).value {
-    Present { value: _ } => selected_access_token_source(workload_present: true, supplied: none)
-    std.upsert_decision.Absent =>
+    std.optional.Present { value: _ } => selected_access_token_source(workload_present: true, supplied: none)
+    std.optional.Absent =>
       match extdeps.shell.shell.Env.Get(name: secret_access_token_path_env).value {
-        std.upsert_decision.Absent => selected_access_token_source(workload_present: false, supplied: none)
-        Present { value: _ } =>
+        std.optional.Absent => selected_access_token_source(workload_present: false, supplied: none)
+        std.optional.Present { value: _ } =>
           selected_access_token_source(
             workload_present: false,
             supplied: Present { value: read_supplied_access_token() },
