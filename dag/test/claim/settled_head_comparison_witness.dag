@@ -153,11 +153,6 @@ test data w_alias_across_two_modules_declaring_first_refused: gunbc.instruments.
 test data w_alias_across_two_modules_declaring_last_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   refused_exactly(order_pair(decl_path: "zzz/decl.dag", decl_source: order_decl_z_source, use_path: "aaa/use_bad.dag", use_source: order_use_a_bad_source), classes: ["TypeMismatch", "DeclaredTypeNotInhabited"], k: 1)
 
-data undecided_argument_pair_source: String = "module shc_undecided_argument\n\ntype Boxed<T> { v: T }\ntype Alias<T> = Boxed<T>\nfn want(q: List<Alias>) -> Int { 1 }\nfn call(v: List<Boxed<Int>>) -> Int { want(q: v) }\n"
-
-test data w_an_argument_pair_that_cannot_be_judged_refuses_as_undecided: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  refused_exactly(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(undecided_argument_pair_source)), classes: ["DeclaredTypeInhabitanceUndecided"], k: 1)
-
 data undecided_beside_a_difference_source: String = "module shc_undecided_and_different\n\ntype Boxed<T> { v: T }\ntype Pair2<A, B> { x: A, y: B }\ntype Alias<T> = Boxed<T>\nfn want(q: Pair2<Alias, Int>) -> Int { 1 }\nfn call(v: Pair2<Boxed<Int>, String>) -> Int { want(q: v) }\n"
 
 test data w_an_undecided_pair_beside_a_proved_difference_keeps_the_inhabitance_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =

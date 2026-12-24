@@ -529,6 +529,17 @@ test fn w_direct_arguments_that_cannot_be_judged_two_levels_deep_leave_the_verdi
   }
 }
 
+test fn w_direct_a_wide_type_whose_last_argument_differs_is_still_different() -> Bool {
+  let env = direct_env_with_declaration(module: "shc.direct", name: "Nine", params: [direct_param(name: "A"), direct_param(name: "B"), direct_param(name: "C"), direct_param(name: "D"), direct_param(name: "E"), direct_param(name: "F"), direct_param(name: "G"), direct_param(name: "H"), direct_param(name: "I")])
+  let int_arg = direct_stamped_use_node(declaration: direct_ref(module: "std.integer", name: "Int"), children: 0)
+  let left = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Nine"), args: [int_arg, int_arg, int_arg, int_arg, int_arg, int_arg, int_arg, int_arg, int_arg])
+  let right = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Nine"), args: [int_arg, int_arg, int_arg, int_arg, int_arg, int_arg, int_arg, int_arg, direct_stamped_use_node(declaration: direct_ref(module: "std.types", name: "Bool"), children: 0)])
+  match v1.compiler.infer_env.alias_settled_agree_verdict(left: left, right: right, source_indices: empty_map(), env: env, agree: (a, b) => false) {
+    v1.compiler.infer_env.SettleHeadsDifferent {} => true
+    _ => false
+  }
+}
+
 test fn w_direct_a_proved_difference_after_an_undecided_argument_keeps_the_verdict_different() -> Bool {
   let env = direct_env_with_declaration(module: "shc.direct", name: "Pair2", params: [direct_param(name: "A"), direct_param(name: "B")])
   let left = direct_application_node(declaration: direct_ref(module: "shc.direct", name: "Pair2"), args: [direct_node(children: 1), direct_stamped_use_node(declaration: direct_ref(module: "std.integer", name: "Int"), children: 0)])
