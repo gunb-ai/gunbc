@@ -2350,8 +2350,8 @@ fn mtcollins1_boot_under_live_unit_hold(
         actuation: actuation_not_powered_on(outcome: std.process.exit_failure(reason: concat("mtcollins1 boot: ", r as String)), reason: "the unit hold was refused, so nothing was written"),
         configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_not_recorded(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: run_id, reason: "the unit hold was refused, so the attempt receipt was not admitted"),
         baseline: baseline_not_taken(reason: "the unit hold was refused, so the controller was not read"),
-        mc_info: std.upsert_decision.Absent,
-        fru: std.upsert_decision.Absent,
+        mc_info: std.optional.Absent,
+        fru: std.optional.Absent,
       }
     gunbc.host.managed_host_unit_hold.UnitHeld { proof: p } =>
       match gunbc.host.host_boot_attempt_admission.admit_boot_attempt(proof: p, revision: subject.execution_revision, tree: gunbc.host_state_root.host_state_tree()) {
@@ -2361,8 +2361,8 @@ fn mtcollins1_boot_under_live_unit_hold(
             actuation: actuation_not_powered_on(outcome: gunbc.host.managed_host_unit_hold.unit_hold_release(proof: p, outcome: std.process.exit_failure(reason: why)), reason: "the named attempt receipt was refused, so nothing was written"),
             configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_refused(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: run_id, cause: c),
             baseline: baseline_not_taken(reason: "the named attempt receipt was refused, so the controller was not read"),
-            mc_info: std.upsert_decision.Absent,
-            fru: std.upsert_decision.Absent,
+            mc_info: std.optional.Absent,
+            fru: std.optional.Absent,
           }
         }
         gunbc.host.host_boot_attempt_admission.BootAttemptCleared { clearance: clearance } => {
@@ -2523,8 +2523,8 @@ fn mtcollins1_boot_ended_before_bmc(outcome: std.process.ProcessExit) -> MtColli
     runner_host: none,
     fan_gate: gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateNotReached { reason: "the attempt ended before the unit hold" },
     configuration: gunbc.host.host_boot_attempt_admission.attempt_configuration_not_recorded(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, attempt: "not reached", reason: "the attempt ended before the unit hold, so no attempt receipt was admitted"),
-    mc_info: std.upsert_decision.Absent,
-    fru: std.upsert_decision.Absent,
+    mc_info: std.optional.Absent,
+    fru: std.optional.Absent,
     pxe: none,
   }
 }
@@ -2853,7 +2853,7 @@ type PxeClientRow {
 fn mtcollins1_pxe_boot_target_over(rows: List<PxeClientRow>) -> gunbc.machine_intake.access.BootDeliveryTarget? {
   let mine = filter(rows, r => r.host == gunbc.fleet.fleet_host_identity.operator_host_4a10df)
   match if std.algebra.length(xs: mine) == 1 { std.list.first_where(xs: mine, keep: fn(r) { true }) } else { none } {
-    std.upsert_decision.Absent => none
+    std.optional.Absent => none
     std.optional.Present { value: first } =>
       match first.client {
         extdeps.network.mac.MacParsed { address: a } =>
