@@ -1,0 +1,512 @@
+module test.claim.match_arm_binder_frame_replay_witness
+
+fn mabr_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } },
+    imports: std.algebra.Empty
+  }
+}
+
+data mabr_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^match_arm_binder_frame_artifact,
+  file_path: "src/v2/pilot/match_arm_binder_frame_pilot.dag"
+}
+
+fn mabr_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(ingest: mabr_ingest_for(src: src), admission: mabr_admission(), lm: v2.extdeps.languages.dag.dag_language_model())
+}
+
+fn mabr_file(src: String, id: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: "src/v2/pilot/match_arm_binder_frame_pilot.dag" },
+    compilation_unit: id,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+fn mabr_has_atom(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, id: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match m.kind {
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: i } } => i == id
+          _ => false
+        })
+      })
+  }
+}
+
+fn mabr_ingest_for(src: String) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+      artifact: mabr_artifact,
+      compilation_unit: ^match_arm_binder_frame_cu,
+      source_root: v2.std.cross_tree.import_model.V2Tree
+    },
+    tail: std.algebra.Empty
+  }
+}
+
+fn mabr_outcome_accepts(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn mabr_outcome_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
+  }
+}
+
+fn mabr_record_declarations(src: String) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.node.Symbol>> {
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^match_arm_binder_record_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: tokens, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: tokens, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+                v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+                v2.std.diagnostic.Accepted { value: tree, diagnostics: d } =>
+                  v2.std.diagnostic.Accepted { value: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: tree), diagnostics: d }
+              }
+          }
+      }
+  }
+}
+
+fn mabr_record_declarations_specimen() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.node.Symbol>> {
+  mabr_record_declarations(src: "module p\n\ntype R { f: Int }\ntype W = Int where string_non_empty\ntype C = A { v: Int } | B\ntype U {}\n")
+}
+
+fn mabr_resolved_0() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\ntest fn x() -> Int { 1 }\n\nfn pick(c: C) -> Int {\n  match c {\n    A(x) => x\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_1() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\ntest fn x() -> Int { 1 }\n\nfn pick(c: C) -> Int {\n  match c {\n    A(_) => x\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_2() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_3() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => z\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_4() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    Aa(y) => y\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_5() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    B => y\n  }\n}\n")
+}
+
+fn mabr_resolved_6() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype Opt = Present { value: Int } | Absent\ntype C = A(Opt) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(Present { value: y }) => y\n    A(Absent) => 0\n    B => 1\n  }\n}\n")
+}
+
+fn mabr_resolved_7() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype Opt = Present { value: Int } | Absent\n\nfn get(o: Opt) -> Int {\n  match o {\n    Present { value: v } => v\n    Absent => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_8() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype Opt = Present { value: Int } | Absent\n\nfn get(o: Opt) -> Int {\n  match o {\n    Present { value } => value\n    Absent => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_9() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn tag(c: C) -> Int {\n  match c {\n    A(_) => 1\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_ambiguous_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: mabr_file(src: "module p.a\n\nfn n() -> Int { 1 }\n", id: ^match_arm_binder_ambiguous_a_cu),
+      tail: std.algebra.Cons {
+        head: mabr_file(src: "module r.b\n\nfn n() -> Int { 2 }\n", id: ^match_arm_binder_ambiguous_b_cu),
+        tail: std.algebra.Cons {
+          head: mabr_file(src: "module p.q\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(n) => n\n    B => 0\n  }\n}\n", id: ^match_arm_binder_ambiguous_q_cu),
+          tail: std.algebra.Empty
+        }
+      }
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn mabr_resolved_bare_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\ntest fn other() -> Int { 1 }\n\nfn pick(c: C) -> C {\n  match c {\n    A(y) => c\n    other => other\n  }\n}\n")
+}
+
+fn mabr_resolved_bare_binder_after_match() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> C {\n  let k = match c {\n    other => other\n  }\n  other\n}\n")
+}
+
+fn mabr_resolved_bare_binder_sibling() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> C {\n  match c {\n    A(y) => other\n    other => c\n  }\n}\n")
+}
+
+fn mabr_resolved_bare_lowercase_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype K = on | off\n\nfn bit(k: K) -> Int {\n  match k {\n    on => 1\n    off => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_bare_none() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    none => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_bare_null() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    null => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_bare_nullary_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_binder_spelled_like_a_function() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\nfn twice(v: Int) -> Int { v }\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> C {\n  match c {\n    A(y) => c\n    twice => twice\n  }\n}\n")
+}
+
+fn mabr_resolved_constant_frame_field_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C, k: Int) -> Int {\n  match c {\n    A(k) => 1\n    A(_) => 2\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_constant_frame_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C, x: C) -> Int {\n  match c {\n    x => 1\n  }\n}\n")
+}
+
+fn mabr_resolved_declared_constructor() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype T = True | False\ntype C = A(T) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(True) => 1\n    A(_) => 0\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_field_null() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(null) => 1\n    A(_) => 2\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_fresh_name_arm() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A => 1\n    other => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_fresh_name_arm_body_reads_it() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A | B\n\nfn pick(c: C) -> C {\n  match c {\n    A => B\n    other => other\n  }\n}\n")
+}
+
+fn mabr_resolved_misspelled_last_nullary() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    Bx => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_module_constant_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype F { w: Int }\n\ndata fa: F = F { w: 1 }\n\ndata fb: F = F { w: 2 }\n\nfn id(f: F) -> Int {\n  match f {\n    fa => 1\n    fb => 2\n  }\n}\n")
+}
+
+fn mabr_resolved_module_constant_read_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype F { w: Int }\n\ndata fa: F = F { w: 1 }\n\nfn id(f: F) -> F {\n  match f {\n    fa => fa\n  }\n}\n")
+}
+
+fn mabr_resolved_module_named_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: mabr_file(src: "module v2.std.node\n\nfn content_hash(v: Int) -> Int { v }\n", id: ^match_arm_binder_specimen_node_cu),
+      tail: std.algebra.Cons {
+        head: mabr_file(src: "module v2.std.symbol_index\n\ntype Opt = Present { value: Int } | Absent\n\nfn symbol_index_candidates_at(o: Opt) -> Int {\n  match o {\n    Present { value: node } => node\n    Absent => 0\n  }\n}\n", id: ^match_arm_binder_specimen_index_cu),
+        tail: std.algebra.Empty
+      }
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^v2, tail: std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^symbol_index, tail: std.algebra.Empty } } } },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn mabr_resolved_nullary_tag_arm() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A => 1\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_record_data_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype Rec { f: Int }\ndata d: Rec = Rec { f: 1 }\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(d) => 0\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_two_module_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: mabr_file(src: "module p.a\n\ntype K = M | N\n", id: ^match_arm_binder_variant_a_cu),
+      tail: std.algebra.Cons {
+        head: mabr_file(src: "module r.b\n\ntype L = N | O\n", id: ^match_arm_binder_variant_b_cu),
+        tail: std.algebra.Cons {
+          head: mabr_file(src: "module p.q\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(N) => 1\n    B => 0\n  }\n}\n", id: ^match_arm_binder_variant_q_cu),
+          tail: std.algebra.Empty
+        }
+      }
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn mabr_resolved_unimported_bare_nullary_read() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: mabr_file(src: "module p.o\n\ntype Opt = Present { value: Int } | Absent\n", id: ^match_arm_binder_unimported_bare_o_cu),
+      tail: std.algebra.Cons {
+        head: mabr_file(src: "module p.q\n\nfn pick(o: Int) -> Int {\n  match o {\n    Absent => Absent\n  }\n}\n", id: ^match_arm_binder_unimported_bare_q_cu),
+        tail: std.algebra.Empty
+      }
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn mabr_resolved_unimported_constructor() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: mabr_file(src: "module p.o\n\ntype Opt = Some(Int) | None\n", id: ^match_arm_binder_unimported_o_cu),
+      tail: std.algebra.Cons {
+        head: mabr_file(src: "module p.q\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(None) => None\n    B => 0\n  }\n}\n", id: ^match_arm_binder_unimported_q_cu),
+        tail: std.algebra.Empty
+      }
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  )
+}
+
+fn mabr_resolved_unread_catch_all() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    other => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_unshadowed_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\nfn lower_hex_64(v: Int) -> Bool { true }\n\ntype V = Int where lower_hex_64\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(W) => W\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_resolved_where_alias_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  mabr_assemble(src: "module p\n\nfn lower_hex_64(v: Int) -> Bool { true }\n\ntype W = Int where lower_hex_64\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(W) => W\n    B => 0\n  }\n}\n")
+}
+
+fn mabr_refuses_at_infer(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == reason
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      }
+  }
+}
+
+test fn mabr_shadowing_binder_binds_the_arm() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_0())
+}
+
+test fn mabr_outer_test_code_name_still_refuses_without_a_binder() -> Bool {
+  mabr_outcome_refuses_with(
+    o: mabr_resolved_1(),
+    reason: ^resolve_reason_test_code_referenced
+  )
+}
+
+test fn mabr_fresh_binder_binds() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_2())
+}
+
+test fn mabr_unbound_name_in_arm_body_refuses() -> Bool {
+  mabr_outcome_refuses_with(
+    o: mabr_resolved_3(),
+    reason: ^resolve_reason_unbound_symbol
+  )
+}
+
+test fn mabr_misspelled_tag_refuses() -> Bool {
+  mabr_outcome_refuses_with(
+    o: mabr_resolved_4(),
+    reason: ^resolve_reason_unbound_symbol
+  )
+}
+
+test fn mabr_binder_does_not_leak_to_a_sibling_arm() -> Bool {
+  mabr_outcome_refuses_with(
+    o: mabr_resolved_5(),
+    reason: ^resolve_reason_unbound_symbol
+  )
+}
+
+test fn mabr_nested_braced_and_shorthand_binders_bind() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_6())
+    && mabr_outcome_accepts(o: mabr_resolved_7())
+    && mabr_outcome_accepts(o: mabr_resolved_8())
+    && mabr_outcome_accepts(o: mabr_resolved_9())
+}
+
+test fn mabr_unshadowed_binder_atom_survives() -> Bool {
+  mabr_has_atom(o: mabr_resolved_unshadowed_binder(), id: ^W)
+}
+
+test fn mabr_binder_spelling_a_where_alias_binds() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_where_alias_binder())
+    && mabr_has_atom(o: mabr_resolved_where_alias_binder(), id: ^W)
+}
+
+test fn mabr_binder_spelling_a_record_data_row_refuses() -> Bool {
+  mabr_outcome_refuses_with(o: mabr_resolved_record_data_binder(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+}
+
+test fn mabr_binder_spelling_a_non_payload_declared_in_two_modules_binds() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_ambiguous_binder())
+    && mabr_has_atom(o: mabr_resolved_ambiguous_binder(), id: ^n)
+}
+
+test fn mabr_binder_spelling_a_variant_declared_in_two_modules_refuses() -> Bool {
+  mabr_refuses_at_infer(o: mabr_resolved_two_module_variant(), reason: ^infer_reason_pending_owner_reference_undecided)
+}
+
+test fn mabr_where_alias_is_not_a_record() -> Bool {
+  match mabr_record_declarations_specimen() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: names, diagnostics: _ } =>
+      names == std.algebra.Cons { head: ^R, tail: std.algebra.Cons { head: ^U, tail: std.algebra.Empty } }
+  }
+}
+
+test fn mabr_binder_spelling_a_sibling_module_binds_the_arm() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_module_named_binder())
+    && mabr_has_atom(o: mabr_resolved_module_named_binder(), id: ^node)
+}
+
+test fn mabr_declared_constructor_in_a_pattern_stays_a_declaration_reference() -> Bool {
+  match mabr_resolved_declared_constructor() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^True }
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+test fn mabr_unimported_constructor_in_a_pattern_refuses_rather_than_binding() -> Bool {
+  mabr_outcome_refuses_with(
+    o: mabr_resolved_unimported_constructor(),
+    reason: ^resolve_reason_unbound_symbol
+  )
+}
+
+test fn mabr_bare_atom_binder_binds_its_arm() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_bare_binder())
+    && mabr_has_atom(o: mabr_resolved_bare_binder(), id: ^other)
+}
+
+test fn mabr_bare_atom_binder_does_not_leak_to_a_sibling_arm() -> Bool {
+  mabr_outcome_refuses_with(
+    o: mabr_resolved_bare_binder_sibling(),
+    reason: ^resolve_reason_unbound_symbol
+  )
+}
+
+test fn mabr_bare_atom_binder_does_not_leak_past_the_match() -> Bool {
+  mabr_outcome_refuses_with(
+    o: mabr_resolved_bare_binder_after_match(),
+    reason: ^resolve_reason_unbound_symbol
+  )
+}
+
+test fn mabr_bare_nullary_variant_stays_a_declaration_reference() -> Bool {
+  match mabr_resolved_bare_nullary_variant() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^B }
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+test fn mabr_bare_lowercase_payload_stays_a_constructor() -> Bool {
+  match mabr_resolved_bare_lowercase_variant() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^on }
+          std.optional.Absent => false
+        })
+      })
+  }
+}
+
+test fn mabr_absence_literal_pattern_refuses_rather_than_binding() -> Bool {
+  mabr_refuses_at_infer(o: mabr_resolved_bare_none(), reason: ^infer_reason_pending_owner_reference_not_a_variant)
+    && mabr_refuses_at_infer(o: mabr_resolved_bare_null(), reason: ^infer_reason_pending_owner_reference_not_a_variant)
+    && mabr_refuses_at_infer(o: mabr_resolved_field_null(), reason: ^infer_reason_pending_owner_reference_undecided)
+}
+
+test fn mabr_unread_catch_all_binder_refuses() -> Bool {
+  mabr_outcome_refuses_with(o: mabr_resolved_unread_catch_all(), reason: ^resolve_reason_catch_all_binder_unread)
+}
+
+test fn mabr_misspelled_nullary_in_the_last_arm_refuses() -> Bool {
+  mabr_outcome_refuses_with(o: mabr_resolved_misspelled_last_nullary(), reason: ^resolve_reason_catch_all_binder_unread)
+}
+
+test fn mabr_unimported_bare_nullary_read_by_its_arm_refuses_rather_than_binding() -> Bool {
+  mabr_outcome_refuses_with(o: mabr_resolved_unimported_bare_nullary_read(), reason: ^resolve_reason_unbound_symbol)
+}
+
+test fn mabr_a_pattern_atom_naming_a_frame_value_refuses_naming_both_readings() -> Bool {
+  mabr_outcome_refuses_with(o: mabr_resolved_constant_frame_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+}
+
+test fn mabr_a_field_pattern_atom_naming_a_frame_value_refuses_naming_both_readings() -> Bool {
+  mabr_outcome_refuses_with(o: mabr_resolved_constant_frame_field_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+}
+
+test fn mabr_a_binder_spelled_like_a_module_function_still_binds() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_binder_spelled_like_a_function())
+    && mabr_has_atom(o: mabr_resolved_binder_spelled_like_a_function(), id: ^twice)
+}
+
+test fn mabr_a_module_constant_in_pattern_position_refuses_naming_both_readings() -> Bool {
+  mabr_outcome_refuses_with(o: mabr_resolved_module_constant_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+    && mabr_outcome_refuses_with(o: mabr_resolved_module_constant_read_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
+}
+
+test fn mabr_a_bare_atom_arm_naming_a_nullary_tag_binds_the_tag() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_nullary_tag_arm())
+}
+
+test fn mabr_a_bare_atom_arm_naming_nothing_binds_a_binder_its_body_reads() -> Bool {
+  mabr_outcome_accepts(o: mabr_resolved_fresh_name_arm_body_reads_it())
+    && mabr_has_atom(o: mabr_resolved_fresh_name_arm_body_reads_it(), id: ^other)
+}
+
+test fn mabr_an_unread_catch_all_binder_refuses() -> Bool {
+  mabr_outcome_refuses_with(o: mabr_resolved_fresh_name_arm(), reason: ^resolve_reason_catch_all_binder_unread)
+}
