@@ -7,7 +7,6 @@ use self::EffectRefusalMode::*;
 use self::ExpectedRedJoinDisposition::*;
 use self::ExpectedRedSuppressionGround::*;
 use self::WitnessEvalVerdict::*;
-pub use crate::v1_compiler_emit_core_support::to_string;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;

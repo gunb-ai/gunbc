@@ -141,9 +141,9 @@ fn save_object_shards(envelope_path: String, objects: List<gunbc.scm.object_stor
     }
   } else {
     let present = fold(
-      split(s: listing.entries, delimiter: "\n") |> filter(e => trim(e) != ""),
+      split(s: listing.entries, delimiter: "\n") |> filter(e => std.algebra.trim(e) != ""),
       init: empty_map(),
-      f: fn(acc, name) { map_insert(acc, trim(name), true) },
+      f: fn(acc, name) { map_insert(acc, std.algebra.trim(name), true) },
     )
     fold(
       gunbc.scm.object_shard_json.shard_partition(objects: objects),
@@ -208,9 +208,9 @@ fn missing_rostered_shard(envelope_path: String, shards: List<String>) -> String
     Present { value: join(["the envelope's directory could not be re-listed to confirm the shards: ", listing.error], "") }
   } else {
     let present = fold(
-      split(s: listing.entries, delimiter: "\n") |> filter(e => trim(e) != ""),
+      split(s: listing.entries, delimiter: "\n") |> filter(e => std.algebra.trim(e) != ""),
       init: empty_map(),
-      f: fn(acc, name) { map_insert(acc, trim(name), true) },
+      f: fn(acc, name) { map_insert(acc, std.algebra.trim(name), true) },
     )
     fold(shards, init: none, f: fn(found, digest) {
       match found {

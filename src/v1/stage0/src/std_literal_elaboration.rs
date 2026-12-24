@@ -19,20 +19,14 @@ use self::LiteralUnfolding::*;
 use self::SignedArmAgreement::*;
 use self::SignedViewDisagreement::*;
 use self::SignedViewReading::*;
-pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head};
-pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
-use crate::std_integer::Signedness::{Signed, Unsigned};
-pub use crate::std_integer::{int_to_decimal_string, Signedness};
-use crate::std_integer_interval::IntegerExtent::{UnboundedIntegers, UnboundedNaturals};
-pub use crate::std_integer_interval::{
-    integer_extent_admits, integer_extent_within, integer_machine_interval_spec, IntegerExtent,
-};
-pub use crate::std_integer_width_construction::integer_width_checked_conversion_remedy;
+pub use crate::std_decl_ref::DeclarationRef;
+pub use crate::std_integer::Signedness;
+use crate::std_integer::Signedness::*;
+pub use crate::std_integer_interval::IntegerExtent;
+use crate::std_integer_interval::IntegerExtent::*;
 pub use crate::std_measure::BitWidth;
-pub use crate::std_optional::Optional;
 pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::{LitBool, LitFloat, LitInt, LitNull, LitStr, LitSymbol};
-pub use crate::std_types::{Bool, List, NonEmptyStr};
+use crate::std_syntax::LiteralValue::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -105,26 +99,26 @@ pub fn literal_source_kind_eq(a: LiteralSourceKind, b: LiteralSourceKind) -> boo
 #[serde(tag = "_variant")]
 pub enum LiteralUnfolding {
     PeanoUnfold {
-        zero: Rc<DeclarationRef>,
-        succ: Rc<DeclarationRef>,
-        prev_field: NonEmptyStr,
+        zero: Rc<crate::std_decl_ref::DeclarationRef>,
+        succ: Rc<crate::std_decl_ref::DeclarationRef>,
+        prev_field: crate::std_types::NonEmptyStr,
     },
     UnicodeScalarSequenceUnfold,
 }
 impl LiteralUnfolding {
-    pub fn zero(&self) -> Rc<DeclarationRef> {
+    pub fn zero(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             LiteralUnfolding::PeanoUnfold { zero: __val, .. } => __val.clone(),
             LiteralUnfolding::UnicodeScalarSequenceUnfold => panic!("no zero on unit variant"),
         }
     }
-    pub fn succ(&self) -> Rc<DeclarationRef> {
+    pub fn succ(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             LiteralUnfolding::PeanoUnfold { succ: __val, .. } => __val.clone(),
             LiteralUnfolding::UnicodeScalarSequenceUnfold => panic!("no succ on unit variant"),
         }
     }
-    pub fn prev_field(&self) -> NonEmptyStr {
+    pub fn prev_field(&self) -> crate::std_types::NonEmptyStr {
         match self {
             LiteralUnfolding::PeanoUnfold {
                 prev_field: __val, ..
@@ -139,8 +133,8 @@ impl LiteralUnfolding {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LiteralHomomorphism {
     pub source_kind: LiteralSourceKind,
-    pub destination: Rc<DeclarationRef>,
-    pub element: Option<Rc<DeclarationRef>>,
+    pub destination: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub element: Option<Rc<crate::std_decl_ref::DeclarationRef>>,
     pub producer: Rc<LiteralUnfolding>,
 }
 
@@ -217,7 +211,7 @@ pub fn literal_homomorphism_for(
 pub enum LiteralElaborationRefusal {
     HomomorphismDuplicated {
         source_kind: LiteralSourceKind,
-        destination: Rc<DeclarationRef>,
+        destination: Rc<crate::std_decl_ref::DeclarationRef>,
         row_count: i64,
     },
 }
@@ -229,7 +223,7 @@ impl LiteralElaborationRefusal {
             } => __val.clone(),
         }
     }
-    pub fn destination(&self) -> Rc<DeclarationRef> {
+    pub fn destination(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             LiteralElaborationRefusal::HomomorphismDuplicated {
                 destination: __val, ..
@@ -292,8 +286,8 @@ pub fn elaborate_literal_at(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelGrounding {
     pub source_kind: LiteralSourceKind,
-    pub carrier: Rc<DeclarationRef>,
-    pub extent: Rc<IntegerExtent>,
+    pub carrier: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub extent: Rc<crate::std_integer_interval::IntegerExtent>,
     pub view: Rc<KernelGroundingView>,
 }
 
@@ -302,7 +296,7 @@ pub struct KernelGrounding {
 pub enum KernelGroundingView {
     PeanoGroundingView,
     WidthGroundingView {
-        signedness: Signedness,
+        signedness: crate::std_integer::Signedness,
     },
     SignedGroundingView {
         nonnegative: Rc<KernelGroundingArm>,
@@ -312,8 +306,8 @@ pub enum KernelGroundingView {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelGroundingArm {
-    pub constructor: NonEmptyStr,
-    pub payload: NonEmptyStr,
+    pub constructor: crate::std_types::NonEmptyStr,
+    pub payload: crate::std_types::NonEmptyStr,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -331,11 +325,13 @@ pub struct GroundedFieldShape {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum GroundedFieldDeclaration {
-    FieldAtGroundedNatural { natural: Rc<DeclarationRef> },
+    FieldAtGroundedNatural {
+        natural: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
     FieldNotAtGroundedNatural,
 }
 impl GroundedFieldDeclaration {
-    pub fn natural(&self) -> Rc<DeclarationRef> {
+    pub fn natural(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             GroundedFieldDeclaration::FieldAtGroundedNatural { natural: __val, .. } => {
                 __val.clone()
@@ -372,8 +368,12 @@ impl GroundedDeclaredForm {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum SignedViewReading {
-    SignedViewAgrees { natural: Rc<DeclarationRef> },
-    SignedViewDisagrees { reason: Rc<SignedViewDisagreement> },
+    SignedViewAgrees {
+        natural: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
+    SignedViewDisagrees {
+        reason: Rc<SignedViewDisagreement>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -403,8 +403,12 @@ pub enum SignedViewDisagreement {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum SignedArmAgreement {
-    SignedArmAgrees { natural: Rc<DeclarationRef> },
-    SignedArmDisagrees { reason: Rc<SignedViewDisagreement> },
+    SignedArmAgrees {
+        natural: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
+    SignedArmDisagrees {
+        reason: Rc<SignedViewDisagreement>,
+    },
 }
 
 pub fn declaration_is_grounded_natural(
@@ -602,22 +606,22 @@ impl KernelGroundingCrossing {
 #[serde(tag = "_variant")]
 pub enum KernelCrossingRefusal {
     CarrierNotGrounded {
-        carrier: Rc<DeclarationRef>,
+        carrier: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     CarrierGroundedTwice {
-        carrier: Rc<DeclarationRef>,
+        carrier: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     ExtentNotIncluded {
-        from: Rc<DeclarationRef>,
-        to: Rc<DeclarationRef>,
+        from: Rc<crate::std_decl_ref::DeclarationRef>,
+        to: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     WidthExtentNotIncluded {
-        from: Rc<DeclarationRef>,
-        to: Rc<DeclarationRef>,
+        from: Rc<crate::std_decl_ref::DeclarationRef>,
+        to: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     WidthSignednessChange {
-        from: Rc<DeclarationRef>,
-        to: Rc<DeclarationRef>,
+        from: Rc<crate::std_decl_ref::DeclarationRef>,
+        to: Rc<crate::std_decl_ref::DeclarationRef>,
     },
 }
 
@@ -811,22 +815,26 @@ pub fn kernel_grounding_for(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LiteralElaboration {
     pub source_kind: LiteralSourceKind,
-    pub destination: Rc<DeclarationRef>,
+    pub destination: Rc<crate::std_decl_ref::DeclarationRef>,
     pub homomorphism: Rc<LiteralHomomorphism>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelMintDeclaration {
-    pub minted_name: NonEmptyStr,
-    pub declaration: Rc<DeclarationRef>,
+    pub minted_name: crate::std_types::NonEmptyStr,
+    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum KernelMintDeclarationLookup {
-    KernelMintDeclarationFound { declaration: Rc<DeclarationRef> },
+    KernelMintDeclarationFound {
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
     KernelMintDeclarationAbsent,
-    KernelMintDeclarationAmbiguous { row_count: i64 },
+    KernelMintDeclarationAmbiguous {
+        row_count: i64,
+    },
 }
 
 pub fn kernel_mint_declaration_for(

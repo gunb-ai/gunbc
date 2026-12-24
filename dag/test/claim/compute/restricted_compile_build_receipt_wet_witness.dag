@@ -71,10 +71,15 @@ fn rc_run(scratch: String) -> gunbc.compute.restricted_compile_serve.RestrictedC
         identity: "rc-build-receipt-wet-1",
         members: [],
         attached: [],
+        compiler: gunbc.compute.restricted_compile_serve.CompilerUnnamed,
       },
     }
     gunbc.compute.work_request.ToolchainMismatch { field: _field, declared: _declared, observed: _observed } => Absent
   }
+}
+
+fn rc_attempt() -> gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld {
+  gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld { key: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr, ordinal: 1 }
 }
 
 fn rc_store(scratch: String) -> gunbc.compute.work_provider_local.ComputeStore {
@@ -100,7 +105,7 @@ fn rc_source_ref() -> gunbc.compute.remote_build.RemoteBuildSourceRef? {
   gunbc.compute.remote_build.remote_build_source_ref(id: "rc-build-receipt-wet")
 }
 
-test fn the_build_writes_the_minted_tree_receipt_into_the_request_tree() -> Bool {
+test fn the_operation_writes_the_minted_tree_receipt_into_its_request_tree() -> Bool {
   let made_scratch = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-rc-build-receipt.XXXXXX")
   if !made_scratch.success || (made_scratch.path as String) == "" {
     false
@@ -113,8 +118,9 @@ test fn the_build_writes_the_minted_tree_receipt_into_the_request_tree() -> Bool
     std.optional.Present { value: source } => match rc_run(scratch: scratch) {
       Absent => false
       std.optional.Present { value: run } => {
-      let built = gunbc.compute.restricted_compile_serve.restricted_compile_build(
+      let built = gunbc.compute.restricted_compile_serve.restricted_compile_operation(
         instance: rc_instance(root: scratch),
+        attempt: rc_attempt(),
         work: rc_work(commit_hex: rc_tree_hex, source: source),
         run: run,
         bundle: rc_bundle(),
@@ -124,9 +130,9 @@ test fn the_build_writes_the_minted_tree_receipt_into_the_request_tree() -> Bool
         src: src,
         paths: ["definitely-missing-member"],
         build_manifest: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
-        ordinal: 0,
         before: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
         store: rc_store(scratch: scratch),
+        supplied: none,
       )
       let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: rc_receipt_path(src: src))
       let removed = extdeps.shell.shell.Remove.RecursiveForce(path: scratch as std.types.FilePath)
@@ -155,8 +161,9 @@ test fn the_mint_refusal_returns_the_run_unprepared_without_writing_a_receipt() 
     std.optional.Present { value: source } => match rc_run(scratch: scratch) {
       Absent => false
       std.optional.Present { value: run } => {
-      let built = gunbc.compute.restricted_compile_serve.restricted_compile_build(
+      let built = gunbc.compute.restricted_compile_serve.restricted_compile_operation(
         instance: rc_instance(root: scratch),
+        attempt: rc_attempt(),
         work: rc_work(commit_hex: rc_bad_hex, source: source),
         run: run,
         bundle: rc_bundle(),
@@ -166,9 +173,9 @@ test fn the_mint_refusal_returns_the_run_unprepared_without_writing_a_receipt() 
         src: src,
         paths: ["definitely-missing-member"],
         build_manifest: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
-        ordinal: 0,
         before: std.content_hash.Sha256Digest { hex: rc_manifest_hex },
         store: rc_store(scratch: scratch),
+        supplied: none,
       )
       let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: rc_receipt_path(src: src))
       let absent = match extdeps.filesystem.filesystem_io.filesystem_exact_read(

@@ -1,0 +1,13 @@
+module gunbc.compute.unit_timeouts
+
+data compute_unit_stop_timeout: std.measure.Second = std.measure.second(count: 90)
+
+data compute_unit_start_timeout: std.measure.Second = std.measure.second(count: 30)
+
+fn compute_unit_lease_margin_of(start_timeout: std.measure.Second, stop_timeout: std.measure.Second) -> std.nat.Nat {
+  2 * std.measure.second_count(s: start_timeout) + 2 * std.measure.second_count(s: stop_timeout)
+}
+
+fn compute_unit_lease_margin() -> std.nat.Nat {
+  compute_unit_lease_margin_of(start_timeout: compute_unit_start_timeout, stop_timeout: compute_unit_stop_timeout)
+}

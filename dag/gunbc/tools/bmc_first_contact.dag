@@ -2,16 +2,16 @@ module gunbc.tools.bmc_first_contact
 
 
 
-fn bmc_first_contact_host(value: String?) -> NonEmptyStr {
+fn bmc_first_contact_host(value: String?) -> std.types.NonEmptyStr {
   match value {
-    Present { value: host } => host as NonEmptyStr
-    Absent => "bmc-host-env-unset" as NonEmptyStr
+    Present { value: host } => host as std.types.NonEmptyStr
+    Absent => "bmc-host-env-unset" as std.types.NonEmptyStr
   }
 }
 
 fn bmc_first_contact() -> std.process.ProcessExit
 {
-  host = shell.Env.Get(name: "BMC_HOST")
+  host = extdeps.shell.shell.Env.Get(name: "BMC_HOST")
   let bmc = bmc_first_contact_host(value: host.value)
 
   let resp = gunbc.tools.bmc_onboard.bmc_authenticated_call(

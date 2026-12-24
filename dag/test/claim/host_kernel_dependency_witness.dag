@@ -7,7 +7,7 @@ fn kernel_fixture_provider() -> gunbc.host.host_kernel_dependency.UbuntuTunKerne
 }
 
 fn kernel_fixture_plan() -> gunbc.host.host_kernel_dependency.HostKernelDependencyPlan {
-  gunbc.host.host_kernel_dependency.HostKernelDependencyPlan { host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  gunbc.host.host_kernel_dependency.HostKernelDependencyPlan { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     source_revision: "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha,
     requirement: extdeps.linux.tun_fdinfo.tun_attached_queue_requirement(name: "gunbc-tap13"),
     running_release: "6.8.0-138-generic" as extdeps.linux.kernel.LinuxKernelRelease, boot_id: "old-boot",
@@ -78,7 +78,7 @@ test fn package_identity_and_read_failures_cannot_become_absence() -> Bool {
 
 test fn kernel_provider_is_bound_to_platform_and_exact_package_metadata() -> Bool {
   let p = kernel_fixture_provider()
-  gunbc.host.host_kernel_dependency.tun_kernel_provider_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) == Present { value: p }
+  gunbc.host.host_kernel_dependency.tun_kernel_provider_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == Present { value: p }
     && gunbc.host.host_kernel_dependency_observe.kernel_provider_platform_admits(os_release: "ID=ubuntu\nVERSION_ID=\"24.04\"\n", machine: "aarch64", provider: p)
     && !gunbc.host.host_kernel_dependency_observe.kernel_provider_platform_admits(os_release: "ID=ubuntu\nVERSION_ID=24.04\n", machine: "x86_64", provider: p)
     && !gunbc.host.host_kernel_dependency_observe.kernel_provider_platform_admits(os_release: "ID=debian\nVERSION_ID=24.04\n", machine: "aarch64", provider: p)

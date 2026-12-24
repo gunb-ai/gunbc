@@ -57,7 +57,7 @@ fn valid_text() -> String {
 }
 
 fn validate(text: String, nonce: std.types.NonEmptyStr) -> gunbc.host.host_boot_attempt_admission.ReceiptValidation {
-  gunbc.host.host_boot_attempt_admission.validate_attempt_receipt(subject: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, nonce: nonce, path: path, commit: "0123abc", slots: small_roster(), content: text, digest: a_digest())
+  gunbc.host.host_boot_attempt_admission.validate_attempt_receipt(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df, nonce: nonce, path: path, commit: "0123abc", slots: small_roster(), content: text, digest: a_digest())
 }
 
 fn refused_with(v: gunbc.host.host_boot_attempt_admission.ReceiptValidation) -> gunbc.host.host_boot_attempt_admission.AttemptReceiptRefusal? {
@@ -137,7 +137,7 @@ test fn w_a_valid_receipt_projects_its_plan_and_inspection_into_the_attempt_conf
   match validate(text: valid_text(), nonce: "n42") {
     gunbc.host.host_boot_attempt_admission.ReceiptRefused { cause: _ } => false
     gunbc.host.host_boot_attempt_admission.ReceiptValidated { receipt: r } => {
-      let projected = gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt_of(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, source: gunbc.host.host_boot_attempt_admission.ConfigurationReceiptAdmitted { receipt: r, slot: "attempt-10-mtcollins1-n42" }, attempt: "run-1")
+      let projected = gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt_of(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, source: gunbc.host.host_boot_attempt_admission.ConfigurationReceiptAdmitted { receipt: r, slot: "attempt-10-mtcollins1-n42" }, attempt: "run-1")
       let expected_ok = match projected.expected { gunbc.machine_intake.mtcollins1_power_on_account.ExpectedSockets { sockets: ks, source: _ } => ks.length() == 2  gunbc.machine_intake.mtcollins1_power_on_account.ExpectedTopologyNotRecorded { reason: _ } => false }
       let requested_ok = match projected.requested { gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequested { description: d } => (d as String) == "reseat socket 1 CPU"  gunbc.machine_intake.mtcollins1_power_on_account.NoStimulusRequested => false  gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequestNotRecorded { reason: _ } => false }
       let applied_ok = match projected.applied { gunbc.machine_intake.mtcollins1_power_on_account.StimulusAppliedByReceipt { receipt: _, attested_by: a } => (a as String) == "operator"  gunbc.machine_intake.mtcollins1_power_on_account.StimulusApplicationNotRecorded { reason: _ } => false }
@@ -208,7 +208,7 @@ test fn w_a_named_receipt_that_is_malformed_or_undigested_refuses() -> Bool {
     std.optional.Present { value: c } => refusal_tag(cause: c) == "ReceiptNotJson"
     std.optional.Absent => false
   }
-  let undigested_ok = match refused_with(v: gunbc.host.host_boot_attempt_admission.validate_attempt_receipt(subject: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, nonce: "n42", path: path, commit: "0123abc", slots: small_roster(), content: valid_text(), digest: (extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: "-", reason: "sha256sum could not digest the input" }))) {
+  let undigested_ok = match refused_with(v: gunbc.host.host_boot_attempt_admission.validate_attempt_receipt(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df, nonce: "n42", path: path, commit: "0123abc", slots: small_roster(), content: valid_text(), digest: (extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: "-", reason: "sha256sum could not digest the input" }))) {
     std.optional.Present { value: c } => refusal_tag(cause: c) == "ReceiptDigestUnavailable"
     std.optional.Absent => false
   }
@@ -216,11 +216,11 @@ test fn w_a_named_receipt_that_is_malformed_or_undigested_refuses() -> Bool {
 }
 
 test fn w_an_unsafe_nonce_or_a_path_outside_receipts_refuses_before_the_file_is_read() -> Bool {
-  let nonce_ok = match refused_with(v: gunbc.host.host_boot_attempt_admission.named_receipt_validation(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, nonce: "n42/../x", path: path as String, revision: "0123abc", slots: small_roster())) {
+  let nonce_ok = match refused_with(v: gunbc.host.host_boot_attempt_admission.named_receipt_validation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, nonce: "n42/../x", path: path as String, revision: "0123abc", slots: small_roster())) {
     std.optional.Present { value: c } => refusal_tag(cause: c) == "ReceiptNonceNotSlotSafe"
     std.optional.Absent => false
   }
-  let path_ok = match refused_with(v: gunbc.host.host_boot_attempt_admission.named_receipt_validation(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, nonce: "n42", path: "artifacts/receipts/../../etc/passwd.json", revision: "0123abc", slots: small_roster())) {
+  let path_ok = match refused_with(v: gunbc.host.host_boot_attempt_admission.named_receipt_validation(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, nonce: "n42", path: "artifacts/receipts/../../etc/passwd.json", revision: "0123abc", slots: small_roster())) {
     std.optional.Present { value: c } => refusal_tag(cause: c) == "ReceiptPathOutsideReceipts"
     std.optional.Absent => false
   }
@@ -234,7 +234,7 @@ test fn w_two_host_and_nonce_pairs_that_concatenate_alike_get_distinct_slots() -
 }
 
 test fn w_no_named_receipt_leaves_every_field_not_recorded() -> Bool {
-  let projected = gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt_of(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, source: gunbc.host.host_boot_attempt_admission.ConfigurationReceiptNotNamed, attempt: "run-1")
+  let projected = gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt_of(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, source: gunbc.host.host_boot_attempt_admission.ConfigurationReceiptNotNamed, attempt: "run-1")
   let expected_ok = match projected.expected { gunbc.machine_intake.mtcollins1_power_on_account.ExpectedTopologyNotRecorded { reason: r } => string_contains(s: r as String, pattern: "boot_attempt_configuration_inspection")  gunbc.machine_intake.mtcollins1_power_on_account.ExpectedSockets { sockets: _, source: _ } => false }
   let cpus_ok = match projected.cpus {
     gunbc.machine_intake.mtcollins1_power_on_account.PopulationNotRecorded { reason: _ } => true
@@ -298,8 +298,8 @@ test fn w_the_mt_collins_roster_is_the_guides_32_connectors_by_socket() -> Bool 
 
 fn admitted_configuration() -> gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
   match validate(text: valid_text(), nonce: "n42") {
-    gunbc.host.host_boot_attempt_admission.ReceiptValidated { receipt: r } => gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt_of(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, source: gunbc.host.host_boot_attempt_admission.ConfigurationReceiptAdmitted { receipt: r, slot: "attempt-10-mtcollins1-n42" }, attempt: "run-1")
-    gunbc.host.host_boot_attempt_admission.ReceiptRefused { cause: _ } => gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt_of(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, source: gunbc.host.host_boot_attempt_admission.ConfigurationReceiptNotNamed, attempt: "run-1")
+    gunbc.host.host_boot_attempt_admission.ReceiptValidated { receipt: r } => gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt_of(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, source: gunbc.host.host_boot_attempt_admission.ConfigurationReceiptAdmitted { receipt: r, slot: "attempt-10-mtcollins1-n42" }, attempt: "run-1")
+    gunbc.host.host_boot_attempt_admission.ReceiptRefused { cause: _ } => gunbc.host.host_boot_attempt_admission.attempt_configuration_receipt_of(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, source: gunbc.host.host_boot_attempt_admission.ConfigurationReceiptNotNamed, attempt: "run-1")
   }
 }
 
@@ -313,8 +313,8 @@ fn firmware_attempt(f: gunbc.machine_intake.mtcollins1_power_on_account.Firmware
 test fn a_firmware_reading_joins_only_the_attempt_it_was_taken_for() -> Bool {
   let b = admitted_configuration()
   let table = extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32)
-  let same = gunbc.host.host_boot_attempt_admission.attempt_configuration_with_pre_power(c: b, firmware: gunbc.host.host_boot_attempt_admission.pre_power_firmware_minted(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, attempt: "n42", table: table, source: "ipmitool hpm check"))
-  let other = gunbc.host.host_boot_attempt_admission.attempt_configuration_with_pre_power(c: b, firmware: gunbc.host.host_boot_attempt_admission.pre_power_firmware_minted(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, attempt: "n41", table: table, source: "ipmitool hpm check"))
+  let same = gunbc.host.host_boot_attempt_admission.attempt_configuration_with_pre_power(c: b, firmware: gunbc.host.host_boot_attempt_admission.pre_power_firmware_minted(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, attempt: "n42", table: table, source: "ipmitool hpm check"))
+  let other = gunbc.host.host_boot_attempt_admission.attempt_configuration_with_pre_power(c: b, firmware: gunbc.host.host_boot_attempt_admission.pre_power_firmware_minted(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, attempt: "n41", table: table, source: "ipmitool hpm check"))
   let unread = gunbc.host.host_boot_attempt_admission.attempt_configuration_with_pre_power(c: b, firmware: gunbc.host.host_boot_attempt_admission.PrePowerFirmwareUnread { reason: "hpm check was not read: timeout" })
   let other_refused = match other.firmware {
     gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbacksNotRecorded { reason: r } => string_contains(s: r as String, pattern: "taken for attempt n41") && string_contains(s: r as String, pattern: "refused, not relabelled")

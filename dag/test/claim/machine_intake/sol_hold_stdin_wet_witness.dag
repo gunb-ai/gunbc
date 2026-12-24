@@ -75,7 +75,7 @@ fn observer_alive(run: ProbeLaunch) -> Bool {
 }
 
 fn admitted_witness_subject() -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
-  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: "0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr) {
+  match gunbc.host.managed_host_boot.boot_subject_admission_for(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, medium: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_boot_medium, execution_revision: "0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr) {
     gunbc.host.managed_host_boot.BootSubjectAdmitted { subject: s } => Present { value: s }
     gunbc.host.managed_host_boot.BootSubjectRefused { host: _, cause: _ } => none
   }
@@ -559,11 +559,11 @@ test fn the_release_signals_only_the_recorded_instance() -> Bool {
   let pid = match split(s: own, delimiter: " ").first() { Present { value: v } => v  _ => "" }
   let forged = concat(dir, "/forged.pid")
   let _f = extdeps.filesystem.filesystem_io.Filesystem.Write(path: forged, content: concat(pid, " 1\n")).success
-  let forged_owned = shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", forged]).exit_code == 0
-  let forged_release = shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", forged]).exit_code
+  let forged_owned = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", forged]).exit_code == 0
+  let forged_release = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", forged]).exit_code
   let alive_after_forged = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorHeld => true  _ => false }
-  let own_owned = shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", pid_path]).exit_code == 0
-  let own_release = shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", pid_path]).exit_code
+  let own_owned = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", pid_path]).exit_code == 0
+  let own_release = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", pid_path]).exit_code
   let gone_after_own = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExited { evidence: _ } => true  _ => false }
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched && pid != ""
@@ -580,7 +580,7 @@ test fn a_publication_failure_stops_even_a_term_ignoring_child() -> Bool {
   let run = probe_launch(dir: dir, script: term_ignoring_probe(), pid_path: dir)
   let _waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 7))
   let client = read_or_empty(path: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: run.capture_path))
-  let survivors = shell.Exec.RunArgv(program: "pgrep", arguments: ["-f", concat(dir, "/ipmitool-probe")]).exit_code
+  let survivors = extdeps.shell.exec.shell.Exec.RunArgv(program: "pgrep", arguments: ["-f", concat(dir, "/ipmitool-probe")]).exit_code
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   string_contains(s: client, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_line)
     && !string_contains(s: client, pattern: gunbc.machine_intake.sol_hold.sol_hold_pid_not_published_unstopped_line)
@@ -592,21 +592,21 @@ test fn an_unreadable_record_is_unobservable_not_ended() -> Bool {
   let dir = scratch_dir()
   let record = concat(dir, "/rec.pid")
   let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: record, content: "1 1\n").success
-  let locked = shell.Exec.RunArgv(program: "chmod", arguments: ["000", record]).exit_code == 0
-    && shell.Exec.RunArgv(program: "test", arguments: ["-r", record]).exit_code != 0
+  let locked = extdeps.shell.exec.shell.Exec.RunArgv(program: "chmod", arguments: ["000", record]).exit_code == 0
+    && extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-r", record]).exit_code != 0
   let held = if locked {
-    let unreadable = shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", record]).exit_code
-    let absent = shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", concat(dir, "/none.pid")]).exit_code
-    let release_unreadable = shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", record]).exit_code
+    let unreadable = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", record]).exit_code
+    let absent = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", concat(dir, "/none.pid")]).exit_code
+    let release_unreadable = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", record]).exit_code
     unreadable == 2 && absent == 1 && release_unreadable == 2
   } else { false }
-  let _unlock = shell.Exec.RunArgv(program: "chmod", arguments: ["600", record]).exit_code
+  let _unlock = extdeps.shell.exec.shell.Exec.RunArgv(program: "chmod", arguments: ["600", record]).exit_code
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   locked && held
 }
 
 fn pid_one_unsignalable() -> Bool {
-  shell.Exec.RunArgv(program: "bash", arguments: ["-c", "kill -0 1 2>/dev/null"]).exit_code != 0
+  extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", "kill -0 1 2>/dev/null"]).exit_code != 0
 }
 
 test fn an_unconfirmed_termination_is_residue_and_the_supervisor_returns() -> Bool {
@@ -617,7 +617,7 @@ test fn an_unconfirmed_termination_is_residue_and_the_supervisor_returns() -> Bo
     let diag = concat(dir, "/client")
     let _d = extdeps.filesystem.filesystem_io.Filesystem.Write(path: diag, content: "").success
     let script = concat("p=1; pf=\"$1\"; diag=\"$2\"\n", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_supervisor_script)
-    let run = shell.Exec.RunArgv(program: "timeout", arguments: ["30", "bash", "-c", script, "sol-supervisor", dir, diag])
+    let run = extdeps.shell.exec.shell.Exec.RunArgv(program: "timeout", arguments: ["30", "bash", "-c", script, "sol-supervisor", dir, diag])
     let client = read_or_empty(path: diag)
     let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
     run.exit_code == 0

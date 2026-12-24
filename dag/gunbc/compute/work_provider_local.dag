@@ -1,9 +1,5 @@
 module gunbc.compute.work_provider_local
 
-
-
-
-
 fn compute_reserve_termed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, reference: std.types.NonEmptyStr, term_expires_at: std.types.EpochSecs, request: std.measure.Kibibyte) -> gunbc.compute.host_capacity.ComputeReservation {
   match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
     std.optional.Absent => gunbc.compute.host_capacity.ComputeReservationRefused { detail: "the host clock could not be read as epoch seconds, so no lease term can be derived" }
@@ -57,21 +53,12 @@ fn compute_layout_in(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDash
   }
 }
 
-type ComputeExec
-  = ComputeExecOk { stdout: String, stderr: String }
-  | ComputeExecFailed { exit_code: Int, stdout: String, stderr: String }
-
 type ComputeUnitRunReading
   = ComputeUnitRunExecuted { run: ComputeUnitRun }
-  | ComputeUnitRunRefused { cause: SystemdRunOptionWordsRefusedCause }
+  | ComputeUnitRunRefused { cause: extdeps.systemd.systemd_run.SystemdRunOptionWordsRefusedCause }
   | ComputeUnitStopObservationRefused { cause: String }
   | ComputeUnitLeaseSpentAtLaunch { expires_at: std.types.EpochSecs, now: std.types.EpochSecs }
   | ComputeUnitLeaseRefused { cause: String }
-
-fn compute_exec(program: String, workdir: String, args: std.types.List<String>) -> ComputeExec {
-  let r = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: workdir as std.types.FilePath, bin_path: program as std.types.FilePath, args: args, expect: gunbc.output_policy.OutcomeIsData)
-  if r.success { ComputeExecOk { stdout: r.stdout, stderr: r.stderr } } else { ComputeExecFailed { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr } }
-}
 
 fn compute_program(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, cap: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability) -> String {
   gunbc.roadmap.roadmap_execution_contract.dispatch_capability_program(environment: instance.execution_environment, cap: cap)
@@ -84,26 +71,26 @@ type ToolchainObservation
 fn compute_observe_toolchain(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> ToolchainObservation {
   let repo = instance.repo_root as String
   compute_toolchain_decide(
-    rustc: compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.RustcCapability), workdir: repo, args: ["-vV"]),
-    cargo: compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.CargoCapability), workdir: repo, args: ["--version"]),
-    cache: compute_exec(program: extdeps.cache.sccache.sccache_installed_binary_path, workdir: repo, args: ["--version"]),
-    provider: compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: repo, args: ["rev-parse", "HEAD:dag/gunbc/compute"]),
+    rustc: gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.RustcCapability), workdir: repo, args: ["-vV"]),
+    cargo: gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.CargoCapability), workdir: repo, args: ["--version"]),
+    cache: gunbc.compute.compute_exec.compute_exec(program: extdeps.cache.sccache.sccache_installed_binary_path, workdir: repo, args: ["--version"]),
+    provider: gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: repo, args: ["rev-parse", "HEAD:dag/gunbc/compute"]),
   )
 }
 
-fn compute_toolchain_decide(rustc: ComputeExec, cargo: ComputeExec, cache: ComputeExec, provider: ComputeExec) -> ToolchainObservation {
+fn compute_toolchain_decide(rustc: gunbc.compute.compute_exec.ComputeExec, cargo: gunbc.compute.compute_exec.ComputeExec, cache: gunbc.compute.compute_exec.ComputeExec, provider: gunbc.compute.compute_exec.ComputeExec) -> ToolchainObservation {
   match rustc {
-    ComputeExecFailed { exit_code, stdout: _, stderr } => ToolchainObservationRefused { detail: join(["rustc -vV exited ", to_string(value: exit_code), ": ", stderr], "") }
-    ComputeExecOk { stdout: verbose, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ToolchainObservationRefused { detail: join(["rustc -vV exited ", to_string(value: exit_code), ": ", stderr], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: verbose, stderr: _ } =>
       match cargo {
-        ComputeExecFailed { exit_code, stdout: _, stderr } => ToolchainObservationRefused { detail: join(["cargo --version exited ", to_string(value: exit_code), ": ", stderr], "") }
-        ComputeExecOk { stdout: cargo_line, stderr: _ } =>
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ToolchainObservationRefused { detail: join(["cargo --version exited ", to_string(value: exit_code), ": ", stderr], "") }
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: cargo_line, stderr: _ } =>
           match cache {
-            ComputeExecFailed { exit_code, stdout: _, stderr } => ToolchainObservationRefused { detail: join(["sccache --version exited ", to_string(value: exit_code), ": ", stderr], "") }
-            ComputeExecOk { stdout: cache_line, stderr: _ } =>
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ToolchainObservationRefused { detail: join(["sccache --version exited ", to_string(value: exit_code), ": ", stderr], "") }
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: cache_line, stderr: _ } =>
               match provider {
-                ComputeExecFailed { exit_code, stdout: _, stderr } => ToolchainObservationRefused { detail: join(["the provider's source revision could not be read (git rev-parse exited ", to_string(value: exit_code), "): ", stderr], "") }
-                ComputeExecOk { stdout: provider_tree, stderr: _ } =>
+                gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ToolchainObservationRefused { detail: join(["the provider's source revision could not be read (git rev-parse exited ", to_string(value: exit_code), "): ", stderr], "") }
+                gunbc.compute.compute_exec.ComputeExecOk { stdout: provider_tree, stderr: _ } =>
                   match gunbc.compute.work_request.rustc_verbose_host_triple(verbose: verbose) {
                     std.optional.Absent => ToolchainObservationRefused { detail: "rustc -vV reported no host: line, so the target triple is unobserved" }
                     std.optional.Present { value: triple } =>
@@ -146,9 +133,9 @@ fn compute_listed_paths(listing: String) -> std.types.List<String> {
 }
 
 fn compute_digest_batch(directory: String, paths: std.types.List<String>) -> SubjectDigestsReading {
-  match compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: directory, args: concat(["sha256sum", "--"], paths)) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectDigestsRefused { detail: join(["sha256sum exited ", to_string(value: exit_code), ": ", stderr], "") }
-    ComputeExecOk { stdout, stderr: _ } => {
+  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: directory, args: concat(["sha256sum", "--"], paths)) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectDigestsRefused { detail: join(["sha256sum exited ", to_string(value: exit_code), ": ", stderr], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => {
       let lines = compute_listed_paths(listing: stdout)
       let digests = lines |> flat_map(l => match extdeps.crypto.hash.sha256sum_line_digest(line: l) { std.optional.Present { value } => [value]  std.optional.Absent => [] })
       if (count(lines) == count(paths)) && (count(digests) == count(paths)) {
@@ -299,12 +286,12 @@ fn compute_composed_paths(composition: gunbc.fabric.fabric_source_snapshot.Sourc
 
 fn compute_directory_manifest(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, directory: String, composition: gunbc.fabric.fabric_source_snapshot.SourceComposition) -> SubjectManifestReading {
   let git = compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability)
-  match compute_exec(program: git, workdir: directory, args: ["ls-files", "--cached", "--others", "--exclude-standard"]) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectManifestRefused { detail: join(["git ls-files exited ", to_string(value: exit_code), ": ", stderr], "") }
-    ComputeExecOk { stdout: listed, stderr: _ } =>
-      match compute_exec(program: git, workdir: directory, args: ["ls-files", "--deleted"]) {
-        ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectManifestRefused { detail: join(["git ls-files --deleted exited ", to_string(value: exit_code), ": ", stderr], "") }
-        ComputeExecOk { stdout: deleted, stderr: _ } => {
+  match gunbc.compute.compute_exec.compute_exec(program: git, workdir: directory, args: ["ls-files", "--cached", "--others", "--exclude-standard"]) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectManifestRefused { detail: join(["git ls-files exited ", to_string(value: exit_code), ": ", stderr], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: listed, stderr: _ } =>
+      match gunbc.compute.compute_exec.compute_exec(program: git, workdir: directory, args: ["ls-files", "--deleted"]) {
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => SubjectManifestRefused { detail: join(["git ls-files --deleted exited ", to_string(value: exit_code), ": ", stderr], "") }
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: deleted, stderr: _ } => {
           let wanted = compute_composed_paths(composition: composition, listed: compute_listed_paths(listing: listed), gone: compute_listed_paths(listing: deleted))
           compute_manifest_of_files(directory: directory, paths: wanted, composition: composition)
         }
@@ -360,21 +347,21 @@ fn compute_subject_parent(instance: gunbc.roadmap.roadmap_dashboard_instance.Hos
 
 fn compute_prepare_subject(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, commit: String, composition: gunbc.fabric.fabric_source_snapshot.SourceComposition) -> ComputeSubjectPreparation {
   let git = compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability)
-  match compute_exec(program: git, workdir: instance.repo_root as String, args: ["show", "-s", "--format=%T", commit]) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeSubjectPreparationRefused { detail: join(["git show ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
-    ComputeExecOk { stdout, stderr: _ } =>
+  match gunbc.compute.compute_exec.compute_exec(program: git, workdir: instance.repo_root as String, args: ["show", "-s", "--format=%T", commit]) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeSubjectPreparationRefused { detail: join(["git show ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
       match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: stdout)) {
         std.optional.Absent => ComputeSubjectPreparationRefused { detail: join(["git show printed no tree object id for ", commit, ": ", std.algebra.trim(s: stdout)], "") }
         std.optional.Present { value: tree } => {
           let env = extdeps.tools.env.env_absolute_program().invocation as String
           let parent = compute_subject_parent(instance: instance)
-          let made = match compute_exec(program: env, workdir: instance.repo_root as String, args: ["mkdir", "-p", parent]) {
-            ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeExecFailed { exit_code: exit_code, stdout: "", stderr: stderr }
-            ComputeExecOk { stdout: _, stderr: _ } => compute_exec(program: env, workdir: instance.repo_root as String, args: ["mktemp", "-d", join([parent, "/", extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String, ".XXXXXX"], "")])
+          let made = match gunbc.compute.compute_exec.compute_exec(program: env, workdir: instance.repo_root as String, args: ["mkdir", "-p", parent]) {
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => gunbc.compute.compute_exec.ComputeExecFailed { exit_code: exit_code, stdout: "", stderr: stderr }
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => gunbc.compute.compute_exec.compute_exec(program: env, workdir: instance.repo_root as String, args: ["mktemp", "-d", join([parent, "/", extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String, ".XXXXXX"], "")])
           }
           match made {
-            ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeSubjectPreparationRefused { detail: join(["subject scratch directory could not be made (exit ", to_string(value: exit_code), "): ", stderr], "") }
-            ComputeExecOk { stdout: made_path, stderr: _ } => {
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeSubjectPreparationRefused { detail: join(["subject scratch directory could not be made (exit ", to_string(value: exit_code), "): ", stderr], "") }
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: made_path, stderr: _ } => {
               let scratch = std.algebra.trim(s: made_path)
               if std.filesystem.path_parent_directory(path: scratch) != parent || !starts_with(s: compute_basename(path: scratch), prefix: concat(extdeps.git.object_store.git_object_id_wire_hex(oid: tree) as String, ".")) {
                 ComputeSubjectPreparationRefused { detail: "mktemp did not report the requested subject scratch path" }
@@ -394,11 +381,11 @@ fn compute_prepare_in_scratch(instance: gunbc.roadmap.roadmap_dashboard_instance
   let git = compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability)
   let checkout = ComputePreparedCheckout { root: scratch }
   let directory = compute_source_directory(parent: checkout.root)
-  let added = compute_exec(program: git, workdir: instance.repo_root as String, args: extdeps.git.shape_git_worktree_add_detached_argv(path: directory as std.types.FilePath, commit: commit as std.types.GitRef))
+  let added = gunbc.compute.compute_exec.compute_exec(program: git, workdir: instance.repo_root as String, args: extdeps.git.shape_git_worktree_add_detached_argv(path: directory as std.types.FilePath, commit: commit as std.types.GitRef))
   match added {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       ComputeSubjectPreparationRefused { detail: join(["git worktree add exited ", to_string(value: exit_code), ": ", stderr, host_record_wire(h: compute_release_prepared_checkout(instance: instance, checkout: checkout))], "") }
-    ComputeExecOk { stdout: _, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
       match compute_directory_manifest(instance: instance, directory: directory, composition: composition) {
         SubjectManifestRefused { detail } => ComputeSubjectPreparationRefused { detail: concat(detail, host_record_wire(h: compute_release_prepared_checkout(instance: instance, checkout: checkout))) }
         SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file } => ComputeSubjectPrepared {
@@ -411,9 +398,9 @@ fn compute_prepare_in_scratch(instance: gunbc.roadmap.roadmap_dashboard_instance
   }
 }
 
-fn compute_remove_staged_tree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, checkout: ComputePreparedCheckout) -> ComputeExec {
+fn compute_remove_staged_tree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, checkout: ComputePreparedCheckout) -> gunbc.compute.compute_exec.ComputeExec {
   let dir = compute_source_directory(parent: checkout.root)
-  compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: instance.repo_root as String,
+  gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: instance.repo_root as String,
     args: extdeps.git.git_worktree_remove_force_command(repository_dir: instance.repo_root as String, path: dir).arguments)
 }
 
@@ -425,14 +412,14 @@ fn compute_release_prepared_checkout(instance: gunbc.roadmap.roadmap_dashboard_i
     let remove_tree = if extdeps.filesystem.filesystem_io.filesystem_listing_names_entry(listing: parent.entries, name: compute_prepared_source_member) {
       compute_remove_staged_tree(instance: instance, checkout: checkout)
     } else {
-      ComputeExecOk { stdout: "", stderr: "" }
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "" }
     }
     match remove_tree {
-      ComputeExecFailed { exit_code, stdout: _, stderr } => HostRecordLost { detail: join(["could not remove staged worktree under ", checkout.root, " (exit ", to_string(value: exit_code), "): ", stderr], "") }
-      ComputeExecOk { stdout: _, stderr: _ } =>
-        match compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: instance.repo_root as String, args: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rmdir_command(path: checkout.root))) {
-          ComputeExecOk { stdout: _, stderr: _ } => HostRecordWritten
-          ComputeExecFailed { exit_code: _, stdout: _, stderr } => HostRecordLost { detail: join(["could not remove ", checkout.root, ": ", stderr], "") }
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => HostRecordLost { detail: join(["could not remove staged worktree under ", checkout.root, " (exit ", to_string(value: exit_code), "): ", stderr], "") }
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
+        match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: instance.repo_root as String, args: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rmdir_command(path: checkout.root))) {
+          gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => HostRecordWritten
+          gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => HostRecordLost { detail: join(["could not remove ", checkout.root, ": ", stderr], "") }
         }
     }
   }
@@ -450,16 +437,16 @@ fn compute_resolve_subject(instance: gunbc.roadmap.roadmap_dashboard_instance.Ho
 }
 
 fn compute_ensure_seat_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, seat: gunbc.compute.compute_attempt_slots_root.ComputeSeat) -> Bool {
-  match compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability), workdir: instance.repo_root as String, args: extdeps.tools.gnu_coreutils.coreutils_install_directories_arguments(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.compute.compute_attempt_slots_root.compute_attempt_slots.mode), paths: [gunbc.owned_directory.owned_directory_path(t: gunbc.compute.compute_attempt_slots_root.compute_seat_directory(instance: instance, seat: seat)) as String])) {
-    ComputeExecOk { stdout: _, stderr: _ } => true
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  match gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability), workdir: instance.repo_root as String, args: extdeps.tools.gnu_coreutils.coreutils_install_directories_arguments(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.compute.compute_attempt_slots_root.compute_attempt_slots.mode), paths: [gunbc.owned_directory.owned_directory_path(t: gunbc.compute.compute_attempt_slots_root.compute_seat_directory(instance: instance, seat: seat)) as String])) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
 fn compute_ensure_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> Bool {
-  match compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability), workdir: instance.repo_root as String, args: extdeps.tools.gnu_coreutils.coreutils_install_directories_arguments(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse), paths: [path])) {
-    ComputeExecOk { stdout: _, stderr: _ } => true
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  match gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability), workdir: instance.repo_root as String, args: extdeps.tools.gnu_coreutils.coreutils_install_directories_arguments(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse), paths: [path])) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
@@ -765,7 +752,6 @@ fn compute_dependency_program(dependency: ComputeDependency, bin: gunbc.compute.
   }
 }
 
-
 fn compute_unit_properties(layout: ComputeLayout, granted: std.measure.Kibibyte, path_virtualization: ComputeUnitPathVirtualization) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
   concat(
     gunbc.compute.unit_bounds.compute_grant_unit_properties(granted: granted, working_directory: compute_unit_working_directory(layout: layout, path_virtualization: path_virtualization), process_bounds: none),
@@ -792,9 +778,8 @@ fn compute_path_virtualization_properties(layout: ComputeLayout, path_virtualiza
   }
 }
 
-
 type ComputeUnitRun {
-  exec: ComputeExec
+  exec: gunbc.compute.compute_exec.ComputeExec
   summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary
   lease: gunbc.compute.unit_bounds.ComputeUnitLeaseBound?
   ended_at: std.types.EpochSecs?
@@ -810,8 +795,8 @@ fn compute_operation_env(op: gunbc.compute.work_request.WorkOperation) -> std.ty
         std.optional.Absent => []
       }
     TestGateSubject { label: _ } =>
-      list_append(
-        left: list_map(
+      std.algebra.list_append(
+        left: std.algebra.list_map(
           xs: gunbc.emitted_subject_build_gate.native_step_memory_inputs(ownership: gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership),
           f: fn(env_input) {
             extdeps.systemd.systemd_run.SystemdSetenvBinding { name: env_input.env_name as std.types.NonEmptyStr, value: env_input.env_value as std.types.NonEmptyStr }
@@ -866,7 +851,7 @@ fn compute_unit_sccache_setenv(user_runtime_dir: std.types.FilePath) -> std.type
 type ComputeUnitStopObservation
   = NoStopObservation
   | SccacheStatsAtStop
-  | AttemptExitRecordAtStop { store: gunbc.compute.host_capacity.PartitionedSpoolStore, identity: String, reference: String, record_owner: PosixOwnerNames }
+  | AttemptExitRecordAtStop { store: gunbc.compute.host_capacity.PartitionedSpoolStore, identity: String, reference: String, record_owner: extdeps.posix.identity.PosixOwnerNames }
 
 type StopObservationRendering
   = StopObservationProperty { property: extdeps.systemd.SystemdUnitProperty, value: std.types.NonEmptyStr }
@@ -923,27 +908,27 @@ fn compute_run_unit(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashb
   let systemd_run = match instance.toolchain.systemd_run { std.optional.Present { value: p } => p as String  std.optional.Absent => "" }
   if systemd_run == "" {
     ComputeUnitRunExecuted { run: ComputeUnitRun {
-      exec: ComputeExecFailed { exit_code: 127, stdout: "", stderr: "this instance's toolchain declares no systemd-run; the local provider runs only under systemd" },
+      exec: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 127, stdout: "", stderr: "this instance's toolchain declares no systemd-run; the local provider runs only under systemd" },
       summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary { result: extdeps.systemd.systemd_run.ServiceResultNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation }, memory_peak: extdeps.systemd.systemd_run.MemoryPeakNotReported { absence: extdeps.systemd.systemd_run.SummaryNoInvocation } },
       lease: none,
       ended_at: none,
     } }
   } else {
-    let standing = extdeps.systemd.systemd_run.summary_format_standing(version_line: match compute_exec(program: systemd_run, workdir: layout.checkout, args: ["--version"]) {
-      ComputeExecOk { stdout: v, stderr: _ } => v
-      ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
+    let standing = extdeps.systemd.systemd_run.summary_format_standing(version_line: match gunbc.compute.compute_exec.compute_exec(program: systemd_run, workdir: layout.checkout, args: ["--version"]) {
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: v, stderr: _ } => v
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
     })
   match compute_stop_observation_properties(observations: stop_observations) {
     StopObservationPropertiesRefused { causes } => ComputeUnitStopObservationRefused {
       cause: join(["a stop observation of this seat could not be rendered, and a seat started without an observable end is the defect this route exists to close; the renders that refused said: ", join(causes, " | ")], ""),
     }
     StopObservationPropertiesOk { properties: stop_properties } =>
-      match gunbc.compute.compute_seat_term.compute_unit_lease_reading(lease_expires_at: lease_expires_at) {
-        gunbc.compute.compute_seat_term.ComputeUnitLeaseSpent { expires_at: e, now: n } => ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n }
-        gunbc.compute.compute_seat_term.ComputeUnitLeaseUnlaunchable { cause } => ComputeUnitLeaseRefused { cause: cause }
-        gunbc.compute.compute_seat_term.ComputeUnitNotLeased =>
+      match gunbc.compute.unit_bounds.compute_unit_lease_reading(lease_expires_at: lease_expires_at) {
+        gunbc.compute.unit_bounds.ComputeUnitLeaseSpent { expires_at: e, now: n } => ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n }
+        gunbc.compute.unit_bounds.ComputeUnitLeaseUnlaunchable { cause } => ComputeUnitLeaseRefused { cause: cause }
+        gunbc.compute.unit_bounds.ComputeUnitNotLeased =>
           compute_run_unit_submit(systemd_run: systemd_run, standing: standing, layout: layout, identity_hex: identity_hex, argv: argv, env: env, launcher_env: launcher_env, granted: granted, user_runtime_dir: user_runtime_dir, path_virtualization: path_virtualization, properties: stop_properties, setenv: [], lease: none)
-        gunbc.compute.compute_seat_term.ComputeUnitLeaseLaunchable { bound: lease_bound, properties: lease_properties, setenv: lease_setenv } =>
+        gunbc.compute.unit_bounds.ComputeUnitLeaseLaunchable { bound: lease_bound, properties: lease_properties, setenv: lease_setenv } =>
           compute_run_unit_submit(systemd_run: systemd_run, standing: standing, layout: layout, identity_hex: identity_hex, argv: argv, env: env, launcher_env: launcher_env, granted: granted, user_runtime_dir: user_runtime_dir, path_virtualization: path_virtualization, properties: concat(stop_properties, lease_properties), setenv: lease_setenv, lease: std.optional.Present { value: lease_bound })
       }
   }
@@ -971,7 +956,7 @@ fn compute_run_unit_submit(systemd_run: String, standing: extdeps.systemd.system
       SystemdSummaryPrintingWaitRefused { cause: why } =>
         ComputeUnitRunRefused { cause: why }
       SystemdSummaryPrintingWaitReady { wait: launcher } => {
-        let r = compute_exec(
+        let r = gunbc.compute.compute_exec.compute_exec(
           program: extdeps.tools.env.env_absolute_program().invocation as String,
           workdir: layout.checkout,
           args: extdeps.tools.env.env_prefixed_args(
@@ -982,8 +967,8 @@ fn compute_run_unit_submit(systemd_run: String, standing: extdeps.systemd.system
         ComputeUnitRunExecuted { run: ComputeUnitRun {
           exec: r,
           summary: extdeps.systemd.systemd_run.systemd_run_wait_summary(launcher: launcher, standing: standing, stderr: match r {
-            ComputeExecOk { stdout: _, stderr } => stderr
-            ComputeExecFailed { exit_code: _, stdout: _, stderr } => stderr
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr } => stderr
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => stderr
           }),
           lease: lease,
           ended_at: gunbc.fabric.fabric_event_log_host.now_epoch_seconds(),
@@ -1019,8 +1004,8 @@ fn compute_run_vm(
         ComputeUnitStarted { run } => {
           let drive = gunbc.compute.vm.read_result_drive(path: gunbc.compute.vm.vm_result_drive_path(dir: dir), staged_bytes: gunbc.compute.vm.vm_result_drive_bytes)
           ComputeVmRan { unit: run, guest: match run.exec {
-            ComputeExecOk { stdout, stderr: _ } => gunbc.compute.vm.vm_readback(unit_exit: 0, console: stdout, drive: drive, attempt: spec.attempt)
-            ComputeExecFailed { exit_code, stdout, stderr: _ } => gunbc.compute.vm.vm_readback(unit_exit: exit_code, console: stdout, drive: drive, attempt: spec.attempt)
+            gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => gunbc.compute.vm.vm_readback(unit_exit: 0, console: stdout, drive: drive, attempt: spec.attempt)
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout, stderr: _ } => gunbc.compute.vm.vm_readback(unit_exit: exit_code, console: stdout, drive: drive, attempt: spec.attempt)
           } }
         }
       }
@@ -1246,8 +1231,6 @@ fn unit_termination_unconfirmed(o: UnitObservations, population: UnitPopulation)
       }
 }
 
-
-
 type UnitLifecycleObservations {
   load_state: UnitPropertyReading
   seat_cgroup: gunbc.compute.seat_cgroup_absence.SeatCgroupEndProof
@@ -1411,14 +1394,14 @@ fn compute_capture_readings_of_output(instance: gunbc.roadmap.roadmap_dashboard_
   let root = match d.root { gunbc.compute.work_output.CheckoutRoot => layout.checkout  gunbc.compute.work_output.TargetRoot => layout.target_dir }
   let src = join([root, "/", rel], "")
   let dst = compute_staged_path(layout: layout, declared: rel)
-  match compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: root, args: ["hash-object", src]) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+  match gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: root, args: ["hash-object", src]) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       ComputeOutputCapturePair { declared: d, readings: NotHashed { exit_code: exit_code, stderr: stderr } }
-    ComputeExecOk { stdout, stderr: _ } =>
-      match compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability), workdir: root, args: ["-m", "0755", src, dst]) {
-        ComputeExecFailed { exit_code, stdout: _, stderr } =>
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
+      match gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability), workdir: root, args: ["-m", "0755", src, dst]) {
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
           ComputeOutputCapturePair { declared: d, readings: NotStored { exit_code: exit_code, stderr: stderr } }
-        ComputeExecOk { stdout: _, stderr: _ } =>
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
           ComputeOutputCapturePair { declared: d, readings: Stored { blob: stdout } }
       }
   }
@@ -1651,7 +1634,6 @@ fn compute_grant_exceeded_count_wire(instance: gunbc.roadmap.roadmap_dashboard_i
 fn compute_attempt_retries_at_ceiling(grant: gunbc.compute.work_class_grant.WorkClassGrant, attempt: ComputeAttempt) -> Bool {
   !gunbc.compute.work_class_grant.work_class_grant_is_ceiling(g: grant) && compute_summary_is_oom_kill(summary: attempt.summary)
 }
-
 
 fn compute_run_opened(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
@@ -2116,7 +2098,6 @@ fn compute_superseded_lease_note(layout: ComputeLayout, why: String) -> String {
   ], "")
 }
 
-
 type ComputeStore {
   root: std.materialization_store_grant.MaterializationStoreRoot
   budgets: std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget>
@@ -2228,7 +2209,7 @@ fn compute_store_read_decide(lookup: std.materialization_object.StoreLookup) -> 
             gunbc.compute.work_request.StoredOutcomeFound { ending, identity, document } =>
               match gunbc.compute.work_request.work_ending_decode(word: ending) {
                 std.optional.Present { value: e } => match e {
-                  gunbc.compute.work_request.WorkEndedSucceeded => ComputeStoreServed { ending: ending, identity: identity, document: document }
+                  gunbc.compute.work_ending.WorkEndedSucceeded => ComputeStoreServed { ending: ending, identity: identity, document: document }
                   _ => ComputeStoreRefused { detail: join(["a served compute record ended ", ending, ", and only a success is ever committed"], "") }
                 }
                 std.optional.Absent => ComputeStoreRefused { detail: join(["a served compute record's ending is not a work ending: ", ending], "") }
@@ -2318,6 +2299,7 @@ fn compute_unstage(parts: std.types.List<extdeps.realization.materialization_sto
 
 type ComputeDependencyRead
   = ComputeDependencyResolved { dependency: ComputeDependency }
+  | ComputeDependencyAbsent
   | ComputeDependencyRefused { detail: String }
 
 fn compute_dependency_read(store: ComputeStore, build: std.materialization_provider.ArtifactRequest) -> ComputeDependencyRead {
@@ -2332,9 +2314,11 @@ fn compute_dependency_read(store: ComputeStore, build: std.materialization_provi
   }
 }
 
+data compute_dependency_evicted_ending: String = "succeeded, but the build this request depends on succeeded and its record is not in the store (evicted between the build and this read)"
+
 fn compute_dependency_decide(read: extdeps.realization.materialization_store_local.LocalStorePartsLookup) -> ComputeDependencyRead {
   match read.lookup {
-    std.materialization_object.StoreLookupMiss { key: _ } => ComputeDependencyRefused { detail: "the build this request depends on succeeded but its record is not in the store (evicted between the build and this read)" }
+    std.materialization_object.StoreLookupMiss { key: _ } => ComputeDependencyAbsent
     std.materialization_object.StoreLookupRefused { key: _, refusal } => ComputeDependencyRefused { detail: join(["the build this request depends on did not verify: ", compute_store_lookup_refusal_detail(r: refusal)], "") }
     std.materialization_object.StoreLookupHit { artifact: _, payloads: _, blobs, receipt: _, evaluation_identity: _ } =>
       match compute_verified_binary(blobs: blobs, parts: read.parts, b: gunbc.compute.work_request.GunbcDriver) {
@@ -2664,8 +2648,6 @@ fn compute_refused_after_open_after_run(
     carried: attempt_settlement_host_record(s: closed))
 }
 
-
-
 data compute_reservation_ordinal_limit: Int = 4096
 
 fn compute_reservation_reference(identity: String, owner: gunbc.compute.attempt_lifecycle.AttemptOwner, ordinal: Int) -> std.types.NonEmptyStr {
@@ -2929,26 +2911,26 @@ fn compute_peak_sample_wire(instance: gunbc.roadmap.roadmap_dashboard_instance.H
   ], "")
 }
 
-fn compute_move_prepared_checkout(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, checkout: ComputePreparedCheckout, parent: String) -> ComputeExec {
-  compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: parent,
+fn compute_move_prepared_checkout(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, checkout: ComputePreparedCheckout, parent: String) -> gunbc.compute.compute_exec.ComputeExec {
+  gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: parent,
     args: extdeps.git.git_worktree_move_into_workdir_args(repository: instance.repo_root as String, source: compute_source_directory(parent: checkout.root)))
 }
 
 fn compute_execution_checkout_ignored_refusal(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, directory: String) -> String? {
-  match compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: directory,
+  match gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: directory,
     args: ["ls-files", "-t", "--others", "--ignored", "--exclude-standard", "--directory"]) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       std.optional.Present { value: join(["git could not inspect ignored execution inputs (exit ", to_string(value: exit_code), "): ", stderr], "") }
-    ComputeExecOk { stdout, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
       if stdout == "" { none } else { std.optional.Present { value: concat("execution checkout contains ignored inputs: ", stdout) } }
   }
 }
 
-fn compute_establish_execution_checkout(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, commit: String, layout: ComputeLayout, existing: Bool) -> ComputeExec {
+fn compute_establish_execution_checkout(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, commit: String, layout: ComputeLayout, existing: Bool) -> gunbc.compute.compute_exec.ComputeExec {
   match layout.prepared_checkout {
     std.optional.Present { value: staged } => {
       let parent = extdeps.filesystem.filesystem_io.Filesystem.List(path: staged.root)
-      if !parent.success { return ComputeExecFailed { exit_code: 1, stdout: "", stderr: parent.error } }
+      if !parent.success { return gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: "", stderr: parent.error } }
       if extdeps.filesystem.filesystem_io.filesystem_listing_names_entry(listing: parent.entries, name: compute_prepared_source_member) {
         if existing { return compute_remove_staged_tree(instance: instance, checkout: staged) }
         return compute_move_prepared_checkout(instance: instance, checkout: staged, parent: layout.work_dir)
@@ -2956,8 +2938,8 @@ fn compute_establish_execution_checkout(instance: gunbc.roadmap.roadmap_dashboar
     }
     std.optional.Absent => {}
   }
-  if existing { ComputeExecOk { stdout: "", stderr: "" } } else {
-    compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: instance.repo_root as String,
+  if existing { gunbc.compute.compute_exec.ComputeExecOk { stdout: "", stderr: "" } } else {
+    gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: instance.repo_root as String,
       args: extdeps.git.shape_git_worktree_add_detached_argv(path: layout.checkout as std.types.FilePath, commit: commit as std.types.GitRef))
   }
 }
@@ -2969,9 +2951,9 @@ fn compute_prepare_execution_checkout(instance: gunbc.roadmap.roadmap_dashboard_
   }
   let checkout = compute_establish_execution_checkout(instance: instance, commit: commit, layout: layout, existing: existing.success)
   match checkout {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       std.optional.Present { value: join(["preparing the execution checkout exited ", to_string(value: exit_code), ": ", stderr], "") }
-    ComputeExecOk { stdout: _, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
       match compute_directory_manifest(instance: instance, directory: layout.checkout, composition: compute_operation_composition(op: op)) {
         SubjectManifestRefused { detail } => std.optional.Present { value: detail }
         SubjectManifestRead { manifest, build_manifest, files: _, toolchain_file: _ } => {
@@ -3057,15 +3039,15 @@ fn compute_spawn_and_collect(
     ComputeUnitStarted { run: unit_run } => {
   let run = unit_run.exec
   let log = gunbc.compute.compute_work_records.compute_work_log_write(records: layout.records, content: match run {
-    ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
-    ComputeExecFailed { exit_code: _, stdout, stderr } => join([stdout, stderr], "")
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout, stderr } => join([stdout, stderr], "")
   })
   let summary = unit_run.summary
   ComputeAttempt {
     outcome: match run {
-      ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr: _ } =>
         compute_failed_unit_outcome(summary: summary, identity: identity, exit_code: exit_code, op: op, granted: granted, grant_was_ceiling: grant_was_ceiling, log_path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records), lease: unit_run.lease, ended_at: unit_run.ended_at)
-      ComputeExecOk { stdout: _, stderr: _ } =>
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
         match compute_return_outputs(instance: instance, layout: layout, declared: gunbc.compute.work_request.work_declared_outputs(op: op)) {
           OutputsMismatch { detail } => gunbc.compute.work_request.WorkOutputMismatch { identity: identity, detail: detail }
           OutputsReturned { outputs } => gunbc.compute.work_request.WorkSucceeded { identity: identity, outputs: outputs, log_path: match log { gunbc.compute.compute_work_records.ComputeWorkRecordWritten => gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records)  gunbc.compute.compute_work_records.ComputeWorkRecordUnwritten { error: _ } => "" } }
@@ -3111,7 +3093,6 @@ fn compute_select_realization(op: gunbc.compute.work_request.WorkOperation, requ
     }
   }
 }
-
 
 type ComputeVmGuestWords
   = VmGuestWords { workdir: String, words: std.types.List<String> }
@@ -3166,10 +3147,10 @@ type ComputeVmImage
   | ComputeVmImageRefused { detail: String }
 
 fn compute_vm_guest_image(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> ComputeVmImage {
-  match compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: instance.repo_root as String, args: extdeps.exec.command.argv_words(command: extdeps.tools.uname.uname_machine_command())) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: instance.repo_root as String, args: extdeps.exec.command.argv_words(command: extdeps.tools.uname.uname_machine_command())) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       ComputeVmImageRefused { detail: join(["reading the host's machine architecture exited ", to_string(value: exit_code), ": ", stderr], "") }
-    ComputeExecOk { stdout, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } =>
       match extdeps.tools.uname.uname_linux_machine_architecture(spelling: std.algebra.trim(s: stdout)) {
         std.optional.Absent => ComputeVmImageRefused { detail: join(["the host's machine architecture '", std.algebra.trim(s: stdout), "' is not one this model names"], "") }
         std.optional.Present { value: arch } =>
@@ -3190,24 +3171,24 @@ type ComputeVmInputs
   | ComputeVmInputsRefused { detail: String }
 
 fn compute_vm_ext4_image(workdir: String, from: String, image: String, size: std.measure.Mebibyte) -> String? {
-  match compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: workdir, args: extdeps.exec.command.argv_words(command: extdeps.tools.e2fsprogs.mke2fs_populate_command(fs: extdeps.tools.e2fsprogs.Ext4, image_path: image, from_directory: from, size: size))) {
-    ComputeExecOk { stdout: _, stderr: _ } => none
-    ComputeExecFailed { exit_code, stdout: _, stderr } => std.optional.Present { value: join(["mke2fs of ", from, " exited ", to_string(value: exit_code), ": ", stderr], "") }
+  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: workdir, args: extdeps.exec.command.argv_words(command: extdeps.tools.e2fsprogs.mke2fs_populate_command(fs: extdeps.tools.e2fsprogs.Ext4, image_path: image, from_directory: from, size: size))) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => std.optional.Present { value: join(["mke2fs of ", from, " exited ", to_string(value: exit_code), ": ", stderr], "") }
   }
 }
 
 fn compute_vm_source_tree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, commit: String, layout: ComputeLayout, dir: String) -> ComputeVmSourceTree {
   let tar = join([dir, "/src.tar"], "")
   let tree = join([dir, "/src-tree"], "")
-  match compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: dir, args: extdeps.git.git_archive_tar_command(repository_dir: layout.checkout, revision: commit, output: tar).arguments) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeVmSourceTreeRefused { detail: join(["git archive of ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
-    ComputeExecOk { stdout: _, stderr: _ } =>
+  match gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: dir, args: extdeps.git.git_archive_tar_command(repository_dir: layout.checkout, revision: commit, output: tar).arguments) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeVmSourceTreeRefused { detail: join(["git archive of ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
       if !extdeps.shell.shell.Mkdir.Parents(path: tree as std.types.FilePath).success {
         ComputeVmSourceTreeRefused { detail: join(["could not create ", tree], "") }
       } else {
-        match compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: dir, args: extdeps.exec.command.argv_words(command: extdeps.tools.tar.tar_extract_command(archive: tar, into_directory: tree, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir))) {
-          ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeVmSourceTreeRefused { detail: join(["unpacking the archive of ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
-          ComputeExecOk { stdout: _, stderr: _ } =>
+        match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: dir, args: extdeps.exec.command.argv_words(command: extdeps.tools.tar.tar_extract_command(archive: tar, into_directory: tree, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir))) {
+          gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeVmSourceTreeRefused { detail: join(["unpacking the archive of ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
+          gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
             if extdeps.shell.shell.Remove.RecursiveForce(path: tar as std.types.FilePath).success { ComputeVmSourceTreeStaged { tree: tree } } else { ComputeVmSourceTreeRefused { detail: join(["could not remove ", tar], "") } }
         }
       }
@@ -3239,13 +3220,13 @@ fn compute_vm_stage_inputs(instance: gunbc.roadmap.roadmap_dashboard_instance.Ho
                 if !extdeps.shell.shell.Mkdir.Parents(path: bin_dir).success {
                   ComputeVmInputsRefused { detail: join(["could not create ", bin_dir], "") }
                 } else {
-                  match compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: dir, args: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.cp_command(
+                  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: dir, args: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.cp_command(
                     source: std.fabric_blob.fabric_blob_reading_path(reading: binary) as String,
                     destination: join([bin_dir, "/", gunbc.compute.work_request.gunbc_binary_name(b: gunbc.compute.work_request.GunbcDriver) as String], ""),
                   ))) {
-                    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+                    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
                       ComputeVmInputsRefused { detail: join(["copying the build binary exited ", to_string(value: exit_code), ": ", stderr], "") }
-                    ComputeExecOk { stdout: _, stderr: _ } =>
+                    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
                       match compute_vm_ext4_image(workdir: dir, from: bin_dir, image: bin_image, size: compute_vm_binary_drive_capacity) {
                         std.optional.Present { value: d } => ComputeVmInputsRefused { detail: concat("the build binary could not be imaged: ", d) }
                         std.optional.Absent => ComputeVmInputsStaged { drives: [source, gunbc.compute.vm.VmInputDrive { drive_id: compute_vm_input_gunbc, image: bin_image as std.types.FilePath }] }
@@ -3294,14 +3275,14 @@ fn compute_vm_verdict(
   log_path: String,
 ) -> ComputeVmVerdict {
   match unit.exec {
-    ComputeExecFailed { exit_code, stdout: _, stderr: _ } => {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr: _ } => {
       let seat = compute_failed_unit_outcome(summary: unit.summary, identity: identity, exit_code: exit_code, op: op, granted: granted, grant_was_ceiling: grant_was_ceiling, log_path: log_path, lease: unit.lease, ended_at: unit.ended_at)
       match seat {
         gunbc.compute.work_request.WorkFailed { identity: _, exit_code: _, log_path: _ } => ComputeVmEnded { outcome: compute_vm_refused(identity: identity, readback: gunbc.compute.vm.vm_readback_word(r: guest), detail: compute_vm_readback_detail(r: guest)) }
         _ => ComputeVmEnded { outcome: seat }
       }
     }
-    ComputeExecOk { stdout: _, stderr: _ } =>
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
       match guest {
         gunbc.compute.vm.VmCommandSucceeded { attempt: _, console: _ } => ComputeVmCommandSucceeded
         gunbc.compute.vm.VmCommandFailed { attempt: _, exit, console: _ } => ComputeVmEnded { outcome: gunbc.compute.work_request.WorkFailed { identity: identity, exit_code: exit, log_path: log_path } }
@@ -3400,8 +3381,8 @@ fn compute_spawn_in_vm_on(
                   ComputeVmUnitNotStarted { outcome } => ComputeAttempt { outcome: outcome, summary: compute_unspawned_summary(), gate: launched }
                   ComputeVmRan { unit, guest } => {
                     let console = match unit.exec {
-                      ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
-                      ComputeExecFailed { exit_code: _, stdout, stderr } => join([stdout, stderr], "")
+                      gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
+                      gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout, stderr } => join([stdout, stderr], "")
                     }
                     let log = gunbc.compute.compute_work_records.compute_work_log_write(records: layout.records, content: join([
                       "realization: dedicated-kernel (", product.fabric.work.isolation_material(profile: compute_dedicated_kernel_isolation) as String, ")\n",
@@ -3524,6 +3505,10 @@ fn compute_provide_dependent(store: ComputeStore, instance: gunbc.roadmap.roadma
       ComputeDependencyRefused { detail } =>
         provide_result_with_host_record(
           r: compute_fresh(outcome: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: identity, cause: gunbc.compute.work_request.DependencyNotSucceeded { dependency_identity: build_identity, ending: join(["succeeded, but ", detail], "") } }, subject: subject, op: op),
+          carried: provide_result_host_record(r: build))
+      ComputeDependencyAbsent =>
+        provide_result_with_host_record(
+          r: compute_fresh(outcome: gunbc.compute.work_request.WorkRefusedByInfrastructure { identity: identity, cause: gunbc.compute.work_request.DependencyNotSucceeded { dependency_identity: build_identity, ending: compute_dependency_evicted_ending } }, subject: subject, op: op),
           carried: provide_result_host_record(r: build))
       ComputeDependencyResolved { dependency } =>
         provide_result_with_host_record(
