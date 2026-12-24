@@ -1059,7 +1059,7 @@ pub(crate) fn fixture_render_selection(
 
 #[cfg(test)]
 mod fixture_closure_union_tests {
-    static INDEX_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) static INDEX_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     use super::*;
 
     /// The red control's member: a non-tail effectful self-call, which the rust emitter refuses
@@ -1783,8 +1783,6 @@ mod closure_parse_once_controls {
     };
     use super::*;
 
-    static CLOSURE_PARSE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     const CLEAN_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument, argument_is_acyclic }\nfn acyclic(a: Argument) -> Bool {\n  argument_is_acyclic(a)\n}\n";
 
     const REAL_ERROR_MEMBER: &str = "module efr_member\nimport std.syllogism { Argument }\nfn broken(a: Argument) -> Bool {\n  no_such_function_anywhere(a)\n}\n";
@@ -1832,7 +1830,7 @@ mod closure_parse_once_controls {
 
     #[test]
     fn the_census_route_parses_each_closure_file_once() {
-        let _serial = CLOSURE_PARSE_TEST_LOCK
+        let _serial = super::fixture_closure_union_tests::INDEX_TEST_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         reset_closure_parse_counts();
@@ -1846,7 +1844,7 @@ mod closure_parse_once_controls {
 
     #[test]
     fn the_row_route_parses_each_closure_file_once_and_renders_the_read_file() {
-        let _serial = CLOSURE_PARSE_TEST_LOCK
+        let _serial = super::fixture_closure_union_tests::INDEX_TEST_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         reset_closure_parse_counts();
@@ -1872,7 +1870,7 @@ mod closure_parse_once_controls {
 
     #[test]
     fn compiling_through_the_acquisition_front_end_changes_no_row() {
-        let _serial = CLOSURE_PARSE_TEST_LOCK
+        let _serial = super::fixture_closure_union_tests::INDEX_TEST_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         for (name, content) in [
@@ -1907,7 +1905,7 @@ mod closure_parse_once_controls {
 
     #[test]
     fn a_generated_provider_second_round_parses_no_file_twice() {
-        let _serial = CLOSURE_PARSE_TEST_LOCK
+        let _serial = super::fixture_closure_union_tests::INDEX_TEST_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         reset_closure_parse_counts();
