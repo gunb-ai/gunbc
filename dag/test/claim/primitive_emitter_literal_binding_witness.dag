@@ -276,8 +276,8 @@ test fn a_declaration_without_a_literal_gets_no_emitter_definition() -> std.type
     declaration: std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "replace")) == none
 }
 
-test fn bare_string_length_answers_two() -> std.types.Bool {
-  std.host_text.string_length(text: "ab") == 2
+test fn string_length_answers_three_for_three_characters() -> std.types.Bool {
+  std.host_text.string_length(text: "abc") == 3
 }
 
 test fn qualified_string_length_answers_two() -> std.types.Bool {
@@ -290,12 +290,12 @@ test fn qualified_string_length_through_nat_to_int_answers_two() -> std.types.Bo
 
 test fn substring_answers_the_span() -> std.types.Bool {
   std.host_text.substring(text: "abc", start: 1, end: 2) == "b"
-    && std.host_text.substring(text: "abc", start: 1, end: 2) == "b"
+    && std.host_text.substring(text: "abc", start: 0, end: 3) == "abc"
 }
 
 test fn char_at_answers_the_scalar_at_its_position() -> std.types.Bool {
   std.host_text.char_at(text: "ab", pos: 1) == std.optional.Present { value: "b" }
-    && std.host_text.char_at(text: "ab", pos: 1) == std.optional.Present { value: "b" }
+    && std.host_text.char_at(text: "ab", pos: 0) == std.optional.Present { value: "a" }
 }
 
 test fn char_at_past_the_end_is_absent_never_an_empty_scalar() -> std.types.Bool {
@@ -393,24 +393,26 @@ test fn a_literal_backed_declaration_with_an_inadmissible_body_refuses() -> std.
 test fn the_emitter_routes_literal_backed_declarations_through_the_decision() -> std.types.Bool {
   let emitter_text = mirror_text(path: emitter_source_path)
   let boundary_text = mirror_text(path: boundary_source_path)
-  occurrences_in(haystack: emitter_text, needle: "let literal_route = native_emitter_route_output(") == 2
+  occurrences_in(haystack: emitter_text, needle: "let literal_route = extdeps.languages.rust.emit.native_emitter_route_output(") == 2
     && occurrences_in(
       haystack: emitter_text,
       needle: "emitter_literal_definition_decision(name: name, params: params, body: body, scope: scope)"
     ) == 2
-    && occurrences_in(haystack: emitter_text, needle: "native_emitter_definition_decision(") == 1
-    && std.algebra.string_contains(
-      s: emitter_text,
-      pattern: "let literal_body_refusal = native_emitter_route_refusal(output: literal_route)")
-    && std.algebra.string_contains(
-      s: emitter_text,
-      pattern: "let literal_definition = native_emitter_route_literal_text(output: literal_route)")
+    && occurrences_in(
+      haystack: emitter_text,
+      needle: "extdeps.languages.rust.emit.native_emitter_definition_decision("
+    ) == 1
+    && occurrences_in(
+      haystack: emitter_text,
+      needle: "extdeps.languages.rust.emit.native_emitter_route_refusal(output: literal_route)"
+    ) == 2
+    && occurrences_in(
+      haystack: emitter_text,
+      needle: "extdeps.languages.rust.emit.native_emitter_route_literal_text(output: literal_route)"
+    ) == 2
     && std.algebra.string_contains(s: boundary_text, pattern: "fn native_emitter_route_output(")
-    && std.algebra.string_contains(
-      s: boundary_text,
-      pattern: "InadmissibleBodyKind { declaration: refused, primitive: refused_primitive, kind: refused_kind } =>")
     && std.algebra.string_contains(s: boundary_text, pattern: "NoEmitterLiteral { declaration: _ } => RouteAuthorsBody")
-    && occurrences_in(haystack: boundary_text, needle: "RouteRefusesLiteralBackedBody {") == 3
+    && occurrences_in(haystack: boundary_text, needle: "refusal: rust_host_seam_call_refusal(") == 2
 }
 
 test fn every_literal_row_agrees_with_the_bridge_row_of_its_primitive() -> std.types.Bool {
