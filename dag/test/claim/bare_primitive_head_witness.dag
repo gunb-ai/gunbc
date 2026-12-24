@@ -164,3 +164,47 @@ data bph_subject_type_slot_split: String = "module p\n\nfn f(x: split) -> Int {\
 test fn bph_primitive_split_in_type_slot_refuses_unbound() -> Bool {
   bph_admits(subject_src: bph_subject_split, peers: bph_peers(contract_src: bph_contract_split)) && bph_refused_with(subject_src: bph_subject_type_slot_split, peers: bph_peers(contract_src: bph_contract_split), reason: ^resolve_reason_unbound_symbol)
 }
+
+data bph_subject_record_default_concat: String = "module p\n\ntype Config {\n  text: String = concat(\"a\", \"b\")\n}\n"
+
+test fn bph_record_default_concat_admitted_by_roster_row() -> Bool {
+  bph_admits(subject_src: bph_subject_record_default_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows))
+}
+
+data bph_subject_record_default_split: String = "module p\n\ntype Config {\n  text: String = split(\"a\", \"b\")\n}\n"
+
+test fn bph_record_default_split_admitted_by_contract() -> Bool {
+  bph_admits(subject_src: bph_subject_record_default_split, peers: bph_peers(contract_src: bph_contract_split))
+}
+
+data bph_subject_bound_concat: String = "module p\n\nfn f<Q: concat>(x: Int) -> Int {\n  0\n}\n"
+
+test fn bph_type_param_bound_concat_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_bound_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_subject_bound_split: String = "module p\n\nfn f<Q: split>(x: Int) -> Int {\n  0\n}\n"
+
+test fn bph_type_param_bound_split_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_bound_split, peers: bph_peers(contract_src: bph_contract_split), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_peer_std_algebra_field: String = "module std\n\ntype algebra {\n  collection_concat_shape: fn(Int) -> Int\n}\n"
+
+test fn bph_row_path_as_field_of_other_module_refuses_unbound() -> Bool {
+  bph_refused_with(subject_src: bph_subject_plain, peers: bph_peers(contract_src: bph_peer_std_algebra_field), reason: ^resolve_reason_unbound_symbol)
+}
+
+data bph_peer_std_algebra_with_value_type: String = "module std.algebra\n\nfn other_shape() -> Int {\n  0\n}\n\ntype ShapeValue {\n  n: Int\n}\n"
+
+data bph_subject_uses_peer_type: String = "module p\n\nfn f(x: ShapeValue) -> Int {\n  0\n}\n"
+
+test fn bph_peer_declared_type_in_annotation_admitted() -> Bool {
+  bph_admits(subject_src: bph_subject_uses_peer_type, peers: bph_peers(contract_src: bph_peer_std_algebra_with_value_type))
+}
+
+data bph_subject_param_default_concat: String = "module p\n\nfn join(a: String, b: String = concat(\"a\", \"b\")) -> String {\n  a\n}\n"
+
+test fn bph_param_default_concat_admitted_by_roster_row() -> Bool {
+  bph_admits(subject_src: bph_subject_param_default_concat, peers: bph_peers(contract_src: bph_algebra_with_roster_rows))
+}
