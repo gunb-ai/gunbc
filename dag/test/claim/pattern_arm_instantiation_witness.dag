@@ -187,39 +187,90 @@ test data an_own_type_named_list_refuses_the_monoid_arm: gunbc.instruments.multi
     [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantNotFound", subject: "std.algebra.Empty")]
   )
 
-data present_set_payload_source: String = "module ms78pai_present_set\n\nfn ms78pai_present_seen(ks: std.types.List<String>) -> Bool {\n  let acc = fold(\n    ks,\n    init: Present { value: empty_set() as std.types.Set<String> },\n    f: (acc, k) => match acc {\n      Absent => none\n      Present { value: seen } =>\n        if set_contains(seen, k) {\n          none\n        } else {\n          Present { value: set_insert(seen, k) }\n        }\n    },\n  )\n  match acc {\n    Absent => false\n    Present { value: _ } => true\n  }\n}\n"
+data shape1_lib_source: String = "module ms78pa.s1a.aaa_lib\n\ntype Step\n  = Art { n: Int }\n  | Dep { s: String }\n"
 
-data present_list_payload_source: String = "module ms78pai_present_list\n\ntype Ms78paiRow { n: Int }\n\nfn ms78pai_present_entry(e: ms78pai_present_list.Ms78paiRow) -> Int {\n  e.n\n}\n\nfn ms78pai_present_total(xs: std.types.List<Int>) -> Int {\n  let acc = fold(\n    xs,\n    init: Present { value: [] as std.types.List<ms78pai_present_list.Ms78paiRow> },\n    f: (a, x) => match a {\n      Absent => none\n      Present { value: so_far } => Present { value: list_push(so_far, ms78pai_present_list.Ms78paiRow { n: x }) }\n    },\n  )\n  match acc {\n    Absent => 0\n    Present { value: entries } => fold(entries, init: 0, f: (s, e) => s + ms78pai_present_entry(e: e))\n  }\n}\n"
+data shape1_user_source: String = "module ms78pa.s1a.zzz_user\n\nfn ms78pa_s1a_total(xs: std.types.List<ms78pa.s1a.aaa_lib.Step>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: st, tail: rest } => match st {\n      ms78pa.s1a.aaa_lib.Art { n: n } => n\n      ms78pa.s1a.aaa_lib.Dep { s: _ } => ms78pa_s1a_total(xs: rest)\n    }\n  }\n}\n"
 
-data present_wrong_element_source: String = "module ms78pai_present_wrong\n\nfn ms78pai_present_wrong_seen(ks: std.types.List<String>) -> Bool {\n  let start: std.types.Set<Int>? = Present { value: empty_set() }\n  let acc = fold(\n    ks,\n    init: start,\n    f: (acc, k) => match acc {\n      Absent => none\n      Present { value: seen } =>\n        if set_contains(seen, k) {\n          none\n        } else {\n          Present { value: set_insert(seen, k) }\n        }\n    },\n  )\n  match acc {\n    Absent => false\n    Present { value: _ } => true\n  }\n}\n"
+data shape1_lib_after_source: String = "module ms78pa.s1z.zzz_lib\n\ntype Step\n  = Art { n: Int }\n  | Dep { s: String }\n"
 
-data present_param_control_source: String = "module ms78pai_present_param\n\ntype Ms78paiEntry { n: Int }\n\nfn ms78pai_present_param_one(e: ms78pai_present_param.Ms78paiEntry) -> Int {\n  e.n\n}\n\nfn ms78pai_present_param_total(xs: std.types.List<Int>, r0: std.types.List<ms78pai_present_param.Ms78paiEntry>) -> Int {\n  let acc = fold(\n    xs,\n    init: Present { value: r0 },\n    f: (a, x) => match a {\n      Absent => none\n      Present { value: so_far } => Present { value: list_push(so_far, ms78pai_present_param.Ms78paiEntry { n: x }) }\n    },\n  )\n  match acc {\n    Absent => 0\n    Present { value: entries } => fold(entries, init: 0, f: (s, e) => s + ms78pai_present_param_one(e: e))\n  }\n}\n"
+data shape1_user_after_source: String = "module ms78pa.s1z.aaa_user\n\nfn ms78pa_s1z_total(xs: std.types.List<ms78pa.s1z.zzz_lib.Step>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: st, tail: rest } => match st {\n      ms78pa.s1z.zzz_lib.Art { n: n } => n\n      ms78pa.s1z.zzz_lib.Dep { s: _ } => ms78pa_s1z_total(xs: rest)\n    }\n  }\n}\n"
 
-test data a_set_carried_in_a_present_payload_is_searched: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    single_source_fixture(present_set_payload_source),
-    "src/ms78pai_present_set.rs",
-    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "RefusedStructuredAtScalar", subject: "")]
-  )
+data shape1_string_argument_source: String = "module ms78pa.s1w.aaa_lib\n\ntype Step\n  = Art { n: Int }\n  | Dep { s: String }\n"
 
-test data a_list_carried_in_a_present_payload_folds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    single_source_fixture(present_list_payload_source),
-    "src/ms78pai_present_list.rs",
-    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "RefusedProductCoproductHeadMismatch", subject: "")]
-  )
+data shape1_string_argument_user_source: String = "module ms78pa.s1w.zzz_user\n\nfn ms78pa_s1w_text(s: String) -> Int {\n  0\n}\n\nfn ms78pa_s1w_total(xs: std.types.List<ms78pa.s1w.aaa_lib.Step>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: st, tail: _ } => ms78pa_s1w_text(s: st)\n  }\n}\n"
 
-test data a_present_payload_of_the_wrong_element_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    single_source_fixture(present_wrong_element_source),
-    "src/ms78pai_present_wrong.rs",
-    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "")]
-  )
+data shape1_wrong_annotation_source: String = "module ms78pa.s1x.aaa_lib\n\ntype Step\n  = Art { n: Int }\n  | Dep { s: String }\n"
 
-test data a_present_payload_from_a_parameter_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+data shape1_wrong_annotation_user_source: String = "module ms78pa.s1x.zzz_user\n\nfn ms78pa_s1x_text(s: String) -> Int {\n  0\n}\n\nfn ms78pa_s1x_total(xs: std.types.List<ms78pa.s1x.aaa_lib.Step>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: st, tail: rest } => {\n      let t: String = st\n      ms78pa_s1x_text(s: t)\n    }\n  }\n}\n"
+
+data shape2_lib_source: String = "module ms78pa.s2a.aaa_lib\n\ntype Dec<P>\n  = Apply { plan: P }\n  | Noop\n\ntype Cls<P> {\n  n: Int\n  decision: ms78pa.s2a.aaa_lib.Dec<P>\n}\n"
+
+data shape2_user_source: String = "module ms78pa.s2a.zzz_user\n\ntype Pl\n  = Go\n  | Stay\n\nfn ms78pa_s2a_applied(c: ms78pa.s2a.aaa_lib.Cls<ms78pa.s2a.zzz_user.Pl>) -> Bool {\n  match c {\n    ms78pa.s2a.aaa_lib.Cls { n: _, decision: ms78pa.s2a.aaa_lib.Apply { plan: ms78pa.s2a.zzz_user.Go } } => true\n    _ => false\n  }\n}\n"
+
+data shape2_lib_after_source: String = "module ms78pa.s2z.zzz_lib\n\ntype Dec<P>\n  = Apply { plan: P }\n  | Noop\n\ntype Cls<P> {\n  n: Int\n  decision: ms78pa.s2z.zzz_lib.Dec<P>\n}\n"
+
+data shape2_user_after_source: String = "module ms78pa.s2z.aaa_user\n\ntype Pl\n  = Go\n  | Stay\n\nfn ms78pa_s2z_applied(c: ms78pa.s2z.zzz_lib.Cls<ms78pa.s2z.aaa_user.Pl>) -> Bool {\n  match c {\n    ms78pa.s2z.zzz_lib.Cls { n: _, decision: ms78pa.s2z.zzz_lib.Apply { plan: ms78pa.s2z.aaa_user.Go } } => true\n    _ => false\n  }\n}\n"
+
+data shape2_foreign_payload_source: String = "module ms78pa.s2w.zzz_lib\n\ntype Dec<P>\n  = Apply { plan: P }\n  | Noop\n\ntype Cls<P> {\n  n: Int\n  decision: ms78pa.s2w.zzz_lib.Dec<P>\n}\n"
+
+data shape2_foreign_payload_user_source: String = "module ms78pa.s2w.aaa_user\n\ntype Pl\n  = Go\n  | Stay\n\ntype Other {\n  k: Int\n}\n\nfn ms78pa_s2w_other(o: ms78pa.s2w.aaa_user.Other) -> Bool {\n  true\n}\n\nfn ms78pa_s2w_wrong(c: ms78pa.s2w.zzz_lib.Cls<ms78pa.s2w.aaa_user.Pl>) -> Bool {\n  match c {\n    ms78pa.s2w.zzz_lib.Cls { n: _, decision: ms78pa.s2w.zzz_lib.Apply { plan: p } } => ms78pa_s2w_other(o: p)\n    _ => false\n  }\n}\n"
+
+data shape1_short_names_source: String = "module ms78pa.s1s.use\n\ntype StepZ\n  = ArtZ { n: Int }\n  | DepZ { s: String }\n\nfn ms78pa_s1s_total(xs: std.types.List<ms78pa.s1s.use.StepZ>) -> Int {\n  match xs {\n    std.algebra.Empty => 0\n    std.algebra.Cons { head: st, tail: rest } => match st {\n      ArtZ { n: n } => n\n      DepZ { s: _ } => ms78pa_s1s_total(xs: rest)\n    }\n  }\n}\n"
+
+test data a_list_head_matched_by_its_qualified_variants_before_the_declaring_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    single_source_fixture(present_param_control_source),
-    "src/ms78pai_present_param.rs",
-    ["pub fn ms78pai_present_param_total("],
-    ["compile_error!"]
+    two_module_fixture("ms78pa/s1a/aaa_lib.dag", shape1_lib_source, "ms78pa/s1a/zzz_user.dag", shape1_user_source, "ms78pa/s1a/zzz_user.dag"),
+    "src/ms78pa_s1a_zzz_user.rs",
+    ["pub fn ms78pa_s1a_total("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_list_head_matched_by_its_qualified_variants_after_the_declaring_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    two_module_fixture("ms78pa/s1z/zzz_lib.dag", shape1_lib_after_source, "ms78pa/s1z/aaa_user.dag", shape1_user_after_source, "ms78pa/s1z/aaa_user.dag"),
+    "src/ms78pa_s1z_aaa_user.rs",
+    ["pub fn ms78pa_s1z_total("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_list_head_at_a_string_parameter_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(
+    two_module_fixture("ms78pa/s1w/aaa_lib.dag", shape1_string_argument_source, "ms78pa/s1w/zzz_user.dag", shape1_string_argument_user_source, "ms78pa/s1w/zzz_user.dag"),
+    "src/ms78pa_s1w_zzz_user.rs"
+  )
+
+test data a_list_head_annotated_with_another_type_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(
+    two_module_fixture("ms78pa/s1x/aaa_lib.dag", shape1_wrong_annotation_source, "ms78pa/s1x/zzz_user.dag", shape1_wrong_annotation_user_source, "ms78pa/s1x/zzz_user.dag"),
+    "src/ms78pa_s1x_zzz_user.rs"
+  )
+
+test data a_nested_generic_pattern_with_its_qualified_variants_before_the_declaring_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    two_module_fixture("ms78pa/s2a/aaa_lib.dag", shape2_lib_source, "ms78pa/s2a/zzz_user.dag", shape2_user_source, "ms78pa/s2a/zzz_user.dag"),
+    "src/ms78pa_s2a_zzz_user.rs",
+    ["pub fn ms78pa_s2a_applied("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_nested_generic_pattern_with_its_qualified_variants_after_the_declaring_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    two_module_fixture("ms78pa/s2z/zzz_lib.dag", shape2_lib_after_source, "ms78pa/s2z/aaa_user.dag", shape2_user_after_source, "ms78pa/s2z/aaa_user.dag"),
+    "src/ms78pa_s2z_aaa_user.rs",
+    ["pub fn ms78pa_s2z_applied("],
+    ["not found in type", "compile_error!"]
+  )
+
+test data a_nested_plan_taken_at_another_record_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(
+    two_module_fixture("ms78pa/s2w/zzz_lib.dag", shape2_foreign_payload_source, "ms78pa/s2w/aaa_user.dag", shape2_foreign_payload_user_source, "ms78pa/s2w/aaa_user.dag"),
+    "src/ms78pa_s2w_aaa_user.rs"
+  )
+
+test data a_list_head_matched_with_short_names_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    single_source_fixture(shape1_short_names_source),
+    "src/ms78pa_s1s_use.rs",
+    ["pub fn ms78pa_s1s_total("],
+    ["not found in type", "compile_error!"]
   )
