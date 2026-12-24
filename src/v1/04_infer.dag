@@ -2561,15 +2561,32 @@ fn actual_is_kernel_value(actual_base: v1.std.core.Node, actual_kernel: String, 
 fn actual_is_declared_container(actual_base: v1.std.core.Node, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match v1.compiler.infer_env.settled_type(n: actual_base, source_indices: source_indices, env: type_env, fuel: 16) {
     Absent => false
-    Present { value: settled } => declared_container_declaration(declaration: settled.head)
+    Present { value: settled } => declared_container_declaration(declaration: settled.head, type_env: type_env, source_indices: source_indices)
   }
 }
 
-fn declared_container_declaration(declaration: std.decl_ref.DeclarationRef) -> Bool {
+fn declared_container_declaration(declaration: std.decl_ref.DeclarationRef, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   std.kernel_spelling.kernel_spelling_rows
     |> filter(row => std.types.is_container_type(name: row.spelling))
-    |> filter(row => row.declarations |> filter(home => std.decl_ref.declaration_ref_eq(a: home, b: declaration)) |> count > 0)
+    |> filter(row => row.declarations |> filter(home => declarations_share_settled_head(candidate: declaration, other: home, type_env: type_env, source_indices: source_indices)) |> count > 0)
     |> count > 0
+}
+
+fn declarations_share_settled_head(candidate: std.decl_ref.DeclarationRef, other: std.decl_ref.DeclarationRef, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  match settled_head_of_declaration(declaration: candidate, type_env: type_env, source_indices: source_indices) {
+    Absent => std.decl_ref.declaration_ref_eq(a: candidate, b: other)
+    Present { value: left } => match settled_head_of_declaration(declaration: other, type_env: type_env, source_indices: source_indices) {
+      Absent => std.decl_ref.declaration_ref_eq(a: left, b: other)
+      Present { value: right } => std.decl_ref.declaration_ref_eq(a: left, b: right)
+    }
+  }
+}
+
+fn settled_head_of_declaration(declaration: std.decl_ref.DeclarationRef, type_env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> std.decl_ref.DeclarationRef? {
+  match v1.compiler.infer_env.settled_type_of_declaration(d: declaration, source_indices: source_indices, env: type_env, fuel: 16) {
+    Present { value: settled } => Present { value: settled.head }
+    Absent => none
+  }
 }
 
 fn kernel_value_declared_type_mismatch_bounded(
