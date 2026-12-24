@@ -28,6 +28,9 @@ data w_ag_bare: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=
 data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=HostEffectRefused detail=\"NewOwnerOnly\" eval_steps=10 cpu_ms=8"
 data w_bh_fixture_check_refused: String = "//test/claim/b_witness:h UNOBSERVED outcome=FixtureCheckRefused cause=positive_control_not_hermetic detail=\"a completed/emitted/module-count positive control was asked of the measure-armed single-source fold\" eval_steps=146 cpu_ms=3269"
 data w_bh_unknown_word: String = "//test/claim/b_witness:h UNOBSERVED outcome=MadeUpOutcomeKind eval_steps=10 cpu_ms=8"
+data w_stray_unknown_word: String = "//test/claim/c_witness:k UNOBSERVED outcome=FuturePass eval_steps=1 cpu_ms=1"
+data w_never_started_unknown_word: String = "//test/claim/b_witness:h UNOBSERVED outcome=NeverStartedOutcome eval_steps=1 cpu_ms=1"
+data w_bh_cache_namespace_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=CacheNamespaceUnobserved eval_steps=10 cpu_ms=8"
 
 fn w_recorded(labels: std.types.List<String>, status: Int) -> String {
   join(concat(
@@ -42,6 +45,8 @@ fn w_killed_by(labels: std.types.List<String>, signal: Int) -> String {
 
 fn w_ra(status: Int) -> String { w_recorded(labels: ["//test/claim/a_witness:f", "//test/claim/a_witness:g"], status: status) }
 fn w_rb(status: Int) -> String { w_recorded(labels: ["//test/claim/b_witness:h"], status: status) }
+
+fn w_trace_a() -> String { gunbc.compute.restricted_compile_units.restricted_compile_claim_trace_line(labels: ["//test/claim/a_witness:f", "//test/claim/a_witness:g"]) }
 
 fn w_body(lines: std.types.List<String>) -> String {
   join(concat([w_build_output], lines), "\n")
@@ -164,6 +169,27 @@ test fn an_unknown_word_beside_a_located_line_for_the_same_label_is_no_result() 
   let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_bh_unknown_word, w_rb(status: 0)], service_result: "success", exit_code: "exited", exit_status: "0")
   w_is_no_result(o: o)
     && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: MadeUpOutcomeKind")
+}
+
+test fn an_unknown_outcome_word_on_a_stray_label_is_no_result() -> Bool {
+  let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_held, w_rb(status: 0), w_stray_unknown_word], service_result: "success", exit_code: "exited", exit_status: "0")
+  w_is_no_result(o: o)
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: FuturePass")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "//test/claim/c_witness:k UNOBSERVED outcome=FuturePass")
+}
+
+test fn an_unknown_outcome_word_for_a_module_that_never_started_is_no_result() -> Bool {
+  let o = w_outcomes(lines: [w_trace_a(), w_af_held, w_ag_held, w_ra(status: 0), w_never_started_unknown_word], service_result: "timeout", exit_code: "killed", exit_status: "TERM")
+  w_is_no_result(o: o)
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "a module that never started")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "answered with unknown outcome word: NeverStartedOutcome")
+    && std.algebra.string_contains(s: w_decided_words(o: o), pattern: "//test/claim/b_witness:h UNOBSERVED outcome=NeverStartedOutcome")
+}
+
+test fn a_cache_namespace_unobserved_line_is_located_as_unobserved() -> Bool {
+  let o = w_outcomes(lines: [w_af_held, w_ag_held, w_ra(status: 0), w_bh_cache_namespace_unobserved, w_rb(status: 2)], service_result: "exit-code", exit_code: "exited", exit_status: "123")
+  !w_is_no_result(o: o)
+    && w_decided_words(o: o) == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
 }
 
 test fn an_ordinary_log_line_is_still_ignored() -> Bool {
