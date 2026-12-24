@@ -291,6 +291,9 @@ pub(crate) fn read_set_record_consumed(path: &str, content: &str) {
 enum CountAcquisition {
     Yes,
     AlreadyAcquired,
+    /// Recorded at the spelling a chain started from. The acquisition itself is noted
+    /// where the chain ends, so one read of a file is never charged at both ends.
+    Deferred,
 }
 
 /// Record the bytes of a row this run had already acquired. The fact enters the frame -- a roster
@@ -331,21 +334,52 @@ fn read_set_record_chain_from(
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    read_set_record_to(out.clone(), kind, path, consumed, decided);
+    // ONE READ IS ONE ACQUISITION, NOTED WHERE THE CHAIN ENDS. A file fact carried by bytes travels to
+    // the file the walk resolves to, so the spelling it was asked under and that referent are ONE
+    // acquisition: the fact still enters at the asked spelling, and the count is taken after the walk,
+    // at the referent when links were followed and at the spelling when they were not
+    // (gunbc.planning.piece.provider-expansion-acquires-unchanged-bytes-once).
+    let defer_count = kind == "file" && consumed.is_some();
+    read_set_record_to_with(
+        out.clone(),
+        kind,
+        path,
+        consumed,
+        decided,
+        if defer_count {
+            CountAcquisition::Deferred
+        } else {
+            CountAcquisition::Yes
+        },
+    );
     let root = workspace_root();
     let original = root.join(path);
     if original
         .canonicalize()
         .is_ok_and(|actual| actual == original)
     {
+        if defer_count {
+            read_set_note_acquisition(kind, path);
+        }
         return;
     }
 
+    // A containment decision is made about the DIRECTORY the candidate sits in, so its walk covers the
+    // parent only: a link in the last component is not part of the decision, and following one there
+    // digests bytes the decision never reads.
+    let walked = if kind == "contain" {
+        Path::new(path)
+            .parent()
+            .map(|dir| dir.to_path_buf())
+            .unwrap_or_default()
+    } else {
+        std::path::PathBuf::from(path)
+    };
     // A change to a followed link or to its referent can invalidate the original spelling.
     // Keep negative probes under linked directories as well. On a cycle the file operation
     // refuses; the links already observed still account for that refusal.
     let mut current = root;
-    let mut remaining = std::path::PathBuf::from(path);
+    let mut remaining = walked;
     let mut links = HashSet::new();
     loop {
         let mut parts = remaining.components();
@@ -369,6 +403,9 @@ fn read_set_record_chain_from(
                     )
                 })
             {
+                if defer_count {
+                    read_set_note_acquisition(kind, path);
+                }
                 return;
             }
             current.pop();
@@ -377,25 +414,31 @@ fn read_set_record_chain_from(
             remaining = tail;
         }
     }
-    if !links.is_empty() {
-        let referent = super::module_index_path_key(&current);
-        let (referent_kind, referent_consumed) = match kind {
-            "contain"
-                if std::fs::metadata(workspace_root().join(&referent))
-                    .is_ok_and(|m| m.is_dir()) =>
-            {
-                ("dir", None)
-            }
-            "contain" => ("file", None),
-            other => (other, consumed),
-        };
-        if referent_kind == "file" && referent_consumed.is_none() {
-            // The walk saw a link and never read what it points at, so this is the one
-            // legitimate bytes-less file fact and it goes by the followed-link route.
-            read_set_record_followed_link(out, &referent);
-        } else {
-            read_set_record_to(out, referent_kind, &referent, referent_consumed, None);
+    if links.is_empty() {
+        if defer_count {
+            read_set_note_acquisition(kind, path);
         }
+        return;
+    }
+    if kind == "contain" {
+        // The walk resolved the directory the candidate sits in. The candidate is accounted for at
+        // that place, as a probe: its existence is a fact the store must see, and its bytes are not,
+        // because the containment decision never read them.
+        let referent = match Path::new(path).file_name() {
+            Some(name) => super::module_index_path_key(&current.join(name)),
+            None => super::module_index_path_key(&current),
+        };
+        read_set_record_to(out, "probe", &referent, None, None);
+        return;
+    }
+    let referent = super::module_index_path_key(&current);
+    if kind == "file" && consumed.is_none() {
+        // The walk saw a link and never read what it points at, so this is the one
+        // legitimate bytes-less file fact and it goes by the followed-link route.
+        read_set_record_followed_link(out, &referent);
+    } else {
+        // The chain ends here, and this is where the one acquisition of these bytes is noted.
+        read_set_record_to(out, kind, &referent, consumed, None);
     }
 }
 
@@ -3216,8 +3259,10 @@ mod tests {
         );
         assert_eq!(
             facts.acquisitions("file", &link_key),
-            1,
-            "the route acquired the linked file {link_key} more than once"
+            0,
+            "one read of a linked file is noted where its chain ends, at the referent; the \
+             spelling the link stands at carries the fact, never a second acquisition of the \
+             bytes this route took from the referent"
         );
         assert!(
             facts
