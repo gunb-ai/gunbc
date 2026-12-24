@@ -325,7 +325,7 @@ fn infer_transform_operand_type_mismatch_diagnostic(node: v2.std.node.Node) -> v
   v2.std.diagnostic.Diagnostic {
     reason: ^infer_transform_operand_type_mismatch,
     at: v2.std.diagnostic.node_locus(node: node),
-    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
@@ -333,7 +333,7 @@ fn infer_transform_operand_types_not_judged_diagnostic(node: v2.std.node.Node) -
   v2.std.diagnostic.Diagnostic {
     reason: ^infer_transform_operand_types_not_judged,
     at: v2.std.diagnostic.node_locus(node: node),
-    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
@@ -1538,11 +1538,15 @@ fn inferred_facts_witness_for_node(tree: v2.compiler.inferred_tree.InferredTree,
   inferred_facts_at(facts: tree.facts, node: node)
 }
 
-fn infer_grounding_demanded_not_derived_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Diagnostic {
+fn infer_grounding_demanded_not_derived_diagnostic(
+  at: v2.std.diagnostic.Locus,
+  site: std.optional.Optional<v2.compiler.inferred_tree.NotDerivedSite>,
+  cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>
+) -> v2.std.diagnostic.Diagnostic {
   v2.std.diagnostic.Diagnostic {
     reason: ^infer_grounding_demanded_not_derived,
     at: at,
-    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+    correction: infer_grounding_correction(site: site, cause: cause)
   }
 }
 
@@ -1551,8 +1555,12 @@ fn canonical_grounding_from_inferred_facts(
   facts: v2.compiler.inferred_tree.InferredFacts,
 ) -> v2.std.diagnostic.Outcome<v2.std.constraints.CanonicalGrounding> {
   match facts.grounding {
-    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: _ } =>
-      v2.std.diagnostic.outcome_rejected(infer_grounding_demanded_not_derived_diagnostic(at: v2.std.diagnostic.node_locus(node: n)))
+    v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: s, cause: c } =>
+      v2.std.diagnostic.outcome_rejected(infer_grounding_demanded_not_derived_diagnostic(
+        at: v2.std.diagnostic.node_locus(node: n),
+        site: std.optional.optional_present(value: s),
+        cause: c
+      ))
     v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       v2.std.diagnostic.outcome_rejected(infer_branch_else_less_as_value_diagnostic(node: n))
     v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
@@ -4040,22 +4048,63 @@ fn infer_unify_transform_operand_types(
           if infer_branch_type_atoms_equal(a: left_type, b: right_type) {
             OperandsOneType { operand_type: left_type }
           } else {
-            if infer_operand_literal_elaborates_at(literal_node: right_node, expected: left_type, resolved: resolved)
-              || infer_operand_literal_elaborates_at(literal_node: left_node, expected: right_type, resolved: resolved) {
-              OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: left_node) }
-            } else {
-              OperandsDisagree { diagnostic: infer_transform_operand_type_mismatch_diagnostic(node: left_node) }
-            }
+            infer_operands_disagreement_from_judgments(
+              left_node: left_node,
+              right_node: right_node,
+              right_into_left: infer_operand_literal_judgment_at(literal_node: right_node, expected: left_type, resolved: resolved),
+              left_into_right: infer_operand_literal_judgment_at(literal_node: left_node, expected: right_type, resolved: resolved)
+            )
           }
       }
   }
 }
 
-fn infer_operand_literal_elaborates_at(literal_node: v2.std.node.Node, expected: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree) -> Bool {
-  match infer_literal_elaborates_at(literal_node: literal_node, expected: expected, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index) {
-    InferLiteralElaboratesTo { destination_type: _ } => true
-    InferLiteralNotElaborated => false
-    InferLiteralElaborationRefused { cause: _ } => false
+fn infer_operand_literal_judgment_at(literal_node: v2.std.node.Node, expected: v2.std.node.Node, resolved: v2.compiler.resolve.ResolvedTree) -> InferLiteralElaboration {
+  infer_literal_elaborates_at(literal_node: literal_node, expected: expected, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
+}
+
+fn infer_operand_literal_refusal_cause(judgment: InferLiteralElaboration) -> std.optional.Optional<v2.std.node.Symbol> {
+  match judgment {
+    InferLiteralElaborationRefused { cause: cause } => std.optional.optional_present(value: cause)
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn infer_operand_literal_refused_diagnostic(literal_node: v2.std.node.Node, cause: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: cause,
+    at: v2.std.diagnostic.node_locus(node: literal_node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
+  }
+}
+
+fn infer_operands_disagreement_from_judgments(
+  left_node: v2.std.node.Node,
+  right_node: v2.std.node.Node,
+  right_into_left: InferLiteralElaboration,
+  left_into_right: InferLiteralElaboration
+) -> InferOperandJudgment {
+  match right_into_left {
+    InferLiteralElaboratesTo { destination_type: _ } =>
+      OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: right_node) }
+    InferLiteralElaborationRefused { cause: right_cause } =>
+      match left_into_right {
+        InferLiteralElaboratesTo { destination_type: _ } =>
+          OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: left_node) }
+        InferLiteralElaborationRefused { cause: _ } =>
+          OperandsDisagree { diagnostic: infer_operand_literal_refused_diagnostic(literal_node: right_node, cause: right_cause) }
+        InferLiteralNotElaborated =>
+          OperandsDisagree { diagnostic: infer_operand_literal_refused_diagnostic(literal_node: right_node, cause: right_cause) }
+      }
+    InferLiteralNotElaborated =>
+      match left_into_right {
+        InferLiteralElaboratesTo { destination_type: _ } =>
+          OperandsNotJudged { diagnostic: infer_transform_operand_types_not_judged_diagnostic(node: left_node) }
+        InferLiteralElaborationRefused { cause: left_cause } =>
+          OperandsDisagree { diagnostic: infer_operand_literal_refused_diagnostic(literal_node: left_node, cause: left_cause) }
+        InferLiteralNotElaborated =>
+          OperandsDisagree { diagnostic: infer_transform_operand_type_mismatch_diagnostic(node: left_node) }
+      }
   }
 }
 
@@ -5280,7 +5329,8 @@ fn infer_type_instantiated(t: v2.std.node.Node, instances: std.types.List<v2.std
 
 type InferGenericFormalArgumentJudgment
   = InferGenericFormalArgumentFactsAbsent
-  | InferGenericFormalArgumentNeverDerived { diagnostic: v2.std.diagnostic.Diagnostic }
+  | InferGenericFormalArgumentProducerFiled
+  | InferGenericFormalArgumentNoValue { diagnostic: v2.std.diagnostic.Diagnostic }
   | InferGenericFormalArgumentDerived { produced: v2.std.node.Node }
 
 fn infer_judge_generic_formal(
@@ -5298,9 +5348,10 @@ fn infer_judge_generic_formal(
   let argument_judgment = match lookup_inferred_facts_in_entries(entries: entries, key: arg) {
     std.optional.Absent => InferGenericFormalArgumentFactsAbsent
     std.optional.Present { value: facts } =>
-      match inferred_facts_resolved_type(facts: facts) {
-        v2.std.witness.Violates { diagnostic: d } => InferGenericFormalArgumentNeverDerived { diagnostic: d }
-        v2.std.witness.Holds { value: produced } => InferGenericFormalArgumentDerived { produced: produced }
+      match facts.grounding {
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: _ } => InferGenericFormalArgumentProducerFiled
+        v2.compiler.inferred_tree.GroundingNoValue { node: n } => InferGenericFormalArgumentNoValue { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: g } => InferGenericFormalArgumentDerived { produced: g.witness.structural.evidence }
       }
   }
   match argument_judgment {
@@ -5309,7 +5360,12 @@ fn infer_judge_generic_formal(
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
         v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: instances, diagnostics: d }
       }
-    InferGenericFormalArgumentNeverDerived { diagnostic: d } =>
+    InferGenericFormalArgumentProducerFiled =>
+      match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: dd } => v2.std.diagnostic.Accepted { value: instances, diagnostics: dd }
+      }
+    InferGenericFormalArgumentNoValue { diagnostic: d } =>
       match infer_inhabitance_undecidable_accepted(application: application, reason: v2.std.inhabitance.undecidable_argument_type_not_derived()) {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
         v2.std.diagnostic.Accepted { value: _, diagnostics: dd } =>
@@ -7919,6 +7975,46 @@ fn infer_gather_unresolved_hand_up_refused(acc: InferGatherFoldAcc, child: Infer
   )
 }
 
+fn infer_diagnostic_is_the_same_occurrence(a: v2.std.diagnostic.Diagnostic, b: v2.std.diagnostic.Diagnostic) -> Bool {
+  a.reason == b.reason && v2.std.diagnostic.locus_eq(a: a.at, b: b.at)
+}
+
+fn infer_refused_names_occurrence(refused: v2.std.diagnostic.NonEmptyDiagnostics, d: v2.std.diagnostic.Diagnostic) -> Bool {
+  std.algebra.fold_list(
+    xs: concat([refused.head], refused.tail),
+    empty: false,
+    cons: fn(acc, r) { acc || infer_diagnostic_is_the_same_occurrence(a: r, b: d) }
+  )
+}
+
+fn infer_diagnostics_without_occurrences(
+  pending: v2.std.diagnostic.Diagnostics,
+  refused: v2.std.diagnostic.NonEmptyDiagnostics
+) -> v2.std.diagnostic.Diagnostics {
+  match pending {
+    v2.std.diagnostic.None => v2.std.diagnostic.None
+    v2.std.diagnostic.Some { diagnostics: p } =>
+      match std.algebra.fold_list(
+        xs: concat([p.head], p.tail),
+        empty: std.optional.optional_absent(),
+        cons: fn(acc, d) {
+          if infer_refused_names_occurrence(refused: refused, d: d) {
+            acc
+          } else {
+            match acc {
+              std.optional.Absent => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_singleton(d: d))
+              std.optional.Present { value: kept } =>
+                std.optional.optional_present(value: v2.std.diagnostic.non_empty_diagnostics_append(a: kept, b: v2.std.diagnostic.diagnostics_singleton(d: d)))
+            }
+          }
+        }
+      ) {
+        std.optional.Absent => v2.std.diagnostic.None
+        std.optional.Present { value: kept } => v2.std.diagnostic.Some { diagnostics: kept }
+      }
+  }
+}
+
 fn infer_gather_branch_join(
   acc: InferGatherFoldAcc,
   merged_entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>,
@@ -7959,7 +8055,7 @@ fn infer_gather_branch_join(
     std.optional.Present { value: refused } =>
       infer_gather_fold_acc_failed(
         node: acc.node,
-        pending: v2.std.diagnostic.rejected_with_pending(pending: r.pending, rejected: refused),
+        pending: v2.std.diagnostic.rejected_with_pending(pending: infer_diagnostics_without_occurrences(pending: r.pending, refused: refused), rejected: refused),
         await_branch_row: false,
         await_match_row: false,
         await_loop_row: false,
