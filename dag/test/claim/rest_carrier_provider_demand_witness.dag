@@ -122,3 +122,13 @@ test data rest_carrier_depth_homonym_under_owner_prefix_not_selected: gunbc.inst
     ],
     entry: "rc10.dag"
   ))
+
+data rc_order_before_source: String = concat(concat("module aa_rest_order_user\n", rc_service_body), "\nfn ask() -> Bool \{\n  match test.Svc.Observe() \{\n    extdeps.transports.rest.RestAnswered \{ answer \} => answer.message == \"ok\"\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n")
+
+data rc_order_after_source: String = concat(concat("module zz_rest_order_user\n", rc_service_body), "\nfn ask() -> Bool \{\n  match test.Svc.Observe() \{\n    extdeps.transports.rest.RestAnswered \{ answer \} => answer.message == \"ok\"\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n")
+
+test data rest_carrier_named_caller_sorting_before_carrier_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_order_before_source))
+
+test data rest_carrier_named_caller_sorting_after_carrier_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rc_clean(rc_census(rc_order_after_source))
