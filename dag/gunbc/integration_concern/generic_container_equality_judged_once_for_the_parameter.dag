@@ -1,0 +1,47 @@
+module gunbc.integration_concern.generic_container_equality_judged_once_for_the_parameter
+
+
+data generic_container_equality_judged_once_for_the_parameter: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "generic_container_equality_judged_once_for_the_parameter",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_container_walk"),
+    requirement: "comparing two containers whose member is a type parameter does not settle the comparison once for the parameter and let an instantiation through unexamined: the capability owed is a bound on the parameter, or a check per instantiation, so that an instantiation whose member is a function value is refused",
+    standing: gunbc.integration_concern.RequirementUnestablished { decided_by: "the equality lane (bold-eagle-238), 2026-12-23: the container follows the one bare-parameter rule and is accepted with EqualityInstantiationBlindGenericSite; the repair is deliberately not part of that change" },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_container_walk"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_operand_is_type_variable"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_admission"),
+    ],
+  },
+  question: "A generic body that compares two containers of its own type parameter is judged once, for the parameter, and accepted with an advisory. Must a call that instantiates that parameter with a function value be refused -- by a bound on the parameter, or by a check per instantiation -- or is the advisory the answer?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "feead9fb8917f41c2ec64b99f21b9660d8f0ad4d",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_container_walk") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_admission") },
+        ],
+      },
+      account: "The witness fixture compares Set<P> inside a generic body and calls it with AudienceSet<fn(Int) -> Int>. Measured on main's checker (remote claim //test/claim/authorization_profile_equality_admission_witness:all, host host-74c35a, snapshot 6facf077dbe8, receipt-92304-0, 2026-12-23) that fixture refuses today with EqualityMemberUnjudgeable carrying an empty type name, because the container never reaches a route. Once the container is judged by its settled declaration the member is declined as a type parameter and the comparison is accepted with EqualityInstantiationBlindGenericSite, exactly as a bare P is -- and the judgement was already made, once, for P: the caller's function-typed member is never walked. This names that gap only. It does not repair it: the advisory is today's answer, and the repair needs either a bound on the parameter or a check per instantiation.",
+    },
+    tail: [
+      gunbc.integration_concern.ConcernSighting {
+      revision: "6f490566a53206a6d267f37a9fbb41402cf60003",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesArtifact {
+          label: "branch scratch/keen-stag-546-generic-comparison-witness, dag/test/claim/generic_comparison_per_instantiation_witness.dag as committed at 6f490566a53206a6d267f37a9fbb41402cf60003",
+          sha256: std.content_hash.Sha256Digest { hex: "06151b8a9e019ca186e195571eb71196ab1c82db724841e2d0ce2660ef6b5899" as std.content_hash.Sha256DigestHex },
+        },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "equality_container_walk") },
+        ],
+      },
+      account: "The rows that would carry this gap are kept off main by royal-badger-535's ruling: a test known to be red does not go to main without its repair. They stand on the branch cited here, in a module of their own, for the piece a-generic-comparison-is-judged-for-each-type -- one pass-through case, the body judged once for P and called with a function-typed member, asserted as the blocking EqualityMemberUnjudgeable whose class is the whole blocking population, which is what the same comparison written directly at a function type already gets. The row is red today and stays red until a bound on the parameter or a check per instantiation exists; that it is red is this concern's measurement, not a failure of it.",
+      },
+    ],
+  },
+  disposition: gunbc.integration_concern.Open,
+}
